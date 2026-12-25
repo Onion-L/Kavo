@@ -1,0 +1,318 @@
+import {
+  Action,
+  Icon,
+  Label,
+  font,
+  foreground,
+  ink,
+  localLabel,
+  muted,
+  row,
+  selectionColor,
+  subtle,
+  t,
+  type Glyph,
+} from "./controls";
+import { context, effect, keymap, signal, Text, View, type JSX, type Point } from "nsh";
+import { Button, Dialog, Input, Popover } from "nsh/base";
+import type { Prompt } from "./preview";
+
+export const field =
+  "bg-[#0000000c] dark:bg-[#ffffff0e] h-8 rounded-lg px-2.5 text-[13px] text-[#171717] dark:text-[#ededed] placeholder:text-[#747474] focus:border-[#555555]";
+export const divider = "h-px my-1 bg-[#00000014] dark:bg-[#ffffff14]";
+export function Body(p: { children: JSX.Element; color?: string; size?: number }) {
+  return (
+    <Text
+      style={{
+        fontFamily: font.regular,
+        fontSize: p.size ?? 12,
+        color: foreground(p.color ?? muted),
+        lineHeight: (p.size ?? 12) + 5,
+      }}
+    >
+      {localLabel(p.children)}
+    </Text>
+  );
+}
+export const returnToComposer = context<() => void>(() => {});
+export function Popup(p: {
+  label: string;
+  class?: string;
+  above?: boolean;
+  end?: boolean;
+  side?: boolean;
+  point?: Point;
+  active?: boolean;
+  onHover?: () => void;
+  offset?: number;
+  escape?: () => void;
+  width?: number;
+  trigger: JSX.Element;
+  children: JSX.Element;
+  open: boolean;
+  change: (value: boolean) => void;
+}) {
+  const refocus = returnToComposer();
+  effect(() => {
+    if (!p.open || p.side) return;
+    return keymap.bind(
+      "escape",
+      () => {
+        if (p.escape) {
+          p.escape();
+          return;
+        }
+        p.change(false);
+        refocus();
+      },
+      { when: "always", overFocused: true },
+    );
+  });
+  return (
+    <Popover
+      open={p.open}
+      onOpenChange={(e) => {
+        if (p.side && e.reason === "triggerPress") {
+          p.change(true);
+          return;
+        }
+        if (!e.open && e.reason === "cancel" && p.escape) {
+          p.escape();
+          return;
+        }
+        p.change(e.open);
+        if (!e.open && (e.reason === "cancel" || e.reason === "triggerPress")) refocus();
+      }}
+      placement={p.side ? "right" : p.above ? "top" : "bottom"}
+      align={p.end ? "end" : "start"}
+      offset={p.point ? 0 : (p.offset ?? (p.side ? 0 : 6))}
+      popupClass="gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
+      popupStyle={{ width: p.width ?? 224 }}
+      trigger={
+        <View
+          testID={p.label}
+          accessibilityLabel={p.label}
+          class={row + " " + (p.class ?? "")}
+          onMouseEnter={p.onHover}
+          style={
+            p.point
+              ? {
+                  position: "absolute",
+                  left: p.point.x,
+                  top: p.point.y,
+                  width: 1,
+                  height: 1,
+                  opacity: 0,
+                }
+              : { backgroundColor: p.open || p.active ? selectionColor("#ffffff16") : undefined }
+          }
+        >
+          {p.trigger}
+        </View>
+      }
+    >
+      {p.children}
+    </Popover>
+  );
+}
+export function Item(p: {
+  name: string;
+  icon?: Glyph;
+  detail?: string;
+  tint?: string;
+  onHover?: () => void;
+  hideCheck?: boolean;
+  selected?: boolean;
+  active?: boolean;
+  danger?: boolean;
+  onPress: () => void;
+  id?: string;
+}) {
+  return (
+    <Button
+      class={row + " px-2 gap-2"}
+      style={{
+        minHeight: 33,
+        paddingVertical: p.detail ? 6 : 4,
+        alignItems: p.detail ? "flex-start" : "center",
+        backgroundColor: p.active || p.selected ? selectionColor("#ffffff16") : undefined,
+      }}
+      testID={p.id}
+      onMouseEnter={p.onHover}
+      accessibilityLabel={p.name}
+      onPress={p.onPress}
+    >
+      <If when={p.icon}>
+        {(icon) => (
+          <View style={{ marginTop: p.detail ? 2 : 0 }}>
+            <Icon
+              name={icon()}
+              size={p.detail ? 14 : 15}
+              color={p.danger ? "#ff817c" : (p.tint ?? muted)}
+            />
+          </View>
+        )}
+      </If>
+      <View class="flex-1 gap-0.5">
+        <Label color={p.danger ? "#ff817c" : (p.tint ?? ink)} weight={p.selected ? 500 : 400}>
+          {p.name}
+        </Label>
+        <If when={p.detail}>
+          <Body>{p.detail}</Body>
+        </If>
+      </View>
+      <If when={p.selected && !p.hideCheck}>
+        <Icon name="check" color={ink} size={14} />
+      </If>
+    </Button>
+  );
+}
+export function Caption(p: { children: JSX.Element }) {
+  return (
+    <View class="px-2 py-1">
+      <Label size={11} color={subtle} weight={500}>
+        {p.children}
+      </Label>
+    </View>
+  );
+}
+export function Find(p: {
+  placeholder: string;
+  value: string;
+  set: (v: string) => void;
+  submit?: () => void;
+  compact?: boolean;
+  focus?: boolean;
+  id?: string;
+}) {
+  return (
+    <View
+      class={
+        "flex-row items-center px-2.5 gap-2 h-[35px] " +
+        (p.compact ? "rounded-[8px] bg-[#0000000a] dark:bg-[#ffffff0a] mb-0.5" : "")
+      }
+    >
+      <If when={!p.compact}>
+        <Icon name="search" size={15} color={subtle} />
+      </If>
+      <Input
+        autoFocus={p.focus ?? true}
+        submitBehavior="submit"
+        testID={p.id}
+        accessibilityLabel={p.placeholder}
+        class="flex-1 h-8 text-[13px] text-[#171717] dark:text-[#ededed] placeholder:text-[#888888]"
+        placeholder={t(p.placeholder)}
+        value={p.value}
+        onChange={(e) => p.set(e.value)}
+        onSubmit={p.submit}
+      />
+      <If when={p.value}>
+        <Action
+          label="Clear search"
+          icon="close"
+          glyphSize={12}
+          size={20}
+          onPress={() => p.set("")}
+        />
+      </If>
+    </View>
+  );
+}
+export function Pill(p: {
+  label: string;
+  onPress: () => void;
+  icon?: Glyph;
+  primary?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <Button
+      testID={p.id}
+      accessibilityLabel={p.label}
+      class={
+        row +
+        " justify-center h-[30px] px-3 gap-1.5 disabled:opacity-40 " +
+        (p.danger
+          ? "bg-[#be3e39] hover:bg-[#db544c]"
+          : p.primary
+            ? "bg-[#333333] dark:bg-[#ededed] hover:opacity-90"
+            : "bg-[#0000000c] dark:bg-[#ffffff0e]")
+      }
+      disabled={p.disabled}
+      onPress={p.onPress}
+    >
+      <If when={p.icon}>
+        {(icon) => <Icon name={icon()} color={p.primary ? "#181818" : muted} size={14} />}
+      </If>
+      <Label
+        size={12.5}
+        color={
+          p.danger ? "#fff" : p.primary ? (foreground(ink) === ink ? "#111111" : "#ffffff") : ink
+        }
+        weight={500}
+      >
+        {p.label}
+      </Label>
+    </Button>
+  );
+}
+export function Confirm(p: { prompt: Prompt; close: () => void }) {
+  keymap.bind("escape", p.close, { when: "always", overFocused: true });
+  const item = p.prompt;
+  const value = signal(item.value ?? "");
+  const error = () => item.validate?.(value().trim());
+  const disabled = () => !!error() || (!!item.field && !value().trim());
+  function submit() {
+    if (disabled()) return;
+    p.close();
+    item.accept(value().trim());
+  }
+  return (
+    <Dialog
+      open
+      animation="fade"
+      accessibilityLabel={item.title}
+      onOpenChange={(e) => {
+        if (!e.open) p.close();
+      }}
+      backdropClass="bg-black/60"
+      class="m-auto w-[420px] p-5 gap-4 rounded-2xl bg-[#ffffff] dark:bg-[#181818] border border-[#dedede] dark:border-[#323232] shadow-xl"
+    >
+      <Label size={16} weight={500}>
+        {item.title}
+      </Label>
+      <If when={item.body}>
+        <Body size={13}>{item.body}</Body>
+      </If>
+      <If when={item.field}>
+        <Input
+          autoFocus
+          selectTextOnFocus
+          testID="dialog-input"
+          accessibilityLabel={item.field}
+          placeholder={t(item.field ?? "")}
+          class={field + " bg-[#eeeeee] dark:bg-[#252525] h-9"}
+          value={value()}
+          onChange={(e) => value.set(e.value)}
+          onSubmit={submit}
+        />
+      </If>
+      <If when={error()}>
+        <Body color="#ff817c">{error()}</Body>
+      </If>
+      <View class="flex-row gap-2 justify-end mt-1">
+        <Pill label="Cancel" onPress={p.close} />
+        <Pill
+          id="confirm"
+          label={item.action}
+          primary
+          danger={item.danger}
+          disabled={disabled()}
+          onPress={submit}
+        />
+      </View>
+    </Dialog>
+  );
+}

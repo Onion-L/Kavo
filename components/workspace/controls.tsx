@@ -1,0 +1,311 @@
+import { translations } from "./zh-CN";
+import { colorScheme, context, Image, Text, View, type ImageAsset, type JSX } from "nsh";
+import { Button, Menu, MenuItem } from "nsh/base";
+import { Tooltip } from "../ui";
+import "../../assets/fonts/Geist-Medium.ttf";
+import regular from "../../assets/fonts/Geist.ttf";
+import mono from "../../assets/fonts/GeistMono.ttf";
+import plus from "../../assets/icons/plus.svg";
+import down from "../../assets/icons/alt-arrow-down.svg";
+import left from "../../assets/icons/alt-arrow-left.svg";
+import right from "../../assets/icons/alt-arrow-right.svg";
+import back from "../../assets/icons/arrow-left.svg";
+import forward from "../../assets/icons/arrow-right.svg";
+import up from "../../assets/icons/arrow-up.svg";
+import bottom from "../../assets/icons/arrow-down.svg";
+import folder from "../../assets/icons/folder.svg";
+import dashed from "../../assets/icons/folder-dashed.svg";
+import sort from "../../assets/icons/sort.svg";
+import settings from "../../assets/icons/settings-minimalistic.svg";
+import grid from "../../assets/icons/widget.svg";
+import dots from "../../assets/icons/menu-dots.svg";
+import tuning from "../../assets/icons/tuning.svg";
+import terminal from "../../assets/icons/terminal.svg";
+import branch from "../../assets/icons/git-branch.svg";
+import lock from "../../assets/icons/lock-open.svg";
+import shield from "../../assets/icons/shield.svg";
+import clip from "../../assets/icons/paperclip.svg";
+import caret from "../../assets/icons/caret-right.svg";
+import expanded from "../../assets/icons/caret-down.svg";
+import stop from "../../assets/icons/stop.svg";
+import check from "../../assets/icons/check.svg";
+import close from "../../assets/icons/close.svg";
+import document from "../../assets/icons/document.svg";
+import copy from "../../assets/icons/copy.svg";
+import compose from "../../assets/icons/pen-new-square.svg";
+import kimi from "../../assets/icons/kimi-coding.svg";
+import codex from "../../assets/icons/openai.svg";
+import zed from "../../assets/icons/zed-dark.png";
+
+import archive from "../../assets/icons/archive-minimalistic.svg";
+import unarchive from "../../assets/icons/archive-up-minimalistic.svg";
+import keyboard from "../../assets/icons/keyboard.svg";
+import key from "../../assets/icons/key-minimalistic.svg";
+import cube from "../../assets/icons/cube.svg";
+import pen from "../../assets/icons/pen.svg";
+import pin from "../../assets/icons/pin.svg";
+import trash from "../../assets/icons/trash-bin-minimalistic.svg";
+import search from "../../assets/icons/magnifer.svg";
+import refresh from "../../assets/icons/refresh.svg";
+import play from "../../assets/icons/play.svg";
+import pause from "../../assets/icons/pause.svg";
+import expand from "../../assets/icons/expand-arrows.svg";
+import collapse from "../../assets/icons/collapse-arrows.svg";
+import undo from "../../assets/icons/undo-left-round.svg";
+import clock from "../../assets/icons/clock-circle.svg";
+import inbox from "../../assets/icons/inbox.svg";
+import calendar from "../../assets/icons/calendar.svg";
+import chart from "../../assets/icons/chart-column.svg";
+import chat from "../../assets/icons/chat-round-line.svg";
+import home from "../../assets/icons/home.svg";
+import drive from "../../assets/icons/hard-drive.svg";
+import eye from "../../assets/icons/eye.svg";
+import list from "../../assets/icons/list.svg";
+import tree from "../../assets/icons/tree-sidebar.svg";
+import split from "../../assets/icons/split-columns.svg";
+import minus from "../../assets/icons/minus.svg";
+import info from "../../assets/icons/info-circle.svg";
+import cloud from "../../assets/icons/cloud.svg";
+import add from "../../assets/icons/document-add.svg";
+import bot from "../../assets/icons/bot.svg";
+import tag from "../../assets/icons/tag.svg";
+import prompt from "../../assets/icons/system-prompt.svg";
+import external from "../../assets/icons/arrow-up-right.svg";
+import drag from "../../assets/icons/drag-handle.svg";
+import finder from "../../assets/icons/finder.png";
+import ghostty from "../../assets/icons/ghostty.png";
+import cursor from "../../assets/icons/cursor-dark.png";
+import vscode from "../../assets/icons/vscode.png";
+import pycharm from "../../assets/icons/pycharm.png";
+import shell from "../../assets/icons/terminal.png";
+const nativeIcons = ["zed", "finder", "ghostty", "cursor", "vscode", "pycharm", "shell"];
+const icons = {
+  archive,
+  unarchive,
+  keyboard,
+  key,
+  cube,
+  pen,
+  pin,
+  trash,
+  search,
+  refresh,
+  play,
+  pause,
+  expand,
+  collapse,
+  undo,
+  clock,
+  calendar,
+  inbox,
+  chart,
+  chat,
+  home,
+  drive,
+  eye,
+  list,
+  tree,
+  split,
+  minus,
+  info,
+  cloud,
+  add,
+  bot,
+  tag,
+  prompt,
+  external,
+  drag,
+  finder,
+  ghostty,
+  cursor,
+  vscode,
+  pycharm,
+  shell,
+  plus,
+  down,
+  left,
+  right,
+  back,
+  forward,
+  up,
+  bottom,
+  folder,
+  dashed,
+  sort,
+  settings,
+  grid,
+  dots,
+  tuning,
+  terminal,
+  branch,
+  lock,
+  shield,
+  clip,
+  caret,
+  expanded,
+  stop,
+  check,
+  close,
+  document,
+  copy,
+  compose,
+  kimi,
+  codex,
+  zed,
+} satisfies Record<string, ImageAsset>;
+
+export type Glyph = keyof typeof icons;
+export const appearance = context<{
+  font: () => string;
+  accent: () => string;
+  chinese: () => boolean;
+}>({ font: () => "Geist", accent: () => "#f1f1f1", chinese: () => false });
+export function t(value: string) {
+  if (!appearance().chinese()) return value;
+  return Object.hasOwn(translations, value) ? translations[value] : value;
+}
+export function localLabel(value: JSX.Element) {
+  return typeof value === "string" ? t(value) : value;
+}
+export const font = {
+  get regular() {
+    const name = appearance().font();
+    return name === "System" ? undefined : name === "Geist Mono" ? mono : regular;
+  },
+  mono,
+};
+export function selectionColor(dark: string) {
+  return colorScheme() === "dark" ? dark : "#00000013";
+}
+export function foreground(dark: string) {
+  if (colorScheme() === "dark") return dark;
+  if ([ink, "#c9c9c9", "#c7c7c7", "#d6d6d6"].includes(dark)) return "#171717";
+  if (["#c0c0c0", muted].includes(dark)) return "#555555";
+  if (dark === "#5da7ff") return "#166cc0";
+  return dark;
+}
+export const ink = "#ededed";
+export const muted = "#a1a1a1";
+export const subtle = "#717171";
+export const hover =
+  "rounded-[7px] hover:bg-[#0000000e] dark:hover:bg-[#ffffff12] active:bg-[#00000019] dark:active:bg-[#ffffff1e]";
+export const row = "flex-row items-center " + hover;
+
+export function Icon(p: { name: Glyph; size?: number; color?: string }) {
+  return (
+    <Image
+      src={icons[p.name]}
+      style={{
+        width: p.size ?? 16,
+        height: p.size ?? 16,
+        flexShrink: 0,
+        tintColor: nativeIcons.includes(p.name) ? undefined : foreground(p.color ?? muted),
+      }}
+    />
+  );
+}
+
+export function Label(p: {
+  children: JSX.Element;
+  size?: number;
+  color?: string;
+  weight?: number;
+  flex?: boolean;
+  literal?: boolean;
+}) {
+  return (
+    <Text
+      style={{
+        fontFamily: font.regular,
+        fontSize: p.size ?? 13,
+        fontWeight: p.weight ?? 400,
+        color: foreground(p.color ?? ink),
+        numberOfLines: 1,
+        textOverflow: "ellipsis",
+        flex: p.flex ? 1 : undefined,
+      }}
+    >
+      {p.literal ? p.children : localLabel(p.children)}
+    </Text>
+  );
+}
+
+export function Action(p: {
+  label: string;
+  icon?: Glyph;
+  children?: JSX.Element;
+  size?: number;
+  glyphSize?: number;
+  selected?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Button
+      accessibilityLabel={p.label}
+      tooltip={<Tooltip>{t(p.label)}</Tooltip>}
+      class={"items-center justify-center disabled:opacity-40 " + hover}
+      style={{ width: p.size ?? 28, height: p.size ?? 28 }}
+      selected={p.selected}
+      selectedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
+      disabled={p.disabled}
+      onPress={p.onPress}
+    >
+      <If when={p.icon} else={p.children}>
+        {(name) => <Icon name={name()} size={p.glyphSize} />}
+      </If>
+    </Button>
+  );
+}
+
+export function PanelIcon(p: { right?: boolean; open: boolean }) {
+  return (
+    <View class="w-[13px] h-[12px] border border-[#a1a1a1] rounded-[3px] justify-center px-[2px]">
+      <View
+        class="h-[6px] bg-[#a1a1a1] rounded-[0.5px]"
+        style={{ width: p.open ? 3.5 : 1, alignSelf: p.right ? "flex-end" : "flex-start" }}
+      />
+    </View>
+  );
+}
+
+export type Choice = { title: string; icon?: Glyph; selected?: boolean; run: () => void };
+
+export function Choices(p: {
+  label: string;
+  options: Choice[];
+  children: JSX.Element;
+  above?: boolean;
+  end?: boolean;
+  class?: string;
+}) {
+  return (
+    <Menu
+      placement={p.above ? "top" : "bottom"}
+      align={p.end ? "end" : "start"}
+      offset={5}
+      popupClass="min-w-[190px] gap-0.5 rounded-xl border border-[#dedede] dark:border-[#323232] bg-[#fdfdfd] dark:bg-[#191919] p-1.5 shadow-lg"
+      trigger={
+        <View testID={p.label} accessibilityLabel={p.label} class={row + " " + (p.class ?? "")}>
+          {p.children}
+        </View>
+      }
+    >
+      <Each of={p.options}>
+        {(item) => (
+          <MenuItem
+            onSelect={() => item().run()}
+            accessibilityLabel={item().title}
+            class={row + " h-8 gap-2 px-2 focus:bg-[#2b2b2b]"}
+          >
+            <If when={item().icon}>{(icon) => <Icon name={icon()} size={14} />}</If>
+            <Label flex>{item().title}</Label>
+            <If when={item().selected}>
+              <Icon name="check" size={14} color={ink} />
+            </If>
+          </MenuItem>
+        )}
+      </Each>
+    </Menu>
+  );
+}

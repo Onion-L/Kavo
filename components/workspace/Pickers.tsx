@@ -1,0 +1,532 @@
+import { menuCursor, ranked } from "./menu";
+import { computed, Image, Scroll, signal, View } from "nsh";
+import { Input } from "nsh/base";
+import { Action, Choices, Icon, Label, muted, subtle } from "./controls";
+import {
+  Body,
+  Caption,
+  divider,
+  field,
+  Find,
+  Item,
+  Pill,
+  Popup,
+  returnToComposer,
+} from "./overlays";
+import { models, type Preview } from "./preview";
+import usage from "../../assets/icons/usage.svg";
+
+const modes = [
+  ["Confirm changes", "Asks before every write, edit, or command."],
+  ["Auto review", "The model reviews each change first. Rejections come with a reason."],
+  ["Full access", "Everything runs without asking — only for tasks you fully trust."],
+];
+function modeIcon(name: string) {
+  return name === "Full access" ? "lock" : name === "Auto review" ? "eye" : "shield";
+}
+function modeTint(name: string) {
+  return name === "Full access" ? "#ff9900" : name === "Auto review" ? "#5da7ff" : undefined;
+}
+function Permissions(p: { app: Preview }) {
+  const open = signal(false),
+    { chat } = p.app;
+  const focus = returnToComposer();
+  const cursor = menuCursor(
+    open,
+    () => modes.length,
+    () => modes.findIndex((m) => m[0] === chat().mode()),
+    (i) => choose(modes[i][0]),
+    false,
+  );
+  function choose(name: string) {
+    chat().mode.set(name);
+    p.app.defaultMode.set(name);
+    open.set(false);
+    focus();
+  }
+  return (
+    <Popup
+      label="Permissions"
+      above
+      open={open()}
+      change={open.set}
+      width={300}
+      class="h-6 px-2 gap-[6px]"
+      trigger={
+        <>
+          <Icon name={modeIcon(chat().mode())} color={modeTint(chat().mode()) ?? muted} size={12} />
+          <Label size={12} weight={500} color={subtle}>
+            {chat().mode()}
+          </Label>
+          <Icon name="down" size={12} color="#555555" />
+        </>
+      }
+    >
+      <Each of={modes}>
+        {(m, i) => (
+          <Item
+            name={m()[0]}
+            icon={modeIcon(m()[0])}
+            tint={modeTint(m()[0])}
+            detail={m()[1]}
+            active={cursor.active() === i()}
+            onHover={() => cursor.active.set(i())}
+            selected={chat().mode() === m()[0]}
+            onPress={() => choose(m()[0])}
+          />
+        )}
+      </Each>
+      <View class={divider} />
+      <View class="px-2 pb-1">
+        <Body size={11}>New chats inherit this choice · applies from the next turn</Body>
+      </View>
+    </Popup>
+  );
+}
+
+function Branch(p: { app: Preview }) {
+  const { chat } = p.app,
+    open = signal(false),
+    query = signal(""),
+    creating = signal(false);
+  const branches = computed(() => [
+    ...new Set([
+      chat().branch(),
+      "main",
+      "develop",
+      "fix/model-list",
+      "feature/worktree",
+      "origin/main",
+      "v0.1.0",
+      ...p.app
+        .pref("branches-" + chat().project())
+        .split("\n")
+        .filter(Boolean),
+    ]),
+  ]);
+  const focus = returnToComposer();
+  const refs = computed(() => ranked(branches(), query()));
+  const cursor = menuCursor(
+    () => open() && !creating(),
+    () => refs().length,
+    () => refs().indexOf(chat().branch()),
+    (i) => choose(refs()[i]),
+  );
+  const newName = signal("");
+  const cancelCreate = () => {
+    creating.set(false);
+    newName.set("");
+  };
+  function dismiss() {
+    if (creating()) cancelCreate();
+    else {
+      open.set(false);
+      focus();
+    }
+  }
+  const invalid = () =>
+    creating() &&
+    (!newName().trim() ||
+      branches().includes(newName().trim()) ||
+      /[\s~^:?*\\]|\.\./.test(newName().trim()));
+  function choose(ref?: string) {
+    if (!ref || invalid()) return;
+    if (creating()) p.app.save("branches-" + chat().project(), [...branches(), ref].join("\n"));
+    chat().branch.set(ref);
+    open.set(false);
+    focus();
+  }
+  return (
+    <Popup
+      above
+      end
+      label="Branch"
+      escape={dismiss}
+      open={open()}
+      change={(v) => {
+        open.set(v);
+        query.set("");
+        cancelCreate();
+      }}
+      width={320}
+      class="h-6 px-2 gap-[6px]"
+      trigger={
+        <>
+          <Icon name="branch" color={subtle} size={12} />
+          <View class="max-w-[116px]">
+            <Label size={12} weight={500} color={subtle}>
+              {chat().branch()}
+            </Label>
+          </View>
+          <Icon name="down" color="#555555" size={12} />
+        </>
+      }
+    >
+      <If
+        when={creating()}
+        else={
+          <>
+            <Find
+              placeholder="Search refs…"
+              value={query()}
+              set={(v) => {
+                query.set(v);
+                cursor.reset();
+              }}
+              submit={cursor.submit}
+            />
+            <View class={divider} />
+            <Scroll ref={cursor.ref} class="max-h-[230px]">
+              <Each of={refs()}>
+                {(r, i) => (
+                  <Item
+                    active={cursor.active() === i()}
+                    onHover={() => cursor.active.set(i())}
+                    icon={r().startsWith("v") ? "tag" : "branch"}
+                    name={r()}
+                    selected={chat().branch() === r()}
+                    onPress={() => choose(r())}
+                  />
+                )}
+              </Each>
+              <If when={!refs().length}>
+                <Caption>No refs found.</Caption>
+              </If>
+            </Scroll>
+            <View class={divider} />
+            <Item
+              name="Create branch…"
+              icon="plus"
+              onPress={() => {
+                newName.set(query());
+                creating.set(true);
+              }}
+            />
+          </>
+        }
+      >
+        <View class="p-2 gap-3">
+          <View class="flex-row items-center gap-1">
+            <Action label="Select ref" icon="left" size={20} onPress={cancelCreate} />
+            <Label>From {chat().branch()}</Label>
+          </View>
+          <Input
+            class={field}
+            autoFocus
+            testID="branch-name"
+            placeholder="New branch name…"
+            value={newName()}
+            onChange={(e) => newName.set(e.value)}
+            onSubmit={() => choose(newName().trim())}
+          />
+          <If when={invalid() && newName()}>
+            <Body color="#ff817c">Enter a valid, unused branch name.</Body>
+          </If>
+          <View class="self-end">
+            <Pill
+              primary
+              label="Create"
+              disabled={invalid()}
+              onPress={() => choose(newName().trim())}
+            />
+          </View>
+        </View>
+      </If>
+    </Popup>
+  );
+}
+function ContextUsage(p: { app: Preview }) {
+  const open = signal(false);
+  const pieces = [
+    ["System prompt", 8],
+    ["Tools", 14],
+    ["Messages", 32],
+    ["Tool results", 10],
+  ] as const;
+  return (
+    <Popup
+      above
+      end
+      label="Context usage"
+      width={318}
+      open={open()}
+      change={open.set}
+      class="p-2"
+      trigger={<Image src={usage} class="size-3" />}
+    >
+      <View class="p-2 gap-3">
+        <View class="flex-row items-center">
+          <Label weight={500} flex>
+            Context Window
+          </Label>
+          <Label color={muted} size={12}>
+            25%
+          </Label>
+        </View>
+        <View class="h-[6px] flex-row rounded-full bg-[#d4d4d4] dark:bg-[#303030] overflow-hidden">
+          <View class="w-1/4 bg-[#629fff] rounded-full" />
+        </View>
+        <Body>64k / 256k tokens</Body>
+        <View class={divider} />
+        <Each of={pieces}>
+          {(pair) => (
+            <View class="flex-row gap-2 items-center">
+              <Label flex color={muted}>
+                {pair()[0]}
+              </Label>
+              <Label size={12}>{pair()[1]}k</Label>
+            </View>
+          )}
+        </Each>
+        <View class={divider} />
+        <Item
+          name="Usage"
+          icon="chart"
+          onPress={() => {
+            open.set(false);
+            p.app.page.set("Usage");
+          }}
+        />
+      </View>
+    </Popup>
+  );
+}
+export function Footer(p: { app: Preview; narrow: boolean }) {
+  const { chat } = p.app;
+  return (
+    <View class="h-5 mt-2 px-[10px] flex-row items-center">
+      <Permissions app={p.app} />
+      <If when={!p.narrow && chat().project() !== "No project"}>
+        <If
+          when={chat().title()}
+          else={
+            <Choices
+              label="Checkout"
+              above
+              class="h-6 px-2 gap-[6px]"
+              options={["Current checkout", "New worktree"].map((title, i) => ({
+                title,
+                icon: i ? "branch" : "folder",
+                selected: chat().checkout() === (i ? "New worktree" : "Local checkout"),
+                run: () => chat().checkout.set(i ? "New worktree" : "Local checkout"),
+              }))}
+            >
+              <Icon name="folder" color={subtle} size={12} />
+              <Label size={12} color={subtle} weight={500}>
+                {chat().checkout() === "Local checkout" ? "Current checkout" : "New worktree"}
+              </Label>
+              <Icon name="down" size={12} />
+            </Choices>
+          }
+        >
+          <View class="flex-row items-center px-2 gap-[6px]">
+            <Icon name="folder" color="#595959" size={12} />
+            <Label size={12} weight={500} color="#595959">
+              {chat().checkout() === "New worktree" ? "Worktree" : "Local checkout"}
+            </Label>
+          </View>
+        </If>
+      </If>
+      <View class="flex-1" />
+      <If when={chat().title()}>
+        <ContextUsage app={p.app} />
+      </If>
+      <If when={chat().project() !== "No project"}>
+        <Branch app={p.app} />
+      </If>
+    </View>
+  );
+}
+export function ModelPicker(p: { app: Preview }) {
+  const { chat } = p.app;
+  const open = signal(false),
+    query = signal("");
+  const choices = computed(() =>
+    ranked(
+      models.filter(
+        (m) =>
+          (!chat().title() || m.agent === chat().model().agent) && p.app.pref(m.name) !== "Off",
+      ),
+      query(),
+      (m) => m.name,
+    ),
+  );
+  const cursor = menuCursor(
+    open,
+    () => choices().length,
+    () => choices().indexOf(chat().model()),
+    (i) => choose(i),
+  );
+  function choose(i: number) {
+    const model = choices()[i];
+    if (!model) return;
+    cursor.active.set(i);
+    chat().model.set(model);
+  }
+  return (
+    <Popup
+      above
+      end
+      label="Model"
+      class="h-8 px-[10px] gap-[6px]"
+      width={304}
+      open={open()}
+      change={(v) => {
+        query.set("");
+        open.set(v);
+      }}
+      trigger={
+        <>
+          <Icon name={chat().model().agent} color={muted} />
+          <Label size={12} weight={500} color="#d6d6d6">
+            {chat().model().name}
+          </Label>
+          <Label size={12} weight={500} color="#c7c7c7">
+            {chat().effort()}
+          </Label>
+        </>
+      }
+    >
+      <View class="flex-row items-center">
+        <View class="flex-1">
+          <Find
+            placeholder="Search models…"
+            value={query()}
+            set={(v) => {
+              query.set(v);
+              cursor.reset();
+            }}
+            submit={cursor.submit}
+          />
+        </View>
+        <Action
+          icon="settings"
+          label="Configure provider"
+          glyphSize={15}
+          onPress={() => {
+            open.set(false);
+            p.app.settings.set("Providers");
+          }}
+        />
+      </View>
+      <View class={divider} />
+      <Scroll ref={cursor.ref} class="max-h-[216px]">
+        <Each of={choices()}>
+          {(m, i) => (
+            <Item
+              active={cursor.active() === i()}
+              onHover={() => cursor.active.set(i())}
+              name={m().name}
+              icon={m().agent}
+              selected={m() === chat().model()}
+              onPress={() => choose(i())}
+            />
+          )}
+        </Each>
+        <If when={!choices().length}>
+          <Caption>No models found</Caption>
+        </If>
+      </Scroll>
+      <View class={divider} />
+      <Caption>Reasoning</Caption>
+      <Each of={["Default", "Minimal", "Low", "Medium", "High", "X-High", "Max"]}>
+        {(n) => (
+          <Item
+            name={n()}
+            selected={chat().effort() === n()}
+            onPress={() => {
+              chat().effort.set(n());
+            }}
+          />
+        )}
+      </Each>
+    </Popup>
+  );
+}
+export function ProjectSelect(p: { app: Preview }) {
+  const { chat } = p.app;
+  const open = signal(false),
+    query = signal("");
+  const focus = returnToComposer();
+  const projects = computed(() =>
+    ranked(
+      p.app.projects().filter((n) => n !== "No project"),
+      query(),
+    ),
+  );
+  const cursor = menuCursor(
+    open,
+    () => projects().length,
+    () => projects().indexOf(chat().project()),
+    (i) => select(projects()[i]),
+  );
+  function select(n?: string) {
+    if (!n) return;
+    chat().project.set(n);
+    chat().branch.set("main");
+    chat().checkout.set("Local checkout");
+    open.set(false);
+    focus();
+  }
+  return (
+    <Popup
+      label="Project"
+      open={open()}
+      change={(v) => {
+        query.set("");
+        open.set(v);
+      }}
+      width={288}
+      class="h-5 px-2 ml-[10px] mb-2 self-start gap-[6px]"
+      trigger={
+        <>
+          <Icon name="folder" size={12} color={subtle} />
+          <Label size={12} color={subtle} weight={500}>
+            {chat().project()}
+          </Label>
+          <Icon name="down" size={12} color={subtle} />
+        </>
+      }
+    >
+      <Find
+        placeholder="Search projects…"
+        value={query()}
+        set={(v) => {
+          query.set(v);
+          cursor.reset();
+        }}
+        submit={cursor.submit}
+      />
+      <View class={divider} />
+      <Scroll ref={cursor.ref} class="max-h-[210px]">
+        <Each of={projects()}>
+          {(n, i) => (
+            <Item
+              active={cursor.active() === i()}
+              onHover={() => cursor.active.set(i())}
+              name={n()}
+              icon="folder"
+              selected={n() === chat().project()}
+              onPress={() => select(n())}
+            />
+          )}
+        </Each>
+      </Scroll>
+      <View class={divider} />
+      <Item
+        name="No project"
+        icon="dashed"
+        selected={chat().project() === "No project"}
+        onPress={() => select("No project")}
+      />
+      <Item
+        name="New project…"
+        icon="plus"
+        onPress={() => {
+          open.set(false);
+          p.app.picker.set("folders");
+        }}
+      />
+    </Popup>
+  );
+}

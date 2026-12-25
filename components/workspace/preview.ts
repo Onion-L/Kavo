@@ -1,0 +1,538 @@
+import { Clipboard, batch, cleanup, computed, signal } from "nsh";
+
+import { createPanel } from "./panelState";
+export type Agent = "kimi" | "codex";
+export const models = [
+  { agent: "kimi", name: "Kimi K3.2 Flash" },
+  { agent: "kimi", name: "Kimi K3.2" },
+  { agent: "codex", name: "GPT-5" },
+  { agent: "codex", name: "GPT-5 Mini" },
+] as const;
+
+export type Message =
+  | { kind: "user" | "reply" | "bullet"; text: string; images?: File[] }
+  | { kind: "tool"; text: string; details: string };
+
+const example: Message[] = [
+  { kind: "user", text: "看一下这个项目里模型选择器的代码。" },
+  { kind: "reply", text: "选择器位于设置页。打开时先读取当前服务配置，再通过客户端获取可选模型。" },
+  { kind: "user", text: "请求是在哪儿发出的？" },
+  {
+    kind: "reply",
+    text: "从 `src/api/models.ts` 发出，底层使用 `src/api/client.ts` 创建的客户端。",
+  },
+  { kind: "user", text: "如果换了代理地址呢？" },
+  { kind: "reply", text: "客户端会重新读取服务地址。代理路径也会成为请求路径的一部分。" },
+  { kind: "user", text: "只检查这个请求，暂时别动其他接口。" },
+  { kind: "reply", text: "我会先对照配置和模型列表的实际请求路径。" },
+  { kind: "user", text: "模型列表为什么会返回 404？先帮我定位一下。" },
+  { kind: "tool", text: "Thought · Read 2 files", details: "src/api/models.ts\nsrc/api/client.ts" },
+  {
+    kind: "reply",
+    text: "请求在拼接地址时多加了一层版本号。配置里的服务地址已经以 `/v1` 结尾，客户端又补了一次 `/v1`。",
+  },
+  { kind: "tool", text: "Thought · Ran 1 command", details: "rg -n 'models|baseURL' src/api" },
+  { kind: "reply", text: "两个地方需要一起检查。" },
+  { kind: "bullet", text: "`src/api/client.ts` 负责处理服务地址和末尾的斜杠。" },
+  { kind: "bullet", text: "`src/api/models.ts` 只需要传入相对路径 `models`。" },
+  { kind: "user", text: "保留原有配置，补上回归测试" },
+  {
+    kind: "tool",
+    text: "Thought process",
+    details: "保留用户配置的路径前缀，覆盖带版本号和不带版本号的两种地址。",
+  },
+  { kind: "reply", text: "我会先复现重复的路径，再验证修复对自定义服务地址的影响。" },
+  {
+    kind: "tool",
+    text: "Thought · Ran 3 commands",
+    details: "bun test models.test.ts\nrg 'baseURL' src\ngit diff --stat",
+  },
+  {
+    kind: "reply",
+    text: "已经复现。请求发到了 `/v1/v1/models`，服务端只注册了 `/v1/models`。现在由客户端统一处理版本号，模型列表沿用同一个请求入口。",
+  },
+  {
+    kind: "tool",
+    text: "Thought · Ran 2 commands",
+    details: "bun test models.test.ts\nbun run lint",
+  },
+  { kind: "reply", text: "原有的服务地址可以继续使用。带代理前缀的配置也会保留完整路径。" },
+  { kind: "tool", text: "Thought · Ran 1 command", details: "bun test\n42 pass · 0 fail" },
+  { kind: "reply", text: "回归测试覆盖了两种常用配置。" },
+  { kind: "bullet", text: "`https://example.com/v1` 请求 `/v1/models`" },
+  { kind: "bullet", text: "`https://example.com/proxy/v1/` 请求 `/proxy/v1/models`" },
+  {
+    kind: "reply",
+    text: "全部 42 项测试通过，原有配置无需修改。可以在设置中重新加载模型列表，确认服务端返回的模型和之前的选择都能正常显示。",
+  },
+];
+
+export type Page = "Chat" | "Chat manager" | "Scheduled" | "Usage";
+export type Prompt = {
+  title: string;
+  body?: string;
+  action: string;
+  danger?: boolean;
+  field?: string;
+  value?: string;
+  validate?: (value: string) => string | undefined;
+  accept: (value: string) => void;
+};
+export type Tab =
+  | "General"
+  | "Providers"
+  | "Appearance"
+  | "Shortcuts"
+  | "Skills"
+  | "MCP Servers"
+  | "Archived sessions";
+export type Routine = {
+  name: string;
+  project: string;
+  model: string;
+  prompt: string;
+  interval: string;
+  time: string;
+  checkout: string;
+  enabled: boolean;
+  lastRun?: string;
+};
+export const bindings: Record<string, string> = {
+  "Toggle left sidebar": "mod+b",
+  "Toggle right sidebar": "mod+alt+b",
+  "Toggle terminal": "mod+j",
+  "New session": "mod+n",
+  "Next session": "ctrl+tab",
+  "Previous session": "ctrl+shift+tab",
+  "Archive session": "mod+shift+a",
+  ...Object.fromEntries(
+    Array.from({ length: 9 }, (_, i) => ["Jump to session " + (i + 1), "mod+" + (i + 1)]),
+  ),
+};
+function groupName(s: Session, by: string) {
+  if (by === "Project") return s.project();
+  if (by === "Attention")
+    return s.approval()
+      ? "Needs attention"
+      : s.age() === "now" || s.age().endsWith("m")
+        ? "Recently finished"
+        : "Idle";
+  return s.age() === "1d"
+    ? "Yesterday"
+    : s.age().endsWith("d")
+      ? "This week"
+      : /(mo|w)$/.test(s.age())
+        ? "Earlier"
+        : "Today";
+}
+let serial = 0;
+
+function session(project: string, agent: Agent, title = "", age = "now", messages: Message[] = []) {
+  if (title && !messages.length) {
+    messages = [
+      { kind: "user", text: title },
+      {
+        kind: "reply",
+        text: "这是 " + project + " 的示例会话。你可以在下方输入消息，预览对话效果。",
+      },
+    ];
+  }
+  return {
+    id: ++serial,
+    panel: createPanel(),
+    pinned: signal(false),
+    archived: signal(false),
+    branch: signal("main"),
+    checkout: signal("Local checkout"),
+    approval: signal(false),
+    queue: signal<string[]>([]),
+    plan: signal(false),
+    title: signal(title),
+    project: signal(project),
+    age: signal(age),
+    messages: signal(messages),
+    model: signal<(typeof models)[number]>(models.find((m) => m.agent === agent)!),
+    draft: signal(""),
+    files: signal<string[]>([]),
+    images: signal<File[]>([]),
+    mode: signal("Full access"),
+    effort: signal("Max"),
+    timer: signal<number | undefined>(),
+  };
+}
+
+export type Session = ReturnType<typeof session>;
+
+// A local UI preview. Each conversation owns its drafts and its simulated response.
+export function createPreview() {
+  const projects = signal([
+    "holt",
+    "No project",
+    "Kavo",
+    "docs",
+    "desktop",
+    "api",
+    "playground",
+    "examples",
+  ]);
+  const sample = session("holt", "kimi", "排查模型列表返回 404 的问题", "2m", example);
+  const initial = [
+    sample,
+    session("holt", "codex", "Review 未提交的改动", "2h"),
+    session("holt", "kimi", "分析 Issue #82 的复现步骤", "2d"),
+    session("holt", "codex", "给模型选择器补充回归测试", "3d"),
+    session("holt", "kimi", "检查会话恢复时的消息顺序", "3d"),
+    session("holt", "codex", "整理本地开发文档", "4d"),
+    session("holt", "kimi", "查看项目结构", "5d"),
+    session("Kavo", "codex", "搭建 NSH 主窗口", "1d"),
+    session("Kavo", "kimi", "梳理会话和项目的关系", "2d"),
+    session("docs", "kimi", "更新快速入门", "3d"),
+    session("desktop", "codex", "窗口缩放与快捷键", "4d"),
+    session("api", "kimi", "整理接口定义", "1w"),
+    session("playground", "codex", "验证流式输出", "2w"),
+    session("examples", "kimi", "查看项目结构", "1mo"),
+  ];
+  const sessions = signal(initial);
+  const active = computed(() => sessions().filter((s) => !s.archived()));
+  const themes = signal<{ name: string; base: string; canvas: string }[]>([]);
+  const background = signal("");
+  function setBackground(file?: File) {
+    if (background()) URL.revokeObjectURL(background());
+    background.set(file ? URL.createObjectURL(file) : "");
+    save("backdrop", file?.name ?? "");
+  }
+  cleanup(() => {
+    if (background()) URL.revokeObjectURL(background());
+  });
+  const gallery = signal<{ files: File[]; index: number } | null>(null);
+  const page = signal<Page>("Chat");
+  const settings = signal<Tab | null>(null);
+  const picker = signal<"projects" | "folders" | null>(null);
+  const prompt = signal<Prompt | null>(null);
+  const notice = signal("");
+  const options = signal<Record<string, string>>({});
+  const shortcuts = signal({ ...bindings });
+  const routines = signal<Routine[]>([]);
+  const routineDraft = signal<Routine | null>(null);
+  const defaultMode = signal("Full access");
+  const paths = signal<Record<string, string>>({});
+  const path = (name: string) =>
+    name === "No project" ? "" : (paths()[name] ?? "~/workbench/" + name);
+  const pref = (key: string, fallback = "") => options()[key] ?? fallback;
+  function save(key: string, value: string) {
+    options.update((o) => ({ ...o, [key]: value }));
+  }
+  let timeout: number | undefined;
+  function notify(message: string) {
+    clearTimeout(timeout);
+    notice.set(message);
+    timeout = setTimeout(() => notice.set(""), 2300);
+  }
+  cleanup(() => clearTimeout(timeout));
+  const history = signal([initial[1], sample]);
+  const index = signal(1);
+  const chat = computed(() => history()[index()]);
+  const filter = signal("All projects");
+  const expanded = signal(["holt", "Kavo"]);
+  const by = () => pref("Group by", "Project"),
+    sort = () => pref("Sort", "Last updated");
+  const ordered = computed(() =>
+    active()
+      .filter((s) => filter() === "All projects" || s.project() === filter())
+      .sort(
+        (a, b) =>
+          Number(b.pinned()) - Number(a.pinned()) || (sort() === "Created" ? b.id - a.id : 0),
+      ),
+  );
+  const names = computed(() =>
+    by() === "Project"
+      ? projects().filter((n) => filter() === "All projects" || n === filter())
+      : (by() === "Timeline"
+          ? ["Today", "Yesterday", "This week", "Earlier"]
+          : ["Needs attention", "Recently finished", "Idle"]
+        ).filter((n) => ordered().some((s) => groupName(s, by()) === n)),
+  );
+
+  const members = (name: string) => ordered().filter((s) => groupName(s, by()) === name);
+  const navigation = computed(() => names().flatMap(members));
+  const defaultAgent = signal<Agent>("kimi");
+
+  function select(next: Session) {
+    page.set("Chat");
+    if (chat() === next) return;
+    batch(() => {
+      history.set([...history().slice(0, index() + 1), next]);
+      index.set(history().length - 1);
+    });
+  }
+
+  function newChat(project = chat().project()) {
+    const next = session(project, defaultAgent());
+    next.mode.set(defaultMode());
+    select(next);
+    return next;
+  }
+
+  function rename(target: Session) {
+    prompt.set({
+      title: "Rename session",
+      field: "Session title",
+      value: target.title(),
+      action: "Rename",
+      accept: (v) => target.title.set(v),
+    });
+  }
+  function renameProject(name: string) {
+    prompt.set({
+      title: "Rename project",
+      field: "Project name",
+      value: name,
+      action: "Rename",
+      validate: (v) =>
+        v !== name && projects().includes(v) ? "Project already exists" : undefined,
+      accept: (v) =>
+        batch(() => {
+          paths.update((all) => ({ ...all, [v]: path(name) }));
+          projects.update((list) => list.map((n) => (n === name ? v : n)));
+          expanded.update((list) => list.map((n) => (n === name ? v : n)));
+          if (filter() === name) filter.set(v);
+          for (const s of [...sessions(), ...history()]) if (s.project() === name) s.project.set(v);
+          routines.update((list) =>
+            list.map((r) => (r.project === name ? { ...r, project: v } : r)),
+          );
+        }),
+    });
+  }
+  function remove(targets: Session[], permanent: boolean) {
+    batch(() => {
+      for (const t of targets) {
+        stop(t);
+        t.archived.set(true);
+      }
+      if (permanent) sessions.update((list) => list.filter((t) => !targets.includes(t)));
+      const kept = history().filter((t) => !targets.includes(t));
+      const previous =
+        history()
+          .slice(0, index() + 1)
+          .filter((t) => !targets.includes(t)).length - 1;
+      if (!kept.length)
+        kept.push(active()[0] ?? session(projects()[0] ?? "No project", defaultAgent()));
+      index.set(Math.max(0, previous));
+      history.set(kept);
+    });
+  }
+  function removeProject(name: string) {
+    const targets = sessions().filter((s) => s.project() === name);
+    prompt.set({
+      title: "Remove project?",
+      body:
+        "Removing “" +
+        name +
+        "” permanently deletes its " +
+        targets.length +
+        " session" +
+        (targets.length === 1 ? "" : "s") +
+        ". This can’t be undone.",
+      action: "Remove",
+      danger: true,
+      accept: () =>
+        batch(() => {
+          projects.update((list) => list.filter((n) => n !== name));
+          expanded.update((list) => list.filter((n) => n !== name));
+          if (filter() === name) filter.set("All projects");
+          routines.update((list) => list.filter((r) => r.project !== name));
+          remove([...targets, ...history().filter((t) => t.project() === name)], true);
+        }),
+    });
+  }
+  function archive(targets: Session[]) {
+    const one = targets.length === 1;
+    prompt.set({
+      title: one ? "Archive session?" : "Archive " + targets.length + " sessions?",
+      body:
+        (one ? "“" + targets[0].title() + "”" : "These sessions") +
+        " will move to Settings → Archived. You can unarchive " +
+        (one ? "it" : "them") +
+        " there anytime.",
+      action: "Archive",
+      accept: () => remove(targets, false),
+    });
+  }
+  function destroy(targets: Session[]) {
+    const one = targets.length === 1;
+    prompt.set({
+      title: one ? "Delete session?" : "Delete " + targets.length + " sessions?",
+      body: one
+        ? "“" +
+          targets[0].title() +
+          "” will be permanently deleted. Its terminals and running programs will also end. This can’t be undone."
+        : "The transcripts, terminals, and running programs go with them. This can’t be undone.",
+      action: "Delete",
+      danger: true,
+      accept: () => remove(targets, true),
+    });
+  }
+  function copy(target: Session, kind: string) {
+    const text =
+      kind === "Copy working directory"
+        ? path(target.project())
+        : kind === "Copy deep link"
+          ? "kavo://session/" + target.id
+          : "# " +
+            target.title() +
+            "\n\n" +
+            target
+              .messages()
+              .map((m) => (m.kind === "user" ? "## User\n\n" : "") + m.text)
+              .join("\n\n");
+    if (!text) return notify("This session has no working directory");
+    Clipboard.writeText(text);
+    notify("Copied to clipboard");
+  }
+
+  function stop(target: Session) {
+    target.approval.set(false);
+    clearInterval(target.timer());
+    target.timer.set(undefined);
+  }
+
+  function attach(target: Session, names: string[]) {
+    target.files.update((current) => [...new Set([...current, ...names.filter(Boolean)])]);
+  }
+
+  function attachFiles(
+    target: Session,
+    files: { file: File | null; name: string; type: string }[],
+  ) {
+    for (const f of files) {
+      const image = f.file;
+      if (image && f.type.startsWith("image/") && image.size <= 25 * 1024 * 1024)
+        target.images.update((list) => [...list, image]);
+      else attach(target, [f.name]);
+    }
+  }
+  function rewind(target: Session, message: Message) {
+    const index = target.messages().indexOf(message);
+    if (index < 0 || message.kind !== "user") return;
+    prompt.set({
+      title: "Rewind to this message?",
+      body: "This message and the turns after it will be removed. You can edit the original prompt before sending it again.",
+      action: "Rewind",
+      accept: () => {
+        stop(target);
+        target.queue.set([]);
+        target.messages.update((list) => list.slice(0, index));
+        target.draft.set(message.text);
+        target.images.set(message.images ?? []);
+        target.files.set([]);
+      },
+    });
+  }
+  function send() {
+    const target = chat();
+    const question = target.draft().trim();
+    const images = target.images();
+    if (!question && !images.length) return;
+    const text = [...target.files().map((file) => "@" + file), question].join("\n");
+    target.draft.set("");
+    target.files.set([]);
+    target.images.set([]);
+    if (target.timer() !== undefined || target.approval()) {
+      target.queue.update((q) => [...q, [text, ...images.map((f) => "@" + f.name)].join("\n")]);
+      return;
+    }
+    respond(target, text, images);
+  }
+  function respond(target: Session, text: string, images: File[] = []) {
+    batch(() => {
+      if (!target.title()) target.title.set(text.split("\n")[0] || images[0]?.name || "New chat");
+      target.age.set("now");
+      sessions.update((list) => [target, ...list.filter((s) => s !== target)]);
+      if (!expanded().includes(target.project()))
+        expanded.update((list) => [...list, target.project()]);
+      if (filter() !== "All projects") filter.set(target.project());
+      target.messages.update((list) => [...list, { kind: "user", text, images }]);
+    });
+    if (target.mode() === "Confirm changes" && !target.plan()) target.approval.set(true);
+    else approve(target, true);
+  }
+  function approve(target: Session, allow: boolean) {
+    target.approval.set(false);
+    target.messages.update((list) => [...list, { kind: "reply", text: "" }]);
+    const answer = !allow
+      ? "Permission denied. No changes were made."
+      : "这是 " +
+        target.model().name +
+        " 的模拟回复。当前仅预览聊天界面，没有调用本地 CLI，也没有修改项目文件。";
+    let length = 0;
+    target.timer.set(
+      setInterval(() => {
+        length += 2;
+        target.messages.update((list) => [
+          ...list.slice(0, -1),
+          { kind: "reply", text: answer.slice(0, length) },
+        ]);
+        if (length >= answer.length) {
+          stop(target);
+          const next = target.queue()[0];
+          if (next) {
+            target.queue.update((q) => q.slice(1));
+            respond(target, next);
+          }
+        }
+      }, 48),
+    );
+  }
+
+  cleanup(() => sessions().forEach(stop));
+  return {
+    themes,
+    background,
+    setBackground,
+    gallery,
+    attachFiles,
+    rewind,
+    projects,
+    by,
+    sort,
+    names,
+    members,
+    navigation,
+    path,
+    paths,
+    active,
+    page,
+    settings,
+    picker,
+    prompt,
+    notice,
+    notify,
+    shortcuts,
+    pref,
+    save,
+    routines,
+    routineDraft,
+    defaultMode,
+    rename,
+    renameProject,
+    removeProject,
+    archive,
+    destroy,
+    copy,
+    approve,
+    sessions,
+    chat,
+    history,
+    index,
+    expanded,
+    filter,
+    defaultAgent,
+    newChat,
+    select,
+    attach,
+    send,
+    stop,
+  };
+}
+
+export type Preview = ReturnType<typeof createPreview>;

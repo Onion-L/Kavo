@@ -1,0 +1,11 @@
+{
+  "name": "Kavo",
+  "id": "com.example.kavo",
+  "version": "1.0.0",
+  "build": 1,
+  "dependencies": {
+    "kavo-native": {
+      "path": "ext/kavo-native"
+    }
+  }
+}
