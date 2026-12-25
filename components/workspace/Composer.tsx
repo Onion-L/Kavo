@@ -8,7 +8,7 @@ import type { Preview } from "./preview";
 
 function Actions(p: { app: Preview; expanded: boolean }) {
   const { chat, send, stop } = p.app;
-  const running = () => chat().timer() !== undefined;
+  const running = () => chat().running();
   async function attach() {
     const target = chat();
     try {
@@ -25,15 +25,27 @@ function Actions(p: { app: Preview; expanded: boolean }) {
       style={{ paddingRight: p.expanded ? 13 : 9 }}
     >
       <View class="flex-row items-center gap-0.5">
-        <ModelPicker app={p.app} />
-        <Action label="Attach files" icon="clip" size={28} onPress={attach} />
+        <If when={chat().live() && chat().title()} else={<ModelPicker app={p.app} />}>
+          <View class="flex-row items-center gap-1.5 px-2">
+            <Icon name="codex" size={14} />
+            <Label size={12} color={muted}>
+              {chat().codex.model() || "Codex"}
+            </Label>
+          </View>
+        </If>
+        <If when={!chat().live()}>
+          <Action label="Attach files" icon="clip" size={28} onPress={attach} />
+        </If>
       </View>
       <Button
         accessibilityLabel={running() ? "Stop" : "Send"}
         testID="send"
         class="size-7 items-center justify-center bg-[#ededed] rounded-full hover:bg-white active:opacity-75"
         style={{ backgroundColor: appearance().accent() }}
-        disabled={!running() && !chat().draft().trim() && !chat().images().length}
+        disabled={
+          chat().codex.status() === "Stopping…" ||
+          (!running() && !chat().draft().trim() && !chat().images().length)
+        }
         onPress={() => (running() ? stop(chat()) : send())}
       >
         <Icon name={running() ? "stop" : "up"} size={running() ? 12 : 15} color="#111111" />
@@ -194,7 +206,7 @@ export function Composer(p: { app: Preview }) {
         .match(/(?:^|\s)(@[^\s]*|^\/[^\s]*)$/)?.[1] ?? "",
   );
   const options = computed(() =>
-    !token() || hidden()
+    chat().live() || !token() || hidden()
       ? []
       : (token().startsWith("@")
           ? Object.keys(chat().panel.entries())
@@ -216,7 +228,8 @@ export function Composer(p: { app: Preview }) {
   effect(() => {
     if (app.settings() || app.picker() || app.prompt() || app.gallery()) return;
     if (options().length) return keymap.bind("escape", () => hidden.set(true));
-    if (chat().timer() !== undefined) return keymap.bind("escape", () => app.stop(chat()));
+    if (chat().running())
+      return keymap.bind("escape", () => app.stop(chat()), { when: "always", overFocused: true });
   });
   return (
     <returnToComposer.Provider value={focus}>

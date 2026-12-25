@@ -288,6 +288,12 @@ export const translations: Record<string, string> = {
   "Find in terminal": "在终端中查找",
   "Close search": "关闭搜索",
   "Discard changes": "放弃更改",
+  "Working…": "正在处理…",
+  "Stopping…": "正在停止…",
+  "Use codex or its absolute path. New chats use your CLI account and model in read-only mode.":
+    "填写 codex 或其绝对路径。新会话使用 CLI 的账号和模型，以只读模式运行。",
+  "Connecting…": "正在连接…",
+  "Local CLI · Read only": "本地 CLI · 只读",
   "Read only": "只读",
   "Read only mode": "只读模式",
   "Default agent": "默认智能体",

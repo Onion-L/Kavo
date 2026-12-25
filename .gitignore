@@ -1,3 +1,4 @@
 .nsh/
+/.workflow/
 target/
 node_modules/

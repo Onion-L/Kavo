@@ -43,7 +43,7 @@ test("new chats let you pick an agent, submit and stop the local preview", async
   expect(app.layout("pill")?.height).toBe(124);
   expect(app.enabled("send")).toBe(false);
   await app.press("Model");
-  await app.press("GPT-5");
+  await app.press("Kimi K3.2");
   expect(app.shows("Reasoning")).toBe(true);
   await app.keyboard.press("escape");
   await app.type("message", "项目入口在哪儿？");
@@ -56,6 +56,30 @@ test("new chats let you pick an agent, submit and stop the local preview", async
   expect(app.layout("pill")?.height).toBe(49);
 });
 
+test("a missing Codex executable fails visibly without sending a simulated reply", async () => {
+  const app = await workspace();
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("Configure Codex");
+  await app.clear("provider-command");
+  await app.type("provider-command", "relative/codex");
+  await app.press("Save");
+  await app.press("Close settings");
+  await app.press("Filter projects");
+  await app.press("New project…");
+  await app.type("folder-search", "/usr");
+  await app.press("Add project");
+  await app.waitFor("Read only");
+  expect(app.shows("Permissions")).toBe(false);
+  expect(app.shows("Attach files")).toBe(false);
+  await app.type("message", "offline check");
+  await app.submit("message");
+  await app.waitUntil(() => !app.shows("Stop"));
+  expect(app.texts().some((text) => text.includes("absolute path"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("模拟回复"))).toBe(false);
+  await app.type("message", "still editable");
+  expect(app.value("message")).toBe("still editable");
+});
 test("tool details expand inline and disappear when closed", async () => {
   const app = await workspace();
   await app.press("Thought · Ran 2 commands");
@@ -72,6 +96,9 @@ test("the project picker starts a chat from keyboard search", async () => {
   await app.submit("search");
   expect(app.shows("search")).toBe(false);
   expect(app.shows("Project")).toBe(true);
+  await app.press("Model");
+  await app.press("Kimi K3.2 Flash");
+  await app.keyboard.press("escape");
   await app.type("message", "查看应用入口");
   await app.press("send");
   expect(app.shows("Kavo · main")).toBe(true);
@@ -135,12 +162,13 @@ test("new project, rename and remove use the same project list", async () => {
   const app = await workspace();
   await app.press("Filter projects");
   await app.press("New project…");
-  await app.type("folder-search", "demo-app");
+  await app.type("folder-search", "/usr");
   await app.submit("folder-search");
+  await app.waitFor("bin");
   expect(app.shows("folder-search")).toBe(true);
   await app.keyboard.press("mod+enter");
-  expect(app.shows("project-demo-app")).toBe(true);
-  await app.rightClick("project-demo-app");
+  expect(app.shows("project-usr")).toBe(true);
+  await app.rightClick("project-usr");
   await app.press("Rename…");
   await app.clear("dialog-input");
   await app.type("dialog-input", "sandbox-ui");
@@ -193,12 +221,16 @@ test("settings pages, provider preferences and local MCP form", async () => {
   await app.press("Close settings");
   await app.press("new-chat");
   await app.press("choose-holt");
-  expect(app.shows("GPT-5")).toBe(true);
+  expect(app.shows("Codex")).toBe(true);
+  expect(app.shows("Read only")).toBe(true);
 });
 test("model traits, checkout and refs belong to the selected session", async () => {
   const app = await workspace();
   await app.press("new-chat");
   await app.press("choose-holt");
+  await app.press("Model");
+  await app.press("Kimi K3.2 Flash");
+  await app.keyboard.press("escape");
   await app.press("Checkout");
   await app.press("New worktree");
   await app.press("Model");
@@ -546,17 +578,23 @@ test("the folder picker completes a name before entering and adding the open fol
   const app = await workspace();
   await app.press("Filter projects");
   await app.press("New project…");
-  await app.type("folder-search", "san");
-  await app.keyboard.press("tab");
-  expect(app.value("folder-search")).toBe("sandbox");
+  await app.press("Locations");
+  await app.waitFor("usr");
+  await app.type("folder-search", "usr");
   await app.keyboard.press("right");
-  expect(app.shows("No folders here")).toBe(true);
+  await app.waitFor("bin");
+  await app.type("folder-search", "bi");
+  await app.keyboard.press("tab");
+  expect(app.value("folder-search")).toBe("bin");
+  await app.clear("folder-search");
   await app.keyboard.press("left");
-  expect(app.shows("sandbox")).toBe(true);
-  await app.type("folder-search", "san");
+  await app.waitFor("usr");
+  await app.type("folder-search", "usr");
   await app.submit("folder-search");
+  await app.waitFor("bin");
   await app.keyboard.press("mod+enter");
-  expect(app.shows("project-sandbox")).toBe(true);
+  expect(app.shows("project-usr")).toBe(true);
+  expect(app.shows("/usr")).toBe(true);
 });
 test("model and reasoning changes share the same popup until dismissed", async () => {
   const app = await workspace();

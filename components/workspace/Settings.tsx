@@ -8,6 +8,7 @@ import {
   row,
   selectionColor,
   subtle,
+  t,
   type Glyph,
 } from "./controls";
 import {
@@ -277,7 +278,11 @@ function Providers(p: Props) {
                         <Label weight={500}>{name()}</Label>
                         <Body>
                           {name() === "Codex" ? "App Server" : "ACP"} ·{" "}
-                          {configured(name()) ? "Disconnected" : "Not configured"}
+                          {name() === "Codex"
+                            ? app.pref("cli-Codex", "codex")
+                            : configured(name())
+                              ? t("Preview")
+                              : "Not configured"}
                         </Body>
                       </View>
                       <Pill
@@ -300,11 +305,16 @@ function Providers(p: Props) {
       </View>
       <Section
         title="Configure provider"
-        description="Local preview only. No command will run or connect to an account."
+        description={
+          edit() === "Codex"
+            ? "Use codex or its absolute path. New chats use your CLI account and model in read-only mode."
+            : "Local preview only. No command will run or connect to an account."
+        }
       >
         <Label>Command</Label>
         <Input
           class={field}
+          testID="provider-command"
           value={endpoint()}
           onChange={(e) => endpoint.set(e.value)}
           placeholder="Executable path"
@@ -327,7 +337,7 @@ function Providers(p: Props) {
           />
         </View>
       </Section>
-      <If when={models.some((m) => m.agent === provider(edit()))}>
+      <If when={edit() !== "Codex" && models.some((m) => m.agent === provider(edit()))}>
         <Section title="Models">
           <Each of={models.filter((m) => m.agent === provider(edit()))}>
             {(m) => <Preference app={app} name={m().name} initial="On" />}

@@ -90,7 +90,7 @@ function App() {
   const editor = signal("Zed");
   const hasChat = () => !!chat().title();
   const canFit = computed(() => available() >= 757);
-  const showChanges = () => controls() && hasChat() && canFit() && !files();
+  const showChanges = () => !chat().live() && controls() && hasChat() && canFit() && !files();
   const toggleFiles = () => {
     if (!files() && !canFit()) sidebar.set(false);
     chat().panel.expanded.set(false);
@@ -286,9 +286,9 @@ function App() {
                   <If when={hasChat()} else={<View class="flex-1" />}>
                     <Transcript chat={chat()} app={app} />
                     <View class="h-6 justify-center px-4 w-full max-w-[768px] self-center">
-                      <If when={chat().timer() !== undefined}>
+                      <If when={chat().running()}>
                         <Label color={muted} size={12}>
-                          Working…
+                          {chat().codex.status() || "Working…"}
                         </Label>
                       </If>
                     </View>

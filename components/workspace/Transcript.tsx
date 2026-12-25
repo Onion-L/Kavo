@@ -53,6 +53,19 @@ function Thought(p: { text: string; details: string }) {
 
 function MessageBody(p: { message: Message; app: Preview }) {
   const message = p.message;
+  if (message.kind === "error" || message.kind === "status")
+    return (
+      <Text
+        style={{
+          fontFamily: font.regular,
+          fontSize: 13,
+          lineHeight: 20,
+          color: message.kind === "error" ? "#dc6965" : foreground(muted),
+        }}
+      >
+        {message.text}
+      </Text>
+    );
   if (message.kind === "tool") return <Thought text={message.text} details={message.details} />;
   if (message.kind === "user") {
     return (
@@ -181,7 +194,7 @@ export function Transcript(p: { chat: Session; app: Preview }) {
                     style={m().kind === "user" ? { left: 0, bottom: 0 } : { right: 0, top: 0 }}
                     onMouseEnter={() => hover.set(m())}
                   >
-                    <If when={m().kind === "user"}>
+                    <If when={!p.chat.live() && m().kind === "user"}>
                       <Action
                         icon="undo"
                         label="Rewind to this message"

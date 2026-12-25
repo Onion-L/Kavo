@@ -1,5 +1,6 @@
 import { Clipboard, batch, cleanup, computed, signal } from "nsh";
 
+import { createCodexChat } from "./codex";
 import { createPanel } from "./panelState";
 export type Agent = "kimi" | "codex";
 export const models = [
@@ -9,7 +10,10 @@ export const models = [
   { agent: "codex", name: "GPT-5 Mini" },
 ] as const;
 
+export const codexModel = { agent: "codex", name: "Codex" } as const;
+export type ChatModel = (typeof models)[number] | typeof codexModel;
 export type Message =
+  | { kind: "status" | "error"; text: string; images?: never }
   | { kind: "user" | "reply" | "bullet"; text: string; images?: File[] }
   | { kind: "tool"; text: string; details: string };
 
@@ -137,8 +141,18 @@ function session(project: string, agent: Agent, title = "", age = "now", message
       },
     ];
   }
+  const codex = createCodexChat();
+  const timer = signal<number | undefined>();
+  const model = signal<ChatModel>(
+    !title && agent === "codex" ? codexModel : models.find((m) => m.agent === agent)!,
+  );
+  const live = () => model() === codexModel;
+  const running = () => !!codex.status() || timer() !== undefined;
   return {
     id: ++serial,
+    codex,
+    live,
+    running,
     panel: createPanel(),
     pinned: signal(false),
     archived: signal(false),
@@ -151,19 +165,19 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     project: signal(project),
     age: signal(age),
     messages: signal(messages),
-    model: signal<(typeof models)[number]>(models.find((m) => m.agent === agent)!),
+    model,
     draft: signal(""),
     files: signal<string[]>([]),
     images: signal<File[]>([]),
     mode: signal("Full access"),
     effort: signal("Max"),
-    timer: signal<number | undefined>(),
+    timer,
   };
 }
 
 export type Session = ReturnType<typeof session>;
 
-// A local UI preview. Each conversation owns its drafts and its simulated response.
+// Seeded conversations stay local. Only newly created Codex chats use the CLI.
 export function createPreview() {
   const projects = signal([
     "holt",
@@ -217,7 +231,11 @@ export function createPreview() {
   const defaultMode = signal("Full access");
   const paths = signal<Record<string, string>>({});
   const path = (name: string) =>
-    name === "No project" ? "" : (paths()[name] ?? "~/workbench/" + name);
+    name === "No project"
+      ? ""
+      : Object.hasOwn(paths(), name)
+        ? paths()[name]
+        : "~/workbench/" + name;
   const pref = (key: string, fallback = "") => options()[key] ?? fallback;
   function save(key: string, value: string) {
     options.update((o) => ({ ...o, [key]: value }));
@@ -255,7 +273,7 @@ export function createPreview() {
 
   const members = (name: string) => ordered().filter((s) => groupName(s, by()) === name);
   const navigation = computed(() => names().flatMap(members));
-  const defaultAgent = signal<Agent>("kimi");
+  const defaultAgent = signal<Agent>("codex");
 
   function select(next: Session) {
     page.set("Chat");
@@ -304,9 +322,12 @@ export function createPreview() {
     });
   }
   function remove(targets: Session[], permanent: boolean) {
+    if (targets.some((s) => s.codex.status()))
+      return notify("Stop Codex before removing this session.");
     batch(() => {
       for (const t of targets) {
         stop(t);
+        if (permanent) t.codex.disconnect();
         t.archived.set(true);
       }
       if (permanent) sessions.update((list) => list.filter((t) => !targets.includes(t)));
@@ -323,6 +344,8 @@ export function createPreview() {
   }
   function removeProject(name: string) {
     const targets = sessions().filter((s) => s.project() === name);
+    if (targets.some((s) => s.codex.status()))
+      return notify("Stop Codex before removing this project.");
     prompt.set({
       title: "Remove project?",
       body:
@@ -391,12 +414,14 @@ export function createPreview() {
   }
 
   function stop(target: Session) {
+    if (target.live()) return target.codex.cancel();
     target.approval.set(false);
     clearInterval(target.timer());
     target.timer.set(undefined);
   }
 
   function attach(target: Session, names: string[]) {
+    if (target.live()) return notify("Codex currently accepts text only.");
     target.files.update((current) => [...new Set([...current, ...names.filter(Boolean)])]);
   }
 
@@ -404,6 +429,7 @@ export function createPreview() {
     target: Session,
     files: { file: File | null; name: string; type: string }[],
   ) {
+    if (target.live()) return notify("Codex currently accepts text only.");
     for (const f of files) {
       const image = f.file;
       if (image && f.type.startsWith("image/") && image.size <= 25 * 1024 * 1024)
@@ -432,6 +458,12 @@ export function createPreview() {
     const target = chat();
     const question = target.draft().trim();
     const images = target.images();
+    if (target.live()) {
+      if (target.running()) return;
+      if (!path(target.project())) return notify("Choose a local project for Codex.");
+      if (images.length || target.files().length)
+        return notify("Remove attachments to send text to Codex.");
+    }
     if (!question && !images.length) return;
     const text = [...target.files().map((file) => "@" + file), question].join("\n");
     target.draft.set("");
@@ -453,6 +485,10 @@ export function createPreview() {
       if (filter() !== "All projects") filter.set(target.project());
       target.messages.update((list) => [...list, { kind: "user", text, images }]);
     });
+    if (target.live()) {
+      void target.codex.send(target, path(target.project()), text, pref("cli-Codex", "codex"));
+      return;
+    }
     if (target.mode() === "Confirm changes" && !target.plan()) target.approval.set(true);
     else approve(target, true);
   }
@@ -484,7 +520,12 @@ export function createPreview() {
     );
   }
 
-  cleanup(() => sessions().forEach(stop));
+  cleanup(() =>
+    sessions().forEach((s) => {
+      stop(s);
+      s.codex.disconnect();
+    }),
+  );
   return {
     themes,
     background,

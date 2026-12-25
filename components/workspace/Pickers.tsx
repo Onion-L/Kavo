@@ -13,7 +13,7 @@ import {
   Popup,
   returnToComposer,
 } from "./overlays";
-import { models, type Preview } from "./preview";
+import { codexModel, models, type Preview, type ChatModel } from "./preview";
 import usage from "../../assets/icons/usage.svg";
 
 const modes = [
@@ -295,8 +295,18 @@ export function Footer(p: { app: Preview; narrow: boolean }) {
   const { chat } = p.app;
   return (
     <View class="h-5 mt-2 px-[10px] flex-row items-center">
-      <Permissions app={p.app} />
-      <If when={!p.narrow && chat().project() !== "No project"}>
+      <If when={chat().live()} else={<Permissions app={p.app} />}>
+        <View class="flex-row items-center gap-1.5 px-2 flex-1">
+          <Icon name="shield" color={muted} size={12} />
+          <Label size={12} color={muted}>
+            Read only
+          </Label>
+          <Label size={12} literal color={subtle} flex>
+            {p.app.path(chat().project())}
+          </Label>
+        </View>
+      </If>
+      <If when={!chat().live() && !p.narrow && chat().project() !== "No project"}>
         <If
           when={chat().title()}
           else={
@@ -327,11 +337,18 @@ export function Footer(p: { app: Preview; narrow: boolean }) {
           </View>
         </If>
       </If>
-      <View class="flex-1" />
-      <If when={chat().title()}>
+      <If when={!chat().live()}>
+        <View class="flex-1" />
+        <If when={!p.narrow}>
+          <Label size={11} color={subtle}>
+            Preview
+          </Label>
+        </If>
+      </If>
+      <If when={!chat().live() && chat().title()}>
         <ContextUsage app={p.app} />
       </If>
-      <If when={chat().project() !== "No project"}>
+      <If when={!chat().live() && chat().project() !== "No project"}>
         <Branch app={p.app} />
       </If>
     </View>
@@ -342,8 +359,8 @@ export function ModelPicker(p: { app: Preview }) {
   const open = signal(false),
     query = signal("");
   const choices = computed(() =>
-    ranked(
-      models.filter(
+    ranked<ChatModel>(
+      (chat().title() ? models : [codexModel, ...models.filter((m) => m.agent === "kimi")]).filter(
         (m) =>
           (!chat().title() || m.agent === chat().model().agent) && p.app.pref(m.name) !== "Off",
       ),
@@ -362,6 +379,10 @@ export function ModelPicker(p: { app: Preview }) {
     if (!model) return;
     cursor.active.set(i);
     chat().model.set(model);
+    if (model === codexModel) {
+      chat().plan.set(false);
+      chat().checkout.set("Local checkout");
+    }
   }
   return (
     <Popup
@@ -379,10 +400,10 @@ export function ModelPicker(p: { app: Preview }) {
         <>
           <Icon name={chat().model().agent} color={muted} />
           <Label size={12} weight={500} color="#d6d6d6">
-            {chat().model().name}
+            {chat().live() ? chat().codex.model() || "Codex" : chat().model().name}
           </Label>
           <Label size={12} weight={500} color="#c7c7c7">
-            {chat().effort()}
+            {chat().live() ? (chat().codex.model() ? "" : "Default") : chat().effort()}
           </Label>
         </>
       }
@@ -418,6 +439,13 @@ export function ModelPicker(p: { app: Preview }) {
               onHover={() => cursor.active.set(i())}
               name={m().name}
               icon={m().agent}
+              detail={
+                !chat().title()
+                  ? m() === codexModel
+                    ? "Local CLI · Read only"
+                    : "Preview"
+                  : undefined
+              }
               selected={m() === chat().model()}
               onPress={() => choose(i())}
             />
@@ -427,19 +455,21 @@ export function ModelPicker(p: { app: Preview }) {
           <Caption>No models found</Caption>
         </If>
       </Scroll>
-      <View class={divider} />
-      <Caption>Reasoning</Caption>
-      <Each of={["Default", "Minimal", "Low", "Medium", "High", "X-High", "Max"]}>
-        {(n) => (
-          <Item
-            name={n()}
-            selected={chat().effort() === n()}
-            onPress={() => {
-              chat().effort.set(n());
-            }}
-          />
-        )}
-      </Each>
+      <If when={!chat().live()}>
+        <View class={divider} />
+        <Caption>Reasoning</Caption>
+        <Each of={["Default", "Minimal", "Low", "Medium", "High", "X-High", "Max"]}>
+          {(n) => (
+            <Item
+              name={n()}
+              selected={chat().effort() === n()}
+              onPress={() => {
+                chat().effort.set(n());
+              }}
+            />
+          )}
+        </Each>
+      </If>
     </Popup>
   );
 }

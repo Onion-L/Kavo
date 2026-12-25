@@ -1,7 +1,9 @@
+import { Projects } from "kavo-native";
 import { menuCursor, menuKeys, step, ranked } from "./menu";
 import { Action, Icon, Label, ink, muted, row, selectionColor, subtle, t, font } from "./controls";
 import {
   AnimatedValue,
+  cleanup,
   computed,
   keymap,
   Text,
@@ -138,7 +140,7 @@ function ChatRow(p: { app: Preview; chat: Session; manual: boolean; group: Sessi
         when={hover() || menu()}
         else={
           <If
-            when={chat().timer() !== undefined || chat().approval()}
+            when={chat().running() || chat().approval()}
             else={
               <Label color="#585858" size={11}>
                 {chat().age()}
@@ -727,43 +729,68 @@ export function FolderPicker(p: { app: Preview }) {
   const query = signal(""),
     folder = signal("~/workbench"),
     active = signal(0);
-  const folders: Record<string, string[]> = {
-    "~": ["Desktop", "Documents", "Downloads", "workbench"],
-    "~/workbench": [
-      ...app.projects().filter((n) => n !== "No project"),
-      "nsh",
-      "sandbox",
-      "website",
-    ],
-    "/": ["Applications", "Library", "Users", "Volumes"],
-  };
+  const folders = signal<string[]>([]);
+  const loading = signal(false);
+  const error = signal("");
   let scroll: ScrollRef;
-  const matches = computed(() => ranked(folders[folder()] ?? [], query()));
-  function go(path: string) {
+  let generation = 0;
+  cleanup(() => {
+    generation++;
+  });
+  const matches = computed(() => ranked(folders(), query()));
+  async function go(path: string, initial = false) {
+    const id = ++generation;
     scroll?.scrollTo({ y: 0 });
+    loading.set(true);
+    error.set("");
     folder.set(path);
     query.set("");
     active.set(0);
+    folders.set([]);
+    try {
+      const result = await Projects.folders(path);
+      if (id !== generation) return;
+      folder.set(result.path);
+      folders.set(result.entries);
+    } catch (e) {
+      if (id !== generation) return;
+      if (initial) return void go("~");
+      error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (id === generation) loading.set(false);
+    }
   }
+  void go(folder(), true);
   function up() {
-    go(folder() === "~" ? "/" : folder().split("/").slice(0, -1).join("/") || "/");
+    void go(folder() === "~" ? "/" : folder().split("/").slice(0, -1).join("/") || "/");
   }
   function path() {
-    return (folder() === "/" ? "" : folder()) + "/" + (matches()[active()] ?? query().trim());
+    const q = query().trim();
+    if (/^(~$|~\/|\/|[a-z]:[\\/])/i.test(q)) return q;
+    return (folder() === "/" ? "" : folder()) + "/" + (matches()[active()] ?? q);
   }
   function enter() {
-    if (matches()[active()]) go(path());
-    else if (query().trim()) go(/^(~\/|\/)/.test(query()) ? query().trim() : path());
+    if (matches()[active()] || query().trim()) void go(path());
   }
-  function add() {
-    const full = folder();
-    const name = full.split("/").filter(Boolean).at(-1);
-    if (!name || name === "~" || name === "No project") return;
-    if (!app.projects().includes(name)) {
-      app.paths.update((map) => ({ ...map, [name]: full.replace(/\/$/, "") }));
-      app.projects.update((list) => [name, ...list]);
+  async function add() {
+    if (query().trim()) {
+      await go(path());
+      if (app.picker() !== "folders") return;
     }
-    if (!app.expanded().includes(name)) app.expanded.update((list) => [name, ...list]);
+    if (loading() || error()) return;
+    const full = folder();
+    const base = full.split("/").filter(Boolean).at(-1);
+    if (!base || base === "~" || base === "No project") return;
+    let name = app.projects().find((n) => app.path(n) === full);
+    if (!name) {
+      name = base;
+      let suffix = 2;
+      while (app.projects().includes(name)) name = base + " (" + suffix++ + ")";
+      const project = name;
+      app.paths.update((map) => ({ ...map, [project]: full }));
+      app.projects.update((list) => [project, ...list]);
+    }
+    if (!app.expanded().includes(name)) app.expanded.set([name, ...app.expanded()]);
     app.filter.set(name);
     app.newChat(name);
     app.picker.set(null);
@@ -801,7 +828,11 @@ export function FolderPicker(p: { app: Preview }) {
     >
       <View class="h-[46px] flex-row items-center px-3 gap-2 bg-[#f7f7f7] dark:bg-[#1c1c1c] border-b border-[#dedede] dark:border-[#292929]">
         <Action label="Up" icon="left" size={24} onPress={up} />
-        <Label color={muted}>{folder()}/</Label>
+        <View class="max-w-[54%]">
+          <Label literal color={muted}>
+            {folder() === "/" ? "/" : folder() + "/"}
+          </Label>
+        </View>
         <Input
           autoFocus
           testID="folder-search"
@@ -814,12 +845,9 @@ export function FolderPicker(p: { app: Preview }) {
           }}
           onChange={(e) => {
             const q = e.value;
-            if (q.endsWith("/")) {
-              const n = q.slice(0, -1);
-              if (!n || n.startsWith("~/") || n.startsWith("/")) go(n || "/");
-              else if (folders[folder()]?.includes(n))
-                go((folder() === "/" ? "" : folder()) + "/" + n);
-              else query.set(q);
+            if (q.endsWith("/") && q.length > 1) {
+              query.set(q.slice(0, -1));
+              enter();
             } else query.set(q);
             active.set(0);
             scroll.scrollTo({ y: 0 });
@@ -829,7 +857,9 @@ export function FolderPicker(p: { app: Preview }) {
         <Pill
           primary
           label="Add project"
-          disabled={folder() === "~" || folder() === "/"}
+          disabled={
+            loading() || (!query().trim() && (!!error() || folder() === "~" || folder() === "/"))
+          }
           onPress={add}
         />
       </View>
@@ -865,7 +895,9 @@ export function FolderPicker(p: { app: Preview }) {
           </Each>
         </Scroll>
         <If when={!matches().length}>
-          <Caption>{query() ? "No folders match" : "No folders here"}</Caption>
+          <Caption>
+            {loading() ? "Loading…" : error() || (query() ? "No folders match" : "No folders here")}
+          </Caption>
         </If>
       </View>
       <View class="bg-[#f7f7f7] dark:bg-[#1c1c1c] border-t border-[#dedede] dark:border-[#292929] p-2">
