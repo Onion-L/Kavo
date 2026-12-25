@@ -1,4 +1,5 @@
 import { Action, Icon, Label, appearance, font, foreground, ink, muted, row, t } from "./controls";
+import { ApprovalBar } from "./ApprovalBar";
 import { Images } from "./Images";
 import { cleanup, computed, effect, Picker, keymap, signal, Text, View, type InputRef } from "nsh";
 import { Button, Input } from "nsh/base";
@@ -25,7 +26,7 @@ function Actions(p: { app: Preview; expanded: boolean }) {
       style={{ paddingRight: p.expanded ? 13 : 9 }}
     >
       <View class="flex-row items-center gap-0.5">
-        <If when={chat().live() && chat().title()} else={<ModelPicker app={p.app} />}>
+        <If when={chat().live() && running()} else={<ModelPicker app={p.app} />}>
           <View class="flex-row items-center gap-1.5 px-2">
             <Icon name="codex" size={14} />
             <Label size={12} color={muted}>
@@ -240,100 +241,108 @@ export function Composer(p: { app: Preview }) {
         <If when={!chat().title()}>
           <ProjectSelect app={p.app} />
         </If>
-        <View
-          class="rounded-[26px] bg-[#f2f2f2] dark:bg-[#282828]"
-          testID="pill"
-          style={
-            expanded()
-              ? { minHeight: 124, paddingTop: 17, paddingBottom: 11, gap: 8 }
-              : { height: 49, flexDirection: "row", alignItems: "center" }
-          }
-          onLayout={(e) => width.set(e.bounds.size.width)}
-        >
-          <If when={chat().images().length}>
-            <View class="px-4">
-              <Images
-                files={chat().images()}
-                app={app}
-                remove={(f) => chat().images.update((fs) => fs.filter((image) => image !== f))}
-              />
-            </View>
-          </If>
-          <If when={chat().files().length}>
-            <View class="flex-row flex-wrap gap-1 px-4">
-              <Each of={chat().files()}>
-                {(file) => (
-                  <Button
-                    class={row + " gap-1 bg-[#e1e1e1] dark:bg-[#383838] px-2 py-1"}
-                    onPress={() => chat().files.update((list) => list.filter((f) => f !== file()))}
-                  >
-                    <Icon name="document" size={12} />
-                    <Label size={12}>{file()}</Label>
-                    <Icon name="close" size={12} />
-                  </Button>
-                )}
-              </Each>
-            </View>
-          </If>
-          <Input
-            ref={(node) => (editor = node)}
-            autoFocus
-            accessibilityLabel="Message"
-            testID="message"
-            multiline
-            class="mx-[17px]"
-            placeholder={t("Do anything…")}
-            value={chat().draft()}
-            submitBehavior="submit"
-            style={{
-              fontFamily: font.regular,
-              fontSize: 14,
-              fontWeight: 400,
-              lineHeight: 23,
-              color: foreground(ink),
-              placeholderColor: "#868686",
-              flex: expanded() ? undefined : 1,
-              height: expanded() ? Math.min(Math.max(height(), 56), 240) : 23,
-            }}
-            onContentSizeChange={(e) => height.set(e.size.height)}
-            onChange={(e) => {
-              hidden.set(false);
-              active.set(0);
-              chat().draft.set(e.value);
-            }}
-            captureKeys={options().length ? ["ArrowUp", "ArrowDown", "Tab"] : []}
-            onKeyDown={(e) => {
-              if (!options().length) return;
-              if (e.key === "Tab") pick(options()[active()]);
-              if (e.key === "ArrowDown" || e.key === "ArrowUp")
-                active.update(
-                  (i) => (i + (e.key === "ArrowUp" ? -1 : 1) + options().length) % options().length,
-                );
-            }}
-            onSubmit={() => (options()[active()] ? pick(options()[active()]) : app.send())}
-          />
+        <Each of={chat().codex.approvals().slice(0, 1)}>
+          {(a) => <ApprovalBar app={app} chat={chat()} request={a()} />}
+        </Each>
+        <If when={!chat().codex.approvals().length}>
           <View
-            class={expanded() ? "h-8 self-end justify-center" : "justify-center"}
-            onLayout={(e) => actionsWidth.set(e.bounds.size.width - (expanded() ? 4 : 0))}
+            class="rounded-[26px] bg-[#f2f2f2] dark:bg-[#282828]"
+            testID="pill"
+            style={
+              expanded()
+                ? { minHeight: 124, paddingTop: 17, paddingBottom: 11, gap: 8 }
+                : { height: 49, flexDirection: "row", alignItems: "center" }
+            }
+            onLayout={(e) => width.set(e.bounds.size.width)}
           >
-            <Actions app={app} expanded={expanded()} />
+            <If when={chat().images().length}>
+              <View class="px-4">
+                <Images
+                  files={chat().images()}
+                  app={app}
+                  remove={(f) => chat().images.update((fs) => fs.filter((image) => image !== f))}
+                />
+              </View>
+            </If>
+            <If when={chat().files().length}>
+              <View class="flex-row flex-wrap gap-1 px-4">
+                <Each of={chat().files()}>
+                  {(file) => (
+                    <Button
+                      class={row + " gap-1 bg-[#e1e1e1] dark:bg-[#383838] px-2 py-1"}
+                      onPress={() =>
+                        chat().files.update((list) => list.filter((f) => f !== file()))
+                      }
+                    >
+                      <Icon name="document" size={12} />
+                      <Label size={12}>{file()}</Label>
+                      <Icon name="close" size={12} />
+                    </Button>
+                  )}
+                </Each>
+              </View>
+            </If>
+            <Input
+              ref={(node) => (editor = node)}
+              autoFocus
+              accessibilityLabel="Message"
+              testID="message"
+              multiline
+              class="mx-[17px]"
+              placeholder={t("Do anything…")}
+              value={chat().draft()}
+              submitBehavior="submit"
+              style={{
+                fontFamily: font.regular,
+                fontSize: 14,
+                fontWeight: 400,
+                lineHeight: 23,
+                color: foreground(ink),
+                placeholderColor: "#868686",
+                flex: expanded() ? undefined : 1,
+                height: expanded() ? Math.min(Math.max(height(), 56), 240) : 23,
+              }}
+              onContentSizeChange={(e) => height.set(e.size.height)}
+              onChange={(e) => {
+                hidden.set(false);
+                active.set(0);
+                chat().draft.set(e.value);
+              }}
+              captureKeys={options().length ? ["ArrowUp", "ArrowDown", "Tab"] : []}
+              onKeyDown={(e) => {
+                if (!options().length) return;
+                if (e.key === "Tab") pick(options()[active()]);
+                if (e.key === "ArrowDown" || e.key === "ArrowUp")
+                  active.update(
+                    (i) =>
+                      (i + (e.key === "ArrowUp" ? -1 : 1) + options().length) % options().length,
+                  );
+              }}
+              onSubmit={() => (options()[active()] ? pick(options()[active()]) : app.send())}
+            />
+            <View
+              class={expanded() ? "h-8 self-end justify-center" : "justify-center"}
+              onLayout={(e) => actionsWidth.set(e.bounds.size.width - (expanded() ? 4 : 0))}
+            >
+              <Actions app={app} expanded={expanded()} />
+            </View>
+            <Text
+              class="absolute opacity-0"
+              accessibilityElementsHidden
+              style={{
+                pointerEvents: "none",
+                width: Math.max(1, compactWidth()),
+                fontFamily: font.regular,
+                fontSize: 14,
+                lineHeight: 23,
+                numberOfLines: 2,
+              }}
+              onLayout={(e) => wraps.set(e.bounds.size.height > 26)}
+            >
+              {chat().draft()}
+            </Text>
           </View>
-          <Text
-            class="absolute opacity-0"
-            accessibilityElementsHidden
-            style={{
-              pointerEvents: "none",
-              width: Math.max(1, compactWidth()),
-              fontFamily: font.regular,
-              fontSize: 14,
-              lineHeight: 23,
-              numberOfLines: 2,
-            }}
-            onLayout={(e) => wraps.set(e.bounds.size.height > 26)}
-          >
-            {chat().draft()}
-          </Text>
-        </View>
+        </If>
         <Footer app={app} narrow={width() < 425} />
         <If when={options().length}>
           <View class="absolute left-[18px] right-[18px] bottom-full bg-[#ffffff] dark:bg-[#181818] border border-[#dedede] dark:border-[#343434] shadow-xl p-1.5 rounded-xl mb-1">

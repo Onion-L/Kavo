@@ -140,7 +140,7 @@ function ChatRow(p: { app: Preview; chat: Session; manual: boolean; group: Sessi
         when={hover() || menu()}
         else={
           <If
-            when={chat().running() || chat().approval()}
+            when={chat().running() || chat().needsApproval()}
             else={
               <Label color="#585858" size={11}>
                 {chat().age()}
@@ -149,7 +149,7 @@ function ChatRow(p: { app: Preview; chat: Session; manual: boolean; group: Sessi
           >
             <View
               class="size-[6px] rounded-full"
-              style={{ backgroundColor: chat().approval() ? "#ffa631" : "#5da7ff" }}
+              style={{ backgroundColor: chat().needsApproval() ? "#ffa631" : "#5da7ff" }}
             />
           </If>
         }

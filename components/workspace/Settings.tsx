@@ -307,7 +307,7 @@ function Providers(p: Props) {
         title="Configure provider"
         description={
           edit() === "Codex"
-            ? "Use codex or its absolute path. New chats use your CLI account and model in read-only mode."
+            ? "Use codex or its absolute path. New chats use your CLI account and start in read-only mode."
             : "Local preview only. No command will run or connect to an account."
         }
       >

@@ -288,7 +288,9 @@ function App() {
                     <View class="h-6 justify-center px-4 w-full max-w-[768px] self-center">
                       <If when={chat().running()}>
                         <Label color={muted} size={12}>
-                          {chat().codex.status() || "Working…"}
+                          {chat().codex.approvals().length
+                            ? "Waiting for approval"
+                            : chat().codex.status() || "Working…"}
                         </Label>
                       </If>
                     </View>

@@ -21,6 +21,10 @@ const modes = [
   ["Auto review", "The model reviews each change first. Rejections come with a reason."],
   ["Full access", "Everything runs without asking — only for tasks you fully trust."],
 ];
+const codexModes = [
+  ["Read only", "Run in a read-only sandbox without escalation."],
+  ["Confirm changes", "Ask before edits and commands Codex does not trust."],
+];
 function modeIcon(name: string) {
   return name === "Full access" ? "lock" : name === "Auto review" ? "eye" : "shield";
 }
@@ -31,16 +35,23 @@ function Permissions(p: { app: Preview }) {
   const open = signal(false),
     { chat } = p.app;
   const focus = returnToComposer();
+  const options = () => (chat().live() ? codexModes : modes);
+  const selected = () => (chat().live() ? chat().codex.mode() : chat().mode());
   const cursor = menuCursor(
     open,
-    () => modes.length,
-    () => modes.findIndex((m) => m[0] === chat().mode()),
-    (i) => choose(modes[i][0]),
+    () => options().length,
+    () => options().findIndex((m) => m[0] === selected()),
+    (i) => choose(options()[i][0]),
     false,
   );
   function choose(name: string) {
-    chat().mode.set(name);
-    p.app.defaultMode.set(name);
+    if (chat().live()) {
+      if (chat().running()) return;
+      chat().codex.mode.set(name);
+    } else {
+      chat().mode.set(name);
+      p.app.defaultMode.set(name);
+    }
     open.set(false);
     focus();
   }
@@ -54,15 +65,15 @@ function Permissions(p: { app: Preview }) {
       class="h-6 px-2 gap-[6px]"
       trigger={
         <>
-          <Icon name={modeIcon(chat().mode())} color={modeTint(chat().mode()) ?? muted} size={12} />
+          <Icon name={modeIcon(selected())} color={modeTint(selected()) ?? muted} size={12} />
           <Label size={12} weight={500} color={subtle}>
-            {chat().mode()}
+            {selected()}
           </Label>
           <Icon name="down" size={12} color="#555555" />
         </>
       }
     >
-      <Each of={modes}>
+      <Each of={options()}>
         {(m, i) => (
           <Item
             name={m()[0]}
@@ -71,14 +82,18 @@ function Permissions(p: { app: Preview }) {
             detail={m()[1]}
             active={cursor.active() === i()}
             onHover={() => cursor.active.set(i())}
-            selected={chat().mode() === m()[0]}
+            selected={selected() === m()[0]}
             onPress={() => choose(m()[0])}
           />
         )}
       </Each>
       <View class={divider} />
       <View class="px-2 pb-1">
-        <Body size={11}>New chats inherit this choice · applies from the next turn</Body>
+        <Body size={11}>
+          {chat().live()
+            ? "This chat only · applies from the next turn"
+            : "New chats inherit this choice · applies from the next turn"}
+        </Body>
       </View>
     </Popup>
   );
@@ -295,12 +310,16 @@ export function Footer(p: { app: Preview; narrow: boolean }) {
   const { chat } = p.app;
   return (
     <View class="h-5 mt-2 px-[10px] flex-row items-center">
-      <If when={chat().live()} else={<Permissions app={p.app} />}>
-        <View class="flex-row items-center gap-1.5 px-2 flex-1">
+      <If when={chat().live() && chat().running()} else={<Permissions app={p.app} />}>
+        <View class="flex-row items-center gap-1.5 px-2">
           <Icon name="shield" color={muted} size={12} />
           <Label size={12} color={muted}>
-            Read only
+            {chat().codex.mode()}
           </Label>
+        </View>
+      </If>
+      <If when={chat().live()}>
+        <View class="flex-row items-center gap-1.5 px-2 flex-1">
           <Label size={12} literal color={subtle} flex>
             {p.app.path(chat().project())}
           </Label>
@@ -358,30 +377,55 @@ export function ModelPicker(p: { app: Preview }) {
   const { chat } = p.app;
   const open = signal(false),
     query = signal("");
-  const choices = computed(() =>
-    ranked<ChatModel>(
-      (chat().title() ? models : [codexModel, ...models.filter((m) => m.agent === "kimi")]).filter(
-        (m) =>
-          (!chat().title() || m.agent === chat().model().agent) && p.app.pref(m.name) !== "Off",
-      ),
-      query(),
-      (m) => m.name,
-    ),
-  );
+  type Option = ChatModel | { agent: "codex"; name: string; cli: string };
+  const codex = () => chat().codex;
+  const pending = () => codex().selected() !== codex().applied();
+  const choices = computed(() => {
+    const options: Option[] = [];
+    if (!chat().title() || chat().live()) {
+      options.push(
+        codexModel,
+        ...codex()
+          .catalog()
+          .map((cli) => ({ agent: "codex" as const, name: cli, cli })),
+      );
+    }
+    if (!chat().title() || !chat().live()) {
+      const agent = chat().title() ? chat().model().agent : "kimi";
+      options.push(...models.filter((m) => m.agent === agent && p.app.pref(m.name) !== "Off"));
+    }
+    return ranked(options, query(), (m) => m.name);
+  });
+  function selected(m: Option) {
+    if ("cli" in m) return chat().live() && codex().selected() === m.cli;
+    return m === chat().model() && (m !== codexModel || !codex().selected());
+  }
   const cursor = menuCursor(
     open,
     () => choices().length,
-    () => choices().indexOf(chat().model()),
-    (i) => choose(i),
+    () => choices().findIndex(selected),
+    choose,
   );
   function choose(i: number) {
     const model = choices()[i];
     if (!model) return;
     cursor.active.set(i);
-    chat().model.set(model);
-    if (model === codexModel) {
+    if ("cli" in model || model === codexModel) {
+      chat().model.set(codexModel);
+      codex().selected.set("cli" in model ? model.cli : "");
       chat().plan.set(false);
       chat().checkout.set("Local checkout");
+    } else chat().model.set(model);
+  }
+  async function loadModels() {
+    const target = chat();
+    const path = p.app.path(target.project());
+    if (!path) return p.app.notify("Choose a local project for Codex.");
+    try {
+      await target.codex.loadModels(path, p.app.pref("cli-Codex", "codex"));
+      if (!target.codex.catalog().length) p.app.notify("No models found");
+    } catch (e) {
+      p.app.notify(e instanceof Error ? e.message : String(e));
     }
   }
   return (
@@ -400,10 +444,20 @@ export function ModelPicker(p: { app: Preview }) {
         <>
           <Icon name={chat().model().agent} color={muted} />
           <Label size={12} weight={500} color="#d6d6d6">
-            {chat().live() ? chat().codex.model() || "Codex" : chat().model().name}
+            {chat().live()
+              ? pending()
+                ? codex().selected() || "Codex"
+                : codex().model() || "Codex"
+              : chat().model().name}
           </Label>
           <Label size={12} weight={500} color="#c7c7c7">
-            {chat().live() ? (chat().codex.model() ? "" : "Default") : chat().effort()}
+            {chat().live()
+              ? pending()
+                ? "Next turn"
+                : codex().model()
+                  ? ""
+                  : "Default"
+              : chat().effort()}
           </Label>
         </>
       }
@@ -440,13 +494,15 @@ export function ModelPicker(p: { app: Preview }) {
               name={m().name}
               icon={m().agent}
               detail={
-                !chat().title()
-                  ? m() === codexModel
-                    ? "Local CLI · Read only"
-                    : "Preview"
-                  : undefined
+                m() === codexModel
+                  ? "CLI default model"
+                  : "cli" in m()
+                    ? "Codex"
+                    : !chat().title()
+                      ? "Preview"
+                      : undefined
               }
-              selected={m() === chat().model()}
+              selected={selected(m())}
               onPress={() => choose(i())}
             />
           )}
@@ -455,6 +511,20 @@ export function ModelPicker(p: { app: Preview }) {
           <Caption>No models found</Caption>
         </If>
       </Scroll>
+      <If when={chat().live()}>
+        <View class={divider} />
+        <Item
+          name={
+            codex().loading()
+              ? "Loading models…"
+              : codex().catalog().length
+                ? "Refresh Codex models"
+                : "Load Codex models"
+          }
+          icon="refresh"
+          onPress={loadModels}
+        />
+      </If>
       <If when={!chat().live()}>
         <View class={divider} />
         <Caption>Reasoning</Caption>

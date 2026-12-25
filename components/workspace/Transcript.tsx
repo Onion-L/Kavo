@@ -1,4 +1,5 @@
 import { Action, Icon, Label, font, foreground, ink, muted, row } from "./controls";
+import { Tools } from "./Tools";
 import { Images } from "./Images";
 import {
   Clipboard,
@@ -66,6 +67,8 @@ function MessageBody(p: { message: Message; app: Preview }) {
         {message.text}
       </Text>
     );
+  if (message.kind === "tools")
+    return <Tools group={message} approvals={p.app.chat().codex.approvals()} />;
   if (message.kind === "tool") return <Thought text={message.text} details={message.details} />;
   if (message.kind === "user") {
     return (
@@ -125,7 +128,7 @@ function spacing(prev: Message | undefined, next: Message) {
   if (next.kind === "user") return 44;
   if (prev.kind === "user") return 46;
   if (prev.kind === "bullet" && next.kind === "bullet") return 4;
-  return prev.kind === "tool" || next.kind === "tool" ? 14 : 12;
+  return prev.kind.startsWith("tool") || next.kind.startsWith("tool") ? 14 : 12;
 }
 
 export function Transcript(p: { chat: Session; app: Preview }) {
@@ -188,7 +191,7 @@ export function Transcript(p: { chat: Session; app: Preview }) {
                 style={{ marginTop: spacing(p.chat.messages()[i() - 1], m()) }}
               >
                 <MessageBody message={m()} app={p.app} />
-                <If when={hover() === m() && m().kind !== "tool"}>
+                <If when={hover() === m() && !m().kind.startsWith("tool")}>
                   <View
                     class="absolute flex-row rounded-lg bg-[#f5f5f5] dark:bg-[#121212] border border-[#dedede] dark:border-[#272727] p-0.5"
                     style={m().kind === "user" ? { left: 0, bottom: 0 } : { right: 0, top: 0 }}

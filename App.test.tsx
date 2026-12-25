@@ -70,7 +70,10 @@ test("a missing Codex executable fails visibly without sending a simulated reply
   await app.type("folder-search", "/usr");
   await app.press("Add project");
   await app.waitFor("Read only");
-  expect(app.shows("Permissions")).toBe(false);
+  await app.press("Permissions");
+  expect(app.shows("Full access")).toBe(false);
+  await app.press("Confirm changes");
+  expect(app.shows("Confirm changes")).toBe(true);
   expect(app.shows("Attach files")).toBe(false);
   await app.type("message", "offline check");
   await app.submit("message");

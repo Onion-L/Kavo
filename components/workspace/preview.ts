@@ -1,6 +1,6 @@
 import { Clipboard, batch, cleanup, computed, signal } from "nsh";
 
-import { createCodexChat } from "./codex";
+import { createCodexChat, type ToolGroup } from "./codex";
 import { createPanel } from "./panelState";
 export type Agent = "kimi" | "codex";
 export const models = [
@@ -13,6 +13,7 @@ export const models = [
 export const codexModel = { agent: "codex", name: "Codex" } as const;
 export type ChatModel = (typeof models)[number] | typeof codexModel;
 export type Message =
+  | ToolGroup
   | { kind: "status" | "error"; text: string; images?: never }
   | { kind: "user" | "reply" | "bullet"; text: string; images?: File[] }
   | { kind: "tool"; text: string; details: string };
@@ -116,7 +117,7 @@ export const bindings: Record<string, string> = {
 function groupName(s: Session, by: string) {
   if (by === "Project") return s.project();
   if (by === "Attention")
-    return s.approval()
+    return s.needsApproval()
       ? "Needs attention"
       : s.age() === "now" || s.age().endsWith("m")
         ? "Recently finished"
@@ -142,6 +143,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     ];
   }
   const codex = createCodexChat();
+  const approval = signal(false);
   const timer = signal<number | undefined>();
   const model = signal<ChatModel>(
     !title && agent === "codex" ? codexModel : models.find((m) => m.agent === agent)!,
@@ -158,7 +160,8 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     archived: signal(false),
     branch: signal("main"),
     checkout: signal("Local checkout"),
-    approval: signal(false),
+    approval,
+    needsApproval: () => approval() || !!codex.approvals().length,
     queue: signal<string[]>([]),
     plan: signal(false),
     title: signal(title),
@@ -461,6 +464,17 @@ export function createPreview() {
     if (target.live()) {
       if (target.running()) return;
       if (!path(target.project())) return notify("Choose a local project for Codex.");
+      if (
+        target.codex.mode() === "Confirm changes" &&
+        sessions().some(
+          (s) =>
+            s !== target &&
+            s.codex.status() &&
+            s.codex.mode() === "Confirm changes" &&
+            path(s.project()) === path(target.project()),
+        )
+      )
+        notify("Another chat can change files in this folder.");
       if (images.length || target.files().length)
         return notify("Remove attachments to send text to Codex.");
     }
