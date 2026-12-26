@@ -184,7 +184,7 @@ const actionIcons: Record<string, Glyph> = {
 };
 
 function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
-  const open = signal(false);
+  const open = p.call.expanded;
   const tool = p.call.value;
   const target = () => {
     const { target, cwd, action } = tool();
@@ -270,12 +270,12 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
 }
 
 export function Tools(p: { group: ToolGroup; approvals: Approval[] }) {
-  const manual = signal<boolean>();
+  const manual = p.group.expanded;
   const states = computed(() =>
     p.group.calls().map((call) =>
       phase(
         call.value(),
-        p.approvals.some((a) => a.itemId === call.id),
+        p.approvals.some((a) => (a.call ? a.call === call : a.itemId === call.id)),
       ),
     ),
   );

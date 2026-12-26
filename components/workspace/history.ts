@@ -1,0 +1,228 @@
+import type { Chat } from "./daily";
+import type { Draft, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
+import type { Message } from "./preview";
+import { restoreTools } from "./codex";
+
+export function draftOf(c: Chat): Draft {
+  const prev = c.log.draft;
+  const text = c.draft();
+  const files = c.files();
+  const settings = { model: c.codex.selected(), effort: c.codex.effort(), mode: c.codex.mode() };
+  if (
+    prev.text !== text ||
+    prev.files.length !== files.length ||
+    files.some((f, i) => f !== prev.files[i]) ||
+    prev.settings.model !== settings.model ||
+    prev.settings.effort !== settings.effort ||
+    prev.settings.mode !== settings.mode
+  ) {
+    c.log.draft = { id: prev.id, revision: prev.revision + 1, text, files, settings };
+  }
+  return c.log.draft;
+}
+
+export function itemsOf(c: Chat, turn: Turn): Item[] {
+  return c
+    .messages()
+    .slice(c.log.offset)
+    .map((m, i): Item => {
+      const id = turn.key + "/" + i;
+      if (m.kind === "tools") {
+        return {
+          id,
+          nativeId: "",
+          kind: "tools",
+          calls: m.calls().map((t) => ({ id: t.id, ...t.value() })),
+        };
+      }
+      if (m.kind === "user" || m.kind === "reply") {
+        return {
+          id,
+          nativeId: m.nativeId ?? "",
+          kind: m.kind,
+          text: turn.status === "pending" && m.kind === "reply" ? (m.partial ?? m.text) : m.text,
+        };
+      }
+      return { id, nativeId: "", kind: m.kind === "error" ? "error" : "status", text: m.text };
+    });
+}
+
+export function rowOf(c: Chat): RecordRow {
+  const { turns } = c.log;
+  const live = turns.at(-1);
+  if (live?.status === "pending") {
+    live.turnId = c.codex.turnId();
+    live.confirmedModel = live.turnId ? c.codex.model() : "";
+    live.items = itemsOf(c, live);
+  }
+  return {
+    id: c.id,
+    projectId: c.project.id,
+    identity: c.project.identity,
+    title: c.title(),
+    updated: c.updated(),
+    draft: draftOf(c),
+    needsReview: c.codex.needsReview(),
+    turns,
+    binding: turns.length
+      ? {
+          id: c.bindingId,
+          harness: "codex",
+          command: c.command || c.log.lastCommand,
+          threadId: c.codex.threadId(),
+          confirmedModel: c.codex.model(),
+        }
+      : null,
+  };
+}
+
+// Prepare a separate disk image. Until save() commits, the original draft
+// stays editable and no user item or new binding is visible to other turns.
+export function prepare(
+  row: RecordRow,
+  key: string,
+  bindingId: string,
+  command: string,
+  text: string,
+  settings: Settings,
+) {
+  const consumed = row.draft;
+  const turn: Turn = {
+    key,
+    bindingId,
+    turnId: "",
+    request: settings,
+    confirmedModel: "",
+    consumed,
+    status: "pending",
+    items: [{ id: key + "/0", kind: "user", text, nativeId: "" }],
+  };
+  row.turns = [...row.turns, turn];
+  row.binding = {
+    id: bindingId,
+    harness: "codex",
+    command,
+    threadId: row.binding?.threadId ?? "",
+    confirmedModel: row.binding?.confirmedModel ?? "",
+  };
+  row.draft = { ...consumed, text: "", files: [], revision: consumed.revision + 1 };
+  return turn;
+}
+
+export function recover(row: RecordRow, receipts: Receipt[]) {
+  const turn = row.turns.at(-1);
+  if (turn?.status !== "pending") return;
+  const receipt = receipts.find(
+    (r) => r.sessionId === row.id && r.bindingId === turn.bindingId && r.turnKey === turn.key,
+  );
+  const binding = row.binding;
+  if (
+    !binding ||
+    (receipt &&
+      (binding.command !== receipt.command ||
+        receipt.identity !== row.identity ||
+        (binding.threadId && binding.threadId !== receipt.threadId)))
+  )
+    throw new Error("历史回执与原会话不一致");
+  if (receipt) binding.threadId = receipt.threadId;
+  for (const item of turn.items) {
+    if (item.kind === "tools")
+      for (const tool of item.calls) if (tool.state === "running") tool.state = "unknown";
+  }
+  if (receipt?.phase === "possible" || turn.turnId) {
+    turn.status = "unknown";
+    row.needsReview = true;
+    return;
+  }
+  turn.status = "notSent";
+  if (
+    !row.draft.text &&
+    !row.draft.files.length &&
+    row.draft.revision === turn.consumed.revision + 1
+  ) {
+    row.draft = { ...turn.consumed, revision: row.draft.revision + 1 };
+  }
+}
+
+export function hydrate(c: Chat, row: RecordRow) {
+  c.id = row.id;
+  c.title.set(row.title);
+  c.updated.set(row.updated);
+  c.log.draft = row.draft;
+  c.log.turns = row.turns;
+  c.files.set(row.draft.files);
+  c.draft.set(row.draft.text);
+  const t = c.codex;
+  t.selected.set(row.draft.settings.model);
+  t.effort.set(row.draft.settings.effort);
+  t.mode.set(row.draft.settings.mode);
+  t.needsReview.set(row.needsReview);
+  if (row.binding) {
+    if (row.binding.harness !== "codex") throw new Error("不支持此执行端");
+    c.bindingId = row.binding.id;
+    c.log.lastCommand = row.binding.command;
+    if (row.binding.threadId || row.turns.some((v) => v.status !== "notSent"))
+      c.command = row.binding.command;
+    t.threadId.set(row.binding.threadId);
+    t.model.set(row.binding.confirmedModel);
+  }
+  const messages: Message[] = [];
+  for (const turn of row.turns) {
+    if (turn.status === "notSent") {
+      c.error.set("上次请求未发送，已保留原稿。");
+      if (
+        row.draft.text !== turn.consumed.text ||
+        JSON.stringify(row.draft.files) !== JSON.stringify(turn.consumed.files)
+      ) {
+        messages.push({
+          kind: "status",
+          text: "未发送 · " + turn.items.map((i) => (i.kind === "user" ? i.text : "")).join(""),
+        });
+      }
+      continue;
+    }
+    c.error.set("");
+    t.turnId.set(turn.turnId);
+    t.applied.set(turn.confirmedModel);
+    t.appliedEffort.set(turn.request.effort);
+    t.appliedMode.set(turn.request.mode);
+    for (const item of turn.items) {
+      if (item.kind === "tools") {
+        if (item.calls.length) messages.push(restoreTools(item.calls));
+      } else if (item.kind === "user")
+        messages.push({
+          kind: "user",
+          text: item.text,
+          requested: turn.request,
+          confirmed: turn.confirmedModel,
+        });
+      else if (item.kind === "reply")
+        messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId });
+      else messages.push({ kind: item.kind, text: item.text });
+    }
+    if (turn.status === "unknown")
+      messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });
+  }
+  c.messages.set(messages);
+}
+
+// All mutations to the persistent revision run inside this one serial queue.
+// Take the image when the writer reaches us, never from a stale scheduled timer.
+export function writer(
+  snapshot: (revision: number) => Snapshot,
+  save: (json: string) => Promise<void>,
+  revision = 0,
+) {
+  let queue = Promise.resolve();
+  return (edit?: (s: Snapshot) => (() => void) | void) => {
+    const current = queue.then(async () => {
+      const data = snapshot(revision + 1);
+      const applied = edit?.(data);
+      await save(JSON.stringify(data));
+      revision = data.revision;
+      applied?.();
+    });
+    queue = current.catch(() => {});
+    return current;
+  };
+}

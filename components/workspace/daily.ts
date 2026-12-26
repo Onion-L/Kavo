@@ -1,0 +1,505 @@
+import { LocalStore, Projects } from "kavo-native";
+import { batch, cleanup, effect, signal } from "nsh";
+import { createCodexChat } from "./codex";
+import type { Draft, Project, Recovery, Snapshot, Turn } from "./contracts";
+import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
+import type { Message } from "./preview";
+
+function key() {
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+
+function conversation(project: Project) {
+  const codex = createCodexChat();
+  const preparing = signal(false);
+  return {
+    id: key(),
+    bindingId: key(),
+    log: {
+      draft: {
+        id: key(),
+        revision: 0,
+        text: "",
+        files: [],
+        settings: { model: "", effort: "", mode: "readOnly" },
+      } as Draft,
+      turns: [] as Turn[],
+      offset: 0,
+      lastCommand: "",
+    },
+    project,
+    title: signal("新建会话"),
+    updated: signal(Date.now()),
+    draft: signal(""),
+    files: signal<string[]>([]),
+    messages: signal<Message[]>([]),
+    codex,
+    error: signal(""),
+    modelError: signal(""),
+    preparing,
+    busy: () => preparing() || codex.busy(),
+    lookup: 0,
+    cancelled: false,
+    scrollY: 0,
+    follow: true,
+    command: "",
+  };
+}
+
+export type Chat = ReturnType<typeof conversation>;
+export type Daily = ReturnType<typeof createDaily>;
+
+function reason(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function createDaily(options?: { isolated: true; save?: (json: string) => Promise<void> }) {
+  if (options?.isolated && !LocalStore.isTestStore())
+    throw new Error("Use sh tests/test.sh for an isolated SQLite directory");
+  const ready = signal(false),
+    error = signal(""),
+    unsaved = signal("");
+  const projects = signal<Project[]>([]),
+    sessions = signal<Chat[]>([]);
+  const chat = signal<Chat>();
+  const left = signal(true),
+    right = signal(false),
+    leftWidth = signal(264),
+    rightWidth = signal(310);
+  const command = signal("codex"),
+    favorites = signal<string[]>([]);
+  const active = () => sessions().some((c) => c.busy());
+  const image = (revision: number): Snapshot => ({
+    revision,
+    projects: projects(),
+    sessions: sessions().map(rowOf),
+    current: chat()?.id ?? "",
+    preferences: {
+      left: left(),
+      right: right(),
+      leftWidth: leftWidth(),
+      rightWidth: rightWidth(),
+      command: command(),
+      favorites: favorites(),
+    },
+  });
+  let commit: ReturnType<typeof writer>;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disposed = false;
+  function failure(e: unknown) {
+    const message = reason(e);
+    if (message.includes("newerVersion")) return "此历史库来自更新版本，请用新版 Kavo 打开。";
+    if (message.includes("stale")) return "记录已在另一窗口更新，请保留草稿并重新打开。";
+    if (message.includes("readOnly")) return "历史库只读，请检查目录权限。";
+    if (message.includes("unavailable")) return "无法写入本地历史，请检查存储空间和权限。";
+    return message;
+  }
+  async function flush(edit?: Parameters<typeof commit>[0]) {
+    if (!ready() || disposed) return false;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    try {
+      await commit(edit);
+      unsaved.set("");
+      return true;
+    } catch (e) {
+      unsaved.set("未保存 · " + failure(e));
+      return false;
+    }
+  }
+  async function load() {
+    try {
+      const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.load());
+      if (disposed) return;
+      const interrupted = snapshot?.sessions.some((s) => s.turns.at(-1)?.status === "pending");
+      if (snapshot) {
+        const { preferences: p } = snapshot;
+        left.set(p.left);
+        right.set(p.right);
+        leftWidth.set(p.leftWidth);
+        rightWidth.set(p.rightWidth);
+        command.set(p.command);
+        favorites.set(p.favorites);
+        const chats = snapshot.sessions.map((row) => {
+          const project = snapshot.projects.find((pr) => pr.id === row.projectId);
+          if (!project) throw new Error("找不到原项目");
+          recover(row, receipts);
+          const c = conversation(project);
+          hydrate(c, row);
+          return c;
+        });
+        projects.set(snapshot.projects);
+        sessions.set(chats);
+        chat.set(chats.find((c) => c.id === snapshot.current) ?? chats[0]);
+      }
+      commit = writer(
+        image,
+        options?.save ?? ((json) => LocalStore.save(json)),
+        snapshot?.revision,
+      );
+      // Settle crash recovery before enabling any user action, including review.
+      if (interrupted) {
+        try {
+          await commit();
+        } catch (e) {
+          unsaved.set("未保存 · " + failure(e));
+        }
+      }
+      ready.set(true);
+    } catch (e) {
+      error.set("无法载入本地记录 · " + failure(e));
+    }
+  }
+  const initialized = load();
+  effect(() => {
+    if (!ready()) return;
+    // Track only visible state. Model discovery and browsing must not start a turn.
+    left();
+    right();
+    leftWidth();
+    rightWidth();
+    command();
+    favorites();
+    chat();
+    projects();
+    for (const c of sessions()) {
+      c.title();
+      c.updated();
+      c.draft();
+      c.files();
+      c.codex.mode();
+      c.codex.selected();
+      c.codex.effort();
+      c.codex.needsReview();
+      c.codex.threadId();
+      c.codex.turnId();
+      const messages = c.messages();
+      if (c.log.turns.at(-1)?.status === "pending") {
+        for (let i = c.log.offset; i < messages.length; i++) {
+          const message = messages[i];
+          if (message.kind === "tools") for (const call of message.calls()) call.value();
+        }
+      }
+    }
+    if (timer !== undefined) return;
+    if (
+      sessions().length ||
+      command() !== "codex" ||
+      leftWidth() !== 264 ||
+      !left() ||
+      favorites().length
+    ) {
+      timer = setTimeout(() => void flush(), 120);
+    }
+  });
+  function select(c: Chat) {
+    if (chat() !== c && sessions().includes(c)) {
+      chat.set(c);
+      void flush();
+    }
+  }
+  function rename(c: Chat, title: string) {
+    if (title.trim()) c.title.set(title.trim());
+  }
+  async function loadModels(c: Chat) {
+    if (c.codex.loading()) return;
+    const generation = ++c.lookup;
+    c.modelError.set("");
+    try {
+      const { path, identity } = c.project;
+      await Projects.validate(path, identity, []);
+      if (generation !== c.lookup) return;
+      const count = await c.codex.loadModels(path, c.command || command(), identity, !!c.command);
+      if (generation !== c.lookup || count === undefined) return;
+      const options = c.codex.options();
+      if (!count) c.modelError.set("Codex 暂无可用模型");
+      else if (!c.codex.selected()) {
+        const option = options.find((o) => o.isDefault) ?? options[0];
+        apply(c, option.id, option.defaultEffort);
+      } else if (!valid(c, c.codex.selected(), c.codex.effort())) {
+        c.modelError.set("原模型或推理强度不可用，请重新选择。");
+      }
+    } catch (e) {
+      if (generation === c.lookup)
+        batch(() => {
+          c.codex.options.set([]);
+          c.codex.catalog.set([]);
+          c.modelError.set(reason(e));
+        });
+    }
+  }
+  function valid(c: Chat, model: string, effort: string) {
+    const option = c.codex.options().find((o) => o.id === model);
+    return option && (effort ? option.efforts.some((e) => e.id === effort) : !option.defaultEffort);
+  }
+  function apply(c: Chat, model: string, effort: string) {
+    if (c.codex.loading() || !c.codex.options().length) return;
+    if (!valid(c, model, effort)) {
+      c.modelError.set("该模型不支持此推理强度");
+      return;
+    }
+    batch(() => {
+      c.codex.selected.set(model);
+      c.codex.effort.set(effort);
+      c.modelError.set("");
+    });
+  }
+  function setCommand(value: string) {
+    command.set(value.trim() || "codex");
+    for (const c of sessions()) {
+      if (c.command) continue;
+      ++c.lookup;
+      c.codex.resetModels();
+      c.modelError.set("");
+    }
+  }
+  function start(project: Project) {
+    const c = conversation(project);
+    sessions.update((list) => [c, ...list]);
+    select(c);
+    void loadModels(c);
+  }
+  async function create(project: Project) {
+    error.set("");
+    try {
+      await Projects.validate(project.path, project.identity, []);
+      start(project);
+      return true;
+    } catch (e) {
+      error.set(reason(e));
+      return false;
+    }
+  }
+  async function add(path: string) {
+    error.set("");
+    try {
+      const info = await Projects.inspect(path);
+      const match = projects().find((p) => p.path === info.path && p.identity === info.identity);
+      if (match) {
+        const previous = sessions().find((c) => c.project === match);
+        if (previous) select(previous);
+        else start(match);
+      } else {
+        const project = { ...info, name: info.path.split("/").at(-1) || "/", id: key() };
+        batch(() => {
+          projects.update((list) => [project, ...list]);
+          start(project);
+        });
+      }
+      return true;
+    } catch (e) {
+      error.set(reason(e));
+      return false;
+    }
+  }
+  async function attach(c: Chat, path: string, current: () => boolean = () => true) {
+    try {
+      await Projects.validate(c.project.path, c.project.identity, [path]);
+      if (!current()) return false;
+      if (!c.files().includes(path)) c.files.update((list) => [...list, path]);
+      c.error.set("");
+      return true;
+    } catch (e) {
+      if (!current()) return false;
+      c.error.set(reason(e));
+      return false;
+    }
+  }
+  const tasks = new Set<Promise<void>>();
+  async function run(c: Chat) {
+    const { path, identity } = c.project;
+    const thread = c.codex;
+    const source = c.command || command();
+    const settings = { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
+    const sourceChanged = () => {
+      if (source === (c.command || command())) return false;
+      c.error.set("执行端已变化，请核对后重新发送。");
+      return true;
+    };
+    const original = c.draft();
+    const files = [...c.files()];
+    const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
+    if (!ready() || !text || c.busy() || thread.needsReview()) return;
+    c.error.set("");
+    c.preparing.set(true);
+    c.cancelled = false;
+    try {
+      if (unsaved() && !(await flush())) return;
+      await Projects.validate(path, identity, files);
+      if (c.cancelled || sourceChanged()) return;
+      if (!thread.options().length && !thread.loading()) await loadModels(c);
+      if (c.cancelled || sourceChanged()) return;
+      if (thread.loading() || c.modelError() || !valid(c, settings.model, settings.effort)) {
+        c.error.set(c.modelError() || "请先选择可用的 Codex 模型");
+        return;
+      }
+      const executable = await thread.source(source);
+      if (c.command && executable !== c.command) {
+        c.error.set("原 Codex 路径不可用或已变更。");
+        return;
+      }
+      if (c.cancelled || sourceChanged()) return;
+      if (original !== c.draft() || JSON.stringify(files) !== JSON.stringify(c.files())) {
+        c.error.set("草稿已变化，请确认后再发送。");
+        return;
+      }
+      const offset = c.messages().length;
+      const turnKey = key();
+      let accepted = false;
+      let staleSource = false;
+      const saved = await flush((snapshot) => {
+        if (
+          c.cancelled ||
+          sourceChanged() ||
+          original !== c.draft() ||
+          JSON.stringify(files) !== JSON.stringify(c.files())
+        ) {
+          c.error.set("发送准备已取消或草稿已变化。");
+          return;
+        }
+        const row = snapshot.sessions.find((s) => s.id === c.id)!;
+        const turn = prepare(row, turnKey, c.bindingId, executable, text, settings);
+        if (row.title === "新建会话")
+          row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
+        row.updated = Date.now();
+        return () =>
+          batch(() => {
+            c.log.offset = offset;
+            c.log.turns.push(turn);
+            c.log.draft = row.draft;
+            staleSource = sourceChanged();
+            c.command = executable;
+            c.log.lastCommand = executable;
+            thread.turnId.set("");
+            if (c.title() === "新建会话") c.title.set(row.title);
+            c.updated.set(row.updated);
+            c.messages.update((list) => [...list, { kind: "user", text, requested: settings }]);
+            if (original === c.draft() && JSON.stringify(files) === JSON.stringify(c.files())) {
+              c.draft.set("");
+              c.files.set([]);
+            }
+            accepted = true;
+          });
+      });
+      if (!saved || !accepted) return;
+      const turn = c.log.turns.at(-1)!;
+      const result =
+        c.cancelled || staleSource
+          ? "notSent"
+          : await thread.send(c, path, text, executable, settings, {
+              sessionId: c.id,
+              bindingId: c.bindingId,
+              turnKey,
+              identity,
+              files,
+              threadId: thread.threadId(),
+            });
+      turn.status = result;
+      turn.turnId = thread.turnId();
+      turn.confirmedModel = turn.turnId ? thread.model() : "";
+      turn.items = itemsOf(c, turn);
+      if (thread.turnId() && thread.model() === settings.model) {
+        c.messages.update((list) =>
+          list.map((m, index) =>
+            index === offset && m.kind === "user" ? { ...m, confirmed: thread.model() } : m,
+          ),
+        );
+      }
+      if (result === "notSent") {
+        const last = c.messages().at(-1);
+        if (!staleSource)
+          c.error.set(last?.kind === "error" ? last.text : "未发送，请核对项目和模型。");
+        if (!thread.threadId()) {
+          c.command = "";
+          const prev = thread.selected(),
+            effort = thread.effort();
+          thread.disconnect();
+          thread.selected.set(prev);
+          thread.effort.set(effort);
+        }
+        if (!c.draft() && !c.files().length) {
+          c.draft.set(original);
+          c.files.set(files);
+          c.messages.update((list) => list.slice(0, offset));
+        }
+      }
+      await flush();
+    } catch (e) {
+      c.error.set(reason(e));
+    } finally {
+      c.preparing.set(false);
+    }
+  }
+  function send(c: Chat) {
+    const task = run(c);
+    tasks.add(task);
+    void task.finally(() => tasks.delete(task));
+    return task;
+  }
+  function cancel(c: Chat) {
+    c.cancelled = true;
+    c.codex.cancel();
+  }
+  function answer(c: Chat, id: string, choice: string) {
+    if (c !== chat() || c.codex.approvals()[0]?.id !== id) return;
+    try {
+      c.codex.answer(id, choice);
+    } catch (e) {
+      c.error.set(reason(e));
+    }
+  }
+  async function stopAll() {
+    for (const c of sessions()) if (c.busy()) cancel(c);
+    await Promise.all(tasks);
+    return !active() && (await flush());
+  }
+  async function acknowledge(c: Chat) {
+    if (c.busy() || !c.codex.needsReview()) return;
+    if (unsaved() && !(await flush())) return;
+    await flush((snapshot) => {
+      const row = snapshot.sessions.find((row) => row.id === c.id)!;
+      row.needsReview = false;
+      return () => c.codex.acknowledgeReview();
+    });
+  }
+  cleanup(() => {
+    disposed = true;
+    if (timer !== undefined) clearTimeout(timer);
+    for (const c of sessions()) c.codex.disconnect();
+  });
+  return {
+    ready,
+    initialized,
+    flush,
+    error,
+    unsaved,
+    projects,
+    sessions,
+    chat,
+    active,
+    command,
+    favorites,
+    left,
+    right,
+    leftWidth,
+    rightWidth,
+    setCommand,
+    loadModels,
+    select,
+    rename,
+    create,
+    add,
+    attach,
+    apply,
+    send,
+    cancel,
+    stopAll,
+    answer,
+    acknowledge,
+    canConfirm: () => true,
+    folders: (path: string) => Projects.folders(path),
+    entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
+    read: (c: Chat, path: string) => Projects.read(c.project.path, c.project.identity, path),
+    changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),
+  };
+}

@@ -1,0 +1,164 @@
+import { LocalStore } from "kavo-native";
+import { mount, signal, Text, View } from "nsh";
+import { Button, Input } from "nsh/base";
+import { Window } from "nsh/desktop";
+import { restoreTools, trackTools } from "../components/workspace/codex";
+import { Decision } from "../components/workspace/Conversation";
+import { createDaily } from "../components/workspace/daily";
+
+// Exercise the real NSH / Rust bridge without relying on screen coordinates.
+function Flow() {
+  let changeOnCommit = false;
+  const save = async (json: string): Promise<void> => {
+    await LocalStore.save(json);
+    if (changeOnCommit && JSON.parse(json).sessions[0].turns.at(-1)?.status === "pending") {
+      changeOnCommit = false;
+      app.setCommand("/missing-command");
+    }
+  };
+  const app = createDaily({ isolated: true, save });
+  const fresh = signal(false);
+  let count = 0;
+  const disk = signal("");
+  const path = signal("");
+  const c = () => app.chat()!;
+  const command = (label: string, action: () => void) => (
+    <Button onPress={action}>
+      <Text>{label}</Text>
+    </Button>
+  );
+  function send(value: string) {
+    c().draft.set(value);
+    void app.send(c());
+  }
+  return (
+    <View class="flex-1">
+      <Input testID="root" class="h-8" value={path()} onChange={(e) => path.set(e.value)} />
+      <Text>{app.error() || app.unsaved() || (app.ready() ? "ready" : "loading")}</Text>
+      {command("add", () => {
+        app.setCommand(path() + "/app-server.sh");
+        const project = app.projects().find((p) => p.path === path());
+        void (project ? app.create(project) : app.add(path())).then(() => {
+          count = app.sessions().length;
+          fresh.set(true);
+        });
+      })}
+      <If when={fresh() && app.chat()}>
+        <Text>{c().error() || c().modelError()}</Text>
+        <Text>{c().codex.selected() + "/" + c().codex.effort()}</Text>
+        <Text>
+          {c()
+            .codex.options()
+            .map((m) => m.id)
+            .join(",")}
+        </Text>
+        <Text>{c().codex.model() + " requested " + c().codex.appliedEffort()}</Text>
+        <Text>{"draft=" + c().draft()}</Text>
+        <Text>{c().busy() ? "running" : c().codex.needsReview() ? "unknown" : "idle"}</Text>
+        <Text>
+          {"messages=" +
+            c()
+              .messages()
+              .map((m) => m.text)
+              .join("|")}
+        </Text>
+        {command("high", () => app.apply(c(), "only-here", "high"))}
+        {command("invalid", () => app.apply(c(), "no-effort", "high"))}
+        {command("default", () => app.apply(c(), "no-effort", ""))}
+        {command("submit", () => send("expect-high"))}
+        {command("change-during-send", () => {
+          send("expect-high");
+          app.apply(c(), "no-effort", "");
+          c().codex.mode.set("confirm");
+        })}
+        {command("during-commit", () => {
+          changeOnCommit = true;
+          send("expect-high");
+        })}
+        {command("change-source", () => {
+          send("expect-high");
+          app.setCommand("/missing-command");
+        })}
+        <Text>{"policy=" + c().codex.appliedMode()}</Text>
+        {command("again", () => send("expect-default"))}
+        {command("disconnect", () => send("drop-before-id"))}
+        {command("reviewed", () => void app.acknowledge(c()))}
+        <Each of={app.chat() ? [c()] : []}>
+          {(current) => <Decision app={app} chat={current()} />}
+        </Each>
+        <View class="flex-row gap-2">
+          {command("prior", () => {
+            c().messages.set([{ kind: "user", text: "previous" }]);
+            trackTools(c()).item("c", {
+              action: "Patch",
+              target: "old",
+              invocation: "old-diff-42",
+              cwd: "/",
+              state: "done",
+              output: "",
+            });
+          })}
+          {command("ask", () => {
+            c().codex.mode.set("confirm");
+            send("ask-before-completing");
+          })}
+          {command("B", () => {
+            const existing = app.sessions()[0];
+            if (app.sessions().length === count) void app.create(existing.project);
+            else app.select(app.sessions()[0]);
+          })}
+          {command("A", () => app.select(app.sessions()[app.sessions().length - count]))}
+          {command("long", () => send("wait-for-stop"))}
+          <Text>{disk()}</Text>
+          {command("long-output", () => {
+            const output = "x".repeat(65535) + "😀";
+            const record = restoreTools([
+              {
+                id: "id",
+                action: "Command",
+                target: "",
+                cwd: "/",
+                invocation: "test",
+                state: "done",
+                output,
+              },
+            ])
+              .calls()[0]
+              .value();
+            disk.set("output=" + record.output.length + "/" + record.truncated);
+          })}
+          {command("unicode", () => send("文".repeat(47) + "😀后续正文"))}
+          {command("read-title", async () => {
+            const { snapshot } = JSON.parse(await LocalStore.load());
+            disk.set("title=" + snapshot.sessions[0].title);
+          })}
+          {command("hold", () => send("hold-terminal"))}
+          {command("inspect", async () => {
+            await app.flush();
+            const { snapshot } = JSON.parse(await LocalStore.load());
+            const t = snapshot.sessions[0].turns.at(-1);
+            disk.set("disk=" + t.status + "/" + t.items.at(-1).text);
+          })}
+          {command("slow", () => send("slow-reply"))}
+          {command("stop", () => app.cancel(c()))}
+        </View>
+        <Text>{c().messages().at(-1)?.text ?? "empty"}</Text>
+        <Text>{"pending=" + app.sessions().filter((x) => x.codex.approvals().length).length}</Text>
+        {command("late-reference", async () => {
+          c().draft.set("new draft");
+          const ok = await app.attach(c(), "app-server.sh", () => false);
+          c().draft.set(String(ok) + "/" + c().files().length + "/" + c().draft());
+        })}
+        {command("lost", () => {
+          c().files.set(["../App.tsx"]);
+          send("blocked");
+        })}
+      </If>
+    </View>
+  );
+}
+mount(() => (
+  <Window id="main" title="Local test" defaultSize={{ width: 720, height: 640 }}>
+    {Flow}
+  </Window>
+));

@@ -1,0 +1,185 @@
+import { expect, open, test } from "nsh/test";
+const project = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "") + "tests";
+
+async function setup() {
+  const app = await open("./tests/DailyFlow.tsx", {
+    platform: "macos",
+    width: 720,
+    height: 640,
+  });
+  await app.waitFor("ready");
+  await app.type("root", project);
+  await app.press("add");
+  await app.waitFor("only-here/low");
+  return app;
+}
+test("daily bridge: model and effort follow each send, not the latest selection", async () => {
+  const app = await setup();
+  expect(app.shows("only-here,no-effort")).toBe(true);
+  await app.press("invalid");
+  expect(app.shows("only-here/low")).toBe(true);
+  await app.press("high");
+  await app.press("change-during-send");
+  await app.waitFor("messages=expect-high|final5");
+  expect(app.shows("only-here requested high")).toBe(true);
+  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("no-effort/")).toBe(true);
+  await app.press("again");
+  await app.waitFor("messages=expect-high|final5|expect-default|final3");
+  expect(app.shows("no-effort/")).toBe(true);
+});
+test("daily bridge: an escaped reference keeps the draft and prevents sending", async () => {
+  const app = await setup();
+  await app.press("lost");
+  await app.waitFor("请输入项目内的相对路径");
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=blocked")).toBe(true);
+});
+test("daily bridge: unknown delivery must be checked before a second turn", async () => {
+  const app = await setup();
+  await app.press("disconnect");
+  await app.waitFor("unknown");
+  await app.press("submit");
+  expect(app.shows("unknown")).toBe(true);
+  expect(app.shows("draft=expect-high")).toBe(true);
+  await app.press("reviewed");
+  await app.waitFor("idle");
+  expect(app.shows("draft=expect-high")).toBe(true);
+});
+
+test("daily bridge: editing the CLI during preflight cannot redirect an in-flight send", async () => {
+  const app = await setup();
+  await app.press("high");
+  await app.press("change-source");
+  await app.waitFor("执行端已变化，请核对后重新发送。");
+  expect(app.shows("draft=expect-high")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+});
+
+test("daily bridge: a pending approval and an interrupt stay in the sending chat", async () => {
+  const app = await setup();
+  await app.press("ask");
+  await app.waitFor("decide-deny");
+  await app.press("B");
+  await app.waitFor("only-here/low");
+  expect(app.shows("approval-bar")).toBe(false);
+  expect(app.shows("pending=1")).toBe(true);
+  await app.press("slow");
+  await app.waitFor("messages=slow-reply|final5");
+  expect(app.shows("pending=1")).toBe(true);
+  await app.press("A");
+  await app.press("decide-deny");
+  await app.waitFor("pending=0");
+  await app.waitFor("idle");
+  await app.press("B");
+  await app.press("slow");
+  await app.waitFor("B-start");
+  await app.press("A");
+  await app.press("long");
+  await app.waitFor("running");
+  await app.waitFor("waiting-for-stop");
+  await app.press("stop");
+  await app.press("stop");
+  await app.waitFor("idle");
+  expect(app.shows("Stopped")).toBe(true);
+  await app.press("B");
+  expect(app.shows("running")).toBe(true);
+  await app.waitFor("messages=slow-reply|final5|slow-reply|final8");
+  expect(app.shows("pending=0")).toBe(true);
+});
+
+test("daily approvals: a later command reusing the same item ID never displays an earlier patch", async () => {
+  const app = await setup();
+  await app.press("prior");
+  await app.press("ask");
+  await app.waitFor("decide-deny");
+  expect(app.texts().some((t) => !t.startsWith("messages=") && t.includes("old-diff-42"))).toBe(
+    false,
+  );
+  await app.press("decide-deny");
+  await app.waitFor("idle");
+});
+
+test("daily reading: copying code and switching away preserve scroll during output", async () => {
+  const app = await open("./tests/Reader.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 600,
+    clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
+        "LocalStore.save": () => {},
+        "Projects.validate": () => {},
+        "Projects.inspect": () => ({ path: "/example", identity: "3:7" }),
+        "CodexModels.list": () => JSON.stringify([]),
+      },
+    },
+  });
+  await app.press("load");
+  await app.waitFor("transcript");
+  await app.wait(70);
+  await app.press("复制代码");
+  expect(app.clipboard()?.trim()).toBe("const x = 42;");
+  await app.press("send-next");
+  await app.scroll("transcript", -600);
+  const y = app.layout("message-0")!.y;
+  expect(app.shows("仍在原处")).toBe(false);
+  await app.wait(1700);
+  expect(app.shows("仍在原处")).toBe(true);
+  expect(app.layout("message-0")!.y).toBe(y);
+  await app.press("more");
+  await app.wait(80);
+  expect(app.layout("message-0")!.y).toBe(y);
+  await app.press("toggle");
+  await app.press("toggle");
+  await app.wait(80);
+  expect(app.layout("message-0")!.y).toBe(y);
+  expect(app.shows("回到底部")).toBe(true);
+});
+
+test("daily references: late validation cannot modify the new draft", async () => {
+  const app = await setup();
+  await app.press("late-reference");
+  await app.waitFor("draft=false/0/new draft");
+});
+
+test("daily bridge: the final item commits with the terminal status", async () => {
+  const app = await setup();
+  await app.press("hold");
+  await app.waitFor("final5");
+  await app.wait(200);
+  await app.press("inspect");
+  await app.waitFor("disk=pending/partial");
+  await app.waitFor("idle");
+  await app.press("inspect");
+  await app.waitFor("disk=completed/final5");
+});
+
+test("daily bridge: switching the CLI while saving cancels first dispatch", async () => {
+  const app = await setup();
+  await app.press("high");
+  await app.press("during-commit");
+  await app.waitFor("执行端已变化，请核对后重新发送。");
+  await app.waitFor("idle");
+  expect(app.shows("draft=expect-high")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+  await app.press("inspect");
+  await app.waitFor("disk=notSent/expect-high");
+});
+
+test("daily bridge: a first message can end the generated title with an emoji", async () => {
+  const app = await setup();
+  await app.press("unicode");
+  await app.waitFor("final5");
+  await app.waitFor("idle");
+  await app.press("read-title");
+  await app.waitFor("title=" + "文".repeat(47) + "😀");
+  expect(app.shows("messages=" + "文".repeat(47) + "😀后续正文|final5")).toBe(true);
+});
+
+test("daily bridge: truncating a long tool result keeps complete Unicode characters", async () => {
+  const app = await setup();
+  await app.press("long-output");
+  await app.waitFor("output=65535/true");
+});
