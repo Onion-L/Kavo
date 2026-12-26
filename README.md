@@ -29,4 +29,4 @@ nsh run
 
 记录保留到主动清理。清理前先完全退出并备份，移走 Kavo 数据目录可恢复空白工作区。此操作不会删除项目文件和 Codex 的独立历史。
 
-[当前支持范围](docs/subsystems/README.md) · [验证记录](docs/DAILY-RESULTS.md) · [开发与测试](docs/DEVELOPMENT.md) · [维护](docs/MAINTENANCE.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md)
+[当前支持范围](docs/subsystems/README.md) · [多 Harness 开发计划](docs/HARNESS.md) · [验证记录](docs/DAILY-RESULTS.md) · [开发与测试](docs/DEVELOPMENT.md) · [维护](docs/MAINTENANCE.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md)
