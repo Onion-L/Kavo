@@ -39,21 +39,48 @@ impl Catalog {
     }
 
     pub(crate) fn opencode(command: &str, identity: &str) -> Result<Self> {
+        Self::opencode_in(command, identity, crate::store::data_directory()?)
+    }
+
+    fn opencode_in(command: &str, identity: &str, path: PathBuf) -> Result<Self> {
         let cli = crate::acp::executable(command)?;
         let scope = if identity.starts_with("solo:") {
             "solo"
         } else {
             identity
         };
-        let key =
-            serde_json::to_string(&("opencode-pure-v1", &cli, crate::acp::data_home()?, scope))
-                .map_err(|e| e.to_string())?;
+        let meta = cli.metadata().map_err(|_| "无法核对 OpenCode 程序。")?;
+        #[cfg(unix)]
+        let file = {
+            use std::os::unix::fs::MetadataExt;
+            (
+                meta.dev(),
+                meta.ino(),
+                meta.mtime(),
+                meta.mtime_nsec(),
+                meta.len(),
+            )
+        };
+        #[cfg(not(unix))]
+        let file = (meta.modified().ok(), meta.len());
+        let key = serde_json::to_string(&(
+            "opencode-pure-v1",
+            &cli,
+            file,
+            crate::acp::data_home()?,
+            scope,
+        ))
+        .map_err(|e| e.to_string())?;
         Ok(Self {
-            path: crate::store::data_directory()?,
+            path,
             key,
             cli: cli.to_str().ok_or("Invalid CLI path")?.to_owned(),
             opencode: true,
         })
+    }
+
+    pub(crate) fn source(&self) -> &str {
+        &self.key
     }
 
     pub(crate) fn read(&self) -> Option<String> {
@@ -296,4 +323,20 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
         "first\nrefresh\nrefresh\n"
     );
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn acp_replacing_an_executable_at_the_same_path_changes_its_source() {
+    let dir = std::env::temp_dir().join(format!("kavo-replaced-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let file = dir.join("opencode");
+    std::fs::write(&file, "v1").unwrap();
+    crate::isolation::register_peer(&file);
+    let source = || Catalog::opencode_in(file.to_str().unwrap(), "solo:one", dir.clone()).unwrap();
+    let before = source();
+    std::fs::rename(&file, dir.join("old")).unwrap();
+    std::fs::write(&file, "v2").unwrap();
+    assert_ne!(before.source(), source().source());
+    std::fs::remove_dir_all(dir).unwrap();
 }

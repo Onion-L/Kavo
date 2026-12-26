@@ -78,3 +78,11 @@
 [ACP 发送](../../ext/kavo-native/src/acp/turn.rs) 只接受当前会话的持久化派发记录。先检查目录、文件引用、模型和授权来源，再建连并应用配置。每轮一条独立管道，释放后由下次主动发送恢复。原生线程写入 bound 后，发送前提交 possible。没有原生轮次编号时只用本地轮次键。界面可立即显示正文，最后一次增量与终态共同持久化。无回执的断线须人工核对，不自动重发。
 
 运行 `sh tests/test.sh Daily.test.tsx --filter 'daily OpenCode:'` 检查跨层问答、文件引用、配置失效和延迟终态。协议替身不会启动模型服务。
+
+### 续聊与异常恢复
+
+第一次绑定时，把程序来源和线程、绑定编号与 bound 回执写入同一事务。来源包含程序路径、macOS 设备号与 inode、修改时间、文件大小、配置和工作区范围。缓存用同一来源区分。发送前若程序被替换、原绑定来源缺失或不同，保留输入。恢复原程序和环境后手动重试，或另开会话。不能用更新缓存接管旧线程。这项检查针对常规升级和误换程序，不验证程序签名或包装脚本背后的依赖。
+
+优先按原 ID 请求 `session/resume`，失败不换方法。只声明 load 的端需要[逐段核对回放](../../ext/kavo-native/src/acp/replay.rs)。用户原文、回复顺序、回复编号和正文须全部匹配，历史工具不执行，旧审批取消，缺失或冲突时不发正文。恢复后再次确认模型、档位与 build 模式。派发后配置不符、断线或终态缺失均需核对。
+
+用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml load_only` 验证回放，`cargo test --locked --manifest-path ext/kavo-native/Cargo.toml opencode_source` 检查首次保存失败和旧绑定。运行 `sh tests/test.sh Recovery.test.tsx` 和上面的 Daily 测试，核对离线草稿、待核对状态和审批失效。

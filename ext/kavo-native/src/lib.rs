@@ -219,34 +219,27 @@ impl OpenCodeModels {
         cwd: String,
         command: String,
         identity: String,
-        pinned: bool,
+        binding: String,
         refresh: bool,
     ) -> Result<String, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         codex::run_worker(async move {
             let result = async {
-                if !identity.is_empty() {
-                    projects::verify(&cwd, &identity)?;
-                }
-                if pinned {
+                projects::verify(&cwd, &identity)?;
+                let catalog = codex::Catalog::opencode(&command, &identity)?;
+                if !binding.is_empty() {
                     let path = std::path::Path::new(&command);
                     if path.canonicalize().ok().as_deref() != Some(path) {
                         return Err("原 OpenCode 路径不可用或已变更。".into());
                     }
+                    let ids: [String; 3] =
+                        serde_json::from_str(&binding).map_err(|_| "无法核对原 OpenCode 绑定。")?;
+                    store::verify_opencode_source(
+                        ids.each_ref().map(String::as_str),
+                        catalog.source(),
+                    )?;
                 }
-                if !identity.is_empty() {
-                    return codex::Catalog::opencode(&command, &identity)?
-                        .load(&cwd, &identity, refresh)
-                        .await;
-                }
-                let options = acp::list_models(
-                    &cwd,
-                    &acp::executable(&command)?,
-                    refresh,
-                    &store::data_directory()?,
-                )
-                .await?;
-                serde_json::to_string(&options).map_err(|e| e.to_string())
+                catalog.load(&cwd, &identity, refresh).await
             }
             .await;
             let _ = tx.send(result);

@@ -288,7 +288,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const { path, identity } = c.project;
       await Projects.validate(path, identity, []);
       if (disposed || generation !== c.lookup[h]) return;
-      const count = await models.load(path, source, identity, pinned, refresh);
+      const binding = pinned && h === "opencode" ? JSON.stringify([c.id, c.bindingId, c.codex.threadId()]) : "";
+      const count = await models.load(path, source, identity, pinned, refresh, binding);
       if (disposed || generation !== c.lookup[h] || count === undefined) return;
       if (!count) models.error.set((h === "codex" ? "Codex" : "OpenCode") + " 暂无可用模型");
       else reconcileModels(c, h);

@@ -119,14 +119,7 @@ impl Connection {
             )
             .await?;
         selected(&cfg, "model", model, true)?;
-        if effort.is_empty() {
-            if cfg["configOptions"]
-                .as_array()
-                .is_some_and(|a| a.iter().any(|v| v["id"] == "effort"))
-            {
-                return Err(STALE.into());
-            }
-        } else {
+        if !effort.is_empty() {
             selected(&cfg, "effort", effort, false)?;
             cfg = self
                 .call(
@@ -134,12 +127,23 @@ impl Connection {
                     json!({"sessionId":sid,"configId":"effort","value":effort}),
                 )
                 .await?;
-            selected(&cfg, "model", model, true)?;
-            selected(&cfg, "effort", effort, true)?;
         }
-        selected(&cfg, "mode", "build", true)?;
-        Ok(())
+        confirmed(&cfg, model, effort)
     }
+}
+
+pub(super) fn confirmed(cfg: &Value, model: &str, effort: &str) -> Result<()> {
+    selected(cfg, "model", model, true)?;
+    if !effort.is_empty() {
+        selected(cfg, "effort", effort, true)?;
+    } else if cfg["configOptions"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|v| v["id"] == "effort"))
+    {
+        return Err(STALE.into());
+    }
+    selected(cfg, "mode", "build", true)?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ async function openCodeDraft(failFirst = false, compact = false) {
         "CodexModels.cached": () => { paths.push("codex"); return ""; },
         "CodexModels.list": () => { queries.push("codex"); return "[]"; },
         "OpenCodeModels.cached": (_: string, command: string) => { paths.push(command); return ""; },
-        "OpenCodeModels.list": (_: string, command: string, _id: string, _pinned: boolean, refresh: boolean) => {
+        "OpenCodeModels.list": (_: string, command: string, _id: string, _binding: string, refresh: boolean) => {
           queries.push(command + (refresh ? " refresh" : ""));
           if (failFirst && queries.length === 1) throw new Error("请登录 OpenCode");
           return JSON.stringify([
@@ -480,6 +480,15 @@ test("daily OpenCode: two read-only turns keep the original binding and apply a 
   await app.waitFor("acp=opencode|a|completed|completed");
 });
 
+test("daily OpenCode: binding mismatches block discovery before the replacement CLI starts", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-first");
+  await app.waitFor("messages=你好|echo:你好");
+  await app.waitFor("idle");
+  await app.press("acp-replaced");
+  await app.waitFor("replaced=原 OpenCode 程序或配置目录已变更，请恢复原环境或新建对话。");
+});
+
 test("daily OpenCode: the last delta reaches disk only with its terminal result", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("hold");
@@ -585,6 +594,23 @@ test("daily OpenCode approval: a permanent grant disguised as once is cancelled 
 });
 
 // Keep all tests that use the real SQLite bridge in this file. NSH runs files concurrently.
+test("daily OpenCode: losing the approval connection invalidates the old action and freezes sending", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1100, 1060);
+  await app.press("cut");
+  await app.waitFor("decide-allow");
+  await app.press("acp-remember");
+  await app.waitFor("unknown");
+  expect(app.shows("approval-bar")).toBe(false);
+  await app.press("acp-late-allow");
+  await app.press("acp-first");
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="orange\\n"');
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|w|unknown");
+  expect(app.shows("unknown")).toBe(true);
+});
+
 test("quit: OpenCode stops only the selected approval and saves both interrupted turns before exit", async () => {
   const launch = () => open("./tests/DailyFlow.tsx", { platform: "macos", width: 1000, height: 1060 });
   const app = await launch();

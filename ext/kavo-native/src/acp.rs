@@ -14,6 +14,7 @@ use tokio::{
 };
 
 mod models;
+mod replay;
 mod tools;
 mod turn;
 pub(crate) use models::list_models;
@@ -231,7 +232,12 @@ impl Connection {
         Ok(conn)
     }
 
-    async fn session(&mut self, cwd: &str, original: &str) -> Result<(String, Value)> {
+    async fn session(
+        &mut self,
+        cwd: &str,
+        original: &str,
+        history: Option<crate::store::Transcript>,
+    ) -> Result<(String, Value)> {
         let mut params = json!({"cwd":cwd,"mcpServers":[]});
         let method = if original.is_empty() {
             "session/new"
@@ -239,13 +245,19 @@ impl Connection {
             params["sessionId"] = json!(original);
             if self.resume {
                 "session/resume"
-            } else if self.load {
+            } else if self.load && history.is_some() {
                 "session/load"
             } else {
                 return Err("当前 OpenCode 不支持恢复原线程。".into());
             }
         };
-        let result = self.call(method, params).await?;
+        let mut replay = history.map(|h| replay::Replay::new(original, h));
+        let result = self
+            .rpc_checked(method, params, STARTUP, replay.as_mut())
+            .await?;
+        if let Some(replay) = replay {
+            replay.finish()?;
+        }
         let id = match result.get("sessionId") {
             None => original,
             Some(v) => v.as_str().ok_or(INVALID)?,
@@ -319,6 +331,16 @@ impl Connection {
     }
 
     async fn rpc(&mut self, method: &str, params: Value, deadline: Duration) -> Result<Value> {
+        self.rpc_checked(method, params, deadline, None).await
+    }
+
+    async fn rpc_checked(
+        &mut self,
+        method: &str,
+        params: Value,
+        deadline: Duration,
+        mut replay: Option<&mut replay::Replay<'_>>,
+    ) -> Result<Value> {
         self.sequence += 1;
         let id = self.sequence;
         self.write(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
@@ -329,6 +351,8 @@ impl Connection {
                 if msg.get("method").is_some() {
                     if msg.get("id").is_some() {
                         self.reject(&msg).await?;
+                    } else if let Some(check) = replay.as_deref_mut() {
+                        check.observe(&msg)?;
                     }
                     // Setup notifications (including load replay) are never live output.
                     continue;
@@ -408,7 +432,7 @@ mod tests {
         let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), false)
             .await
             .unwrap();
-        let (id, config) = c.session(home.to_str().unwrap(), "").await.unwrap();
+        let (id, config) = c.session(home.to_str().unwrap(), "", None).await.unwrap();
         assert_eq!(id, "a");
         for (model, effort, ok) in [
             ("basic", "", true),
@@ -427,9 +451,13 @@ mod tests {
                 ok
             );
         }
-        assert!(c.session(home.to_str().unwrap(), "wrong").await.is_err());
         assert!(
-            c.session(home.to_str().unwrap(), "invalid-id")
+            c.session(home.to_str().unwrap(), "wrong", None)
+                .await
+                .is_err()
+        );
+        assert!(
+            c.session(home.to_str().unwrap(), "invalid-id", None)
                 .await
                 .is_err()
         );

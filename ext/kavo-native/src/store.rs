@@ -3,7 +3,7 @@ mod records;
 
 use crate::projects::Dispatch;
 use nsh_core::prelude::{blocking, module};
-pub(crate) use records::receipts::{Phase, PriorTurns};
+pub(crate) use records::receipts::{Phase, PriorTurns, Transcript};
 use records::{
     Snapshot,
     receipts::{self, Change},
@@ -257,6 +257,34 @@ pub(crate) fn verify_dispatch(dispatch: &Dispatch, command: &str) -> Result<Prio
     local_directory()
         .and_then(|dir| connect(&dir, true))
         .and_then(|mut db| receipts::verify(&mut db, dispatch, command))
+        .map_err(StoreError::code)
+}
+
+pub(crate) fn opencode_transcript(d: &Dispatch, command: &str) -> Result<Transcript, String> {
+    local_directory()
+        .and_then(|dir| connect(&dir, true))
+        .and_then(|mut db| receipts::transcript(&mut db, d, command))
+        .map_err(|_| "无法核对 OpenCode 的原始记录，已停止恢复。".into())
+}
+
+pub(crate) fn verify_opencode_source(binding: [&str; 3], source: &str) -> Result<(), String> {
+    let db = local_directory()
+        .and_then(|dir| connect(&dir, true))
+        .map_err(StoreError::code)?;
+    receipts::verify_source(&db, binding, source)
+        .map_err(|_| "原 OpenCode 程序或配置目录已变更，请恢复原环境或新建对话。".into())
+}
+
+pub(crate) fn bind_opencode(
+    d: &Dispatch,
+    command: &str,
+    thread: &str,
+    source: &str,
+) -> Result<(), String> {
+    local_db()
+        .and_then(|mut db| {
+            receipts::change(&mut db, d, command, thread, Change::BindOpenCode(source))
+        })
         .map_err(StoreError::code)
 }
 

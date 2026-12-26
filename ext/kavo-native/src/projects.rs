@@ -83,6 +83,10 @@ pub struct Dispatch {
 }
 
 impl Dispatch {
+    pub(crate) fn binding(&self) -> [&str; 3] {
+        [&self.session_id, &self.binding_id, &self.thread_id]
+    }
+
     pub fn verify(&self, cwd: &str, thread: Option<&str>) -> Result<(), String> {
         if self.session_id.is_empty()
             || self.binding_id.is_empty()

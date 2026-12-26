@@ -168,8 +168,58 @@ pub(in crate::store) fn verify(
     Ok(prior)
 }
 
+// ACP load has no turn identifiers. Require the exact ordered transcript,
+// including unique native response IDs. Never reconstruct incomplete turns.
+pub(crate) type Transcript = std::collections::VecDeque<(Option<String>, String)>;
+
+pub(in crate::store) fn transcript(
+    db: &mut Connection,
+    d: &Dispatch,
+    command: &str,
+) -> StoreResult<Transcript> {
+    let tx = db.transaction()?;
+    let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
+    let (thread, history) = pending_history(&snapshot, d, command)?;
+    if thread != d.thread_id || thread.is_empty() {
+        return Err(StoreError::Invalid);
+    }
+    let mut out = Transcript::new();
+    let mut ids = std::collections::HashSet::new();
+    for turn in history.iter().filter(|t| t.status != Status::NotSent) {
+        if final_replies(turn).is_none() {
+            return Err(StoreError::Invalid);
+        }
+        for item in &turn.items {
+            match &item.body {
+                Body::User { text } => out.push_back((None, text.clone())),
+                Body::Reply { text } if ids.insert(&item.native_id) => {
+                    out.push_back((Some(item.native_id.clone()), text.clone()))
+                }
+                Body::Reply { .. } => return Err(StoreError::Invalid),
+                _ => {}
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub(in crate::store) fn verify_source(
+    db: &Connection,
+    [session, binding, thread]: [&str; 3],
+    source: &str,
+) -> StoreResult<()> {
+    db.query_one(
+        "SELECT 1 FROM opencode_sources WHERE session_id=?1 AND binding_id=?2
+        AND thread_id=?3 AND source=?4",
+        params![session, binding, thread, source],
+        |_| Ok(()),
+    )
+    .map_err(|_| StoreError::Invalid)
+}
+
 #[derive(Clone, Copy)]
-pub(in crate::store) enum Change {
+pub(in crate::store) enum Change<'a> {
+    BindOpenCode(&'a str),
     Record(Phase),
     RetractPossible,
 }
@@ -179,7 +229,7 @@ pub(in crate::store) fn change(
     dispatch: &Dispatch,
     command: &str,
     thread: &str,
-    change: Change,
+    change: Change<'_>,
 ) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
@@ -192,9 +242,27 @@ pub(in crate::store) fn change(
     {
         return Err(StoreError::Invalid);
     }
+    if let Change::BindOpenCode(source) = change {
+        if dispatch.harness != Harness::Opencode || existing != dispatch.thread_id {
+            return Err(StoreError::Invalid);
+        }
+        if existing.is_empty() {
+            tx.execute_batch(
+                "CREATE TABLE IF NOT EXISTS opencode_sources (
+                session_id TEXT NOT NULL, binding_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+                source TEXT NOT NULL, PRIMARY KEY(session_id, binding_id))",
+            )?;
+            tx.execute(
+                "INSERT INTO opencode_sources VALUES (?1, ?2, ?3, ?4)",
+                params![dispatch.session_id, dispatch.binding_id, thread, source],
+            )?;
+        } else {
+            verify_source(&tx, dispatch.binding(), source)?;
+        }
+    }
     // Repeating a successful call must never grant a second turn/start.
     let sql = match change {
-        Change::Record(Phase::Bound) => {
+        Change::BindOpenCode(_) | Change::Record(Phase::Bound) => {
             "INSERT INTO receipts
             (session_id, binding_id, turn_key, identity, command, thread_id, phase, harness)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'bound', ?7) ON CONFLICT DO NOTHING"

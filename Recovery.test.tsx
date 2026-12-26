@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test";
+import { writer } from "./components/workspace/history";
 import type {
   Draft,
+  Harness,
   Receipt,
   Recovery,
   Settings,
@@ -8,8 +10,10 @@ import type {
 } from "./components/workspace/contracts";
 
 const settings: Settings = { model: "saved", effort: "high", mode: "readOnly" };
-function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = ""): Recovery {
+function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", harness: Harness = "codex"): Recovery {
+  const command = "/missing/" + harness;
   const draft: Draft = { id: "d", revision: 2, text: next, files: [], settings };
+  if (harness === "opencode") draft.harness = harness;
   const submitted: Draft = { ...draft, revision: 1, text: "first message", files: ["draft.md"] };
   const done = phase === "finished";
   const snapshot: Snapshot = {
@@ -36,8 +40,8 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = ""): 
         activeBindingId: "b",
         bindings: [{
           id: "b",
-          harness: "codex",
-          command: "/missing/codex",
+          harness,
+          command,
           threadId: done ? "orig" : "",
           confirmedModel: done ? "saved" : "",
         }],
@@ -75,23 +79,23 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = ""): 
         ? [
             {
               phase,
-              harness: "codex",
+              harness,
               turnKey: "k",
               sessionId: "s",
               bindingId: "b",
               identity: "1:2",
               threadId: "orig",
-              command: "/missing/codex",
+              command,
             },
           ]
         : [],
   };
 }
 
-async function boot(history: Recovery, failed = false) {
+async function boot(history: Recovery, fault?: "write" | "directory") {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
-  let fail = failed;
+  let fail = fault === "write";
   const app = await open("./App.tsx", {
     platform: "macos",
     width: 1060,
@@ -106,6 +110,7 @@ async function boot(history: Recovery, failed = false) {
         },
         "Projects.validate": () => {
           lookups.push("project");
+          if (fault === "directory") throw new Error("项目目录已被替换");
         },
         "CodexModels.source": () => {
           lookups.push("source");
@@ -124,6 +129,14 @@ async function boot(history: Recovery, failed = false) {
             { id: "other", name: "Other", isDefault: false, efforts: [], defaultEffort: "" },
           ]);
         },
+        "OpenCodeModels.cached": () => JSON.stringify([
+          { id: "saved", name: "saved", isDefault: false, efforts: [{ id: "high", description: "Thorough" }], defaultEffort: "high" },
+        ]),
+        "OpenCodeModels.source": (command: string) => {
+          lookups.push("source " + command);
+          return command;
+        },
+        "OpenCodeModels.list": () => { lookups.push("catalog"); return "[]"; },
       },
     },
   });
@@ -155,7 +168,7 @@ test("recovery: no dispatch restores the consumed draft without replacing a late
 });
 
 test("recovery: a possible dispatch freezes sending and never replays an old approval", async () => {
-  const { app, lookups, saves, repair } = await boot(fixture("possible", "later draft"), true);
+  const { app, lookups, saves, repair } = await boot(fixture("possible", "later draft"), "write");
   await app.wait(250);
   expect(app.shows("acknowledge")).toBe(true);
   expect(app.shows("approval-bar")).toBe(false);
@@ -267,7 +280,7 @@ test("recovery: switching models remembers the restored unsent effort over an ol
 });
 
 test("recovery: a failed pre-dispatch write retains text and cannot create another turn", async () => {
-  const { app, saves, lookups } = await boot(fixture("finished", "draft to keep"), true);
+  const { app, saves, lookups } = await boot(fixture("finished", "draft to keep"), "write");
   await app.press("send");
   await app.waitFor("save-retry");
   expect(app.value("message")).toBe("draft to keep");
@@ -277,12 +290,8 @@ test("recovery: a failed pre-dispatch write retains text and cannot create anoth
 });
 
 test("recovery: OpenCode history stays with its own provider while offline", async () => {
-  const history = fixture("finished", "pending question");
+  const history = fixture("finished", "pending question", "opencode");
   const row = history.snapshot!.sessions[0];
-  row.bindings[0].harness = "opencode";
-  row.bindings[0].command = "/missing/opencode";
-  row.draft.harness = "opencode";
-  row.turns[0].consumed.harness = "opencode";
   const { app, saves, lookups } = await boot(history);
   expect(app.value("message")).toBe("pending question");
   expect(app.shows("recorded answer")).toBe(true);
@@ -293,6 +302,121 @@ test("recovery: OpenCode history stays with its own provider while offline", asy
   expect(saved.activeBindingId).toBe("b");
   expect(saved.bindings).toEqual(row.bindings);
   expect(saved.draft.harness).toBe("opencode");
+});
+
+test("recovery: OpenCode preserves the draft when validation or the pre-dispatch write fails", async () => {
+  for (const fault of ["directory", "write"] as const) {
+    const history = fixture("finished", "second", "opencode");
+    const row = history.snapshot!.sessions[0];
+    row.draft.files = ["next.md"];
+    const { app, saves, lookups, repair } = await boot(history, fault);
+    await app.press("send");
+    await app.waitFor(fault === "directory" ? "项目目录已被替换" : "save-retry");
+    expect(app.value("message")).toBe("second");
+    expect(app.shows("remove-reference-next.md")).toBe(true);
+    expect(app.shows("message-2")).toBe(false);
+    if (fault === "write") {
+      expect(saves).toEqual([]);
+      repair();
+      await app.press("save-retry");
+    }
+    await app.wait(250);
+    const saved = saves.at(-1)!.sessions[0];
+    expect(saved.turns).toEqual(row.turns);
+    expect(saved.bindings).toEqual(row.bindings);
+    expect(saved.draft).toEqual(row.draft);
+    expect(lookups).toEqual(fault === "directory" ? ["project"] : ["project", "source /missing/opencode"]);
+  }
+});
+
+test("recovery: OpenCode restores only unsent input, and freezes a possible dispatch without a turn ID", async () => {
+  for (const phase of ["prepared", "bound", "possible"] as const) {
+    const { app, saves, lookups } = await boot(fixture(phase, "", "opencode"));
+    const uncertain = phase === "possible";
+    await app.wait(250);
+    expect(app.value("message")).toBe(uncertain ? "" : "first message");
+    expect(app.shows("remove-reference-draft.md")).toBe(!uncertain);
+    expect(app.shows("acknowledge")).toBe(uncertain);
+    expect(app.shows("approval-bar")).toBe(false);
+    expect(lookups).toEqual([]);
+    const row = saves.at(-1)!.sessions[0];
+    expect(row.draft.harness).toBe("opencode");
+    expect(row.draft.settings).toEqual(settings);
+    expect(row.bindings[0].threadId).toBe(phase === "prepared" ? "" : "orig");
+    expect(row.turns.map((turn) => turn.status)).toEqual([uncertain ? "unknown" : "notSent"]);
+    expect(row.needsReview).toBe(uncertain);
+  }
+});
+
+test("recovery: OpenCode loses an uncommitted final reply and retries only the save", async () => {
+  const history = fixture("possible", "later draft", "opencode");
+  const snapshot = history.snapshot!;
+  const turn = snapshot.sessions[0].turns[0];
+  turn.turnId = turn.key;
+  turn.items.push({ id: "k/1", nativeId: "k", kind: "reply", text: "prefix" });
+  const terminal: Snapshot = JSON.parse(JSON.stringify(snapshot));
+  const completed = terminal.sessions[0].turns[0];
+  completed.status = "completed";
+  completed.items[1] = { id: "k/1", nativeId: "k", kind: "reply", text: "prefix and final" };
+  let durable = snapshot;
+  let writable = false;
+  const commit = writer(
+    (revision) => ({ ...terminal, revision }),
+    async (json) => {
+      if (!writable) throw new Error("store.readOnly");
+      durable = JSON.parse(json);
+    },
+    snapshot.revision,
+  );
+  await expect(commit()).rejects.toThrow("store.readOnly");
+  // A restart sees only the prior commit and its dispatch receipt.
+  const { app, lookups, saves } = await boot({ snapshot: durable, receipts: history.receipts });
+  await app.wait(250);
+  expect(app.shows("prefix and final")).toBe(false);
+  expect(app.texts().filter((t) => t === "prefix")).toEqual(["prefix"]);
+  expect(app.value("message")).toBe("later draft");
+  expect(app.shows("acknowledge")).toBe(true);
+  expect(app.accessibility("send")?.disabled).toBe(true);
+  expect(saves.at(-1)!.sessions[0].turns.map((t) => t.status)).toEqual(["unknown"]);
+  expect(lookups).toEqual([]);
+  // If the original process survived instead, retry the write at the same revision.
+  writable = true;
+  await commit();
+  expect(durable.revision).toBe(snapshot.revision + 1);
+  expect(durable.sessions[0].turns.map((t) => t.status)).toEqual(["completed"]);
+  expect(durable.sessions[0].turns[0].items[1]).toMatchObject({ text: "prefix and final" });
+});
+
+test("recovery: OpenCode disconnect invalidates the pending edit without replay or approval", async () => {
+  const history = fixture("possible", "later draft", "opencode");
+  const row = history.snapshot!.sessions[0];
+  row.draft.files = ["next.md"];
+  const turn = row.turns[0];
+  turn.turnId = turn.key;
+  turn.request = { ...settings, mode: "confirm" };
+  turn.consumed.settings = turn.request;
+  turn.items.push({
+    id: "k/1", nativeId: "", kind: "tools", calls: [{
+      id: "t1", action: "Patch", target: "flag.txt", invocation: "-orange\n+apple",
+      cwd: "/missing/project", output: "", state: "running",
+    }],
+  });
+  const { app, lookups, saves } = await boot(history);
+  await app.wait(250);
+  expect(app.shows("approval-bar")).toBe(false);
+  expect(app.shows("decide-allow")).toBe(false);
+  expect(app.accessibility("send")?.disabled).toBe(true);
+  expect(app.value("message")).toBe("later draft");
+  expect(app.shows("remove-reference-next.md")).toBe(true);
+  await app.press("acknowledge");
+  await app.wait(250);
+  const saved = saves.at(-1)!.sessions[0];
+  expect(saved.needsReview).toBe(false);
+  expect(saved.turns.map((t) => t.status)).toEqual(["unknown"]);
+  expect(saved.turns[0].items[1]).toMatchObject({ calls: [{ id: "t1", state: "unknown" }] });
+  expect(saved.bindings[0]).toMatchObject({ harness: "opencode", threadId: "orig" });
+  expect(saved.draft).toEqual(row.draft);
+  expect(lookups).toEqual([]);
 });
 
 test("recovery: the same native ID on another harness cannot settle a pending turn", async () => {

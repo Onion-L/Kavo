@@ -84,6 +84,10 @@ function Flow() {
         <If when={c().codex.harness() === "opencode"}>
           <If when={isStandalone(c().project)}>
             <View class="flex-row gap-2">
+              {command("cut", () => {
+                c().codex.mode.set("confirm");
+                send("cut-edit");
+              })}
               {command("quit-edit", () => {
                 c().codex.mode.set("confirm");
                 send("quit-edit");
@@ -115,6 +119,14 @@ function Flow() {
             </View>
           </If>
           <View class="flex-row gap-2">
+            {command("acp-replaced", async () => {
+              const chat = c();
+              const original = chat.command;
+              chat.command = path() + "/no-launch.sh";
+              await app.loadProvider(chat, "opencode", true);
+              chat.command = original;
+              disk.set("replaced=" + chat.modelError());
+            })}
             {command("acp-first", () => send("你好"))}
             {command("acp-cancel-before-dispatch", () => {
               const chat = c();

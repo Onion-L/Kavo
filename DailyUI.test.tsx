@@ -321,7 +321,7 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
           calls.push(command);
           return catalog();
         },
-        "OpenCodeModels.list": (_: string, command: string, _id: string, _pinned: boolean, refresh: boolean) => {
+        "OpenCodeModels.list": (_: string, command: string, _id: string, _binding: string, refresh: boolean) => {
           calls.push(command + (refresh ? " refresh" : ""));
           if (!attempt++) throw new Error("找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。");
           if (attempt === 2) throw new Error("OpenCode 登录不可用，请在原 CLI 完成认证后重试。");

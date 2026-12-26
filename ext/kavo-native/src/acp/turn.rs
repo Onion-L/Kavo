@@ -42,6 +42,9 @@ async fn run(
     }
     req.verify_binding(cwd, command, thread)?;
     let catalog = Catalog::opencode(command, &dispatch.identity)?;
+    if !dispatch.thread_id.is_empty() {
+        store::verify_opencode_source(dispatch.binding(), catalog.source())?;
+    }
     catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
     let home = store::data_directory()?.join("opencode");
     let mut conn = tokio::select! {
@@ -68,14 +71,20 @@ impl Connection {
             biased;
             _=req.cancelled.recv()=>return Err(CANCELLED.into()),
             configured=async{
-                let (id,cfg)=self.session(cwd,&d.thread_id).await?;
+                let replay = if !d.thread_id.is_empty() && !self.resume && self.load {
+                    Some(store::opencode_transcript(d, command)?)
+                } else {None};
+                let (id,cfg)=self.session(cwd,&d.thread_id,replay).await?;
                 self.configure(&id,&cfg,&req.model,&req.effort).await?;
                 Ok::<_,String>(id)
             }=>configured?,
         };
         catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
         d.verify(cwd, Some(&id))?;
-        store::record_dispatch(d, command, &id, Phase::Bound)?;
+        if Catalog::opencode(command, &d.identity)?.source() != catalog.source() {
+            return Err("OpenCode 程序已变更，本轮未发送。".into());
+        }
+        store::bind_opencode(d, command, &id, catalog.source())?;
         *thread = Some(id.clone());
         req.emit("connected", &id, &req.model)?;
         self.sequence += 1;
@@ -152,6 +161,9 @@ impl Connection {
                     deadline = Instant::now() + Duration::from_secs(180)
                 }
                 let update = &msg["params"]["update"];
+                if update["sessionUpdate"] == "config_option_update" {
+                    super::models::confirmed(update, &req.model, &req.effort)?;
+                }
                 if matches!(
                     update["sessionUpdate"].as_str(),
                     Some("tool_call" | "tool_call_update")
@@ -161,7 +173,14 @@ impl Connection {
                 if update["sessionUpdate"] == "agent_message_chunk"
                     && update["content"]["type"] == "text"
                 {
-                    req.delta(turn, update["content"]["text"].as_str().ok_or(INVALID)?)?;
+                    let native_id = update["messageId"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or(turn);
+                    req.delta(
+                        native_id,
+                        update["content"]["text"].as_str().ok_or(INVALID)?,
+                    )?;
                 }
                 continue;
             }

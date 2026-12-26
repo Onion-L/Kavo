@@ -781,3 +781,31 @@ fn reservations_follow_the_workspace_and_survive_reopening_until_reviewed() {
     commit(dir, &recovered).unwrap();
     assert!(persisted(dir)["receipts"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn opencode_source_and_binding_commit_together_and_cannot_be_redirected() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = pending(&root.0, "");
+    let row = &mut data["sessions"][0];
+    row["draft"]["harness"] = json!("opencode");
+    row["bindings"][0]["harness"] = json!("opencode");
+    row["turns"][0]["consumed"]["harness"] = json!("opencode");
+    let mut request = dispatch(row);
+    request.harness = crate::Harness::Opencode;
+    save_data(&mut db, &data).unwrap();
+    db.execute_batch("CREATE TEMP TRIGGER reject_receipt AFTER INSERT ON receipts BEGIN SELECT RAISE(ABORT, 'fail'); END;").unwrap();
+    let bind = |db: &mut Connection, stamp| {
+        change(db, &request, "codex", "abc", Change::BindOpenCode(stamp))
+    };
+    assert!(bind(&mut db, "old").is_err());
+    db.execute_batch("DROP TRIGGER reject_receipt").unwrap();
+    bind(&mut db, "original").unwrap();
+    drop(db);
+    let db = open(&root.0).unwrap();
+    request.thread_id = "abc".into();
+    records::receipts::verify_source(&db, request.binding(), "original").unwrap();
+    assert!(records::receipts::verify_source(&db, request.binding(), "replacement").is_err());
+    request.thread_id = "other".into();
+    assert!(records::receipts::verify_source(&db, request.binding(), "original").is_err());
+}

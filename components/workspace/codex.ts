@@ -144,13 +144,16 @@ function modelCatalog(harness: Harness) {
     const raw = await api.cached(cwd, command, identity);
     return raw ? (JSON.parse(raw) as ModelOption[]) : undefined;
   }
-  async function load(cwd: string, command: string, identity: string, pinned: boolean, refresh: boolean) {
+  async function load(cwd: string, command: string, identity: string, pinned: boolean, refresh: boolean, binding = "") {
     if (loading() && lookup?.cwd === cwd && lookup.command === command) return;
     const source = { cwd, command };
     lookup = source;
     loading.set(true);
     try {
-      const raw = await api.list(cwd, command, identity, pinned, refresh);
+      if (harness === "opencode" && pinned && !binding) throw new Error("无法核对原 OpenCode 绑定。");
+      const raw = harness === "opencode"
+        ? await OpenCodeModels.list(cwd, command, identity, binding, refresh)
+        : await CodexModels.list(cwd, command, identity, pinned, refresh);
       if (lookup !== source) return;
       const available: ModelOption[] = JSON.parse(raw);
       if (available.length) setModels(available);

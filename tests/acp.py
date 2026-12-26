@@ -83,6 +83,9 @@ def edit_flag(forged, stopping):
     # Reuse both wire IDs across turns. Only the current one may be answered.
     send(method='session/request_permission', id=208,
          params=dict(sessionId=sid, toolCall=call, options=options))
+    if text == 'cut-edit':
+        time.sleep(1)
+        sys.exit()
     answer = json.loads(sys.stdin.readline())
     assert answer['id'] == 208
     outcome = answer['result']['outcome']
@@ -111,6 +114,29 @@ for line in sys.stdin:
             (home / 'pid').write_text(str(os.getpid()))
             continue
         result = dict(protocolVersion=1, agentCapabilities=dict(loadSession=True, sessionCapabilities=dict(resume={})))
+        if (home / 'load-only').exists():
+            result['agentCapabilities'].pop('sessionCapabilities')
+    elif method == 'session/load':
+        sid = p['sessionId']
+        if sid == 'missing':
+            send(id=rid, error=dict(code=-32603, message='missing thread'))
+            continue
+        send(method='session/request_permission', id=208, params=dict(sessionId=sid))
+        answer = json.loads(sys.stdin.readline())
+        assert answer['result']['outcome'] == dict(outcome='cancelled')
+
+        def replay(kind, text):
+            send(method='session/update', params=dict(sessionId=sid, update=dict(
+                sessionUpdate=kind + '_message_chunk', messageId='wrong' if sid == 'wrong-id' else 'native',
+                content=dict(type='text', text=text))))
+
+        replay('user', '问题')
+        replay('agent', '错' if sid == 'wrong-text' else '答')
+        if sid != 'partial':
+            replay('agent', '复')
+        if sid == 'extra':
+            replay('user', 'extra')
+        result = {}
     elif method in ('session/new', 'session/resume'):
         resumed = method == 'session/resume'
         permission = json.loads(os.environ['OPENCODE_PERMISSION'])
@@ -132,7 +158,7 @@ for line in sys.stdin:
     elif method == 'session/prompt':
         assert p['sessionId'] == sid
         text = p['prompt'][0]['text']
-        if text in ('edit-flag', 'forged-option', 'quit-edit'):
+        if text in ('edit-flag', 'forged-option', 'quit-edit', 'cut-edit'):
             assert permission['edit'] == 'ask'
             assert permission['bash'] == permission['external_directory'] == 'deny'
             text = edit_flag(text == 'forged-option', text == 'quit-edit')
