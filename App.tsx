@@ -133,7 +133,6 @@ function Session(
   p: Shell & {
     chat: Chat;
     editor: (ref: InputRef) => void;
-    rightWidth: number;
     maxRight: number;
     onQuote: () => void;
     blocked: boolean;
@@ -143,6 +142,8 @@ function Session(
   const { chat, nav } = p;
   const { app } = nav;
   const inspected = signal(false);
+  const rightPreview = signal<number>();
+  const rightWidth = () => Math.min(rightPreview() ?? app.rightWidth(), p.maxRight);
   const branch = signal("");
   const requested = signal<{ path: string; changes: boolean }>();
   const empty = () => !chat.messages().length;
@@ -200,7 +201,7 @@ function Session(
         <View
           testID="right-panel"
           class="ml-[7px]"
-          style={{ width: p.rightWidth, display: app.right() ? "flex" : "none" }}
+          style={{ width: rightWidth(), display: app.right() ? "flex" : "none" }}
         >
           <Inspector
             app={app}
@@ -211,7 +212,8 @@ function Session(
           />
           <Resize
             value={app.rightWidth}
-            size={p.rightWidth}
+            preview={rightPreview}
+            size={rightWidth()}
             min={248}
             max={p.maxRight}
             edge="left"
@@ -235,7 +237,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const pinned = () => app.left() && !compact();
   const overlay = () => compact() && drawer();
   const maxLeft = () => (compact() ? 358 : Math.min(358, available() - (right() ? 248 : 0)));
-  const leftWidth = () => Math.min(app.leftWidth(), maxLeft());
+  const leftPreview = signal<number>();
+  const leftWidth = () => Math.min(leftPreview() ?? app.leftWidth(), maxLeft());
   const maxRight = () => Math.min(520, available() - (pinned() ? leftWidth() : 7));
   const current = computed(() => {
     const c = app.chat();
@@ -333,7 +336,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                 toggleRight={toggleRight}
                 chat={c()}
                 editor={(node) => (editor = node)}
-                rightWidth={Math.min(app.rightWidth(), maxRight())}
                 maxRight={maxRight()}
                 height={height()}
                 blocked={quit.pending() || !!nav.modal() || overlay()}
@@ -364,7 +366,14 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         style={{ width: leftWidth(), display: pinned() || overlay() ? "flex" : "none" }}
       >
         <Sidebar nav={nav} toggleLeft={toggleLeft} />
-        <Resize edge="right" value={app.leftWidth} size={leftWidth()} min={216} max={maxLeft()} />
+        <Resize
+          edge="right"
+          value={app.leftWidth}
+          preview={leftPreview}
+          size={leftWidth()}
+          min={216}
+          max={maxLeft()}
+        />
       </View>
       <Dialogs nav={nav} height={height()} />
       <If when={quit.pending()}>
