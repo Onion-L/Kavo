@@ -272,8 +272,8 @@ export function Conversation(p: Props) {
                 : c.codex.approvals().length
                   ? "等待你确认"
                   : c.codex.status() === "working"
-                    ? "Codex 正在处理…"
-                    : "正在连接 Codex…"}
+                    ? (c.codex.harness() === "codex" ? "Codex 正在处理…" : "OpenCode 正在处理…")
+                    : (c.codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…")}
             </Label>
           </If>
         </View>
@@ -310,7 +310,7 @@ function Request(p: Props & { request: Approval }) {
           {request.title}
         </Label>
         <Label size={12} color={muted}>
-          {"Codex · " + chat.codex.approvals().length + " 项待确认"}
+          {(chat.codex.harness() === "codex" ? "Codex · " : "OpenCode · ") + chat.codex.approvals().length + " 项待确认"}
         </Label>
         <Action label="停止" icon="stop" onPress={() => app.cancel(chat)} />
       </View>
@@ -359,7 +359,7 @@ export function Decision(p: Props) {
           >
             {"结果未知，已暂停发送。先核对原线程及项目文件，避免重复执行。\n" +
               c.project.path +
-              (c.codex.threadId() ? "\nCodex · " + c.codex.threadId() : "")}
+              (c.codex.threadId() ? (c.codex.harness() === "codex" ? "\nCodex · " : "\nOpenCode · ") + c.codex.threadId() : "")}
           </Text>
           <Button
             testID="acknowledge"

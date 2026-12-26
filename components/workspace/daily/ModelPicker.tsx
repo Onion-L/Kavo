@@ -2,7 +2,7 @@ import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef,
 import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
-import type { ModelOption } from "../contracts";
+import type { Harness, ModelOption } from "../contracts";
 import type { Chat, Daily } from "../daily";
 import { menuKeys, step } from "../menu";
 import { Body, Pill } from "../overlays";
@@ -17,15 +17,19 @@ type Props = {
   loading: boolean;
   change: (open: boolean) => void;
   focus: () => void;
-  retry: () => void;
+  configure: (h: Harness) => void;
 };
 
-const recent = new WeakMap<Chat, Map<string, string>>();
+const recent = new WeakMap<object, Map<string, string>>();
+const sources: Harness[] = ["codex", "opencode"];
+const title = (h: Harness) => h === "codex" ? "Codex" : "OpenCode";
+const glyph = (h: Harness) => h === "codex" ? "codex" : "terminal";
 
-function lastEffort(c: Chat, model: ModelOption) {
+function lastEffort(c: Chat, h: Harness, model: ModelOption) {
+  const options = c.codex.models(h);
   if (!model.efforts.length) return "";
-  let value = model.id === c.codex.selected() ? c.codex.effort() : recent.get(c)?.get(model.id);
-  if (value === undefined) {
+  let value = model.id === options.selected() ? options.effort() : recent.get(options)?.get(model.id);
+  if (value === undefined && c.codex.harness() === h) {
     for (const m of c.messages().slice().reverse()) {
       if (m.kind === "user" && m.requested?.model === model.id) {
         value = m.requested.effort;
@@ -61,7 +65,24 @@ function normalize(text: string) {
 
 function Catalog(p: Props) {
   const { app, chat } = p;
-  const { codex } = chat;
+  const source = signal<Harness>(chat.codex.harness());
+  const models = () => app.providerModels(chat, source());
+  const loading = () => models().loading() || (source() === chat.codex.harness() && p.loading);
+  const locked = () => source() !== chat.codex.harness() &&
+    !!(chat.command || chat.log.lastCommand || chat.log.turns.length || chat.busy() || chat.codex.needsReview());
+  function browse(h: Harness) {
+    source.set(h);
+    group(false);
+    if (!locked() && !models().error() && !models().choices().length) void app.loadProvider(chat, h);
+  }
+  async function startHere() {
+    const target = source();
+    p.change(false);
+    if (await app.create(chat.project)) {
+      const fresh = app.chat();
+      if (fresh && app.switchHarness(fresh, target)) await app.loadProvider(fresh, target);
+    }
+  }
   let input!: InputRef;
   const height = signal(382);
   const condensed = () => height() < 330;
@@ -69,20 +90,20 @@ function Catalog(p: Props) {
   const selection = signal({ start: 0, end: 0 });
   const composing = signal(false);
   const favoritesOnly = signal(false);
-  const favorite = (id: string) => app.favorites().includes(id);
+  const favorite = (id: string) => app.providerFavorites(source())().includes(id);
   const hover = signal("");
   const query = () => search().trim();
   const matches = computed(() => {
-    if (p.loading) return [];
-    const options = codex.options();
+    if (loading() || locked()) return [];
+    const options = models().choices();
     if (!query()) {
       if (!favoritesOnly()) return options;
       const byId = new Map(options.map((o) => [o.id, o]));
-      return app.favorites().flatMap((id) => byId.get(id) ?? []);
+      return app.providerFavorites(source())().flatMap((id) => byId.get(id) ?? []);
     }
     const terms = query().split(/\s+/).map(normalize);
     return options.filter((o) => {
-      const text = normalize(o.name + "\n" + o.id + "\nCodex");
+      const text = normalize(o.name + "\n" + o.id + "\n" + title(source()));
       return terms.every((term) => text.includes(term));
     });
   });
@@ -90,7 +111,7 @@ function Catalog(p: Props) {
   // The highlighted row drives the right column. Only an explicit choice changes the draft.
   const activeId = signal<string>();
   const candidate = computed(() => {
-    const id = activeId() ?? (query() ? undefined : codex.selected());
+    const id = activeId() ?? (query() ? undefined : models().selected());
     return matches().find((o) => o.id === id) ?? matches()[0];
   });
   const levels = () => candidate()?.efforts ?? [];
@@ -120,7 +141,7 @@ function Catalog(p: Props) {
     input.focus();
   }
   function toggle(id: string) {
-    app.favorites.update((list) =>
+    app.providerFavorites(source()).update((list) =>
       list.includes(id) ? list.filter((v) => v !== id) : [id, ...list],
     );
     reset();
@@ -128,22 +149,21 @@ function Catalog(p: Props) {
   }
   function refresh() {
     reset();
-    p.retry();
+    void app.loadProvider(chat, source(), true);
     input.focus();
   }
   function choose(o: ModelOption | undefined, enterLevels = false, index?: number) {
-    if (!o || p.loading || app.chat() !== chat || !matches().includes(o)) return;
-    const value = index === undefined ? lastEffort(chat, o) : o.efforts[index]?.id;
+    if (!o || loading() || app.chat() !== chat || !matches().includes(o)) return;
+    const value = index === undefined ? lastEffort(chat, source(), o) : o.efforts[index]?.id;
     if (value === undefined) return;
     // A restored draft may have an unsent choice newer than the last turn.
-    const previous = codex.selected();
-    const previousEffort = codex.effort();
-    app.apply(chat, o.id, value);
-    if (chat.modelError()) return;
-    const saved = recent.get(chat) ?? new Map<string, string>();
+    const previous = models().selected();
+    const previousEffort = models().effort();
+    if (!app.apply(chat, o.id, value, source())) return;
+    const saved = recent.get(models()) ?? new Map<string, string>();
     if (previous) saved.set(previous, previousEffort);
     saved.set(o.id, value);
-    recent.set(chat, saved);
+    recent.set(models(), saved);
     activeId.set(o.id);
     effortIndex.set(
       enterLevels && o.efforts.length ? Math.max(0, o.efforts.findIndex((e) => e.id === value)) : -1,
@@ -170,6 +190,8 @@ function Catalog(p: Props) {
     if (composing()) return;
     const bindings: Record<string, () => void> = {
       escape: close,
+      "alt+left": () => browse("codex"),
+      "alt+right": () => browse("opencode"),
       "mod+f": () => {
         effortIndex.set(-1);
         input.focus();
@@ -211,18 +233,24 @@ function Catalog(p: Props) {
             <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
           </Button>
           <View class="w-[26px] h-px my-0.5 bg-[#FFFFFF14]" />
-          <Button
-            testID="codex-filter"
-            accessibilityLabel="Codex"
-            tooltip={<Tooltip>Codex</Tooltip>}
-            class={row + " size-9 justify-center rounded-[9px]"}
-            selected={!favoritesOnly()}
-            selectedStyle={{ backgroundColor: "#FFFFFF13" }}
-            onPress={() => group(false)}
-          >
-            <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
-            <Icon name="codex" color={!favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={20} />
-          </Button>
+          <Each of={sources}>
+            {(h) => (
+              <Button
+                testID={h() + "-filter"}
+                accessibilityLabel={title(h())}
+                tooltip={<Tooltip>{title(h()) + (h() === "codex" ? "  ⌥←" : "  ⌥→")}</Tooltip>}
+                class={row + " size-9 justify-center rounded-[9px]"}
+                selected={!favoritesOnly() && source() === h()}
+                selectedStyle={{ backgroundColor: "#FFFFFF13" }}
+                onPress={() => browse(h())}
+              >
+                <If when={chat.codex.harness() === h()}>
+                  <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
+                </If>
+                <Icon name={glyph(h())} color={source() === h() ? "#FFFFFF" : "#BBBBBB"} size={20} />
+              </Button>
+            )}
+          </Each>
         </View>
       </Scroll>
       <View class="flex-1 min-w-0">
@@ -256,9 +284,9 @@ function Catalog(p: Props) {
           />
           <Action
             icon="refresh"
-            label="Refresh Codex models"
+            label={"Refresh " + title(source()) + " models"}
             glyphSize={14}
-            disabled={p.loading}
+            disabled={loading() || locked()}
             onPress={refresh}
           />
           <View class="border border-[#FFFFFF14] rounded px-1 py-px">
@@ -267,23 +295,35 @@ function Catalog(p: Props) {
         </View>
         <Scroll class="flex-1">
           <View class="p-1.5">
-            <If when={p.loading}>
+            <If when={locked()}>
+              <View class="p-2 gap-2">
+                <Body>{"当前对话已绑定 " + title(chat.codex.harness()) + "。要使用 " + title(source()) + "，请新建对话。"}</Body>
+                <View class="self-start">
+                  <Pill id="new-provider-chat" label="新建对话" icon="compose" onPress={startHere} />
+                </View>
+              </View>
+            </If>
+            <If when={loading() && !locked()}>
               <View class="p-2">
                 <Body>Loading models…</Body>
               </View>
             </If>
-            <If when={chat.modelError() && !p.loading}>
+            <If when={!locked() && models().error() && !loading()}>
               <View class="p-2 gap-2">
-                <Body color={tones().error}>{chat.modelError()}</Body>
-                <View class="self-start">
+                <Body color={tones().error}>{models().error()}</Body>
+                <View class="flex-row gap-2">
+                  <Pill id="provider-settings" icon="settings" label="设置" onPress={() => {
+                    p.change(false);
+                    p.configure(source());
+                  }} />
                   <Pill id="model-retry" icon="refresh" label="Retry" onPress={refresh} />
                 </View>
               </View>
             </If>
-            <If when={!p.loading && (!!matches().length || !chat.modelError())}>
+            <If when={!locked() && !loading() && (!!matches().length || !models().error())}>
               <View class="flex-row items-center px-2" style={{ height: condensed() ? 19 : 28 }}>
                 <Label flex size={11.5} color="#999999">
-                  {query() ? "Search results" : favoritesOnly() ? "My favorites" : "Codex"}
+                  {query() ? "Search results" : favoritesOnly() ? "My favorites" : title(source())}
                 </Label>
                 <Label size={11.5} color="#999999">{matches().length}</Label>
               </View>
@@ -303,19 +343,19 @@ function Catalog(p: Props) {
                       testID={"model-" + o().id}
                       class="flex-row items-center h-full flex-1 pl-2 pr-1 gap-[7px]"
                       tooltip={<Tooltip>{o().id}</Tooltip>}
-                      selected={o().id === codex.selected()}
+                      selected={o().id === models().selected()}
                       onPress={() => choose(o())}
                     >
                       <If when={!!query() || favoritesOnly()}>
-                        <Icon name="codex" size={15} color="#D2D2D2" />
+                        <Icon name={glyph(source())} size={15} color="#D2D2D2" />
                       </If>
                       <Label literal middle flex color={o() === candidate() ? "#FFFFFF" : "#D2D2D2"}>
                         {modelLabel(o().id, o().name)}
                       </Label>
-                      <If when={o().id === codex.selected()}>
+                      <If when={o().id === models().selected()}>
                         <Icon name="check" color="#EEEEEE" size={15} />
                       </If>
-                      <If when={i() < 9 && o().id !== codex.selected()}>
+                      <If when={i() < 9 && o().id !== models().selected()}>
                         <Label size={12} color="#929292">{"⌥" + (i() + 1)}</Label>
                       </If>
                     </Button>
@@ -379,7 +419,7 @@ function Catalog(p: Props) {
                   class={row + " px-2 gap-1.5"}
                   testID={"effort-" + e().id}
                   tooltip={<Tooltip>{e().description || e().id}</Tooltip>}
-                  selected={candidate()?.id === codex.selected() && e().id === codex.effort()}
+                  selected={candidate()?.id === models().selected() && e().id === models().effort()}
                   style={{
                     height: condensed() ? 28 : 31,
                     backgroundColor: effortIndex() === i() ? "#FFFFFF10" : undefined,
@@ -393,7 +433,7 @@ function Catalog(p: Props) {
                   <If when={e().id === candidate()?.defaultEffort}>
                     <Label size={11.5} color="#999999">Default</Label>
                   </If>
-                  <If when={candidate()?.id === codex.selected() && e().id === codex.effort()}>
+                  <If when={candidate()?.id === models().selected() && e().id === models().effort()}>
                     <Icon name="check" size={15} color="#EEEEEE" />
                   </If>
                 </Button>
@@ -408,11 +448,12 @@ function Catalog(p: Props) {
 
 export function ModelPicker(p: Props) {
   const { codex } = p.chat;
+  const provider = () => title(codex.harness());
   const label = () =>
     modelLabel(codex.selected(), codex.options().find((o) => o.id === codex.selected())?.name) ||
-    (p.loading ? t("Loading models…") : "Codex");
+    (p.loading ? t("Loading models…") : provider());
   const summary = () =>
-    [label() === "Codex" ? "" : "Codex", label(), effortLabel(codex.effort())]
+    [label() === provider() ? "" : provider(), label(), effortLabel(codex.effort())]
       .filter(Boolean)
       .join(" · ");
   return (
@@ -430,7 +471,7 @@ export function ModelPicker(p: Props) {
           if (!open) p.focus();
         }}
       >
-        <Icon name="codex" color="#DDDDDD" size={18} />
+        <Icon name={glyph(codex.harness())} color="#DDDDDD" size={18} />
         <View class="shrink min-w-0">
           <Label size={13.5} literal middle color="#DDDDDD">{label()}</Label>
         </View>

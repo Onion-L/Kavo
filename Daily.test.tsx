@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import type { Snapshot } from "./components/workspace/contracts";
 const project = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "") + "tests";
 
-async function openCodeDraft(failFirst = false) {
+async function openCodeDraft(failFirst = false, compact = false) {
   const paths: string[] = [];
   const queries: string[] = [];
   const writes: Snapshot[] = [];
@@ -10,12 +10,12 @@ async function openCodeDraft(failFirst = false) {
     revision: 1, projects: [], sessions: [], current: "",
     preferences: {
       left: true, right: false, leftWidth: 254, rightWidth: 344,
-      command: "codex", opencodeCommand: "/tools with space/opencode", lastHarness: "opencode",
+      command: "codex", opencodeCommand: "/tools with space/opencode", lastHarness: compact ? "codex" : "opencode",
       favorites: ["shared"], opencodeFavorites: [],
     },
   };
   const app = await open("./App.tsx", {
-    platform: "macos", width: 1060, height: 720, clock: {},
+    platform: "macos", width: compact ? 780 : 1060, height: compact ? 520 : 720, clock: {},
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: initial, receipts: [] }),
@@ -42,6 +42,32 @@ async function openCodeDraft(failFirst = false) {
   await app.wait(250);
   return { app, paths, queries, saved: () => writes.at(-1)! };
 }
+
+test("daily providers: narrow picker previews OpenCode without Codex and commits only an explicit choice", async () => {
+  const { app, queries, saved } = await openCodeDraft(false, true);
+  await app.keyboard.press("alt+m");
+  await app.waitFor("codex-filter");
+  await app.press("opencode-filter");
+  await app.waitFor("model-shared");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("未发草稿");
+  await app.keyboard.press("alt+m");
+  await app.keyboard.press("alt+right");
+  await app.waitFor("model-shared");
+  await app.type("model-search", "shared");
+  await app.submit("model-search");
+  await app.keyboard.press("down");
+  await app.submit("model-search");
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
+  expect(saved().sessions[0].draft.harness).toBe("opencode");
+  expect(saved().preferences.lastHarness).toBe("opencode");
+  expect(saved().sessions[0].turns).toEqual([]);
+  expect(queries).toEqual(["codex", "/tools with space/opencode"]);
+  expect(app.value("message")).toBe("未发草稿");
+});
 
 test("daily providers: new OpenCode drafts use the last explicit provider and keep separate favorites", async () => {
   const { app, paths, queries, saved } = await openCodeDraft();

@@ -302,6 +302,75 @@ test("daily: setting a CLI is explicit and never launches it on apply or cancel"
   expect(app.value("message")).toBe("draftx");
 });
 
+test("daily providers: settings keep CLI paths and refresh failures separate in a narrow window", async () => {
+  const calls: string[] = [];
+  let attempt = 0;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 780,
+    height: 520,
+    clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
+        "LocalStore.save": () => {},
+        "Projects.standalone": () => ({ path: "/example", identity: "solo:1:2" }),
+        "Projects.validate": () => {},
+        "CodexModels.cached": () => "",
+        "CodexModels.list": (_: string, command: string) => {
+          calls.push(command);
+          return catalog();
+        },
+        "OpenCodeModels.list": (_: string, command: string, _id: string, _pinned: boolean, refresh: boolean) => {
+          calls.push(command + (refresh ? " refresh" : ""));
+          if (!attempt++) throw new Error("找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。");
+          if (attempt === 2) throw new Error("OpenCode 登录不可用，请在原 CLI 完成认证后重试。");
+          return JSON.stringify([basic]);
+        },
+      },
+    },
+  });
+  await app.waitFor("message");
+  await app.type("message", "保留原稿");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("opencode-command");
+  expect(app.value("opencode-command")).toBe("opencode");
+  expect(app.layout("opencode-refresh")?.clipped).toBe(false);
+  expect(app.layout("confirm")?.clipped).toBe(false);
+  expect(calls).toEqual([]);
+  await app.press("opencode-refresh");
+  await app.waitFor("找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。");
+  await app.clear("opencode-command");
+  await app.paste("opencode-command", { text: "/my tools/opencode" });
+  expect(app.accessibility("opencode-refresh")?.disabled).toBe(true);
+  expect(app.accessibility("provider-refresh")?.disabled).toBe(false);
+  await app.press("confirm");
+  expect(calls).toEqual(["opencode refresh"]);
+  await app.keyboard.press("mod+,");
+  expect(app.value("opencode-command")).toBe("/my tools/opencode");
+  expect(app.value("codex-command")).toBe("codex");
+  await app.press("opencode-refresh");
+  await app.waitFor("OpenCode 登录不可用，请在原 CLI 完成认证后重试。");
+  expect(app.shows("重新检测")).toBe(true);
+  await app.press("provider-refresh");
+  await app.waitFor("已更新 · 2 个模型");
+  expect(app.shows("OpenCode 登录不可用，请在原 CLI 完成认证后重试。")).toBe(true);
+  expect(app.layout("opencode-command")?.clipped).toBe(false);
+  expect(app.layout("confirm")?.clipped).toBe(false);
+  await app.press("opencode-refresh");
+  await app.waitFor("已更新 · 1 个模型");
+  expect(app.shows("已更新 · 2 个模型")).toBe(true);
+  await app.clear("opencode-command");
+  await app.type("opencode-command", "cancelled");
+  await app.press("Cancel");
+  await app.keyboard.press("mod+,");
+  expect(app.value("opencode-command")).toBe("/my tools/opencode");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("保留原稿");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · Low");
+  expect(calls).toEqual(["opencode refresh", "/my tools/opencode refresh", "codex", "/my tools/opencode refresh"]);
+});
+
 test("daily: both dividers and the narrow drawer preserve the focused draft", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -727,6 +796,7 @@ async function localProject() {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
         "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
+        "OpenCodeModels.list": catalog,
       },
     },
   });
@@ -744,6 +814,24 @@ async function openLocal(app: App, name: string) {
   await app.press("add-folder");
   await app.waitFor("project-" + root + name);
 }
+test("daily models: delayed Codex refresh cannot disable an OpenCode choice", async () => {
+  const app = await localProject();
+  await openLocal(app, "tests");
+  await app.waitFor("only-here");
+  await app.type("message", "不丢草稿");
+  await app.press("model-picker");
+  await app.press("Refresh Codex models");
+  await app.press("opencode-filter");
+  await app.waitFor("model-pro");
+  await app.press("model-pro");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  expect(app.accessibility("send")?.disabled).toBe(false);
+  await app.wait(300);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Pro · High");
+  expect(app.value("message")).toBe("不丢草稿");
+});
+
 test("daily models: a delayed first catalog cannot follow the active chat", async () => {
   const app = await localProject();
   await openLocal(app, "tests");

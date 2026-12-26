@@ -5,6 +5,7 @@ import { Action, font, Icon, Label, muted, t, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor } from "../menu";
 import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
+import type { Harness } from "../contracts";
 import { ModelPicker } from "./ModelPicker";
 import { ReferencePicker, References, references } from "./References";
 
@@ -84,6 +85,7 @@ export function Composer(p: {
   height: number;
   branch: string;
   onProject: () => void;
+  configure: (h: Harness) => void;
   blocked: boolean;
   capture: (active: boolean) => void;
 }) {
@@ -99,8 +101,8 @@ export function Composer(p: {
   const width = signal(736);
   const content = signal(24);
   const focused = signal(false);
-  const refreshing = signal(false);
-  const loading = () => refreshing() || codex.loading();
+  const refreshing = signal<Harness>();
+  const loading = () => refreshing() === codex.harness() || codex.loading();
   const menu = signal<"model" | "permissions">();
   const composing = signal(false);
   let committed = -Infinity;
@@ -169,11 +171,12 @@ export function Composer(p: {
   async function discover(refresh: boolean) {
     if (loading()) return;
     // The directory check runs before the native catalog starts loading.
-    refreshing.set(true);
+    const source = codex.harness();
+    refreshing.set(source);
     try {
       await app.loadModels(chat, refresh);
     } finally {
-      refreshing.set(false);
+      if (source === refreshing()) refreshing.set(undefined);
     }
   }
   const compact = () => !!codex.approvals().length && p.height < 680;
@@ -282,7 +285,7 @@ export function Composer(p: {
             loading={loading()}
             change={(v) => setMenu("model", v)}
             focus={focus}
-            retry={retry}
+            configure={p.configure}
           />
           <If
             when={chat.busy()}

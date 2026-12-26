@@ -200,6 +200,7 @@ function Session(
               editor={p.editor}
               height={p.height}
               branch={branch()}
+              configure={nav.configure}
               onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
               blocked={p.blocked}
               capture={p.capture}
