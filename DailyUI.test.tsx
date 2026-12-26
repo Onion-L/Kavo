@@ -6,13 +6,14 @@ function workspace(
   models?: (path: string, refresh: boolean) => string,
   failFirst = false,
   saved = "",
+  { entry = "./App.tsx" } = {},
 ) {
   let solo = 0;
   const calls: string[] = [];
   const commands: string[] = [];
   const references: string[][] = [];
   let missingFile = false;
-  const app = open("./App.tsx", {
+  const app = open(entry, {
     platform: "macos",
     width: 1512,
     height: 949,
@@ -494,6 +495,32 @@ test("daily: both dividers and the narrow drawer preserve the focused draft", as
   await app.keyboard.press("x");
   expect(app.value("message")).toBe("textx");
   expect(setup.commands.length).toBe(1);
+});
+
+test("daily: refreshing the same file keeps its content until a result arrives", async () => {
+  const app = await workspace(false, undefined, false, "", { entry: "./tests/InspectorMotion.tsx" }).app;
+  await app.waitFor("file-api.ts");
+  await app.press("file-api.ts");
+  await app.wait(150);
+  expect(app.shows("api.ts-1")).toBe(true);
+  const y = app.layout("file-preview")!.y;
+  await app.press("Refresh");
+  expect(app.shows("刷新中")).toBe(true);
+  expect(app.layout("file-preview")?.y).toBe(y);
+  expect(app.shows("api.ts-1")).toBe(true);
+  await app.wait(150);
+  expect(app.shows("api.ts-2")).toBe(true);
+  await app.press("Refresh");
+  await app.press("Back");
+  await app.press("file-app.ts");
+  expect(app.shows("api.ts-2")).toBe(false);
+  await app.wait(600);
+  expect(app.shows("app.ts-4")).toBe(true);
+  expect(app.shows("api.ts-3")).toBe(false);
+  await app.press("Refresh");
+  await app.wait(150);
+  expect(app.shows("文件已删除")).toBe(true);
+  expect(app.shows("app.ts-4")).toBe(false);
 });
 
 test("daily: the inspector reads the selected project only and distinguishes deleted files", async () => {

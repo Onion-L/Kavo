@@ -23,6 +23,10 @@ export function Inspector(p: {
     changes = signal<string[]>([]);
   const loading = signal(false),
     error = signal("");
+  // Only a successful read of this exact target can stay visible during refresh.
+  const target = () => JSON.stringify([tab(), dir(), file()]);
+  const displayed = signal("");
+  const ready = () => displayed() === target();
   let generation = 0;
   cleanup(() => {
     generation++;
@@ -30,6 +34,8 @@ export function Inspector(p: {
 
   async function load() {
     const id = ++generation;
+    const key = target();
+    if (displayed() !== key) displayed.set("");
     loading.set(true);
     error.set("");
     try {
@@ -46,8 +52,10 @@ export function Inspector(p: {
         const result = await app.entries(chat, dir());
         if (generation === id) entries.set(result);
       }
+      if (generation === id) displayed.set(key);
     } catch (e) {
       if (generation === id) {
+        displayed.set("");
         if (!file() && tab() === "Changes") p.onBranch("");
         error.set(e instanceof Error ? e.message : String(e));
       }
@@ -97,6 +105,9 @@ export function Inspector(p: {
           )}
         </Each>
         <View class="flex-1" />
+        <If when={loading() && ready()}>
+          <Label size={12} color={muted}>刷新中</Label>
+        </If>
         <Action label="Refresh" icon="refresh" onPress={load} />
         <Action label="Close panel" icon="close" onPress={p.close} />
       </View>
@@ -112,7 +123,7 @@ export function Inspector(p: {
       </If>
       <Scroll class="flex-1" testID="inspector-content">
         <View class="px-3 pt-2 pb-4">
-          <If when={loading()}>
+          <If when={loading() && !ready()}>
             <Body>Loading…</Body>
           </If>
           <If when={error()}>
@@ -121,7 +132,7 @@ export function Inspector(p: {
               <Body color={tones().error}>{error()}</Body>
             </View>
           </If>
-          <If when={!error() && !loading()}>
+          <If when={ready()}>
             <If when={file()}>
               <View
                 selectable

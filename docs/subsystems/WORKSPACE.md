@@ -36,6 +36,8 @@
 
 [对话](../../components/workspace/Conversation.tsx) 使用 TextView 流式 Markdown，禁用 HTML 与图片自动加载。代码块可复制，文件链接交由[右栏](../../components/workspace/daily/Inspector.tsx)在原工作目录核对。工具按实际执行记录展示。上翻后不强制跟随，按回到底部恢复。测试见 [DailyUI](../../DailyUI.test.tsx) 和 [Daily](../../Daily.test.tsx)。
 
+右栏刷新同一个目录、文件或变更列表时，标题栏显示“刷新中”，正文保留到请求完成。目标改变或刷新失败后立即隐藏旧内容，迟到的响应不会覆盖当前结果。
+
 ## 关闭和退出
 
 [应用生命周期](../../components/workspace/daily/Quit.tsx) 保留窗口外的会话。关窗后工作仍可继续。⌘Q 在有活动任务时提示「返回」或「停止并退出」。停止只针对原任务，等到结果或超时后写库。保存失败可以返回工作区或重试保存。强制结束进程无法保证最后一次编辑已落盘，重开时以最后一次已提交的快照和回执为准。
