@@ -1,440 +1,318 @@
-import { Gallery } from "./components/workspace/Images";
-import { minConversationWidth, Resize, RightPanel, Terminal } from "./components/workspace/Panels";
-import { Pages } from "./components/workspace/Pages";
-import { Confirm } from "./components/workspace/overlays";
 import {
+  cleanup,
   computed,
   effect,
-  setColorScheme,
-  colorScheme,
-  Image,
   keymap,
   mount,
   platform,
+  setColorScheme,
   signal,
   View,
+  type InputRef,
 } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { Settings } from "./components/workspace/Settings";
-import {
-  appearance,
-  Action,
-  Choices,
-  type Glyph,
-  Icon,
-  ink,
-  Label,
-  muted,
-  PanelIcon,
-  row,
-} from "./components/workspace/controls";
-import { Composer } from "./components/workspace/Composer";
-import { createPreview, type Preview } from "./components/workspace/preview";
-import {
-  PendingApprovals,
-  ProjectPicker,
-  FolderPicker,
-  Sidebar,
-} from "./components/workspace/Sidebar";
-import { Transcript } from "./components/workspace/Transcript";
+import { Tooltip } from "./components/ui";
+import { appearance, Icon, Label, t, tones } from "./components/workspace/controls";
+import { createDaily, type Chat, type Daily } from "./components/workspace/daily";
+import { Conversation, Decision } from "./components/workspace/Conversation";
+import { Composer } from "./components/workspace/daily/Composer";
+import { Inspector } from "./components/workspace/daily/Inspector";
+import { Dialogs, Header, navigation, Sidebar } from "./components/workspace/daily/Navigation";
+import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
+import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
+import { Body } from "./components/workspace/overlays";
 
-function Changes(p: { app: Preview; show: () => void }) {
-  const chat = p.app.chat;
+const display = {
+  chinese: () => true,
+  font: () => "Geist",
+  accent: () => "#7ADBC3",
+  canvas: () => "#161719",
+};
+
+function Notice(p: { text: string }) {
   return (
-    <View class="w-[294px] pr-[14px] pt-2" testID="changes">
-      <View class="rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#181818] px-3 py-2">
-        <Button class={row + " h-[27px] px-[4px]"} onPress={p.show}>
-          <Label color={muted}>Changes</Label>
-        </Button>
-        <Button class={row + " h-[32px] px-[6px] gap-4"} onPress={p.show}>
-          <Icon name="branch" size={14} color={ink} />
-          <Label flex>
-            {p.app.projectName(chat().project())} · {chat().branch()}
-          </Label>
-          <Label color="#868686">
-            {chat().panel.changes().length ? chat().panel.changes().length + " files" : "+0 -0"}
-          </Label>
-        </Button>
+    <View class="flex-row gap-2 items-center px-4 py-2 max-w-[736px]">
+      <Icon name="info" color={tones().error} />
+      <View class="shrink">
+        <Body color={tones().error} size={13}>
+          {p.text}
+        </Body>
       </View>
     </View>
   );
 }
 
-const editors: Record<string, Glyph> = {
-  Finder: "finder",
-  "VS Code": "vscode",
-  Cursor: "cursor",
-  Zed: "zed",
-  PyCharm: "pycharm",
-  Terminal: "shell",
-  Ghostty: "ghostty",
-};
-function App() {
-  const app = createPreview();
-  const { chat, index, history } = app;
-  const width = signal(1440),
-    height = signal(890);
-  const preferSidebar = signal(true);
-  const files = () => chat().panel.dock();
-  const terminal = () => chat().panel.terminal();
-  const sidebarWidth = signal(267),
-    terminalHeight = signal(0);
-  const composerHeight = signal(0);
-  const terminalLimit = () => {
-    const room = height() - 38 - 24 - composerHeight();
-    return Math.min(height() * 0.55, room - (chat().needsApproval() ? 0 : 144));
-  };
-  // Reserve 434 px above the default terminal. A user drag overrides only the preferred size.
-  const terminalSize = () =>
-    Math.min(terminalHeight() || Math.max(120, Math.min(280, height() - 434)), terminalLimit());
-  const terminalFits = () => terminalLimit() >= 104;
-  const leftWidth = () => Math.min(sidebarWidth(), width() - 500);
-  // Derive the visible panes from the same constraints on open, resize and session switch.
-  const withSidebar = () => width() - leftWidth();
-  const split = () => app.page() === "Chat" && files();
-  const autoFold = () => split() && withSidebar() < 780;
-  const sidebar = computed(() => preferSidebar() && !autoFold());
-  const available = () => width() - (sidebar() ? leftWidth() : 0);
-  function toggleSidebar() {
-    preferSidebar.set(!sidebar());
-    if (autoFold()) chat().panel.dock.set(false);
-  }
-  const takeover = () => files() && chat().panel.expanded();
-  const toggleTerminal = () => chat().panel.terminal.update((v) => !v);
-  function git() {
-    chat().panel.open("Git");
-  }
-  const { settings, picker } = app;
-  const chooseProject = () => picker.set("projects");
-  const editor = signal("Zed");
-  const hasChat = () => !!chat().title();
-  const canFit = () => (preferSidebar() ? withSidebar() : width()) >= minConversationWidth + 294;
-  const showChanges = () =>
-    !chat().live() &&
-    hasChat() &&
-    canFit() &&
-    !files() &&
-    (chat().panel.controls() ?? chat().panel.changes().length > 0);
-  const toggleFiles = () => {
-    chat().panel.expanded.set(false);
-    chat().panel.dock.update((v) => !v);
-  };
-  const toggleControls = () => {
-    if (!canFit()) return git();
-    chat().panel.controls.set(!showChanges());
-    chat().panel.dock.set(false);
-    chat().panel.expanded.set(false);
-  };
-
-  const blocked = () =>
-    !!(settings() || picker() || app.prompt() || app.gallery() || app.routineDraft());
-  function navigate(delta: number) {
-    const list = app.navigation();
-    if (list.length) app.select(list[(list.indexOf(chat()) + delta + list.length) % list.length]);
-  }
-  const commands: Record<string, () => void> = {
-    "Toggle left sidebar": toggleSidebar,
-    "Toggle right sidebar": toggleFiles,
-    "Toggle terminal": toggleTerminal,
-    "New session": chooseProject,
-    "Next session": () => navigate(1),
-    "Previous session": () => navigate(-1),
-    "Archive session": () => {
-      if (hasChat()) app.archive([chat()]);
-    },
-  };
-  effect(() => {
-    const unbind = Object.entries(app.shortcuts()).map(([name, combo]) =>
-      keymap.bind(
-        combo,
-        () => {
-          if (blocked()) return;
-          if (commands[name]) commands[name]();
-          else {
-            const target = app.navigation()[Number(name.split(" ").at(-1)) - 1];
-            if (target) app.select(target);
-          }
-        },
-        { when: combo.endsWith("+tab") ? "always" : undefined },
-      ),
-    );
-    return () => unbind.forEach((off) => off());
-  });
-  keymap.bind("mod+,", () => {
-    if (!blocked()) settings.set("General");
-  });
-  effect(() => {
-    if (!blocked() && (app.page() === "Scheduled" || app.page() === "Usage"))
-      return keymap.bind("escape", () => app.page.set("Chat"), {
-        when: "always",
-        overFocused: true,
-      });
-  });
-  const display = {
-    chinese: app.chinese,
-    canvas: () => canvas(),
-    font: () => app.pref("Font", "Geist"),
-    accent: () => app.pref("accent", "#f1f1f1"),
-  };
-  effect(() => {
-    const theme = app.pref("Appearance", "Dark");
-    setColorScheme(theme === "Dark" ? "dark" : theme === "Light" ? "light" : "system");
-  });
-  const canvas = () => {
-    const light = colorScheme() === "light";
-    const name = app.pref(light ? "Light theme" : "Dark theme");
-    return (
-      app.themes().find((t) => t.name === name)?.canvas ??
-      (light ? (name === "Paper" ? "#faf7f0" : "#fff") : name === "Graphite" ? "#16171a" : "#000")
-    );
-  };
+function Welcome(p: { add: () => void }) {
   return (
-    <appearance.Provider value={display}>
-      <View
-        class="flex-1 flex-row"
-        style={{ backgroundColor: canvas() }}
-        onLayout={(e) => {
-          width.set(e.bounds.size.width);
-          height.set(e.bounds.size.height);
-        }}
+    <View class="items-center gap-6" testID="welcome">
+      <Label size={26} weight={500} color="#E9EAEC">
+        Start with a local folder
+      </Label>
+      <Button
+        class="h-10 flex-row items-center gap-2 px-5 rounded-[10px] bg-[#E9EAEC] hover:bg-[#FFFFFF] active:bg-[#CCCCCC]"
+        testID="add-project"
+        accessibilityLabel={t("Add project")}
+        onPress={p.add}
       >
-        <If when={sidebar()}>
-          <View class="bg-[#f5f5f5] dark:bg-[#0c0c0c]" style={{ width: leftWidth() }}>
-            <Sidebar app={app} chooseProject={chooseProject} />
-            <Resize
-              edge="right"
-              value={sidebarWidth}
-              min={208}
-              max={Math.min(width() - (split() ? 780 : 500), 400)}
-            />
-          </View>
-        </If>
-        <If when={app.page() === "Chat"} else={<Pages app={app} blocked={blocked()} />}>
-          <View class="flex-1 min-w-0">
-            <View
-              class="h-[38px] flex-row items-center pt-0.5 pr-[6px] gap-1"
-              desktop={{ windowDrag: true }}
-              style={{ paddingLeft: sidebar() ? 16 : 214 }}
-            >
-              <If when={hasChat()}>
-                <Icon name={chat().model().agent} size={14} />
-                <View class="shrink max-w-[48%] ml-0.5">
-                  <Label literal size={12} color="#c9c9c9" weight={500}>
-                    {chat().title()}
-                  </Label>
-                </View>
-                <View class="ml-0.5 max-w-[18%] shrink">
-                  <Label literal size={12} color={muted}>
-                    {app.projectName(chat().project())}
-                  </Label>
-                </View>
-              </If>
-              <View class="flex-1" />
-              <PendingApprovals app={app} sidebar={sidebar()} />
-              <View class="flex-row h-7 items-center bg-[#f8f8f8] dark:bg-[#0f0f0f] rounded-lg">
-                <Action
-                  label={"Open workspace in " + editor()}
-                  icon={editors[editor()]}
-                  size={26}
-                  onPress={() =>
-                    app.notify("Preview · " + editor() + " · " + app.path(chat().project()))
-                  }
-                />
-                <View class="h-[18px] w-px bg-[#dedede] dark:bg-[#292929]" />
-                <Choices
-                  label="Preferred editor"
-                  class="h-7 px-1"
-                  end
-                  options={Object.entries(editors).map(([name, icon]) => ({
-                    title: name,
-                    icon,
-                    selected: editor() === name,
-                    run: () => editor.set(name),
-                  }))}
-                >
-                  <Icon name="down" size={14} />
-                </Choices>
-              </View>
-              <If when={hasChat()}>
-                <Action
-                  icon="tuning"
-                  label="Chat controls"
-                  selected={showChanges()}
-                  disabled={chat().live()}
-                  onPress={toggleControls}
-                />
-                <Action
-                  icon="terminal"
-                  label="Toggle terminal"
-                  selected={terminal() && terminalFits()}
-                  disabled={!terminalFits()}
-                  onPress={toggleTerminal}
-                />
-              </If>
-              <Action label="Toggle files" onPress={toggleFiles}>
-                <PanelIcon right open={files()} />
-              </Action>
-            </View>
-            <View class="flex-1 min-h-0 flex-row">
-              <If when={!takeover()}>
-                <View
-                  class="flex-1 min-w-0"
-                  testID="conversation"
-                  onFileDrop={({ uris, files }) =>
-                    files.length
-                      ? app.attachFiles(chat(), files)
-                      : app.attach(
-                          chat(),
-                          uris.map((uri) => decodeURIComponent(uri.split("/").at(-1) ?? "")),
-                        )
-                  }
-                >
-                  <If when={app.background()}>
-                    {(src) => (
-                      <Image
-                        src={src()}
-                        class="absolute inset-0 w-full h-full"
-                        style={{
-                          pointerEvents: "none",
-                          objectFit: "cover",
-                          opacity:
-                            app.pref("Intensity") === "Bold"
-                              ? 0.45
-                              : app.pref("Intensity") === "Balanced"
-                                ? 0.25
-                                : 0.12,
-                        }}
-                      />
-                    )}
-                  </If>
-                  <If when={hasChat()} else={<View class="flex-1" />}>
-                    <Transcript chat={chat()} app={app} />
-                    <View class="h-6 justify-center px-4 w-full max-w-[768px] self-center">
-                      <If
-                        when={
-                          chat().running() &&
-                          !(chat().codex.answering() && chat().codex.approvals().length)
-                        }
-                      >
-                        <Label color={muted} size={12}>
-                          {chat().codex.approvals().length
-                            ? "Waiting for approval"
-                            : chat().codex.status() || "Working…"}
-                        </Label>
-                      </If>
-                    </View>
-                  </If>
-                  <Composer app={app} short={height() < 720} onHeight={composerHeight.set} />
-                  <If when={!hasChat()}>
-                    <View class="flex-1 mb-[38px]" />
-                  </If>
-                </View>
-              </If>
-              <If when={showChanges()}>
-                <Changes app={app} show={git} />
-              </If>
-              <If when={files()}>
-                <RightPanel app={app} available={available()} />
-              </If>
-            </View>
-            <If when={terminal() && hasChat() && !takeover()}>
-              <View
-                style={{
-                  height: Math.max(0, terminalSize()),
-                  display: terminalFits() ? "flex" : "none",
-                }}
-              >
-                <Terminal app={app} />
-                <If when={terminalLimit() > 120}>
-                  <Resize
-                    edge="top"
-                    value={terminalHeight}
-                    size={terminalSize()}
-                    min={120}
-                    max={terminalLimit()}
-                  />
-                </If>
-              </View>
-            </If>
-          </View>
-        </If>
-        <View
-          class="absolute top-0 h-[38px] pt-0.5 flex-row items-center"
-          style={{ left: platform.os === "macos" ? 88 : 10 }}
-        >
-          <Action label="Toggle sidebar" size={24} onPress={toggleSidebar}>
-            <PanelIcon open={sidebar()} />
-          </Action>
-          <View class="w-2" />
-          <Action
-            label="Back"
-            size={24}
-            icon="back"
-            disabled={index() === 0 && app.page() === "Chat"}
-            onPress={() =>
-              app.page() !== "Chat" ? app.page.set("Chat") : index.update((i) => i - 1)
-            }
-          />
-          <View class="w-0.5" />
-          <Action
-            label="Forward"
-            size={24}
-            icon="forward"
-            disabled={index() >= history().length - 1}
-            onPress={() => index.update((i) => i + 1)}
-          />
-          <View class="w-2" />
-          <Action label="New session" size={24} icon="plus" onPress={chooseProject} />
-        </View>
-        <If when={picker() === "projects"}>
-          <ProjectPicker app={app} height={height()} close={() => picker.set(null)} />
-        </If>
-        <If when={picker() === "folders"}>
-          <FolderPicker app={app} height={height()} />
-        </If>
-        <If when={settings()}>
-          <Settings app={app} width={width()} height={height()} />
-        </If>
-        <If when={app.prompt()}>
-          {(item) => <Confirm prompt={item()} close={() => app.prompt.set(null)} />}
-        </If>
-        <If when={app.gallery()}>
-          {(data) => (
-            <Gallery
-              files={data().files}
-              index={data().index}
-              close={() => app.gallery.set(null)}
-            />
-          )}
-        </If>
-        <If when={app.notice()}>
-          <View
-            class="absolute bottom-6 left-0 right-0 items-center"
-            style={{ pointerEvents: "none" }}
-          >
-            <View class="bg-[#eeeeee] dark:bg-[#252525] rounded-xl px-4 py-2 border border-[#dedede] dark:border-[#383838]">
-              <Label>{app.notice()}</Label>
-            </View>
-          </View>
-        </If>
-      </View>
-    </appearance.Provider>
+        <Icon name="dashed" color="#161719" />
+        <Label color="#161719" weight={500} size={14}>
+          Add project
+        </Label>
+      </Button>
+    </View>
   );
 }
 
-mount(() => (
-  <Window
-    id="main"
-    title="Kavo"
-    defaultSize={{ width: 1420, height: 890 }}
-    minSize={{ width: 780, height: 520 }}
-    titleBar={
-      platform.os === "macos"
-        ? { style: "hidden", height: 42, controlsOffset: { x: 14, y: 14 } }
-        : {}
-    }
-  >
-    {App}
-  </Window>
-));
+function Session(p: {
+  app: Daily;
+  chat: Chat;
+  editor: (ref: InputRef) => void;
+  rightWidth: number;
+  maxRight: number;
+  closePanel: () => void;
+  height: number;
+  blocked: boolean;
+  capture: (active: boolean) => void;
+}) {
+  const { app, chat } = p;
+  const inspected = signal(false);
+  const branch = signal("");
+  const requested = signal<{ path: string }>();
+  const empty = () => !chat.messages().length;
+  function showFile(path: string) {
+    requested.set({ path });
+    app.right.set(true);
+  }
+  effect(() => {
+    if (app.right()) inspected.set(true);
+  });
+  return (
+    <View class="flex-1 min-h-0 flex-row">
+      <View class="flex-1 min-w-0 min-h-0" testID="conversation">
+        <If when={!empty()} else={<View class="flex-1" />}>
+          <Conversation app={app} chat={chat} onFile={showFile} />
+        </If>
+        <View
+          class="w-full max-w-[768px] px-4 self-center"
+          style={{ paddingBottom: empty() ? 44 : p.height < 660 ? 6 : 12 }}
+        >
+          <If when={empty()}>
+            <View class="items-center mb-6" tooltip={<Tooltip>{chat.project.path}</Tooltip>}>
+              <Label literal middle weight={500} size={p.height < 660 ? 22 : 26} color="#E9EAEC">
+                {t("What would you like to do in {project}?").replace(
+                  "{project}",
+                  () => chat.project.name,
+                )}
+              </Label>
+            </View>
+          </If>
+          <Decision app={app} chat={chat} onFile={showFile} />
+          <Composer
+            app={app}
+            chat={chat}
+            editor={p.editor}
+            height={p.height}
+            branch={branch()}
+            blocked={p.blocked}
+            capture={p.capture}
+          />
+        </View>
+        <If when={empty()}>
+          <View class="flex-1" />
+        </If>
+      </View>
+      <If when={inspected()}>
+        <View
+          testID="right-panel"
+          style={{ width: p.rightWidth, display: app.right() ? "flex" : "none" }}
+        >
+          <Inspector
+            app={app}
+            chat={chat}
+            close={p.closePanel}
+            requested={requested()}
+            onBranch={branch.set}
+          />
+          <Resize
+            value={app.rightWidth}
+            size={p.rightWidth}
+            min={248}
+            max={p.maxRight}
+            edge="left"
+          />
+        </View>
+      </If>
+    </View>
+  );
+}
+
+function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
+  const { app, quit } = p;
+  const width = signal(1420),
+    height = signal(890);
+  const right = () => app.right() && !!app.chat();
+  const available = () => width() - 10 - minConversationWidth;
+  const compact = () => right() && available() < 216 + 248;
+  const drawer = signal(false);
+  const captured = signal(false);
+  const pinned = () => app.left() && !compact();
+  const overlay = () => compact() && drawer();
+  const maxLeft = () => (compact() ? 396 : Math.min(396, available() - (right() ? 248 : 0)));
+  const leftWidth = () => Math.min(app.leftWidth(), maxLeft());
+  const maxRight = () => Math.min(520, available() - (pinned() ? leftWidth() : 8));
+  const current = computed(() => {
+    const c = app.chat();
+    return c ? [c] : [];
+  });
+  let editor: InputRef | undefined;
+  let frame = 0;
+  function resume() {
+    drawer.set(false);
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      if (app.chat() && !nav.modal() && !overlay() && !quit.pending()) editor?.focus();
+    });
+  }
+  cleanup(() => cancelAnimationFrame(frame));
+  const nav = navigation(app, resume);
+  function toggleLeft() {
+    if (compact()) drawer.update((open) => !open);
+    else app.left.update((open) => !open);
+  }
+  function toggleRight() {
+    if (app.chat()) app.right.update((open) => !open);
+    drawer.set(false);
+  }
+  effect(() => {
+    if (!compact()) drawer.set(false);
+    if (!app.ready() || quit.pending() || nav.modal() || captured()) return;
+    return keymap.bind({
+      "mod+b": toggleLeft,
+      "mod+alt+b": toggleRight,
+      "mod+k": () => nav.modal.set("search"),
+      "mod+,": () => nav.modal.set("settings"),
+      "mod+n": () => nav.create(),
+    });
+  });
+  effect(() => {
+    if (quit.pending() || nav.modal() || captured()) return;
+    if (overlay()) return keymap.bind("escape", resume, { when: "always", overFocused: true });
+    if (right()) return keymap.bind("escape", toggleRight, { when: "always" });
+  });
+
+  return (
+    <View
+      class="flex-1 bg-[#0E0F10]"
+      onLayout={(e) => {
+        width.set(e.bounds.size.width);
+        height.set(e.bounds.size.height);
+      }}
+    >
+      <View
+        class="flex-1 min-w-0 my-2 mr-2 rounded-xl border border-[#FFFFFF14] bg-[#161719] overflow-hidden"
+        style={{ marginLeft: pinned() ? leftWidth() : 8 }}
+        testID="workspace"
+      >
+        <Header nav={nav} left={pinned()} toggleLeft={toggleLeft} toggleRight={toggleRight} />
+        <If when={app.unsaved()}>
+          <Button
+            testID="save-retry"
+            class="self-center flex-row items-center gap-2"
+            onPress={() => void app.flush()}
+          >
+            <Notice text={app.unsaved()} />
+            <Label color="#7ADBC3">重试保存</Label>
+          </Button>
+        </If>
+        <If when={app.error() && !nav.modal()}>
+          <Notice text={app.error()} />
+        </If>
+        <If
+          when={app.ready() && current().length}
+          else={
+            <View class="flex-1 items-center justify-center pb-[44px] px-6" testID="conversation">
+              <If
+                when={app.ready()}
+                else={
+                  <If when={!app.error()}>
+                    <Label>Loading…</Label>
+                  </If>
+                }
+              >
+                <Welcome add={nav.add} />
+              </If>
+            </View>
+          }
+        >
+          <Each of={current()}>
+            {(c) => (
+              <Session
+                app={app}
+                chat={c()}
+                editor={(node) => (editor = node)}
+                rightWidth={Math.min(app.rightWidth(), maxRight())}
+                maxRight={maxRight()}
+                height={height()}
+                blocked={quit.pending() || !!nav.modal() || overlay()}
+                capture={captured.set}
+                closePanel={toggleRight}
+              />
+            )}
+          </Each>
+        </If>
+      </View>
+      <If when={overlay()}>
+        <Button
+          class="absolute inset-0 bg-black/40"
+          accessibilityLabel="Close sidebar"
+          onPress={resume}
+        />
+      </If>
+      <View
+        class="absolute top-0 bottom-0 left-0"
+        style={{ width: leftWidth(), display: pinned() || overlay() ? "flex" : "none" }}
+      >
+        <Sidebar nav={nav} />
+        <Resize edge="right" value={app.leftWidth} size={leftWidth()} min={216} max={maxLeft()} />
+      </View>
+      <Dialogs nav={nav} height={height()} />
+      <If when={quit.pending()}>
+        <QuitDialog quit={quit} />
+      </If>
+    </View>
+  );
+}
+
+function App() {
+  setColorScheme("dark");
+  // The application owns the connections even when its last window is gone.
+  const app = createDaily();
+  const quit = createQuit(app);
+  return (
+    <Window
+      id="main"
+      title="Kavo"
+      open={quit.open()}
+      onOpenChange={(e) => {
+        if (!e.open) quit.closeWindow();
+      }}
+      closeOnPress={!quit.pending()}
+      defaultSize={{ width: 1420, height: 890 }}
+      minSize={{ width: 780, height: 520 }}
+      titleBar={
+        platform.os === "macos"
+          ? { style: "hidden", height: 42, controlsOffset: { x: 14, y: 14 } }
+          : {}
+      }
+    >
+      {() => (
+        <appearance.Provider value={display}>
+          <Workspace app={app} quit={quit} />
+        </appearance.Provider>
+      )}
+    </Window>
+  );
+}
+
+mount(App);

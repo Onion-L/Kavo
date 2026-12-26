@@ -1,5 +1,22 @@
 # 项目与会话
 
+## 正式路径
+
+[createDaily](../../components/workspace/daily.ts) 只管理真实项目和各自的会话。[Projects.inspect](../../ext/kavo-native/src/projects.rs) 确认规范绝对路径与设备号、inode。相同路径和身份复用原项目。相同显示名可按路径区分。目录被替换时，旧草稿和旧会话不能绑定到新目录。
+
+[引用](../../components/workspace/daily/References.tsx) 由手输 `@` 或附件打开，支持进目录、筛选、键盘选择和删除。只传项目相对路径。添加时、发送预检、启动前和写出轮次前复核身份与目标。越界、失效和目录替换保留草稿。文件预览只读最多 128 KiB 的 UTF-8 文本。Git 状态按选定子目录换算相对路径，未跟踪目录展开成文件。普通非 Git 项目可以正常对话。
+
+## 保存与重开
+
+[写入队列](../../components/workspace/history.ts) 串行保存工作区、草稿版本与会话。编辑时合并短时变化，切换会话和完全退出时立即请求保存。每轮先保存待发送记录和消费的草稿版本，已确认未派发时恢复输入及引用。若已有新稿，保留它，先前内容可以在记录中查看。出现未保存提示时先检查权限、空间与是否有其他实例正在写同一库，切勿删库重试。
+
+[SQLite 存储](../../ext/kavo-native/src/store.rs) 在单独的回执表中记录线程绑定与可能派发状态。终态与完整回复一起写入，并在同一事务清除此轮回执。恢复时先读取本地数据，未完成轮次按回执处理，旧审批永远不恢复。详见[故障复测](../DAILY-RESULTS.md)。
+
+## 旧工作区测试夹具
+
+以下示例仅适用于 [WorkspacePreview](../../tests/WorkspacePreview.tsx) 和旧组件回归。
+
+
 [Sidebar](../../components/workspace/Sidebar.tsx) 的 `FolderPicker` 经 `Projects.folders` 调用 [`resolve`](../../ext/kavo-native/src/projects.rs) 校验并规范化目录。[preview.ts](../../components/workspace/preview.ts) 的 `addProject` 按路径复用项目。同名不同路径加序号，隐藏项目也参与匹配。会话、筛选和定时任务引用稳定的项目键。改名只改显示名。「全部」与「无项目」有独立的值，同名文件夹在选项中附带路径。
 
 - 示例项目首次加载真实模型或发送前须明确确认路径。确认只记录本次运行中的选择，不会自动执行。主动添加的目录已由 Rust 校验，启动 CLI 前还会核对[会话目录](APP-SERVER.md#连接与轮次)。

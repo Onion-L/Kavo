@@ -1,0 +1,196 @@
+import { expect, open, test } from "nsh/test";
+import type {
+  Draft,
+  Receipt,
+  Recovery,
+  Settings,
+  Snapshot,
+} from "./components/workspace/contracts";
+
+const settings: Settings = { model: "saved", effort: "high", mode: "readOnly" };
+function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = ""): Recovery {
+  const draft: Draft = { id: "d", revision: 2, text: next, files: [], settings };
+  const submitted: Draft = { ...draft, revision: 1, text: "first message", files: ["draft.md"] };
+  const done = phase === "finished";
+  const snapshot: Snapshot = {
+    revision: 7,
+    current: "s",
+    preferences: {
+      left: true,
+      right: false,
+      leftWidth: 282,
+      rightWidth: 370,
+      command: "/missing/codex",
+      favorites: ["saved"],
+    },
+    projects: [{ id: "p", path: "/missing/project", name: "project", identity: "1:2" }],
+    sessions: [
+      {
+        id: "s",
+        projectId: "p",
+        identity: "1:2",
+        title: "Offline",
+        updated: 20,
+        draft,
+        needsReview: false,
+        binding: {
+          id: "b",
+          harness: "codex",
+          command: "/missing/codex",
+          threadId: done ? "orig" : "",
+          confirmedModel: done ? "saved" : "",
+        },
+        turns: [
+          {
+            key: "k",
+            bindingId: "b",
+            turnId: done ? "t" : "",
+            consumed: submitted,
+            request: settings,
+            confirmedModel: done ? "saved" : "",
+            status: done ? "completed" : "pending",
+            items: [
+              { id: "k/0", nativeId: "", kind: "user", text: "first message" },
+              ...(done
+                ? [
+                    {
+                      id: "k/1",
+                      nativeId: "answer",
+                      kind: "reply" as const,
+                      text: "recorded answer",
+                    },
+                  ]
+                : []),
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  return {
+    snapshot,
+    receipts:
+      phase === "bound" || phase === "possible"
+        ? [
+            {
+              phase,
+              turnKey: "k",
+              sessionId: "s",
+              bindingId: "b",
+              identity: "1:2",
+              threadId: "orig",
+              command: "/missing/codex",
+            },
+          ]
+        : [],
+  };
+}
+
+async function boot(history: Recovery, failed = false) {
+  const lookups: string[] = [];
+  const saves: Snapshot[] = [];
+  let fail = failed;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 1060,
+    height: 720,
+    clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify(history),
+        "LocalStore.save": (raw: string) => {
+          if (fail) throw new Error("store.readOnly");
+          saves.push(JSON.parse(raw));
+        },
+        "Projects.validate": () => {
+          lookups.push("project");
+        },
+        "CodexModels.source": () => {
+          lookups.push("source");
+          return "/missing/codex";
+        },
+        "CodexModels.list": () => {
+          lookups.push("catalog");
+          return JSON.stringify([
+            {
+              id: "saved",
+              name: "saved",
+              isDefault: true,
+              efforts: [{ id: "high", description: "test" }],
+              defaultEffort: "high",
+            },
+          ]);
+        },
+      },
+    },
+  });
+  await app.waitFor("message");
+  return {
+    app,
+    saves,
+    lookups,
+    repair: () => {
+      fail = false;
+    },
+  };
+}
+
+test("recovery: no dispatch restores the consumed draft without replacing a later draft", async () => {
+  for (const phase of ["prepared", "bound"] as const) {
+    const { app, saves, lookups } = await boot(fixture(phase));
+    await app.wait(250);
+    expect(app.value("message")).toBe("first message");
+    expect(app.shows("remove-reference-draft.md")).toBe(true);
+    expect(app.shows("approval-bar")).toBe(false);
+    expect(lookups).toEqual([]);
+    expect(saves.at(-1)?.sessions[0].turns[0].status).toBe("notSent");
+    expect(saves.at(-1)?.sessions[0].binding?.threadId).toBe(phase === "bound" ? "orig" : "");
+  }
+  const { app } = await boot(fixture("bound", "later draft"));
+  expect(app.value("message")).toBe("later draft");
+  expect(app.texts().some((t) => t.includes("first message"))).toBe(true);
+});
+
+test("recovery: a possible dispatch freezes sending and never replays an old approval", async () => {
+  const { app, lookups, saves, repair } = await boot(fixture("possible", "later draft"), true);
+  await app.wait(250);
+  expect(app.shows("acknowledge")).toBe(true);
+  expect(app.shows("approval-bar")).toBe(false);
+  expect(app.accessibility("send")?.disabled).toBe(true);
+  await app.press("acknowledge");
+  await app.wait(70);
+  expect(app.shows("acknowledge")).toBe(true);
+  expect(app.shows("save-retry")).toBe(true);
+  repair();
+  await app.press("save-retry");
+  await app.wait(80);
+  expect(saves.at(-1)?.sessions[0].needsReview).toBe(true);
+  await app.press("acknowledge");
+  await app.wait(100);
+  expect(app.shows("acknowledge")).toBe(false);
+  expect(saves.at(-1)?.sessions[0].needsReview).toBe(false);
+  expect(app.value("message")).toBe("later draft");
+  expect(lookups).toEqual([]);
+});
+
+test("recovery: browsing and searching restored answers never launch Codex", async () => {
+  const { app, lookups } = await boot(fixture("finished", "unsubmitted"));
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "Offline");
+  await app.submit("session-search");
+  await app.wait(180);
+  expect(app.texts().filter((t) => t === "recorded answer").length).toBe(1);
+  expect(app.value("message")).toBe("unsubmitted");
+  expect(app.layout("sidebar")?.width).toBe(282);
+  expect(lookups).toEqual([]);
+});
+
+test("recovery: a failed pre-dispatch write retains text and cannot create another turn", async () => {
+  const { app, saves, lookups } = await boot(fixture("finished", "draft to keep"), true);
+  await app.press("send");
+  await app.waitFor("save-retry");
+  expect(app.value("message")).toBe("draft to keep");
+  expect(saves).toEqual([]);
+  expect(lookups.includes("source")).toBe(true);
+  expect(app.shows("message-2")).toBe(false);
+});

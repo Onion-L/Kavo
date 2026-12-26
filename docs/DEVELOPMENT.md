@@ -6,8 +6,14 @@
 
 | 范围 | 自动检查 | 手动验证 |
 | --- | --- | --- |
-| 界面与键盘 | [App.test.tsx](../App.test.tsx)、[控件测试](../UiPreview.test.tsx) | `nsh run` 实测输入法、焦点和窗口生命周期 |
+| 界面与键盘 | [正式入口](../DailyUI.test.tsx)、[跨层测试](../Daily.test.tsx)、[旧夹具](../App.test.tsx)、[控件测试](../UiPreview.test.tsx) | `nsh run` 实测输入法、焦点和窗口生命周期 |
 | 事件、审批与中断 | [协议测试](../ext/kavo-native/src/codex/tests.rs) 在 Unix 用 `/bin/sh` 模拟服务端。[状态测试](../ext/kavo-native/src/codex/state_tests.rs)和工具解析测试不依赖 shell | [发布检查](PRODUCT.md#发布检查)用可丢弃目录和真实 CLI，可能消耗额度或改动文件 |
+
+## 试用版数据与退出
+
+- [会话恢复](../Recovery.test.tsx) 覆盖未派发、可能派发、恢复失败和离线浏览。[窗口退出](../Quit.test.tsx) 覆盖关窗重开、活动时确认、保存失败和重复退出。
+- 跨层验证用 `sh tests/test.sh Daily.test.tsx`。夹具拒绝使用日常库。手工试用可在新临时目录设置 `KAVO_DATA_DIR`。这个变量只隔离 Kavo 数据，真实 CLI 仍可能写入自己的线程历史，获批修改也会落到实际项目。
+- [两天试用记录](DAILY-RESULTS.md) 区分原生操作、协议替身和外部核对。版本回退前先读[历史数据约定](MAINTENANCE.md#历史数据的寿命)。
 
 ## 依赖检查
 
@@ -18,7 +24,7 @@
 | 在临时副本中添加 | 应命中 |
 | --- | --- |
 | 在 `App.tsx` 末尾加 `export { CodexSession } from "kavo-native";` | `no-restricted-imports` |
-| 分别在 `Sidebar.tsx` 引入 `CodexSession`、在 `codex.ts` 引入 `Projects` | 两处都报 `no-restricted-imports` |
+| 分别在 `Sidebar.tsx` 与 `daily.ts` 引入 `CodexSession`、在 `codex.ts` 引入 `Projects` | 三处都报 `no-restricted-imports` |
 | 在 `components/ui/index.ts` 加 `export { step } from "../workspace/menu";` | `no-restricted-imports` |
 | 新建相邻的 `a.ts` 与 `b.ts`，各导出一个函数，在函数体内调用从对方导入的函数 | `import/no-cycle` |
 
@@ -63,7 +69,7 @@ git diff --exit-code HEAD -- bun.lock nsh.lock ext/kavo-native/Cargo.lock
 
 1. 核对归档来源和外存的 SHA-256。在空目录解包，检查含三个锁文件、测试替身、资源及许可，脚本执行位未丢失。禁止带入原副本的构建产物、依赖目录、会话或凭据。
 2. 用 `shasum -a 256 bun.lock nsh.lock ext/kavo-native/Cargo.lock` 记录初值。在解包目录按上节安装和检查。没有 Git 元数据时，用 `shasum -a 256 -c` 核对记录的锁文件摘要，单独保存提交号与未提交差异的快照说明。
-3. 记录归档摘要、环境、用到的缓存与网络、各套件实跑数和未验项。恢复失败时保留上一个已验证的归档。当前无持久化迁移，回退前先保存需要的会话内容，已发出的任务按[未知结果](subsystems/APP-SERVER.md#结果未知)处理。
+3. 记录归档摘要、环境、用到的缓存与网络、各套件实跑数和未验项。恢复失败时保留上一个已验证的归档。回退前完全退出并备份 Kavo 数据目录，在副本验证库版本和历史恢复，不能用旧版覆盖新库，已发出的任务按[未知结果](subsystems/APP-SERVER.md#结果未知)处理。
 
 ## 依赖与发布
 

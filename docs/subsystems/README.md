@@ -1,14 +1,15 @@
 # 当前支持范围
 
-排查聊天先看 [`live()`](../../components/workspace/preview.ts)。只有 `codexModel` 走真实 CLI，预置聊天也会显示 Codex 图标。
+[正式入口](../../App.tsx) 只挂载本地 Codex 工作区。[旧工作区](../../tests/WorkspacePreview.tsx) 与其示例数据留作回归测试。
 
-| 实现与测试 | 边界 |
+| 入口 | 可用行为与限制 |
 | --- | --- |
-| [项目、草稿与搜索](PROJECTS.md) | 可选本地目录，恢复隐藏项目。会话和设置只在内存中 |
-| [布局、控件与快捷键](WORKSPACE.md) | 定时任务、分支、文件面板、终端和 Usage 为预览 |
-| [发送、模型与工具](APP-SERVER.md) | Codex 只接收文本。Kimi Code 为预览，ACP 尚未接入 |
-| [审批与停止](APPROVALS.md) | 支持当前 Codex 轮次。关最后一个窗口后的行为与退出提示待原生实测 |
+| [项目与会话](PROJECTS.md) | 选择本地目录，按路径或标题搜索，保存草稿和历史。目录被替换时禁止继续旧会话 |
+| [布局与快捷键](WORKSPACE.md) | 对话、侧栏和右侧项目文件与变更，支持手输 `@` 引用项目文件。无群聊、远程连接、终端或无限画布 |
+| [模型与工具](APP-SERVER.md) | 从 Codex 读取模型和支持的推理强度。引用只传相对路径。绑定原 CLI 与原线程 |
+| [审批与停止](APPROVALS.md) | 按原请求逐次决策。结果未知时保留记录并暂停发送，重开不恢复旧按钮 |
+| [本地存储](../MAINTENANCE.md#历史数据的寿命) | 本机 SQLite，支持离线浏览。备份和清理见[试用说明](../../README.md#本地记录) |
 
-[两天试用目标](../DAILY.md)优先验证 Codex，Gemini 审查单列。上表是当前实现。[完整发布检查](../PRODUCT.md#发布检查)仍缺 AC-05 双端并发、AC-08 重启续聊和 AC-09 崩溃恢复。
+[本轮验证记录](../DAILY-RESULTS.md)按 D01–D08 列示证据和空缺。Gemini 审查与其他 Harness 尚未开放。[完整发布检查](../PRODUCT.md#发布检查)另含跨端协作等长期目标。
 
 [目标架构](../ARCHITECTURE.md) · [决策理由](../ADR.md) · [开发与验证](../DEVELOPMENT.md)

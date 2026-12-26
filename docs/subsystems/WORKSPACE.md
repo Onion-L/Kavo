@@ -2,6 +2,22 @@
 
 [App](../../App.tsx) 管窗口、全局快捷键和主题（`appearance.Provider`）。
 
+## 正式工作区
+
+[App](../../App.tsx) 只挂载一个本地对话工作区。左栏 ⌘B、右栏 ⌘⌥B 各自调宽。窄窗优先显示输入与审批。⌘K 搜项目路径或会话，⌘N 在同项目新建，⌘, 设置 Codex 命令。[项目导航](../../components/workspace/daily/Navigation.tsx) 中的待审批入口会切回原会话。
+
+[输入框](../../components/workspace/daily/Composer.tsx) 空白时居中，首次发送后靠底。Enter 发送，Shift+Enter 换行，输入法组词、选择候选及其确认键不发送。模型入口整合 Codex、模型和推理强度。[选择器](../../components/workspace/daily/ModelPicker.tsx) 的搜索、收藏和高亮不改配置，应用只影响下一轮。加载或刷新错误时不可使用旧目录。
+
+[对话](../../components/workspace/Conversation.tsx) 使用 TextView 流式 Markdown，禁用 HTML 与图片自动加载。代码块可复制，文件链接交由[右栏](../../components/workspace/daily/Inspector.tsx)在原项目核对。工具按实际执行记录展示。上翻后不强制跟随，按回到底部恢复。测试见 [DailyUI](../../DailyUI.test.tsx) 和 [Daily](../../Daily.test.tsx)。
+
+## 关闭和退出
+
+[应用生命周期](../../components/workspace/daily/Quit.tsx) 保留窗口外的会话。关窗后工作仍可继续。⌘Q 在有活动任务时提示「返回」或「停止并退出」。停止只针对原任务，等到结果或超时后写库。保存失败可以返回工作区或重试保存。强制结束进程无法保证最后一次编辑已落盘，重开时以最后一次已提交的快照和回执为准。
+
+## 旧工作区测试夹具
+
+以下入口保留在 [WorkspacePreview](../../tests/WorkspacePreview.tsx)，仅用于旧组件回归。正式窗口不加载样例数据、模拟终端、Usage 或队列。
+
 | 症状 | 先查 | [用例片段](../../App.test.tsx) |
 | --- | --- | --- |
 | 菜单回车误发、Esc 关多层 | [menuKeys](../../components/workspace/menu.ts) 绑定与释放 → [Popup](../../components/workspace/overlays.tsx) → [Composer](../../components/workspace/Composer.tsx) 焦点 | `without leaking Enter`、`only the topmost` |

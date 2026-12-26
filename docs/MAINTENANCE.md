@@ -2,16 +2,18 @@
 
 用每次交接检验 100 年维护目标。换机器、维护者或执行端后，接手人仍能构建应用、解释一次操作的结果、读出已保存的记录，并安全地停止或回退变更。每次发布都要留下这四项的验证依据。
 
-[当前能力](subsystems/README.md)以源码和测试为准。[目标架构](ARCHITECTURE.md)中的应用级 Rust Core、SQLite 和 ACP 仍待接入。当前会话只在内存中，下面涉及磁盘历史的要求从首次持久化开始适用。
+[当前能力](subsystems/README.md)以源码和测试为准。[目标架构](ARCHITECTURE.md)中的应用级 Rust Core与 SQLite 分阶段接入。SQLite 从首次写入起遵守下方历史规则。ACP 未接入。
 
 ## 当前分工
+
+[DailyFlow 集成夹具](../tests/DailyFlow.tsx) 只允许从原生模块引入 LocalStore，用来检查写入期间切换 CLI 和终态提交前后的真实数据库内容。只在隔离临时库运行。生产界面不能直接访问存储。
 
 从要改变的行为找入口。每个事实只由一处决定，其他模块可以展示、缓存或再次校验，不能另行推断执行结果。
 
 | 要改的行为 | 负责的位置 | 必须守住的界限 |
 | --- | --- | --- |
 | 窗口、焦点、快捷键、主题 | [App.tsx](../App.tsx) 组合[工作区](subsystems/WORKSPACE.md)，[通用控件](../components/ui/index.ts)通过参数接收内容和动作 | 通用控件不依赖页面、会话或原生业务模块。页面卸载时释放本页的监听、定时器和临时资源 |
-| 项目、导航、草稿、预览 | [createPreview](../components/workspace/preview.ts) 管内存状态，[FolderPicker](../components/workspace/Sidebar.tsx) 通过 [Projects.folders](../ext/kavo-native/src/projects.rs) 查目录 | 目录有效性和规范路径由 Rust 判定。预览数据、计时器和队列不得启动真实任务。改名前后验证[项目归属](subsystems/PROJECTS.md) |
+| 项目、导航、草稿、预览 | [createDaily](../components/workspace/daily.ts) 管正式入口，createPreview 限测试夹具。[FolderPicker](../components/workspace/daily/Folders.tsx) 通过 [Projects.folders](../ext/kavo-native/src/projects.rs) 查目录 | 目录有效性和规范路径由 Rust 判定。预览数据、计时器和队列不得启动真实任务。改名前后验证[项目归属](subsystems/PROJECTS.md) |
 | 真实发送、模型和消息 | [codex.ts](../components/workspace/codex.ts) 把操作交给 [CodexSession / CodexModels](../ext/kavo-native/src/lib.rs)，将事件写回发送时的会话 | UI 只提交选择。生效配置、轮次和工具结果取自[执行端回执](subsystems/APP-SERVER.md)，不得用当前页面、显示文案或图标推断 |
 | 子进程、协议、停止、审批 | [serve 与 Server](../ext/kavo-native/src/codex.rs) 管连接与轮次，[Approvals](../ext/kavo-native/src/codex/approvals.rs) 管请求寿命，[tools](../ext/kavo-native/src/codex/tools.rs) 解释工具事件 | 协议字段留在 Rust。授权范围和终态按[审批与停止](subsystems/APPROVALS.md)核对。失联后保留不确定性，遵循 [ADR-007](ADR.md#adr-007-未知结果) |
 
@@ -39,7 +41,7 @@
 
 ## 历史数据的寿命
 
-首次持久化前确定应用标识、库位置、保存范围、删除和备份策略。[nsh.json](../nsh.json) 仍用 `com.example.kavo`，正式发布前确认最终值。发布后改标识或库位置要验证旧库仍可找到。用户控制记录的留存期限。
+首次持久化前确定应用标识、库位置、保存范围、删除和备份策略。[nsh.json](../nsh.json) 试用标识为 `app.kavo.desktop`，库路径与一致性备份见[T01](DAILY-INTERFACES.md#边界与样例)。发布后改标识或库位置要验证旧库仍可找到。用户控制记录的留存期限。
 
 1. **可识别**　库和导出格式分别标版本。记录字段含义、单位、时区、排序、空值与截断语义。每个发布过的格式保留最小合成样本和预期结果，覆盖中文、重名、缺失关联、未知结果和失效审批。
 2. **可升级**　已发布的迁移只追加。升级前验证来源版本并做可恢复的一致性副本。在副本上逐版升级，核对完整性、记录数量、父子关系、顺序和终态。测试中途退出、空间不足、重复打开和更高版本的库。失败保留原件，禁止自动清库或降级写入。

@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 const workspace = () =>
-  open("./App.tsx", { platform: "macos", width: 1512, height: 949, clock: {} });
+  open("./tests/WorkspacePreview.tsx", { platform: "macos", width: 1512, height: 949, clock: {} });
 
 test("desktop layout keeps the conversation and compact composer aligned", async () => {
   const app = await workspace();
@@ -377,7 +377,7 @@ function folderWorkspace() {
     "/sample/bin": [],
     "/sample/sbin": [],
   };
-  return open("./App.tsx", {
+  return open("./tests/WorkspacePreview.tsx", {
     platform: "macos",
     width: 1512,
     height: 949,
@@ -1810,7 +1810,7 @@ test("Codex output reports native truncation after the command completes", async
 });
 
 test("Codex source ignores a slower project lookup after switching folders", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1512, height: 949 });
+  const app = await open("./tests/WorkspacePreview.tsx", { platform: "macos", width: 1512, height: 949 });
   await configureCli(app, peer);
   await addFolder(app, root + "ext");
   await addFolder(app, localFolder);
