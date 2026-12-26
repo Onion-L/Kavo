@@ -6,6 +6,14 @@ mod store;
 use nsh_core::prelude::*;
 use tokio::sync::mpsc;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Harness {
+    Codex,
+    Gemini,
+    Opencode,
+}
+
 #[native_module("kavo-native")]
 fn native(registry: &mut Registry) {
     registry
@@ -198,6 +206,17 @@ impl CodexSession {
         if text.trim().is_empty() {
             return Err("Empty message".into());
         }
+        let dispatch: Option<projects::Dispatch> = if dispatch.is_empty() {
+            None
+        } else {
+            Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
+        };
+        if dispatch
+            .as_ref()
+            .is_some_and(|d| d.harness != Harness::Codex)
+        {
+            return Err("Unsupported harness".into());
+        }
         let worker = match &self.worker {
             Some(worker) => worker,
             None => self
@@ -208,11 +227,7 @@ impl CodexSession {
         let (cancel, cancelled) = mpsc::channel(1);
         let (tx, answers) = mpsc::channel(8);
         let request = codex::Request {
-            dispatch: if dispatch.is_empty() {
-                None
-            } else {
-                Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
-            },
+            dispatch,
             pending_text: None,
             delivery: codex::Delivery::NotSent,
             confirm,

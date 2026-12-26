@@ -28,7 +28,7 @@ fn pending(root: &Path, thread: &str) -> Value {
 fn dispatch(row: &Value) -> Dispatch {
     let turn = &row["turns"][0];
     serde_json::from_value(json!({
-        "sessionId":row["id"], "bindingId":row["binding"]["id"], "turnKey":turn["key"],
+        "harness":"codex","sessionId":row["id"], "bindingId":row["binding"]["id"], "turnKey":turn["key"],
         "identity":row["identity"], "files":turn["consumed"]["files"],
         "threadId":row["binding"]["threadId"],
     }))
@@ -63,7 +63,7 @@ fn every_transition_requires_the_original_pending_request_and_thread() {
         Change::RetractPossible,
     ] {
         let before = persisted(dir);
-        for n in 0..6 {
+        for n in 0..7 {
             let mut bad = dispatch(row);
             match n {
                 0 => bad.session_id = "s2".into(),
@@ -71,6 +71,7 @@ fn every_transition_requires_the_original_pending_request_and_thread() {
                 2 => bad.turn_key = "t2".into(),
                 3 => bad.identity = "1:6".into(),
                 4 => bad.files.clear(),
+                5 => bad.harness = crate::Harness::Opencode,
                 _ => bad.thread_id = "other".into(),
             }
             assert_eq!(change(&mut db, &bad, "codex", "thread", operation), invalid);

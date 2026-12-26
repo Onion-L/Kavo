@@ -88,6 +88,15 @@ fn test_paths_do_not_fall_back_to_the_real_library() {
 }
 
 #[test]
+fn v1_rejects_unavailable_harness_even_in_the_first_snapshot() {
+    let root = Temp::new();
+    let mut data = workspace(&root.0);
+    data["sessions"][0]["binding"]["harness"] = json!("opencode");
+    assert_eq!(commit(&root.0, &data), Err(StoreError::Invalid));
+    assert_eq!(read(&root.0), None);
+}
+
+#[test]
 fn empty_then_reopen_and_restore_closed_copy_preserves_distinct_bindings() {
     let root = Temp::new();
     let dir = root.0.join("store");

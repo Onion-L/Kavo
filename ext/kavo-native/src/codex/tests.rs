@@ -343,6 +343,7 @@ fn daily_dispatch(cwd: &str, thread: &str) -> crate::projects::Dispatch {
     use std::os::unix::fs::MetadataExt;
     let directory = std::fs::metadata(cwd).unwrap();
     crate::projects::Dispatch {
+        harness: crate::Harness::Codex,
         session_id: "s".into(),
         binding_id: "b".into(),
         turn_key: "k".into(),

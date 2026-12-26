@@ -90,7 +90,7 @@ fn pending_history<'a>(
     let (turn, history) = session.turns.split_last().ok_or(StoreError::Invalid)?;
     if session.needs_review
         || session.identity != dispatch.identity
-        || binding.harness != Harness::Codex
+        || binding.harness != dispatch.harness
         || binding.id != dispatch.binding_id
         || binding.command != command
         || turn.key != dispatch.turn_key

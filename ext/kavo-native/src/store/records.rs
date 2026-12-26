@@ -3,6 +3,7 @@
 pub(super) mod receipts;
 
 use super::{StoreError, StoreResult};
+use crate::Harness;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -64,13 +65,6 @@ struct Binding {
     command: String,
     thread_id: String,
     confirmed_model: String,
-}
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-enum Harness {
-    Codex,
-    Gemini,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -207,7 +201,10 @@ impl Snapshot {
                 return false;
             }
             if let Some(b) = &s.binding
-                && (b.id.is_empty() || b.command.is_empty() || !bindings.insert(&b.id))
+                && (b.harness == Harness::Opencode
+                    || b.id.is_empty()
+                    || b.command.is_empty()
+                    || !bindings.insert(&b.id))
             {
                 return false;
             }

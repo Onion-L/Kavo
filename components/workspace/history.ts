@@ -1,5 +1,5 @@
 import type { Chat } from "./daily";
-import type { Draft, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
+import type { Draft, Harness, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
 import type { Message } from "./preview";
 import { restoreTools } from "./codex";
 
@@ -67,7 +67,7 @@ export function rowOf(c: Chat): RecordRow {
     binding: turns.length
       ? {
           id: c.bindingId,
-          harness: "codex",
+          harness: c.codex.harness(),
           command: c.command || c.log.lastCommand,
           threadId: c.codex.threadId(),
           confirmedModel: c.codex.model(),
@@ -82,6 +82,7 @@ export function prepare(
   row: RecordRow,
   key: string,
   bindingId: string,
+  harness: Harness,
   command: string,
   text: string,
   settings: Settings,
@@ -100,7 +101,7 @@ export function prepare(
   row.turns = [...row.turns, turn];
   row.binding = {
     id: bindingId,
-    harness: "codex",
+    harness,
     command,
     threadId: row.binding?.threadId ?? "",
     confirmedModel: row.binding?.confirmedModel ?? "",

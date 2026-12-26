@@ -1,6 +1,6 @@
 import { Clipboard, batch, cleanup, computed, locale, signal } from "nsh";
 
-import { createCodexChat, type ToolGroup } from "./codex";
+import { createHarnessChat, type ToolGroup } from "./codex";
 import { createPanel } from "./panelState";
 export const noProject = ":none";
 export type Agent = "kimi" | "codex";
@@ -160,7 +160,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
       },
     ];
   }
-  const codex = createCodexChat();
+  const codex = createHarnessChat();
   const approval = signal(false);
   const timer = signal<number | undefined>();
   const model = signal<ChatModel>(

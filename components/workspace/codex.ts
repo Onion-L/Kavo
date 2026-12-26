@@ -1,6 +1,6 @@
 import { CodexModels, CodexSession, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
-import type { Dispatch, ModelOption, Settings, StoredTool, Turn } from "./contracts";
+import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import type { Message, Session } from "./preview";
 
 type Target = Pick<Session, "messages" | "draft">;
@@ -114,7 +114,8 @@ type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | 
 let connectionOrder = 0;
 
 // Callbacks always reference the sending conversation, even in the background.
-export function createCodexChat() {
+export function createHarnessChat() {
+  const harness = (): Harness => "codex";
   let client: CodexSession | undefined;
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
   const busy = () => status() !== "idle";
@@ -328,6 +329,7 @@ export function createCodexChat() {
   }
   return {
     status,
+    harness,
     source: (command: string) => CodexModels.source(command),
     busy,
     stopping,

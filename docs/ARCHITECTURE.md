@@ -96,6 +96,8 @@ flowchart LR
 
 ## Harness
 
+[派发契约](../components/workspace/contracts.ts)以 harness、bindingId、sessionId 和 turnKey 确定归属，Rust 在[回执事务](../ext/kavo-native/src/store/records/receipts.rs)再次核对来源。两个端共用模型选项、工具、审批和终态的事件结构。缺少能力时不添加虚构的选项。
+
 App Server 指 Codex App Server，ACP 指 Agent Client Protocol。保留 Codex 原协议，Rust 按协议适配。NSH 提交选择和操作，渲染标准事件。真实命令只经一个入口派发，不让窗口代码解释协议帧。OpenCode 提供的 DeepSeek 等模型沿用 OpenCode 绑定。
 
 - **接入**　按执行端配置命令、参数、登录提示和扩展。先核对协议、版本和能力，同名服务也要验证。只有语义不兼容才新增适配器。

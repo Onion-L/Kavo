@@ -1,6 +1,6 @@
 import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
-import { createCodexChat } from "./codex";
+import { createHarnessChat } from "./codex";
 import type { Draft, Project, Recovery, Snapshot, Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
@@ -14,7 +14,7 @@ export function isStandalone(project: Project) {
 }
 
 function conversation(project: Project) {
-  const codex = createCodexChat();
+  const codex = createHarnessChat();
   const preparing = signal(false);
   return {
     id: key(),
@@ -373,10 +373,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   async function run(c: Chat) {
     const { path, identity } = c.project;
     const thread = c.codex;
+    const harness = thread.harness();
     const source = c.command || command();
     const settings = { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
     const sourceChanged = () => {
-      if (source === (c.command || command())) return false;
+      if (harness === thread.harness() && source === (c.command || command())) return false;
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
@@ -435,7 +436,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, c.bindingId, executable, text, settings);
+        const turn = prepare(row, turnKey, c.bindingId, harness, executable, text, settings);
         if (row.title === "新建会话")
           row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
@@ -464,6 +465,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.cancelled || staleSource
           ? "notSent"
           : await thread.send(c, path, text, executable, settings, {
+              harness,
               sessionId: c.id,
               bindingId: c.bindingId,
               turnKey,

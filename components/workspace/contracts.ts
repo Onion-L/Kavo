@@ -1,5 +1,6 @@
 // Wire format for the local workspace. Empty strings mean "not confirmed" for
 // native ids and options. Live callbacks and approval tokens never cross it.
+export type Harness = "codex" | "opencode";
 export type ModelOption = {
   id: string;
   name: string;
@@ -18,12 +19,13 @@ export type Draft = {
 };
 export type Binding = {
   id: string;
-  harness: "codex" | "gemini";
+  harness: Harness;
   command: string;
   threadId: string;
   confirmedModel: string;
 };
 export type Dispatch = {
+  harness: Harness;
   sessionId: string;
   bindingId: string;
   turnKey: string;
@@ -31,7 +33,7 @@ export type Dispatch = {
   files: string[];
   threadId: string;
 };
-export type Receipt = Omit<Dispatch, "files"> & {
+export type Receipt = Omit<Dispatch, "files" | "harness"> & {
   phase: "bound" | "possible";
   command: string;
 };
