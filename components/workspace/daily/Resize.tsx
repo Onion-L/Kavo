@@ -41,7 +41,7 @@ export function Resize(p: {
     <View
       testID={"resize-" + p.edge}
       class={
-        "absolute hover:bg-[#598be88c] " +
+        "absolute " +
         (vertical
           ? "h-1 left-0 right-0 top-0"
           : "w-1 top-0 bottom-0 " + (p.edge === "left" ? "left-0" : "right-0"))

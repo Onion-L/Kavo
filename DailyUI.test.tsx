@@ -296,12 +296,16 @@ test("daily: both dividers and the narrow drawer preserve the focused draft", as
   const app = await setup.app;
   await add(app, "/project");
   await app.type("message", "text");
+  await app.hover("resize-right");
+  expect(app.viewStyle("resize-right")!.backgroundColor).toBeFalsy();
   await app.drag("resize-right", { x: 36 });
   expect(app.layout("sidebar")?.width).toBe(290);
   await app.press("Toggle right sidebar");
   await app.press("Session menu");
   await app.keyboard.press("escape");
   expect(app.shows("重命名会话")).toBe(false);
+  await app.hover("resize-left");
+  expect(app.viewStyle("resize-left")!.backgroundColor).toBeFalsy();
   await app.drag("resize-left", { x: -62 });
   expect(app.layout("right-panel")?.width).toBe(406);
   await app.setViewport(800, 600);
