@@ -6,6 +6,8 @@
 | --- | --- | --- |
 | 菜单回车误发、Esc 关多层 | [menuKeys](../../components/workspace/menu.ts) 绑定与释放 → [Popup](../../components/workspace/overlays.tsx) → [Composer](../../components/workspace/Composer.tsx) 焦点 | `without leaking Enter`、`only the topmost` |
 | 输入框挤压正文、窄窗错位 | [Transcript](../../components/workspace/Transcript.tsx) 和 `Composer` 的主列边界 | `compact composer`、`long drafts` |
+| 待审批提醒消失、说明串到其他会话 | [Sidebar](../../components/workspace/Sidebar.tsx) 的状态与菜单、[会话](../../components/workspace/preview.ts) 的 `denialNote` | `pending sessions`、`filtered and folded`、`denial notes` |
+| 分栏宽度和终端高度未恢复 | [App](../../App.tsx) 按可用空间计算显示尺寸，[Panels](../../components/workspace/Panels.tsx) 从可见分隔线开始拖动 | `narrow split`、`a small split`、`visible divider` |
 | Usage 悬浮越界、周期错误 | [Daily](../../components/workspace/Usage.tsx) 的逻辑窗口尺寸和 [usagePreview](../../components/workspace/usagePreview.ts)。年度热图独立于周期 | `Usage` |
 | 工具详情无法展开 | [Tools](../../components/workspace/Tools.tsx) 的展开状态 | `tool details expand` |
 
@@ -17,5 +19,7 @@
 
 ## 验证
 
+- 预览会话开启「确认更改」并发送，切到另一会话起草。悬停、折叠项目或侧栏后仍能找到待审批会话。数量按会话统计。点击顶栏提醒再返回，草稿应保留。
+- 打开 README.md 和终端后缩至 800×600，再按相反顺序验证。对话列至少 474，终端在审批与输入区放不下时自动让位，放大后恢复。空变更面板默认收起，可从顶栏查看。
 - `bun run lint`、`nsh check`，再跑 `nsh test App.test.tsx --filter "Usage"`，按表替换过滤词。
 - 通用控件用 `nsh test UiPreview.test.tsx` 和 `nsh run UiPreview.tsx`。输入法、焦点与窗口用 `nsh run` 做[原生验收](../../DESIGN.md#验收方法)。

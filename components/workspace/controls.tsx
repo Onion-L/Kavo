@@ -177,15 +177,28 @@ export const font = {
 export function selectionColor(dark: string) {
   return colorScheme() === "dark" ? dark : "#00000013";
 }
+const darkTones = {
+  ink: "#ededed",
+  muted: "#a1a1a1",
+  running: "#5da7ff",
+  waiting: "#ffbf70",
+};
+const lightTones = {
+  ink: "#171717",
+  muted: "#555555",
+  running: "#1664b2",
+  waiting: "#914600",
+};
+export const tones = () => (colorScheme() === "dark" ? darkTones : lightTones);
 export function foreground(dark: string) {
   if (colorScheme() === "dark") return dark;
-  if ([ink, "#c9c9c9", "#c7c7c7", "#d6d6d6"].includes(dark)) return "#171717";
-  if (["#c0c0c0", muted].includes(dark)) return "#555555";
+  if ([ink, "#c9c9c9", "#c7c7c7", "#d6d6d6"].includes(dark)) return lightTones.ink;
+  if (["#c0c0c0", muted].includes(dark)) return lightTones.muted;
   if (dark === "#5da7ff") return "#166cc0";
   return dark;
 }
-export const ink = "#ededed";
-export const muted = "#a1a1a1";
+export const ink = darkTones.ink;
+export const muted = darkTones.muted;
 export const subtle = "#717171";
 export const hover =
   "rounded-[7px] hover:bg-[#0000000e] dark:hover:bg-[#ffffff12] active:bg-[#00000019] dark:active:bg-[#ffffff1e]";

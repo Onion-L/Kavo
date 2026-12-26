@@ -68,6 +68,7 @@ export function createPanel() {
   }
   return {
     dock,
+    controls: signal<boolean | undefined>(),
     terminal,
     expanded,
     tree,

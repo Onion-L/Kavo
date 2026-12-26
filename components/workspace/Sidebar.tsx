@@ -1,6 +1,18 @@
 import { Projects } from "kavo-native";
 import { menuCursor, menuKeys, step, ranked } from "./menu";
-import { Action, Icon, Label, ink, muted, row, selectionColor, subtle, t, font } from "./controls";
+import {
+  Action,
+  Icon,
+  Label,
+  ink,
+  muted,
+  row,
+  selectionColor,
+  subtle,
+  t,
+  font,
+  tones,
+} from "./controls";
 import {
   AnimatedValue,
   cleanup,
@@ -14,8 +26,47 @@ import {
   type ScrollRef,
 } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
+import { Tooltip } from "../ui";
 import { Caption, divider, Find, Item, Popup, Pill } from "./overlays";
 import type { Preview, Session } from "./preview";
+
+function ApprovalLabel(p: { count?: number }) {
+  return (
+    <Label size={12} weight={500} color={tones().waiting}>
+      {p.count ? t("{n} pending").replace("{n}", String(p.count)) : "Pending"}
+    </Label>
+  );
+}
+
+export function PendingApprovals(p: { app: Preview; sidebar: boolean }) {
+  const app = p.app;
+  const waiting = computed(() =>
+    app.active().filter((s) => s.needsApproval() && (!p.sidebar || !app.navigation().includes(s))),
+  );
+  const canJump = () =>
+    waiting().length > 1 || waiting()[0] !== app.chat() || app.chat().panel.expanded();
+  function jump() {
+    const list = waiting();
+    if (!list.length) return;
+    const next = list[(list.indexOf(app.chat()) + 1) % list.length];
+    next.panel.expanded.set(false);
+    app.select(next);
+  }
+  return (
+    <If when={waiting().length}>
+      <Button
+        class={row + " h-7 px-2 gap-1"}
+        testID="Pending approvals"
+        accessibilityLabel={t("Pending approvals") + " " + waiting().length}
+        tooltip={<Tooltip>{t("Pending approvals") + " " + waiting().length}</Tooltip>}
+        disabled={!canJump()}
+        onPress={jump}
+      >
+        <ApprovalLabel count={waiting().length} />
+      </Button>
+    </If>
+  );
+}
 
 function ChatRow(p: { app: Preview; chat: Session; manual: boolean; group: Session[] }) {
   const app = p.app;
@@ -96,9 +147,9 @@ function ChatRow(p: { app: Preview; chat: Session; manual: boolean; group: Sessi
   }
   return (
     <View
-      class={row + " h-[34px] pr-2"}
+      class={row + " h-[34px] pr-1.5"}
       style={{
-        paddingLeft: p.manual ? 4 : 28,
+        paddingLeft: p.manual ? 0 : 20,
         backgroundColor: selected() ? selectionColor("#272727") : undefined,
       }}
       onMouseEnter={() => hover.set(true)}
@@ -123,110 +174,116 @@ function ChatRow(p: { app: Preview; chat: Session; manual: boolean; group: Sessi
         </View>
       </If>
       <Button
-        class="flex-1 min-w-0 h-full flex-row items-center gap-2"
+        class="flex-1 min-w-0 h-full flex-row items-center gap-1.5"
         selected={selected()}
-        onPress={() => app.select(chat())}
+        onPress={() => {
+          if (chat().needsApproval()) chat().panel.expanded.set(false);
+          app.select(chat());
+        }}
         accessibilityLabel={chat().title()}
+        tooltip={<Tooltip>{chat().title()}</Tooltip>}
       >
         <Icon name={chat().model().agent} size={13} />
-        <Label literal flex color={selected() ? ink : "#c0c0c0"}>
+        <Label literal flex weight={selected() ? 500 : 400} color={selected() ? ink : "#c0c0c0"}>
           {chat().title()}
         </Label>
         <If when={chat().pinned()}>
           <Icon name="pin" size={12} />
         </If>
+        <If when={chat().needsApproval()}>
+          <ApprovalLabel />
+        </If>
+        <If when={chat().running() && !chat().needsApproval()}>
+          <View testID={"Running " + chat().title()} accessibilityLabel={t("Running…")}>
+            <Icon name="play" size={12} color={tones().running} />
+          </View>
+        </If>
       </Button>
-      <If
-        when={hover() || menu()}
-        else={
-          <If
-            when={chat().running() || chat().needsApproval()}
-            else={
-              <Label color="#585858" size={11}>
+      <View class="w-6 h-6 justify-center items-end">
+        <If
+          when={hover() || menu()}
+          else={
+            <If when={!chat().running() && !chat().needsApproval()}>
+              <Label color={muted} size={11}>
                 {chat().age()}
               </Label>
-            }
-          >
-            <View
-              class="size-[6px] rounded-full"
-              style={{ backgroundColor: chat().needsApproval() ? "#ffa631" : "#5da7ff" }}
-            />
-          </If>
-        }
-      >
-        <Popup
-          label={"Session menu " + chat().title()}
-          class="size-6 justify-center"
-          trigger={<Icon name="dots" size={14} />}
-          open={menu()}
-          change={(v) => (v ? menu.set(true) : close())}
-          point={point()}
-          width={216}
+            </If>
+          }
         >
-          <Item
-            icon="pin"
-            name={chat().pinned() ? "Unpin" : "Pin"}
-            active={active() === 0}
-            onHover={() => hoverRow(0)}
-            onPress={() => run(0)}
-          />
-          <Item
-            icon="pen"
-            name="Rename..."
-            active={active() === 1}
-            onHover={() => hoverRow(1)}
-            onPress={() => run(1)}
-          />
-          <Item
-            icon="archive"
-            name="Archive"
-            active={active() === 2}
-            onHover={() => hoverRow(2)}
-            onPress={() => run(2)}
-          />
           <Popup
-            side
-            open={copy()}
-            width={240}
-            escape={close}
-            change={(open) => {
-              if (open) run(3);
-              else copy.set(false);
-            }}
-            active={active() === 3}
-            onHover={() => hoverRow(3)}
-            class="h-[33px] px-2 gap-2"
-            label="Copy"
-            trigger={
-              <>
-                <Icon name="copy" size={15} />
-                <Label flex>Copy</Label>
-                <Icon name="right" size={12} />
-              </>
-            }
+            label={"Session menu " + chat().title()}
+            class="size-6 justify-center"
+            trigger={<Icon name="dots" size={14} />}
+            open={menu()}
+            change={(v) => (v ? menu.set(true) : close())}
+            point={point()}
+            width={216}
           >
-            <Each of={commands}>
-              {(name, i) => (
-                <Item
-                  name={name()}
-                  active={child() === i()}
-                  onHover={() => child.set(i())}
-                  onPress={() => copyItem(i())}
-                />
-              )}
-            </Each>
+            <Item
+              icon="pin"
+              name={chat().pinned() ? "Unpin" : "Pin"}
+              active={active() === 0}
+              onHover={() => hoverRow(0)}
+              onPress={() => run(0)}
+            />
+            <Item
+              icon="pen"
+              name="Rename..."
+              active={active() === 1}
+              onHover={() => hoverRow(1)}
+              onPress={() => run(1)}
+            />
+            <Item
+              icon="archive"
+              name="Archive"
+              active={active() === 2}
+              onHover={() => hoverRow(2)}
+              onPress={() => run(2)}
+            />
+            <Popup
+              side
+              open={copy()}
+              width={240}
+              escape={close}
+              change={(open) => {
+                if (open) run(3);
+                else copy.set(false);
+              }}
+              active={active() === 3}
+              onHover={() => hoverRow(3)}
+              class="h-[33px] px-2 gap-2"
+              label="Copy"
+              trigger={
+                <>
+                  <Icon name="copy" size={15} />
+                  <Label flex>Copy</Label>
+                  <Icon name="right" size={12} />
+                </>
+              }
+            >
+              <Each of={commands}>
+                {(name, i) => (
+                  <Item
+                    name={name()}
+                    active={child() === i()}
+                    onHover={() => child.set(i())}
+                    onPress={() => copyItem(i())}
+                  />
+                )}
+              </Each>
+            </Popup>
+            <View class={divider} />
+            <Item
+              icon="trash"
+              name="Delete..."
+              danger
+              active={active() === 4}
+              onHover={() => hoverRow(4)}
+              onPress={() => run(4)}
+            />
           </Popup>
-          <View class={divider} />
-          <Item
-            icon="trash"
-            name="Delete..."
-            danger
-            active={active() === 4}
-            onHover={() => hoverRow(4)}
-            onPress={() => run(4)}
-          />
-        </Popup>
-      </If>
+        </If>
+      </View>
     </View>
   );
 }
@@ -245,6 +302,10 @@ function Group(p: {
     menu = signal(false),
     showAll = signal(false);
   const actions = () => p.project && (hovered() || menu());
+  const hiddenPending = computed(() => {
+    const visible = !open() ? 0 : p.project && !showAll() ? 5 : p.sessions.length;
+    return p.sessions.slice(visible).filter((s) => s.needsApproval()).length;
+  });
   const point = signal<Point | undefined>();
   function setMenu(open: boolean) {
     if (!open) point.set(undefined);
@@ -283,6 +344,9 @@ function Group(p: {
           <Label literal={p.project && p.name !== "No project"} color={muted} flex>
             {p.name}
           </Label>
+          <If when={!open() && hiddenPending()}>
+            <ApprovalLabel count={hiddenPending()} />
+          </If>
           <If when={!actions()}>
             <Icon name={open() ? "down" : "right"} size={12} color={subtle} />
           </If>
@@ -331,10 +395,15 @@ function Group(p: {
           {(chat) => <ChatRow app={app} chat={chat()} manual={p.manual} group={p.sessions} />}
         </Each>
         <If when={p.project && p.sessions.length > 5}>
-          <Button class={row + " h-[26px] pl-6"} onPress={() => showAll.update((v) => !v)}>
-            <Label color="#888888" size={12}>
-              {showAll() ? "Show less" : "Show " + (p.sessions.length - 5) + " more"}
+          <Button class={row + " h-[26px] pl-6 pr-2"} onPress={() => showAll.update((v) => !v)}>
+            <Label color={muted} flex size={12}>
+              {showAll()
+                ? "Show less"
+                : t("Show {n} more").replace("{n}", String(p.sessions.length - 5))}
             </Label>
+            <If when={hiddenPending()}>
+              <ApprovalLabel count={hiddenPending()} />
+            </If>
           </Button>
         </If>
         <If when={!p.sessions.length}>

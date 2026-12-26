@@ -34,13 +34,15 @@ export const minConversationWidth = 474;
 
 export function Resize(p: {
   value: Signal<number>;
+  size?: number;
   min: number;
   max: number;
   edge: "top" | "left" | "right";
 }) {
   const delta = new AnimatedValue(0);
   const vertical = p.edge === "top";
-  let origin = 0,
+  let original = 0,
+    origin = 0,
     frame = 0,
     drag = 0;
   function resize(distance: number) {
@@ -49,7 +51,8 @@ export function Resize(p: {
   }
   // The pan value lives on the UI thread. Sample only during a drag and ignore late reads.
   function start() {
-    origin = p.value();
+    original = p.value();
+    origin = p.size ?? Math.min(original, p.max);
     const token = ++drag;
     async function tick() {
       const value = await delta.getValue();
@@ -78,7 +81,7 @@ export function Resize(p: {
       onPanStart={start}
       onPanEnd={(e) => {
         end();
-        if (e.cancelled) p.value.set(origin);
+        if (e.cancelled) p.value.set(original);
         else resize(vertical ? e.translation.y : e.translation.x);
         delta.set(0);
       }}

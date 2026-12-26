@@ -1,5 +1,5 @@
 import { Gallery } from "./components/workspace/Images";
-import { Resize, RightPanel, Terminal } from "./components/workspace/Panels";
+import { minConversationWidth, Resize, RightPanel, Terminal } from "./components/workspace/Panels";
 import { Pages } from "./components/workspace/Pages";
 import { Confirm } from "./components/workspace/overlays";
 import {
@@ -31,7 +31,12 @@ import {
 } from "./components/workspace/controls";
 import { Composer } from "./components/workspace/Composer";
 import { createPreview, type Preview } from "./components/workspace/preview";
-import { ProjectPicker, FolderPicker, Sidebar } from "./components/workspace/Sidebar";
+import {
+  PendingApprovals,
+  ProjectPicker,
+  FolderPicker,
+  Sidebar,
+} from "./components/workspace/Sidebar";
 import { Transcript } from "./components/workspace/Transcript";
 
 function Changes(p: { app: Preview; show: () => void }) {
@@ -70,37 +75,56 @@ function App() {
   const { chat, index, history } = app;
   const width = signal(1440),
     height = signal(890);
-  const sidebar = signal(true);
-  const controls = signal(true);
+  const preferSidebar = signal(true);
   const files = () => chat().panel.dock();
   const terminal = () => chat().panel.terminal();
   const sidebarWidth = signal(267),
-    terminalHeight = signal(280);
-  const leftWidth = () => (sidebar() ? Math.min(sidebarWidth(), width() - 500) : 0);
-  const available = () => width() - leftWidth();
+    terminalHeight = signal(0);
+  const composerHeight = signal(0);
+  const terminalLimit = () => {
+    const room = height() - 38 - 24 - composerHeight();
+    return Math.min(height() * 0.55, room - (chat().needsApproval() ? 0 : 144));
+  };
+  // Reserve 434 px above the default terminal. A user drag overrides only the preferred size.
+  const terminalSize = () =>
+    Math.min(terminalHeight() || Math.max(120, Math.min(280, height() - 434)), terminalLimit());
+  const terminalFits = () => terminalLimit() >= 104;
+  const leftWidth = () => Math.min(sidebarWidth(), width() - 500);
+  // Derive the visible panes from the same constraints on open, resize and session switch.
+  const withSidebar = () => width() - leftWidth();
+  const split = () => app.page() === "Chat" && files();
+  const autoFold = () => split() && withSidebar() < 780;
+  const sidebar = computed(() => preferSidebar() && !autoFold());
+  const available = () => width() - (sidebar() ? leftWidth() : 0);
+  function toggleSidebar() {
+    preferSidebar.set(!sidebar());
+    if (autoFold()) chat().panel.dock.set(false);
+  }
   const takeover = () => files() && chat().panel.expanded();
   const toggleTerminal = () => chat().panel.terminal.update((v) => !v);
   function git() {
-    if (available() < 720) sidebar.set(false);
     chat().panel.open("Git");
   }
   const { settings, picker } = app;
   const chooseProject = () => picker.set("projects");
   const editor = signal("Zed");
   const hasChat = () => !!chat().title();
-  const canFit = computed(() => available() >= 757);
-  const showChanges = () => !chat().live() && controls() && hasChat() && canFit() && !files();
+  const canFit = () => (preferSidebar() ? withSidebar() : width()) >= minConversationWidth + 294;
+  const showChanges = () =>
+    !chat().live() &&
+    hasChat() &&
+    canFit() &&
+    !files() &&
+    (chat().panel.controls() ?? chat().panel.changes().length > 0);
   const toggleFiles = () => {
-    if (!files() && !canFit()) sidebar.set(false);
     chat().panel.expanded.set(false);
     chat().panel.dock.update((v) => !v);
   };
   const toggleControls = () => {
-    const show = !showChanges();
-    if (show && !canFit()) sidebar.set(false);
+    if (!canFit()) return git();
+    chat().panel.controls.set(!showChanges());
     chat().panel.dock.set(false);
     chat().panel.expanded.set(false);
-    controls.set(show);
   };
 
   const blocked = () =>
@@ -110,7 +134,7 @@ function App() {
     if (list.length) app.select(list[(list.indexOf(chat()) + delta + list.length) % list.length]);
   }
   const commands: Record<string, () => void> = {
-    "Toggle left sidebar": () => sidebar.update((v) => !v),
+    "Toggle left sidebar": toggleSidebar,
     "Toggle right sidebar": toggleFiles,
     "Toggle terminal": toggleTerminal,
     "New session": chooseProject,
@@ -181,7 +205,7 @@ function App() {
               edge="right"
               value={sidebarWidth}
               min={208}
-              max={Math.min(width() - 500, 400)}
+              max={Math.min(width() - (split() ? 780 : 500), 400)}
             />
           </View>
         </If>
@@ -199,13 +223,14 @@ function App() {
                     {chat().title()}
                   </Label>
                 </View>
-                <View class="ml-0.5">
-                  <Label literal size={12} color="#555555">
+                <View class="ml-0.5 max-w-[18%] shrink">
+                  <Label literal size={12} color={muted}>
                     {chat().project()}
                   </Label>
                 </View>
               </If>
               <View class="flex-1" />
+              <PendingApprovals app={app} sidebar={sidebar()} />
               <View class="flex-row h-7 items-center bg-[#f8f8f8] dark:bg-[#0f0f0f] rounded-lg">
                 <Action
                   label={"Open workspace in " + editor()}
@@ -235,12 +260,14 @@ function App() {
                   icon="tuning"
                   label="Chat controls"
                   selected={showChanges()}
+                  disabled={chat().live()}
                   onPress={toggleControls}
                 />
                 <Action
                   icon="terminal"
                   label="Toggle terminal"
-                  selected={terminal()}
+                  selected={terminal() && terminalFits()}
+                  disabled={!terminalFits()}
                   onPress={toggleTerminal}
                 />
               </If>
@@ -297,7 +324,7 @@ function App() {
                       </If>
                     </View>
                   </If>
-                  <Composer app={app} />
+                  <Composer app={app} short={height() < 720} onHeight={composerHeight.set} />
                   <If when={!hasChat()}>
                     <View class="flex-1 mb-[38px]" />
                   </If>
@@ -311,9 +338,22 @@ function App() {
               </If>
             </View>
             <If when={terminal() && hasChat() && !takeover()}>
-              <View style={{ height: Math.min(terminalHeight(), height() * 0.55) }}>
+              <View
+                style={{
+                  height: Math.max(0, terminalSize()),
+                  display: terminalFits() ? "flex" : "none",
+                }}
+              >
                 <Terminal app={app} />
-                <Resize edge="top" value={terminalHeight} min={160} max={height() * 0.55} />
+                <If when={terminalLimit() > 120}>
+                  <Resize
+                    edge="top"
+                    value={terminalHeight}
+                    size={terminalSize()}
+                    min={120}
+                    max={terminalLimit()}
+                  />
+                </If>
               </View>
             </If>
           </View>
@@ -322,7 +362,7 @@ function App() {
           class="absolute top-0 h-[38px] pt-0.5 flex-row items-center"
           style={{ left: platform.os === "macos" ? 88 : 10 }}
         >
-          <Action label="Toggle sidebar" size={24} onPress={() => sidebar.update((v) => !v)}>
+          <Action label="Toggle sidebar" size={24} onPress={toggleSidebar}>
             <PanelIcon open={sidebar()} />
           </Action>
           <View class="w-2" />

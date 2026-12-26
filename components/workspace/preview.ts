@@ -161,6 +161,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     branch: signal("main"),
     checkout: signal("Local checkout"),
     approval,
+    denialNote: signal<string | undefined>(),
     needsApproval: () => approval() || !!codex.approvals().length,
     queue: signal<string[]>([]),
     plan: signal(false),
@@ -466,6 +467,7 @@ export function createPreview() {
   function stop(target: Session) {
     if (target.live()) return target.codex.cancel();
     target.approval.set(false);
+    target.denialNote.set(undefined);
     clearInterval(target.timer());
     target.timer.set(undefined);
   }
@@ -554,6 +556,10 @@ export function createPreview() {
     else approve(target, true);
   }
   function approve(target: Session, allow: boolean) {
+    const reason = target.denialNote()?.trim();
+    if (!allow && reason)
+      target.messages.update((list) => [...list, { kind: "user", text: reason }]);
+    target.denialNote.set(undefined);
     target.approval.set(false);
     target.messages.update((list) => [...list, { kind: "reply", text: "" }]);
     const answer = !allow

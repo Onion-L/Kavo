@@ -1,7 +1,18 @@
 import { Action, Icon, Label, appearance, font, foreground, ink, muted, row, t } from "./controls";
 import { ApprovalBar } from "./ApprovalBar";
 import { Images } from "./Images";
-import { cleanup, computed, effect, Picker, keymap, signal, Text, View, type InputRef } from "nsh";
+import {
+  cleanup,
+  computed,
+  effect,
+  Picker,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type InputRef,
+} from "nsh";
 import { Button, Input } from "nsh/base";
 import { Body, Caption, field, Item, Pill, returnToComposer } from "./overlays";
 import { Footer, ModelPicker, ProjectSelect } from "./Pickers";
@@ -55,42 +66,39 @@ function Actions(p: { app: Preview; expanded: boolean }) {
   );
 }
 
-function Pending(p: { app: Preview }) {
+function Pending(p: { app: Preview; short?: boolean }) {
   const { chat, approve } = p.app;
-  const note = signal(false),
-    reason = signal("");
-  function deny() {
-    if (reason().trim())
-      chat().messages.update((list) => [...list, { kind: "user", text: reason().trim() }]);
-    note.set(false);
-    reason.set("");
-    approve(chat(), false);
-  }
+  const note = () => chat().denialNote() !== undefined;
+  const deny = () => approve(chat(), false);
   return (
     <View class="gap-2 mb-2">
-      <Each of={chat().queue()}>
-        {(msg, i) => (
-          <View class="bg-[#fcfcfc] dark:bg-[#161616] rounded-xl flex-row px-3 py-1 items-center gap-1">
-            <Icon name="clock" size={14} />
-            <Label flex color={muted}>
-              {msg()}
-            </Label>
-            <Action
-              label="Edit queued message"
-              icon="pen"
-              onPress={() => {
-                chat().draft.set(msg());
-                chat().queue.update((q) => q.filter((_, j) => i() !== j));
-              }}
-            />
-            <Action
-              label="Delete queued message"
-              icon="close"
-              onPress={() => chat().queue.update((q) => q.filter((_, j) => i() !== j))}
-            />
-          </View>
-        )}
-      </Each>
+      <If when={chat().queue().length}>
+        <Scroll style={{ maxHeight: p.short ? 44 : 120 }}>
+          <Each of={chat().queue()}>
+            {(msg, i) => (
+              <View class="bg-[#fcfcfc] dark:bg-[#161616] rounded-xl flex-row px-3 py-1 items-center gap-1">
+                <Icon name="clock" size={14} />
+                <Label flex color={muted}>
+                  {msg()}
+                </Label>
+                <Action
+                  label="Edit queued message"
+                  icon="pen"
+                  onPress={() => {
+                    chat().draft.set(msg());
+                    chat().queue.update((q) => q.filter((_, j) => i() !== j));
+                  }}
+                />
+                <Action
+                  label="Delete queued message"
+                  icon="close"
+                  onPress={() => chat().queue.update((q) => q.filter((_, j) => i() !== j))}
+                />
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </If>
       <If when={chat().timer() === undefined && !chat().approval() && chat().queue().length}>
         <Button
           class={row + " px-2 gap-2 h-7"}
@@ -122,27 +130,20 @@ function Pending(p: { app: Preview }) {
             <Input
               autoFocus
               class={field}
-              value={reason()}
-              onChange={(e) => reason.set(e.value)}
-              placeholder="Enter feedback…"
+              testID="denial-note"
+              value={chat().denialNote() ?? ""}
+              onChange={(e) => chat().denialNote.set(e.value)}
+              placeholder={t("Enter feedback…")}
               onSubmit={deny}
             />
           </If>
           <View class="flex-row justify-end gap-2">
             <Pill
               label={note() ? "Cancel" : "Deny with a note…"}
-              onPress={() => note.update((b) => !b)}
+              onPress={() => chat().denialNote.set(note() ? undefined : "")}
             />
             <Pill label="Deny" onPress={deny} />
-            <Pill
-              primary
-              label="Allow once"
-              onPress={() => {
-                note.set(false);
-                reason.set("");
-                approve(chat(), true);
-              }}
-            />
+            <Pill primary label="Allow once" onPress={() => approve(chat(), true)} />
           </View>
         </View>
       </If>
@@ -157,7 +158,11 @@ function Pending(p: { app: Preview }) {
   );
 }
 
-export function Composer(p: { app: Preview }) {
+export function Composer(p: {
+  app: Preview;
+  short?: boolean;
+  onHeight?: (height: number) => void;
+}) {
   const app = p.app;
   const { chat } = app;
   let editor: InputRef;
@@ -172,7 +177,7 @@ export function Composer(p: { app: Preview }) {
       !chat().title() ||
       chat().files().length > 0 ||
       chat().images().length > 0 ||
-      compactWidth() < 200 ||
+      compactWidth() < 156 ||
       chat().draft().includes("\n") ||
       wraps(),
   );
@@ -234,9 +239,13 @@ export function Composer(p: { app: Preview }) {
   });
   return (
     <returnToComposer.Provider value={focus}>
-      <View testID="composer" class="w-full max-w-[768px] self-center px-4 pb-[14px]">
+      <View
+        testID="composer"
+        class="w-full max-w-[768px] self-center px-4 pb-[14px]"
+        onLayout={(e) => p.onHeight?.(e.bounds.size.height)}
+      >
         <If when={chat().approval() || chat().plan() || chat().queue().length}>
-          <Pending app={app} />
+          <Pending app={app} short={p.short} />
         </If>
         <If when={!chat().title()}>
           <ProjectSelect app={p.app} />
@@ -300,7 +309,9 @@ export function Composer(p: { app: Preview }) {
                 color: foreground(ink),
                 placeholderColor: "#868686",
                 flex: expanded() ? undefined : 1,
-                height: expanded() ? Math.min(Math.max(height(), 56), 240) : 23,
+                height: expanded()
+                  ? Math.min(Math.max(height(), 56), p.short && chat().approval() ? 56 : 240)
+                  : 23,
               }}
               onContentSizeChange={(e) => height.set(e.size.height)}
               onChange={(e) => {

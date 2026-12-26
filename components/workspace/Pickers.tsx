@@ -101,7 +101,7 @@ function Permissions(p: { app: Preview; compact: boolean }) {
   );
 }
 
-function Branch(p: { app: Preview }) {
+function Branch(p: { app: Preview; compact: boolean }) {
   const { chat } = p.app,
     open = signal(false),
     query = signal(""),
@@ -170,12 +170,12 @@ function Branch(p: { app: Preview }) {
       trigger={
         <>
           <Icon name="branch" color={subtle} size={12} />
-          <View class="max-w-[116px]">
-            <Label size={12} weight={500} color={subtle}>
+          <View style={{ maxWidth: p.compact ? 68 : 116 }}>
+            <Label literal size={12} weight={500} color={muted}>
               {chat().branch()}
             </Label>
           </View>
-          <Icon name="down" color="#555555" size={12} />
+          <Icon name="down" color={muted} size={12} />
         </>
       }
     >
@@ -252,8 +252,9 @@ function Branch(p: { app: Preview }) {
     </Popup>
   );
 }
-function ContextUsage(p: { app: Preview }) {
+function ContextUsage(p: { app: Preview; compact: boolean }) {
   const open = signal(false);
+  const { chat } = p.app;
   const pieces = [
     ["System prompt", 8],
     ["Tools", 14],
@@ -264,14 +265,27 @@ function ContextUsage(p: { app: Preview }) {
     <Popup
       above
       end
-      label="Context usage"
+      label={p.compact ? "Chat details" : "Context usage"}
       width={318}
       open={open()}
       change={open.set}
       class="p-2"
-      trigger={<Image src={usage} class="size-3" />}
+      trigger={p.compact ? <Icon name="dots" size={14} /> : <Image src={usage} class="size-3" />}
     >
-      <View class="p-2 gap-3">
+      <View class="p-2 gap-2">
+        <If when={p.compact && chat().project() !== "No project"}>
+          <View class="flex-row items-center gap-2">
+            <Icon name="folder" size={14} />
+            <Label flex>
+              {chat().checkout() === "New worktree" ? "Worktree" : "Local checkout"}
+            </Label>
+            <Label size={12} color={muted}>
+              Preview only
+            </Label>
+          </View>
+          <Body>{chat().project() + " · " + chat().branch()}</Body>
+          <View class={divider} />
+        </If>
         <View class="flex-row items-center">
           <Label weight={500} flex>
             Context Window
@@ -372,8 +386,8 @@ export function Footer(p: { app: Preview; width: number }) {
           }
         >
           <View class="flex-row items-center px-2 gap-[6px]">
-            <Icon name="folder" color="#595959" size={12} />
-            <Label size={12} weight={500} color="#595959">
+            <Icon name="folder" color={muted} size={12} />
+            <Label size={12} weight={500} color={muted}>
               {chat().checkout() === "New worktree" ? "Worktree" : "Local checkout"}
             </Label>
           </View>
@@ -382,11 +396,11 @@ export function Footer(p: { app: Preview; width: number }) {
       <If when={!chat().live()}>
         <View class="flex-1" />
         <If when={chat().title()}>
-          <ContextUsage app={p.app} />
+          <ContextUsage app={p.app} compact={compact()} />
         </If>
       </If>
       <If when={!chat().live() && chat().project() !== "No project"}>
-        <Branch app={p.app} />
+        <Branch app={p.app} compact={compact()} />
       </If>
     </View>
   );

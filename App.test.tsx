@@ -9,6 +9,8 @@ test("desktop layout keeps the conversation and compact composer aligned", async
   expect(app.layout("sidebar")?.width).toBe(267);
   expect(app.layout("pill")?.width).toBe(736);
   expect(app.layout("pill")?.height).toBe(49);
+  expect(app.shows("changes")).toBe(false);
+  await app.press("Chat controls");
   expect(app.layout("changes")?.width).toBe(294);
   await app.press("Chat controls");
   expect(app.shows("changes")).toBe(false);
@@ -18,6 +20,186 @@ test("desktop layout keeps the conversation and compact composer aligned", async
   await app.press("Toggle sidebar");
   await app.setViewport(800, 600);
   expect(app.layout("pill")?.width).toBe(501);
+});
+
+test("workspace: pending sessions stay visible through hover, menus and collapsed navigation", async () => {
+  const app = await workspace();
+  const title = "排查模型列表返回 404 的问题";
+  await app.press("Permissions");
+  await app.press("Confirm changes");
+  await app.type("message", "check");
+  await app.submit("message");
+  await app.press("Review 未提交的改动");
+  await app.type("message", "keep this draft");
+  const width = app.layout(title)!.width;
+  await app.hover(title);
+  expect(app.shows("Pending")).toBe(true);
+  expect(app.layout(title)!.width).toBe(width);
+  await app.press("Session menu " + title);
+  expect(app.shows("Pending")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("project-holt");
+  expect(app.shows("1 pending")).toBe(true);
+  await app.press("Toggle sidebar");
+  expect(app.value("message")).toBe("keep this draft");
+  await app.press("Pending approvals");
+  expect(app.shows("Run this command?")).toBe(true);
+  await app.press("Deny");
+  expect(app.shows("Pending approvals")).toBe(false);
+  await app.press("Back");
+  expect(app.value("message")).toBe("keep this draft");
+  await app.press("Toggle sidebar");
+  await app.press("project-holt");
+  await app.hover(title);
+  expect(app.shows("Running " + title)).toBe(true);
+  await app.wait(1800);
+  expect(app.shows("Running " + title)).toBe(false);
+});
+
+async function twoWaitingChats() {
+  const app = await workspace();
+  for (const name of ["排查模型列表返回 404 的问题", "Review 未提交的改动"]) {
+    await app.press(name);
+    await app.press("Permissions");
+    await app.press("Confirm changes");
+    await app.type("message", "check");
+    await app.submit("message");
+  }
+  return app;
+}
+
+test("workspace: filtered and folded approvals remain reachable without changing the filter", async () => {
+  const app = await twoWaitingChats();
+  await app.press("project-holt");
+  expect(app.shows("2 pending")).toBe(true);
+  await app.press("Filter projects");
+  await app.press("Kavo");
+  await app.press("搭建 NSH 主窗口");
+  expect(app.shows("2 pending")).toBe(true);
+  await app.press("Pending approvals");
+  expect(app.shows("Run this command?")).toBe(true);
+  await app.press("Deny");
+  expect(app.shows("1 pending")).toBe(true);
+  await app.press("Pending approvals");
+  expect(app.shows("Run this command?")).toBe(true);
+  expect(app.shows("project-holt")).toBe(false);
+});
+
+test("workspace: narrow split converges in either order and restores user sizes", async () => {
+  const app = await workspace();
+  await app.type("message", "my draft");
+  await app.drag("resize-right", { x: 42 });
+  await app.press("Toggle files");
+  await app.press("file-README.md");
+  await app.press("Toggle terminal");
+  await app.setViewport(800, 600);
+  function split() {
+    expect(app.shows("sidebar")).toBe(false);
+    expect(app.layout("conversation")?.width).toBe(474);
+    expect(app.layout("right-panel")?.width).toBe(326);
+    expect(app.layout("terminal-panel")?.height).toBe(166);
+    expect(app.layout("transcript")!.height).toBeGreaterThanOrEqual(190);
+    expect(app.value("message")).toBe("my draft");
+  }
+  split();
+  await app.setViewport(1512, 949);
+  expect(app.layout("sidebar")?.width).toBe(309);
+  expect(app.layout("terminal-panel")?.height).toBe(280);
+  expect(app.layout("right-panel")?.width).toBe(520);
+  await app.press("Close panel");
+  await app.setViewport(800, 600);
+  await app.press("Toggle files");
+  split();
+  await app.press("Toggle sidebar");
+  expect(app.shows("sidebar")).toBe(true);
+  expect(app.shows("right-panel")).toBe(false);
+  await app.press("Toggle sidebar");
+  await app.press("Toggle files");
+  await app.setViewport(1512, 949);
+  expect(app.shows("sidebar")).toBe(false);
+  expect(app.shows("file-editor")).toBe(true);
+  await app.type("message", "!");
+  await app.setViewport(800, 600);
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe("my draft!x");
+  expect(app.value("terminal-command")).toBe("");
+});
+
+test("workspace: denial notes belong to the waiting session and never follow Back", async () => {
+  const app = await twoWaitingChats();
+  await app.press("Deny with a note…");
+  await app.type("denial-note", "only for review");
+  await app.press("Back");
+  await app.press("Deny");
+  expect(app.shows("only for review")).toBe(false);
+  await app.press("Forward");
+  expect(app.value("denial-note")).toBe("only for review");
+  await app.press("Cancel");
+  await app.press("Deny");
+  expect(app.shows("only for review")).toBe(false);
+});
+
+test("workspace: a small split keeps preview details, the draft and approval in reach", async () => {
+  const app = await workspace();
+  await app.setViewport(780, 520);
+  await app.press("Toggle files");
+  await app.press("file-README.md");
+  await app.press("Toggle terminal");
+  await app.type("message", "check");
+  await app.press("Chat details");
+  expect(app.shows("Context Window")).toBe(true);
+  expect(app.shows("Local checkout")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("check");
+  await app.press("Permissions");
+  await app.press("Confirm changes");
+  await app.submit("message");
+  await app.type("message", "long draft ".repeat(36));
+  expect(app.layout("composer")!.y).toBeGreaterThanOrEqual(38);
+  expect(app.layout("Allow once")?.clipped).toBe(false);
+  expect(app.layout("message")?.clipped).toBe(false);
+  expect(app.layout("composer")!.y + app.layout("composer")!.height).toBeLessThanOrEqual(
+    app.layout("terminal-panel")!.y,
+  );
+  await app.press("Deny with a note…");
+  expect(app.shows("terminal-panel")).toBe(false);
+  expect(app.layout("denial-note")?.clipped).toBe(false);
+  await app.press("Cancel");
+  expect(app.shows("terminal-panel")).toBe(true);
+});
+
+test("workspace: changes return only with edits or an explicit request", async () => {
+  const app = await workspace();
+  await app.press("Toggle files");
+  await app.press("New file");
+  await app.type("dialog-input", "local.txt");
+  await app.press("confirm");
+  await app.press("Close panel");
+  expect(app.shows("changes")).toBe(true);
+  await app.setViewport(800, 600);
+  expect(app.shows("changes")).toBe(false);
+  await app.setViewport(1280, 760);
+  expect(app.shows("changes")).toBe(true);
+  await app.press("Chat controls");
+  await app.press("Toggle files");
+  await app.press("Close panel");
+  expect(app.shows("changes")).toBe(false);
+});
+
+test("workspace: a drag starts at the visible divider and does not overwrite the wide size on resize", async () => {
+  const app = await workspace();
+  await app.press("Toggle files");
+  await app.press("file-README.md");
+  await app.press("Toggle terminal");
+  await app.setViewport(800, 600);
+  await app.drag("resize-left", { x: 20 });
+  expect(app.layout("right-panel")?.width).toBe(306);
+  await app.drag("resize-top", { y: -20 });
+  expect(app.layout("terminal-panel")?.height).toBe(186);
+  await app.setViewport(780, 520);
+  await app.setViewport(1280, 760);
+  expect(app.layout("terminal-panel")?.height).toBe(186);
+  expect(app.layout("right-panel")?.width).toBe(306);
 });
 
 test("project groups and navigation keep drafts with their chats", async () => {
@@ -113,8 +295,10 @@ test("the project picker starts a chat from keyboard search", async () => {
   await app.keyboard.press("escape");
   await app.type("message", "查看应用入口");
   await app.press("send");
+  await app.press("Chat controls");
   expect(app.shows("Kavo · main")).toBe(true);
   await app.press("Back");
+  await app.press("Chat controls");
   expect(app.shows("holt · main")).toBe(true);
   await app.wait(1800);
   await app.press("Forward");
@@ -312,9 +496,11 @@ test("model traits, checkout and refs belong to the selected session", async () 
   await app.submit("branch-name");
   await app.type("message", "build ui");
   await app.press("send");
+  await app.press("Chat controls");
   expect(app.shows("holt · feature/ui")).toBe(true);
   expect(app.shows("Worktree")).toBe(true);
   await app.press("Back");
+  await app.press("Chat controls");
   expect(app.shows("holt · main")).toBe(true);
 });
 test("file completion, approval, and queued messages", async () => {
@@ -360,6 +546,8 @@ test("file, terminal and changes panels can be reopened independently", async ()
   expect(app.shows("Terminal 2")).toBe(true);
   await app.press("Close terminal");
   await app.press("Close panel");
+  expect(app.shows("changes")).toBe(false);
+  await app.press("Chat controls");
   expect(app.shows("changes")).toBe(true);
 });
 test("scheduled routines have editable local state and run into a new chat", async () => {
@@ -640,6 +828,7 @@ test("session shortcuts follow the filtered sidebar", async () => {
   await app.press("Filter projects");
   await app.press("Kavo");
   await app.keyboard.press("mod+1");
+  await app.press("Chat controls");
   expect(app.shows("Kavo · main")).toBe(true);
   await app.type("message", "draft");
   await app.keyboard.press("ctrl+tab");
