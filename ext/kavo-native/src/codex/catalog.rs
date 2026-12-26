@@ -12,6 +12,7 @@ pub(crate) struct Catalog {
     path: PathBuf,
     key: String,
     cli: String,
+    opencode: bool,
 }
 
 const UNAVAILABLE: &str = "无法保存 Codex 模型列表，请检查 Kavo 数据目录。";
@@ -31,8 +32,27 @@ impl Catalog {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             path: dir,
+            opencode: false,
             key,
             cli: cli.to_str().ok_or("Invalid Codex path")?.to_owned(),
+        })
+    }
+
+    pub(crate) fn opencode(command: &str, identity: &str) -> Result<Self> {
+        let cli = crate::acp::executable(command)?;
+        let scope = if identity.starts_with("solo:") {
+            "solo"
+        } else {
+            identity
+        };
+        let key =
+            serde_json::to_string(&("opencode-pure-v1", &cli, crate::acp::data_home()?, scope))
+                .map_err(|e| e.to_string())?;
+        Ok(Self {
+            path: crate::store::data_directory()?,
+            key,
+            cli: cli.to_str().ok_or("Invalid CLI path")?.to_owned(),
+            opencode: true,
         })
     }
 
@@ -79,16 +99,37 @@ impl Catalog {
     pub(crate) async fn load(&self, cwd: &str, identity: &str, refresh: bool) -> Result<String> {
         // Concurrent first uses share discovery. Unrelated providers never wait for it.
         let lock = provider_lock(&self.key);
-        let _guard = lock.lock().await;
+        let mut shared = lock.lock().await;
         crate::projects::verify(cwd, identity)?;
+        if let Some((forced, result)) = &*shared
+            && (*forced || !refresh)
+        {
+            return result.clone();
+        }
+        let result = self.discover(cwd, identity, refresh).await;
+        *shared = Some((refresh, result.clone()));
+        result
+    }
+
+    async fn discover(&self, cwd: &str, identity: &str, refresh: bool) -> Result<String> {
         if !refresh && let Some(raw) = self.read() {
             return Ok(raw);
         }
-        let options = list_models(cwd, &self.cli).await?;
+        let options = if self.opencode {
+            crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?
+        } else {
+            list_models(cwd, &self.cli).await?
+        };
         crate::projects::verify(cwd, identity)?;
         let raw = serde_json::to_string(&options).map_err(|e| e.to_string())?;
         if !options.is_empty() {
-            self.write(&raw)?;
+            self.write(&raw).map_err(|e| {
+                if self.opencode {
+                    "无法保存 OpenCode 模型列表。".into()
+                } else {
+                    e
+                }
+            })?;
         }
         Ok(raw)
     }
@@ -128,8 +169,9 @@ fn valid(item: &Value) -> bool {
         })
 }
 
-fn provider_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
-    type Lock = tokio::sync::Mutex<()>;
+// Only concurrent callers hold this lock. A later manual refresh always probes again.
+type Lock = tokio::sync::Mutex<Option<(bool, Result<String>)>>;
+fn provider_lock(key: &str) -> Arc<Lock> {
     static LOCKS: Mutex<Vec<(String, Weak<Lock>)>> = Mutex::new(Vec::new());
     let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
     locks.retain(|(_, w)| w.strong_count() > 0);
@@ -140,7 +182,7 @@ fn provider_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
     {
         return lock;
     }
-    let lock = Arc::new(Lock::new(()));
+    let lock = Arc::new(Lock::new(None));
     locks.push((key.to_owned(), Arc::downgrade(&lock)));
     lock
 }
@@ -213,4 +255,45 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
     fs::write(config.join("config.toml"), "").unwrap();
     assert!(provider(&one, &id).read().is_none());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
+    use std::{
+        fs,
+        os::unix::fs::{DirBuilderExt, MetadataExt},
+    };
+    let dir = env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("kavo-oc-cache-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    let cwd = dir.to_str().unwrap();
+    let meta = dir.metadata().unwrap();
+    let id = format!("{}:{}", meta.dev(), meta.ino());
+    let cli =
+        crate::acp::executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
+    let catalog = Catalog {
+        cli: cli.to_str().unwrap().into(),
+        path: dir.clone(),
+        opencode: true,
+        key: "isolated".into(),
+    };
+    let (a, b) = tokio::join!(catalog.load(cwd, &id, false), catalog.load(cwd, &id, false));
+    let raw = a.unwrap();
+    assert_eq!(raw, b.unwrap());
+    assert!(raw.contains("local/smart"));
+    let (a, b) = tokio::join!(catalog.load(cwd, &id, true), catalog.load(cwd, &id, true));
+    assert_eq!(a.unwrap(), raw);
+    assert_eq!(b.unwrap(), raw);
+    fs::write(dir.join("opencode/empty"), "").unwrap();
+    let (a, b) = tokio::join!(catalog.load(cwd, &id, true), catalog.load(cwd, &id, true));
+    assert!(a.is_err() && b.is_err());
+    assert_eq!(catalog.read().unwrap(), raw);
+    assert_eq!(
+        fs::read_to_string(dir.join("opencode/lists")).unwrap(),
+        "first\nrefresh\nrefresh\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
 }

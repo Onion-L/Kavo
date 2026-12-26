@@ -59,7 +59,7 @@ fn fixture(path: &Path) -> bool {
         return true;
     }
     fixtures().canonicalize().is_ok_and(|dir| {
-        ["app-server.sh", "acp.sh", "no-launch.sh"]
+        ["app-server.sh", "acp.py", "no-launch.sh"]
             .iter()
             .any(|name| dir.join(name) == path)
     })
@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn acp_fixture_initializes_over_stdio() {
-        let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/acp.sh");
+        let peer = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/acp.py");
         check(peer.to_str().unwrap()).unwrap();
         let mut child = Command::new(peer)
             .arg("acp")

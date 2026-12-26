@@ -35,7 +35,7 @@ function Reader() {
         <Button
           onPress={() => {
             const chat = app.chat()!;
-            chat.codex.options.set([
+            chat.codex.models().setModels([
               { id: "reader", name: "reader", isDefault: true, defaultEffort: "", efforts: [] },
             ]);
             app.apply(chat, "reader", "");

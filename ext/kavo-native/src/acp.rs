@@ -13,6 +13,9 @@ use tokio::{
     time::timeout,
 };
 
+mod models;
+pub(crate) use models::list_models;
+
 type Result<T> = std::result::Result<T, String>;
 const FRAME: usize = 1 << 20;
 const STARTUP: Duration = Duration::from_secs(20);
@@ -57,6 +60,14 @@ pub(crate) fn executable(name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+pub(crate) fn data_home() -> Result<PathBuf> {
+    env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|p| p.join(".local/share")))
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| MISSING.into())
+}
+
 fn command(exe: &Path, home: &Path, confirm: bool) -> Result<Command> {
     crate::isolation::check(exe.to_str().ok_or(MISSING)?)?;
     std::fs::create_dir_all(home).map_err(|_| "无法准备 OpenCode 数据目录。")?;
@@ -80,10 +91,7 @@ fn command(exe: &Path, home: &Path, confirm: bool) -> Result<Command> {
             c.env(k, v);
         }
     }
-    let data = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|p| p.join(".local/share")))
-        .ok_or(MISSING)?;
+    let data = data_home()?;
     c.env("HOME", home)
         .env("XDG_DATA_HOME", data)
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -220,6 +228,7 @@ impl Connection {
         Ok(conn)
     }
 
+    #[cfg(test)]
     async fn session(&mut self, cwd: &str, original: &str) -> Result<(String, Value)> {
         let mut params = json!({"cwd":cwd,"mcpServers":[]});
         let method = if original.is_empty() {
@@ -303,6 +312,7 @@ impl Connection {
         }
     }
 
+    #[cfg(test)]
     async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         self.rpc(method, params, STARTUP).await
     }
@@ -344,7 +354,7 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn errors_are_bounded_and_leave_no_peer_running() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/acp.sh");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/acp.py");
         let home = env::temp_dir().join(format!("kavo acp errors {}", std::process::id()));
         std::fs::create_dir(&home).unwrap();
         let exe = home.join("with spaces");
@@ -392,12 +402,30 @@ mod tests {
 
     #[tokio::test]
     async fn acp_uses_its_own_peer_and_pins_session_identity() {
-        let exe = executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.sh")).unwrap();
+        let exe = executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
         let home = env::temp_dir().join(format!("kavo acp {}", std::process::id()));
         let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), false)
             .await
             .unwrap();
-        assert_eq!(c.session(home.to_str().unwrap(), "").await.unwrap().0, "a");
+        let (id, config) = c.session(home.to_str().unwrap(), "").await.unwrap();
+        assert_eq!(id, "a");
+        for (model, effort, ok) in [
+            ("basic", "", true),
+            ("smart", "high", true),
+            ("smart", "default", true),
+            ("basic", "", true),
+            ("smart", "", false),
+            ("smart", "missing", false),
+            ("basic", "low", false),
+            ("unsupported", "", false),
+        ] {
+            assert_eq!(
+                c.configure(&id, &config, &format!("local/{model}"), effort)
+                    .await
+                    .is_ok(),
+                ok
+            );
+        }
         assert!(c.session(home.to_str().unwrap(), "wrong").await.is_err());
         assert!(
             c.session(home.to_str().unwrap(), "invalid-id")
@@ -406,7 +434,7 @@ mod tests {
         );
         assert!(c.call("permission-test", json!({})).await.is_ok());
         c.close().await;
-        std::fs::remove_dir(home).unwrap();
+        std::fs::remove_dir_all(home).unwrap();
         assert!(!explain(&json!({"message":"API key expired secret"})).contains("secret"));
     }
 }

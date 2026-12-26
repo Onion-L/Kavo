@@ -39,10 +39,10 @@ function conversation(project: Project, initial: Harness = "codex") {
     messages: signal<Message[]>([]),
     codex,
     error: signal(""),
-    modelError: signal(""),
+    get modelError() { return codex.models().error; },
     preparing,
     busy: () => preparing() || codex.busy(),
-    lookup: 0,
+    lookup: { codex: 0, opencode: 0 },
     cancelled: false,
     scrollY: 0,
     follow: true,
@@ -77,6 +77,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const opencodeCommand = signal("opencode");
   const opencodeFavorites = signal<string[]>([]);
   const lastHarness = signal<Harness>("codex");
+  const providerCommand = (h: Harness) => h === "codex" ? command : opencodeCommand;
+  const providerFavorites = (h: Harness) => h === "codex" ? favorites : opencodeFavorites;
+  const providerModels = (c: Chat, h: Harness) => c.codex.models(h);
+  const sourceOf = (c: Chat, h: Harness) =>
+    (h === c.codex.harness() && c.command) || providerCommand(h)();
   const active = () => sessions().some((c) => c.busy());
   const image = (revision: number): Snapshot => ({
     revision,
@@ -186,6 +191,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     rightWidth();
     command();
     favorites();
+    opencodeCommand();
+    opencodeFavorites();
+    lastHarness();
     chat();
     roots();
     for (const c of sessions()) {
@@ -212,6 +220,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (
       sessions().length ||
       command() !== "codex" ||
+      opencodeCommand() !== "opencode" ||
+      opencodeFavorites().length ||
+      lastHarness() !== "codex" ||
       leftWidth() !== 254 ||
       !left() ||
       favorites().length
@@ -229,96 +240,119 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   function rename(c: Chat, title: string) {
     if (title.trim()) c.title.set(title.trim());
   }
-  function defaultModel(c: Chat) {
-    const options = c.codex.options();
+  function defaultModel(c: Chat, h = c.codex.harness()) {
+    const options = providerModels(c, h).options();
     const preferred = options.find((o) => o.isDefault);
-    return isStandalone(c.project) ? preferred : (preferred ?? options[0]);
+    return h === "opencode" || isStandalone(c.project) ? preferred : (preferred ?? options[0]);
   }
-  function reconcileModels(c: Chat) {
-    const count = c.codex.options().length;
-    if (!count) c.modelError.set("Codex 暂无可用模型");
-    else if (!c.codex.selected() && !c.codex.effort()) {
-      const option = defaultModel(c);
-      if (option) apply(c, option.id, option.defaultEffort);
-      else c.modelError.set("请先选择可用的 Codex 模型");
-    } else if (!valid(c, c.codex.selected(), c.codex.effort())) {
-      c.modelError.set("原模型或推理强度不可用，请重新选择。");
+  function reconcileModels(c: Chat, h: Harness) {
+    const models = providerModels(c, h);
+    if (!models.selected() && !models.effort()) {
+      if (h === "opencode") return;
+      const option = defaultModel(c, h);
+      if (option) {
+        models.selected.set(option.id);
+        models.effort.set(option.defaultEffort);
+      } else models.error.set("请先选择可用的 Codex 模型");
+    } else if (!valid(c, models.selected(), models.effort(), h)) {
+      models.error.set("原模型或推理强度不可用，请重新选择。");
     }
   }
-  // Only a newly created project chat may discover a missing catalog on open.
-  // A late cache read cannot supersede a refresh or a change of CLI.
+  // Browsing existing sessions only reads local data. Refreshes invalidate older reads.
   async function restoreModels(c: Chat, discoverIfMissing = false) {
-    if (c.codex.loading() || c.modelError()) return;
-    const generation = c.lookup;
+    const h = c.codex.harness();
+    const models = providerModels(c, h);
+    if (models.loading() || models.error()) return;
+    const generation = ++c.lookup[h];
     const { path, identity } = c.project;
-    const options = await c.codex.cachedModels(path, c.command || command(), identity).catch(() => undefined);
-    if (disposed || generation !== c.lookup || c.codex.loading()) return;
-    if (!options) {
-      if (discoverIfMissing) await loadModels(c);
+    const options = await models.cached(path, sourceOf(c, h), identity).catch(() => undefined);
+    if (disposed || generation !== c.lookup[h] || models.loading()) return;
+    if (!options?.length) {
+      if (discoverIfMissing && c.codex.harness() === h) await loadProvider(c, h);
       return;
     }
     batch(() => {
-      c.codex.setModels(options);
-      reconcileModels(c);
+      models.setModels(options);
+      reconcileModels(c, h);
     });
   }
-  async function loadModels(c: Chat, refresh = false) {
-    if (c.codex.loading()) return;
-    const generation = ++c.lookup;
-    c.modelError.set("");
+  async function loadProvider(c: Chat, h: Harness, refresh = false) {
+    const models = providerModels(c, h);
+    if (disposed || models.loading()) return;
+    if (!refresh && !models.stale() && models.options().length) return models.options().length;
+    const generation = ++c.lookup[h];
+    const source = sourceOf(c, h);
+    const pinned = h === c.codex.harness() && !!c.command;
+    models.error.set("");
     try {
       const { path, identity } = c.project;
       await Projects.validate(path, identity, []);
-      if (generation !== c.lookup) return;
-      const count = await c.codex.loadModels(path, c.command || command(), identity, !!c.command, refresh);
-      if (generation !== c.lookup || count === undefined) return;
-      reconcileModels(c);
+      if (disposed || generation !== c.lookup[h]) return;
+      const count = await models.load(path, source, identity, pinned, refresh);
+      if (disposed || generation !== c.lookup[h] || count === undefined) return;
+      if (!count) models.error.set((h === "codex" ? "Codex" : "OpenCode") + " 暂无可用模型");
+      else reconcileModels(c, h);
+      return count;
     } catch (e) {
-      if (generation === c.lookup)
-        batch(() => {
-          c.codex.options.set([]);
-          c.codex.catalog.set([]);
-          c.modelError.set(reason(e));
-        });
+      if (!disposed && generation === c.lookup[h]) {
+        models.stale.set(true);
+        models.error.set(reason(e));
+      }
     }
   }
-  function valid(c: Chat, model: string, effort: string) {
-    const option = c.codex.options().find((o) => o.id === model);
-    return option && (effort ? option.efforts.some((e) => e.id === effort) : !option.defaultEffort);
+  const loadModels = (c: Chat, refresh = false) => loadProvider(c, c.codex.harness(), refresh);
+  function valid(c: Chat, model: string, effort: string, h = c.codex.harness()) {
+    const models = providerModels(c, h);
+    const option = models.options().find((o) => o.id === model);
+    return !models.stale() && option &&
+      (effort ? option.efforts.some((e) => e.id === effort) : !option.defaultEffort);
   }
-  function apply(c: Chat, model: string, effort: string) {
-    if (c.codex.loading() || !c.codex.options().length) return;
-    if (!valid(c, model, effort)) {
-      c.modelError.set("该模型不支持此推理强度");
-      return;
+  function switchHarness(c: Chat, h: Harness) {
+    if (disposed || !ready() || c !== chat()) return false;
+    if (c.codex.harness() !== h) {
+      if (c.busy() || c.codex.needsReview() || c.command || c.log.lastCommand || c.log.turns.length) {
+        c.error.set("请新建对话后再切换执行端。");
+        return false;
+      }
+      c.error.set("");
+      c.codex.harness.set(h);
     }
+    lastHarness.set(h);
+    return true;
+  }
+  function apply(c: Chat, model: string, effort: string, h = c.codex.harness()) {
+    const models = providerModels(c, h);
+    if (models.loading() || models.stale() || !models.options().length) return false;
+    if (!valid(c, model, effort, h)) {
+      models.error.set("该模型不支持此推理强度");
+      return false;
+    }
+    let applied = false;
     batch(() => {
-      c.codex.selected.set(model);
-      c.codex.effort.set(effort);
-      c.modelError.set("");
+      if (!switchHarness(c, h)) return;
+      models.selected.set(model);
+      models.effort.set(effort);
+      models.error.set("");
+      applied = true;
     });
+    return applied;
   }
-  function setCommand(value: string) {
-    command.set(value.trim() || "codex");
+  function setCommand(value: string, h: Harness = "codex") {
+    const source = value.trim() || h;
+    if (source === providerCommand(h)()) return;
+    providerCommand(h).set(source);
     for (const c of sessions()) {
-      if (c.command) continue;
-      ++c.lookup;
-      const model = c.codex.selected(),
-        effort = c.codex.effort();
-      batch(() => {
-        c.codex.resetModels();
-        c.codex.selected.set(model);
-        c.codex.effort.set(effort);
-        c.modelError.set("");
-      });
+      if (c.command && c.codex.harness() === h) continue;
+      ++c.lookup[h];
+      providerModels(c, h).reset(true);
     }
     const current = chat();
-    if (current && !current.command) void restoreModels(current);
+    if (current && !current.command && current.codex.harness() === h) void restoreModels(current);
   }
   function start(project: Project) {
-    const c = conversation(project);
+    const c = conversation(project, lastHarness());
     sessions.update((list) => [c, ...list]);
-    select(c, !isStandalone(project));
+    select(c, !isStandalone(project) && c.codex.harness() === "codex");
   }
   function register(project: Project) {
     batch(() => {
@@ -393,10 +427,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const { path, identity } = c.project;
     const thread = c.codex;
     const harness = thread.harness();
-    const source = c.command || command();
+    const source = sourceOf(c, harness);
     const settings = { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
     const sourceChanged = () => {
-      if (harness === thread.harness() && source === (c.command || command())) return false;
+      if (harness === thread.harness() && source === sourceOf(c, harness)) return false;
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
@@ -404,6 +438,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const files = [...c.files()];
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
     if (!ready() || !text || c.busy() || thread.needsReview()) return;
+    if (harness !== "codex") {
+      c.error.set("OpenCode 暂不可发送，已保留草稿。");
+      return;
+    }
     c.error.set("");
     c.preparing.set(true);
     c.cancelled = false;
@@ -576,12 +614,17 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     chat,
     active,
     command,
-    favorites,
+    get favorites() { return providerFavorites(chat()?.codex.harness() ?? lastHarness()); },
     left,
     right,
     leftWidth,
     rightWidth,
     setCommand,
+    providerCommand,
+    providerFavorites,
+    providerModels,
+    switchHarness,
+    loadProvider,
     loadModels,
     select,
     rename,

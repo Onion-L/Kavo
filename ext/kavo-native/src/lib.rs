@@ -1,4 +1,3 @@
-#[cfg(test)]
 mod acp;
 mod codex;
 mod isolation;
@@ -22,6 +21,7 @@ fn native(registry: &mut Registry) {
         .fake("kavo/tests", std::sync::Arc::new(isolation::Headless))
         .class::<CodexSession>()
         .module::<CodexModels>()
+        .module::<OpenCodeModels>()
         .module::<store::LocalStore>()
         .module::<projects::Projects>();
 }
@@ -176,6 +176,82 @@ impl CodexModels {
             let _ = tx.send(result);
         })?;
         rx.await.map_err(|_| "Could not load Codex models")?
+    }
+}
+
+/// Local model discovery for the configured OpenCode CLI.
+#[module]
+pub struct OpenCodeModels;
+
+#[module]
+impl OpenCodeModels {
+    /// Pin the executable path for the life of the local binding.
+    pub async fn source(command: String) -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        codex::run_worker(async move {
+            let path = acp::executable(&command).and_then(|p| {
+                p.canonicalize()
+                    .map_err(|e| e.to_string())?
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| "Invalid CLI path".into())
+            });
+            let _ = tx.send(path);
+        })?;
+        rx.await.map_err(|_| "Cannot locate OpenCode")?
+    }
+
+    /// Local only. A cold start or switching conversations never runs a CLI.
+    pub async fn cached(cwd: String, command: String, identity: String) -> String {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = codex::run_worker(async move {
+            let _ = cwd;
+            let raw = codex::Catalog::opencode(&command, &identity)
+                .ok()
+                .and_then(|catalog| catalog.read());
+            let _ = tx.send(raw);
+        });
+        rx.await.ok().flatten().unwrap_or_default()
+    }
+
+    /// Query the configured provider without starting a conversation.
+    pub async fn list(
+        cwd: String,
+        command: String,
+        identity: String,
+        pinned: bool,
+        refresh: bool,
+    ) -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        codex::run_worker(async move {
+            let result = async {
+                if !identity.is_empty() {
+                    projects::verify(&cwd, &identity)?;
+                }
+                if pinned {
+                    let path = std::path::Path::new(&command);
+                    if path.canonicalize().ok().as_deref() != Some(path) {
+                        return Err("原 OpenCode 路径不可用或已变更。".into());
+                    }
+                }
+                if !identity.is_empty() {
+                    return codex::Catalog::opencode(&command, &identity)?
+                        .load(&cwd, &identity, refresh)
+                        .await;
+                }
+                let options = acp::list_models(
+                    &cwd,
+                    &acp::executable(&command)?,
+                    refresh,
+                    &store::data_directory()?,
+                )
+                .await?;
+                serde_json::to_string(&options).map_err(|e| e.to_string())
+            }
+            .await;
+            let _ = tx.send(result);
+        })?;
+        rx.await.map_err(|_| "Could not load OpenCode models")?
     }
 }
 

@@ -1,4 +1,4 @@
-import { CodexModels, CodexSession, type ApprovalInfo, type ToolInfo } from "kavo-native";
+import { CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
 import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import type { Message, Session } from "./preview";
@@ -110,16 +110,75 @@ export function trackTools(target: Target) {
   return { item, output, truncated, approval, verdict, finish };
 }
 
+// A picker can inspect the other provider without changing the draft or its binding.
+function modelCatalog(harness: Harness) {
+  const api = harness === "codex" ? CodexModels : OpenCodeModels;
+  const options = signal<ModelOption[]>([]);
+  const catalog = signal<string[]>([]);
+  const selected = signal("");
+  const effort = signal("");
+  const loading = signal(false);
+  const error = signal("");
+  const stale = signal(false);
+  // Keep the last good catalog for inspection, but never offer stale choices.
+  const choices = () => stale() ? [] : options();
+  let lookup: { cwd: string; command: string } | undefined;
+  function reset(keepChoice = false) {
+    lookup = undefined;
+    if (!keepChoice) {
+      selected.set("");
+      effort.set("");
+    }
+    options.set([]);
+    catalog.set([]);
+    loading.set(false);
+    error.set("");
+    stale.set(false);
+  }
+  function setModels(available: ModelOption[]) {
+    options.set(available);
+    catalog.set(available.map((option) => option.id));
+    stale.set(false);
+  }
+  async function cached(cwd: string, command: string, identity: string) {
+    const raw = await api.cached(cwd, command, identity);
+    return raw ? (JSON.parse(raw) as ModelOption[]) : undefined;
+  }
+  async function load(cwd: string, command: string, identity: string, pinned: boolean, refresh: boolean) {
+    if (loading() && lookup?.cwd === cwd && lookup.command === command) return;
+    const source = { cwd, command };
+    lookup = source;
+    loading.set(true);
+    try {
+      const raw = await api.list(cwd, command, identity, pinned, refresh);
+      if (lookup !== source) return;
+      const available: ModelOption[] = JSON.parse(raw);
+      if (available.length) setModels(available);
+      else stale.set(true);
+      return available.length;
+    } catch (e) {
+      if (lookup === source) {
+        stale.set(true);
+        throw e;
+      }
+    } finally {
+      if (lookup === source) loading.set(false);
+    }
+  }
+  return {
+    options, choices, catalog, selected, effort, loading, error, stale, reset, setModels, cached, load,
+    source: (command: string) => api.source(command),
+  };
+}
+
 type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | "succeeded";
 let connectionOrder = 0;
 
 // Callbacks always reference the sending conversation, even in the background.
 export function createHarnessChat(initial: Harness = "codex") {
   const harness = signal<Harness>(initial);
-  function models() {
-    if (harness() === "codex") return CodexModels;
-    throw new Error("当前执行端暂不可用");
-  }
+  const providers = { codex: modelCatalog("codex"), opencode: modelCatalog("opencode") };
+  const models = (source = harness()) => providers[source];
   let client: CodexSession | undefined;
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
   const busy = () => status() !== "idle";
@@ -131,53 +190,12 @@ export function createHarnessChat(initial: Harness = "codex") {
     connection.set({ command: executable, state, order: ++connectionOrder });
   }
   const model = signal("");
-  const selected = signal("");
   const applied = signal("");
-  const effort = signal("");
   const appliedEffort = signal("");
   const appliedMode = signal<Settings["mode"]>("readOnly");
-  const options = signal<ModelOption[]>([]);
-  const catalog = signal<string[]>([]);
-  const loading = signal(false);
   let executable = "";
-  let lookup: { cwd: string; command: string } | undefined;
   function resetModels() {
-    if (client) return;
-    lookup = undefined;
-    selected.set("");
-    effort.set("");
-    options.set([]);
-    catalog.set([]);
-    loading.set(false);
-  }
-  function setModels(available: ModelOption[]) {
-    options.set(available);
-    catalog.set(available.map((option) => option.id));
-  }
-  async function cachedModels(cwd: string, command: string, identity: string) {
-    const raw = await models().cached(cwd, executable || command, identity);
-    return raw ? (JSON.parse(raw) as ModelOption[]) : undefined;
-  }
-  async function loadModels(cwd: string, command: string, identity = "", pinned = false, refresh = false) {
-    const source = { cwd, command: executable || command };
-    if (loading() && lookup?.cwd === cwd && lookup.command === source.command) return;
-    lookup = source;
-    loading.set(true);
-    try {
-      const raw = await models().list(source.cwd, source.command, identity, pinned, refresh);
-      if (lookup !== source) return;
-      const available: ModelOption[] = JSON.parse(raw);
-      setModels(available);
-      return available.length;
-    } catch (error) {
-      if (lookup === source) {
-        options.set([]);
-        catalog.set([]);
-        throw error;
-      }
-    } finally {
-      if (lookup === source) loading.set(false);
-    }
+    if (!client) models().reset();
   }
   const needsReview = signal(false);
   function acknowledgeReview() {
@@ -200,7 +218,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     dispatch?: Dispatch,
   ): Promise<Turn["status"]> {
     if (busy() || needsReview()) return "notSent";
-    const sent = settings ?? { model: selected(), effort: effort(), mode: mode() };
+    const sent = settings ?? { model: models().selected(), effort: models().effort(), mode: mode() };
     let outcome: Turn["status"] = "notSent";
     const items = new Map<string, number>();
     const tools = trackTools(target);
@@ -336,23 +354,23 @@ export function createHarnessChat(initial: Harness = "codex") {
   return {
     status,
     harness,
+    models,
     source: (command: string) => models().source(command),
     busy,
     stopping,
     connection,
     model,
-    options,
-    effort,
+    get options() { return models().choices; },
+    get effort() { return models().effort; },
     appliedEffort,
     appliedMode,
-    selected,
+    get selected() { return models().selected; },
     applied,
-    catalog,
-    loadModels,
-    cachedModels,
-    setModels,
+    get catalog() { return models().catalog; },
+    loadModels: (cwd: string, command: string, identity = "", pinned = false, refresh = false) =>
+      models().load(cwd, executable || command, identity, pinned, refresh),
     resetModels,
-    loading,
+    get loading() { return models().loading; },
     mode,
     approvals,
     answering,

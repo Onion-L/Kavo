@@ -66,3 +66,9 @@
 - `nsh test App.test.tsx --filter "missing Codex"` 验证启动失败不退回模拟回复。用 `preview identity` 查[预览标识](../../App.test.tsx)。
 - `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml streams_only_the_bound_turn` 验证乱序事件，改用 `tools_keep_output` 验证[工具增量与终稿](../../ext/kavo-native/src/codex/state_tests.rs)。
 - 同一命令用 `session_checks_the_original_directory` 检查目录替换、恢复和复用，用 `completed_turn_does_not_confirm` 检查整轮成功但写入未知。用 `nsh test App.test.tsx --filter "tool records:"` 核对展开和折叠结果。
+
+## OpenCode 模型来源
+
+[模型发现](../../ext/kavo-native/src/acp/models.rs) 先握手，再执行 `models --pure --verbose`。只允许通过权限试验的 OpenCode 1.19.6。读取模型不创建对话。登录由原 CLI 管理，列出模型不能证明密钥或余额可用。Kavo 使用独立配置与线程库，忽略项目和全局自定义代理、插件与模型覆盖。
+
+缓存按 OpenCode、规范命令路径、CLI 数据目录及项目身份分开，独立对话复用同一份。容量沿用上面的限制，同一来源的并发刷新只执行一次。首选模型需用户明确指定。档位按模型重新计算，无档位时省略，明确选择默认时传 `default`。原始提供商配置和认证信息不进入缓存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp` 核对配置、握手、缓存和协议异常。

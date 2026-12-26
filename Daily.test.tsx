@@ -1,5 +1,92 @@
 import { expect, open, test } from "nsh/test";
+import type { Snapshot } from "./components/workspace/contracts";
 const project = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "") + "tests";
+
+async function openCodeDraft(failFirst = false) {
+  const paths: string[] = [];
+  const queries: string[] = [];
+  const writes: Snapshot[] = [];
+  const initial: Snapshot = {
+    revision: 1, projects: [], sessions: [], current: "",
+    preferences: {
+      left: true, right: false, leftWidth: 254, rightWidth: 344,
+      command: "codex", opencodeCommand: "/tools with space/opencode", lastHarness: "opencode",
+      favorites: ["shared"], opencodeFavorites: [],
+    },
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos", width: 1060, height: 720, clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot: initial, receipts: [] }),
+        "LocalStore.save": (raw: string) => { writes.push(JSON.parse(raw)); },
+        "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
+        "Projects.validate": () => {},
+        "CodexModels.cached": () => { paths.push("codex"); return ""; },
+        "CodexModels.list": () => { queries.push("codex"); return "[]"; },
+        "OpenCodeModels.cached": (_: string, command: string) => { paths.push(command); return ""; },
+        "OpenCodeModels.list": (_: string, command: string, _id: string, _pinned: boolean, refresh: boolean) => {
+          queries.push(command + (refresh ? " refresh" : ""));
+          if (failFirst && queries.length === 1) throw new Error("请登录 OpenCode");
+          return JSON.stringify([
+            { id: "plain", name: "Plain", isDefault: false, defaultEffort: "", efforts: [] },
+            { id: "shared", name: "Shared", isDefault: false, defaultEffort: "default",
+              efforts: [{ id: "default", description: "" }, { id: "high", description: "" }] },
+          ]);
+        },
+      },
+    },
+  });
+  await app.waitFor("message");
+  await app.type("message", "未发草稿");
+  await app.wait(250);
+  return { app, paths, queries, saved: () => writes.at(-1)! };
+}
+
+test("daily providers: new OpenCode drafts use the last explicit provider and keep separate favorites", async () => {
+  const { app, paths, queries, saved } = await openCodeDraft();
+  expect(paths).toEqual(["/tools with space/opencode"]);
+  expect(queries).toEqual([]);
+  await app.press("model-picker");
+  await app.waitFor("model-shared");
+  await app.wait(250);
+  expect(saved().sessions[0].draft.harness).toBe("opencode");
+  expect(saved().sessions[0].draft.settings.model).toBe("");
+  expect(app.shows("model-retry")).toBe(false);
+  expect(app.accessibility("favorite-shared")?.selected).toBe(false);
+  await app.press("favorite-shared");
+  await app.press("model-shared");
+  await app.waitFor("effort-default");
+  expect(app.accessibility("effort-default")?.selected).toBe(true);
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(saved().preferences.favorites).toEqual(["shared"]);
+  expect(saved().preferences.opencodeFavorites).toEqual(["shared"]);
+  expect(saved().sessions[0].draft.settings.effort).toBe("high");
+  await app.press("model-picker");
+  await app.press("model-plain");
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(saved().sessions[0].draft.settings.effort).toBe("");
+  expect(saved().sessions[0].bindings).toEqual([]);
+  expect(app.value("message")).toBe("未发草稿");
+  expect(queries).toEqual(["/tools with space/opencode"]);
+});
+
+test("daily providers: a rejected OpenCode lookup preserves the draft and retries only that source", async () => {
+  const { app, queries, saved } = await openCodeDraft(true);
+  await app.press("model-picker");
+  await app.waitFor("请登录 OpenCode");
+  await app.press("model-retry");
+  await app.waitFor("model-shared");
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(queries).toEqual(["/tools with space/opencode", "/tools with space/opencode refresh"]);
+  expect(app.value("message")).toBe("未发草稿");
+  expect(saved().sessions[0].turns).toEqual([]);
+  expect(saved().sessions[0].draft.settings.model).toBe("");
+});
 
 // With the catalog on disk the first and second turns are RPCs 3 and 4.
 async function setup() {
