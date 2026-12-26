@@ -1,3 +1,4 @@
+mod migration;
 mod records;
 
 use crate::projects::Dispatch;
@@ -18,13 +19,14 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 1;
+const VERSION: i32 = 2;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
 enum StoreError {
     Unavailable,
     Incompatible,
+    UnsupportedGemini,
     NewerVersion,
     ReadOnly,
     Invalid,
@@ -37,6 +39,7 @@ impl StoreError {
         match self {
             Self::Unavailable => "store.unavailable",
             Self::Incompatible => "store.incompatible",
+            Self::UnsupportedGemini => "store.unsupportedGemini",
             Self::NewerVersion => "store.newerVersion",
             Self::ReadOnly => "store.readOnly",
             Self::Invalid => "store.invalid",
@@ -135,6 +138,10 @@ pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, Str
 
 fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     let mut db = database(dir, DATABASE, read_only)?;
+    if db.query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? == 1 {
+        migration::upgrade(&mut db, dir)?;
+        return Ok(db);
+    }
     let tx = db.transaction()?;
     initialize(&tx)?;
     tx.commit()?;
@@ -169,6 +176,7 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
             command TEXT NOT NULL,
             thread_id TEXT NOT NULL,
             phase TEXT NOT NULL CHECK (phase IN ('bound', 'possible')),
+            harness TEXT NOT NULL CHECK (harness IN ('codex', 'opencode')),
             PRIMARY KEY (session_id, binding_id, turn_key)
         );",
     )?;

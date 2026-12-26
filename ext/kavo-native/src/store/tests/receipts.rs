@@ -15,7 +15,7 @@ fn record(
 fn pending(root: &Path, thread: &str) -> Value {
     let mut data = history(root);
     let row = &mut data["sessions"][0];
-    row["binding"]["threadId"] = json!(thread);
+    row["bindings"][0]["threadId"] = json!(thread);
     let turn = &mut row["turns"][0];
     turn["turnId"] = json!("");
     turn["status"] = json!("pending");
@@ -28,9 +28,9 @@ fn pending(root: &Path, thread: &str) -> Value {
 fn dispatch(row: &Value) -> Dispatch {
     let turn = &row["turns"][0];
     serde_json::from_value(json!({
-        "harness":"codex","sessionId":row["id"], "bindingId":row["binding"]["id"], "turnKey":turn["key"],
+        "harness":"codex","sessionId":row["id"], "bindingId":row["bindings"][0]["id"], "turnKey":turn["key"],
         "identity":row["identity"], "files":turn["consumed"]["files"],
-        "threadId":row["binding"]["threadId"],
+        "threadId":row["bindings"][0]["threadId"],
     }))
     .unwrap()
 }
@@ -104,7 +104,8 @@ fn stale_ui_cannot_erase_receipts_or_downgrade_a_possible_delivery() {
     let mut second = data["sessions"][0].clone();
     second["id"] = json!("s2");
     second["draft"]["id"] = json!("draft-s2");
-    second["binding"]["id"] = json!("binding-s2");
+    second["bindings"][0]["id"] = json!("binding-s2");
+    second["activeBindingId"] = json!("binding-s2");
     second["turns"][0]["bindingId"] = json!("binding-s2");
     second["turns"][0]["consumed"]["id"] = json!("draft-s2");
     data["sessions"][1] = second;
@@ -133,16 +134,16 @@ fn stale_ui_cannot_erase_receipts_or_downgrade_a_possible_delivery() {
     terminal["sessions"][0]["turns"][0]["status"] = json!("unknown");
     assert_eq!(save_data(&mut db, &terminal), Err(StoreError::Invalid));
     terminal["sessions"][0]["needsReview"] = json!(true);
-    terminal["sessions"][0]["binding"]["threadId"] = json!("b");
+    terminal["sessions"][0]["bindings"][0]["threadId"] = json!("b");
     assert_eq!(save_data(&mut db, &terminal), Err(StoreError::Invalid));
     assert_eq!(persisted(dir)["receipts"], before["receipts"]);
 
-    terminal["sessions"][0]["binding"]["threadId"] = json!("");
+    terminal["sessions"][0]["bindings"][0]["threadId"] = json!("");
     save_data(&mut db, &terminal).unwrap();
     let recovered = persisted(dir);
     assert_eq!(recovered["receipts"], json!([before["receipts"][1]]));
     let row = &recovered["snapshot"]["sessions"][0];
-    assert_eq!(row["binding"]["threadId"], "a");
+    assert_eq!(row["bindings"][0]["threadId"], "a");
     assert_eq!(row["turns"][0]["status"], "unknown");
     assert_eq!(row["draft"]["text"], "后来输入");
     assert_eq!(
@@ -159,7 +160,7 @@ fn stale_ui_cannot_erase_receipts_or_downgrade_a_possible_delivery() {
     let recovered = persisted(dir);
     assert_eq!(recovered["receipts"], json!([]));
     assert_eq!(
-        recovered["snapshot"]["sessions"][1]["binding"]["threadId"],
+        recovered["snapshot"]["sessions"][1]["bindings"][0]["threadId"],
         "b"
     );
 }
@@ -202,7 +203,7 @@ fn receipt_and_terminal_write_failures_leave_the_last_consistent_snapshot() {
     db.execute_batch("DROP TRIGGER fail_receipt").unwrap();
     record(&mut db, &request, "codex", "thread", Phase::Possible).unwrap();
     data["revision"] = json!(2);
-    data["sessions"][0]["binding"]["threadId"] = json!("thread");
+    data["sessions"][0]["bindings"][0]["threadId"] = json!("thread");
     let turn = &mut data["sessions"][0]["turns"][0];
     turn["turnId"] = json!("native-turn");
     turn["items"]
@@ -238,7 +239,7 @@ fn a_late_worker_cannot_dispatch_a_settled_or_unrelated_turn() {
     record(&mut db, &request, "codex", "thread", Phase::Bound).unwrap();
 
     data["revision"] = json!(2);
-    data["sessions"][0]["binding"]["threadId"] = json!("thread");
+    data["sessions"][0]["bindings"][0]["threadId"] = json!("thread");
     save_data(&mut db, &data).unwrap();
     data["revision"] = json!(3);
     data["sessions"][0]["turns"][0]["status"] = json!("notSent");
@@ -267,7 +268,7 @@ fn snapshot_refresh_does_not_replace_worker_receipts() {
     assert_eq!(
         persisted(dir)["receipts"],
         json!([{
-            "sessionId":"s1", "bindingId":"binding-s1","turnKey":"t1",
+            "sessionId":"s1", "bindingId":"binding-s1","turnKey":"t1","harness":"codex",
             "identity":"1:5", "command":"codex", "threadId":"thread", "phase":"bound"
         }])
     );
@@ -346,7 +347,8 @@ fn pending_consumes_only_the_original_draft_and_keeps_the_user_item() {
     let mut original = data.clone();
     let row = &mut original["sessions"][0];
     row["draft"] = row["turns"][0]["consumed"].clone();
-    row["binding"] = Value::Null;
+    row["bindings"] = json!([]);
+    row["activeBindingId"] = Value::Null;
     row["turns"] = json!([]);
     save_data(&mut db, &original).unwrap();
     data["revision"] = json!(2);
@@ -435,7 +437,7 @@ fn cancelling_before_the_first_byte_preserves_the_thread_and_the_newer_draft() {
     record(&mut db, &request, "codex", "thread", Phase::Possible).unwrap();
     data["revision"] = json!(2);
     let row = &mut data["sessions"][0];
-    row["binding"]["threadId"] = json!("thread");
+    row["bindings"][0]["threadId"] = json!("thread");
     row["draft"]["text"] = json!("另起一稿");
     row["draft"]["revision"] = json!(9);
     save_data(&mut db, &data).unwrap();
@@ -474,7 +476,8 @@ fn failed_first_save_and_failed_draft_consumption_block_dispatch() {
     let mut before = data.clone();
     let row = &mut before["sessions"][0];
     row["draft"] = row["turns"][0]["consumed"].clone();
-    row["binding"] = Value::Null;
+    row["bindings"] = json!([]);
+    row["activeBindingId"] = Value::Null;
     row["turns"] = json!([]);
     save_data(&mut db, &before).unwrap();
     data["revision"] = json!(2);
@@ -507,6 +510,7 @@ fn preflight_returns_only_prior_nonempty_turn_ids_in_the_same_session() {
     unsent["turnId"] = json!("");
     let mut unrelated = previous.clone();
     unrelated["bindingId"] = json!("binding-s2");
+    unrelated["consumed"]["harness"] = json!("opencode");
     unrelated["turnId"] = json!("unrelated");
     data["sessions"][1]["turns"] = json!([unrelated]);
     let active = data["sessions"][0]["turns"][0].clone();
@@ -657,4 +661,41 @@ fn replay_uses_only_complete_unambiguous_replies_but_reserves_every_turn_id() {
     ] {
         assert_eq!(history.get(id), Some(&None), "{id}");
     }
+}
+
+#[test]
+fn opencode_receipt_requires_its_own_harness_even_for_identical_commands_and_ids() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = pending(&root.0, "thread");
+    data["preferences"]["lastHarness"] = json!("codex");
+    data["preferences"]["opencodeCommand"] = json!("/local/opencode");
+    data["preferences"]["opencodeFavorites"] = json!(["same-model"]);
+    let row = &mut data["sessions"][0];
+    row["draft"]["harness"] = json!("opencode");
+    row["bindings"][0]["harness"] = json!("opencode");
+    row["turns"][0]["consumed"]["harness"] = json!("opencode");
+    let mut request = dispatch(row);
+    save_data(&mut db, &data).unwrap();
+    assert_eq!(verify(&mut db, &request, "codex"), Err(StoreError::Invalid));
+    request.harness = crate::Harness::Opencode;
+    verify(&mut db, &request, "codex").unwrap();
+    record(&mut db, &request, "codex", "thread", Phase::Bound).unwrap();
+    record(&mut db, &request, "codex", "thread", Phase::Possible).unwrap();
+    let loaded = persisted(&root.0);
+    assert_eq!(loaded["snapshot"], data);
+    assert_eq!(loaded["receipts"][0]["harness"], "opencode");
+    db.execute("UPDATE receipts SET harness = 'codex'", [])
+        .unwrap();
+    assert_eq!(load(&mut db), Err(StoreError::Incompatible));
+    assert_eq!(
+        change(
+            &mut db,
+            &request,
+            "codex",
+            "thread",
+            Change::RetractPossible
+        ),
+        Err(StoreError::Incompatible)
+    );
 }

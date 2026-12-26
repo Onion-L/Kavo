@@ -33,13 +33,14 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = ""): 
         updated: 20,
         draft,
         needsReview: false,
-        binding: {
+        activeBindingId: "b",
+        bindings: [{
           id: "b",
           harness: "codex",
           command: "/missing/codex",
           threadId: done ? "orig" : "",
           confirmedModel: done ? "saved" : "",
-        },
+        }],
         turns: [
           {
             key: "k",
@@ -74,6 +75,7 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = ""): 
         ? [
             {
               phase,
+              harness: "codex",
               turnKey: "k",
               sessionId: "s",
               bindingId: "b",
@@ -145,7 +147,7 @@ test("recovery: no dispatch restores the consumed draft without replacing a late
     expect(app.shows("approval-bar")).toBe(false);
     expect(lookups).toEqual([]);
     expect(saves.at(-1)?.sessions[0].turns[0].status).toBe("notSent");
-    expect(saves.at(-1)?.sessions[0].binding?.threadId).toBe(phase === "bound" ? "orig" : "");
+    expect(saves.at(-1)?.sessions[0].bindings[0]?.threadId).toBe(phase === "bound" ? "orig" : "");
   }
   const { app } = await boot(fixture("bound", "later draft"));
   expect(app.value("message")).toBe("later draft");
@@ -272,4 +274,56 @@ test("recovery: a failed pre-dispatch write retains text and cannot create anoth
   expect(saves).toEqual([]);
   expect(lookups.includes("source")).toBe(true);
   expect(app.shows("message-2")).toBe(false);
+});
+
+test("recovery: OpenCode history stays with its own provider while offline", async () => {
+  const history = fixture("finished", "pending question");
+  const row = history.snapshot!.sessions[0];
+  row.bindings[0].harness = "opencode";
+  row.bindings[0].command = "/missing/opencode";
+  row.draft.harness = "opencode";
+  row.turns[0].consumed.harness = "opencode";
+  const { app, saves, lookups } = await boot(history);
+  expect(app.value("message")).toBe("pending question");
+  expect(app.shows("recorded answer")).toBe(true);
+  await app.type("message", " more");
+  await app.wait(250);
+  expect(lookups).toEqual([]);
+  const saved = saves.at(-1)!.sessions[0];
+  expect(saved.activeBindingId).toBe("b");
+  expect(saved.bindings).toEqual(row.bindings);
+  expect(saved.draft.harness).toBe("opencode");
+});
+
+test("recovery: the same native ID on another harness cannot settle a pending turn", async () => {
+  const record = fixture("possible");
+  record.receipts[0].harness = "opencode";
+  let writes = 0;
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify(record),
+        "LocalStore.save": () => { writes++; },
+      },
+    },
+  });
+  await app.wait(250);
+  expect(app.texts().some((v) => v.includes("历史回执与原会话不一致"))).toBe(true);
+  expect(app.shows("message")).toBe(false);
+  expect(writes).toBe(0);
+});
+
+test("recovery: editing a zero-turn bound draft preserves its original thread", async () => {
+  const history = fixture("finished", "prior draft");
+  const row = history.snapshot!.sessions[0];
+  row.turns = [];
+  const { app, saves, lookups } = await boot(history);
+  await app.type("message", " updated");
+  await app.wait(250);
+  const saved = saves.at(-1)!.sessions[0];
+  expect(saved.activeBindingId).toBe("b");
+  expect(saved.bindings).toEqual(row.bindings);
+  expect(lookups).toEqual([]);
 });

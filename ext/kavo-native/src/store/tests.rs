@@ -30,19 +30,19 @@ fn workspace(root: &Path) -> Value {
             "id": id, "projectId": project, "identity": identity,
             "title": "你好", "updated": 42, "turns": [], "needsReview": false,
             "draft": {
-                "id": format!("draft-{id}"), "revision": 1, "text": "你好", "files": [],
+                "id": format!("draft-{id}"), "harness": harness, "revision": 1, "text": "你好", "files": [],
                 "settings": {"model": "model", "effort": "", "mode": "readOnly"}
             },
-            "binding": {
+            "activeBindingId": format!("binding-{id}"), "bindings": [{
                 "id": format!("binding-{id}"), "harness": harness, "command": harness,
                 "threadId": "same-native-id", "confirmedModel": ""
-            }
+            }]
         })
     };
     json!({
         "revision": 1,
         "projects": [project("p1", "1:5"), project("p2", "1:6")],
-        "sessions": [session("s1", "p1", "1:5", "codex"), session("s2", "p2", "1:6", "gemini")],
+        "sessions": [session("s1", "p1", "1:5", "codex"), session("s2", "p2", "1:6", "opencode")],
         "current": "s1",
         "preferences": {
             "left": true, "right": false, "leftWidth": 200, "rightWidth": 400,
@@ -88,10 +88,11 @@ fn test_paths_do_not_fall_back_to_the_real_library() {
 }
 
 #[test]
-fn v1_rejects_unavailable_harness_even_in_the_first_snapshot() {
+fn v2_rejects_unavailable_harness_even_in_the_first_snapshot() {
     let root = Temp::new();
     let mut data = workspace(&root.0);
-    data["sessions"][0]["binding"]["harness"] = json!("opencode");
+    data["sessions"][0]["bindings"][0]["harness"] = json!("gemini");
+    data["sessions"][0]["draft"]["harness"] = json!("gemini");
     assert_eq!(commit(&root.0, &data), Err(StoreError::Invalid));
     assert_eq!(read(&root.0), None);
 }
@@ -353,8 +354,8 @@ fn rejects_unrecognized_fields_and_changes_of_owner() {
     for (path, value) in [
         ("/projects/0/path", json!("/different")),
         ("/sessions/0/identity", json!("1:333")),
-        ("/sessions/0/binding/command", json!("other")),
-        ("/sessions/0/binding/threadId", json!("replacement")),
+        ("/sessions/0/bindings/0/command", json!("other")),
+        ("/sessions/0/bindings/0/threadId", json!("replacement")),
         ("/sessions/0/draft/id", json!("draft-s2")),
         ("/sessions/0/draft/files", json!(["../outside"])),
         ("/sessions/0/turns/0/bindingId", json!("binding-s2")),
@@ -379,28 +380,29 @@ fn unbound_drafts_and_repairing_a_missing_command_need_no_session_restart() {
     let root = Temp::new();
     let dir = &root.0;
     let mut data = workspace(dir);
-    data["sessions"][0]["binding"] = Value::Null;
+    data["sessions"][0]["bindings"] = json!([]);
+    data["sessions"][0]["activeBindingId"] = Value::Null;
     data["sessions"][0]["draft"]["revision"] = json!(0);
     commit(dir, &data).unwrap();
     assert_eq!(persisted(dir)["snapshot"], data);
     let mut attempted = history(dir);
     attempted["revision"] = json!(2);
     let row = &mut attempted["sessions"][0];
-    row["binding"]["threadId"] = json!("");
-    row["binding"]["command"] = json!("missing");
+    row["bindings"][0]["threadId"] = json!("");
+    row["bindings"][0]["command"] = json!("missing");
     row["turns"][0]["turnId"] = json!("");
     row["turns"][0]["status"] = json!("notSent");
     row["turns"][0]["items"].as_array_mut().unwrap().truncate(1);
     commit(dir, &attempted).unwrap();
     attempted["revision"] = json!(3);
-    attempted["sessions"][0]["binding"]["command"] = json!("fixed");
+    attempted["sessions"][0]["bindings"][0]["command"] = json!("fixed");
     commit(dir, &attempted).unwrap();
     assert_eq!(persisted(dir)["snapshot"], attempted);
     attempted["revision"] = json!(4);
-    attempted["sessions"][0]["binding"]["threadId"] = json!("thread");
+    attempted["sessions"][0]["bindings"][0]["threadId"] = json!("thread");
     commit(dir, &attempted).unwrap();
     attempted["revision"] = json!(5);
-    attempted["sessions"][0]["binding"]["command"] = json!("other");
+    attempted["sessions"][0]["bindings"][0]["command"] = json!("other");
     assert_eq!(commit(dir, &attempted), Err(StoreError::Invalid));
 }
 
@@ -446,4 +448,33 @@ fn terminal_turns_are_immutable_even_with_a_newer_snapshot() {
     }
 }
 
+mod migration;
 mod receipts;
+
+#[test]
+fn first_snapshot_checks_active_binding_and_the_source_of_every_draft() {
+    let root = Temp::new();
+    let data = history(&root.0);
+    let bindings = &data["sessions"][0]["bindings"];
+    for (field, value) in [
+        ("/activeBindingId", Value::Null),
+        ("/activeBindingId", json!("binding-s2")),
+        ("/bindings", json!([])),
+        ("/bindings", json!([bindings[0], bindings[0]])),
+        ("/draft/harness", json!("opencode")),
+        ("/turns/0/consumed/harness", json!("opencode")),
+    ] {
+        let mut bad = data.clone();
+        *bad["sessions"][0].pointer_mut(field).unwrap() = value;
+        assert_eq!(commit(&root.0, &bad), Err(StoreError::Invalid));
+    }
+    let mut defaults = data.clone();
+    let row = &mut defaults["sessions"][0];
+    row["draft"].as_object_mut().unwrap().remove("harness");
+    row["turns"][0]["consumed"]
+        .as_object_mut()
+        .unwrap()
+        .remove("harness");
+    commit(&root.0, &defaults).unwrap();
+    assert_eq!(persisted(&root.0)["snapshot"], data);
+}

@@ -9,6 +9,7 @@ export function draftOf(c: Chat): Draft {
   const files = c.files();
   const settings = { model: c.codex.selected(), effort: c.codex.effort(), mode: c.codex.mode() };
   if (
+    (prev.harness ?? "codex") !== c.codex.harness() ||
     prev.text !== text ||
     prev.files.length !== files.length ||
     files.some((f, i) => f !== prev.files[i]) ||
@@ -16,7 +17,7 @@ export function draftOf(c: Chat): Draft {
     prev.settings.effort !== settings.effort ||
     prev.settings.mode !== settings.mode
   ) {
-    c.log.draft = { id: prev.id, revision: prev.revision + 1, text, files, settings };
+    c.log.draft = { harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, settings };
   }
   return c.log.draft;
 }
@@ -49,6 +50,7 @@ export function itemsOf(c: Chat, turn: Turn): Item[] {
 
 export function rowOf(c: Chat): RecordRow {
   const { turns } = c.log;
+  const bound = turns.length > 0 || !!c.log.lastCommand;
   const live = turns.at(-1);
   if (live?.status === "pending") {
     live.turnId = c.codex.turnId();
@@ -64,15 +66,16 @@ export function rowOf(c: Chat): RecordRow {
     draft: draftOf(c),
     needsReview: c.codex.needsReview(),
     turns,
-    binding: turns.length
-      ? {
+    activeBindingId: bound ? c.bindingId : null,
+    bindings: bound
+      ? [{
           id: c.bindingId,
           harness: c.codex.harness(),
           command: c.command || c.log.lastCommand,
           threadId: c.codex.threadId(),
           confirmedModel: c.codex.model(),
-        }
-      : null,
+        }]
+      : [],
   };
 }
 
@@ -99,15 +102,24 @@ export function prepare(
     items: [{ id: key + "/0", kind: "user", text, nativeId: "" }],
   };
   row.turns = [...row.turns, turn];
-  row.binding = {
+  const previous = activeBinding(row);
+  row.activeBindingId = bindingId;
+  row.bindings = [{
     id: bindingId,
     harness,
     command,
-    threadId: row.binding?.threadId ?? "",
-    confirmedModel: row.binding?.confirmedModel ?? "",
-  };
+    threadId: previous?.threadId ?? "",
+    confirmedModel: previous?.confirmedModel ?? "",
+  }];
   row.draft = { ...consumed, text: "", files: [], revision: consumed.revision + 1 };
   return turn;
+}
+
+function activeBinding(row: RecordRow) {
+  const binding = row.bindings.find((b) => b.id === row.activeBindingId);
+  if (row.bindings.length !== (binding ? 1 : 0) || (binding?.id ?? null) !== row.activeBindingId)
+    throw new Error("会话绑定与历史记录不一致");
+  return binding;
 }
 
 export function recover(row: RecordRow, receipts: Receipt[]) {
@@ -116,11 +128,12 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
   const receipt = receipts.find(
     (r) => r.sessionId === row.id && r.bindingId === turn.bindingId && r.turnKey === turn.key,
   );
-  const binding = row.binding;
+  const binding = activeBinding(row);
   if (
-    !binding ||
+    !binding || binding.id !== turn.bindingId ||
     (receipt &&
-      (binding.command !== receipt.command ||
+      (binding.harness !== receipt.harness ||
+        binding.command !== receipt.command ||
         receipt.identity !== row.identity ||
         (binding.threadId && binding.threadId !== receipt.threadId)))
   )
@@ -158,14 +171,15 @@ export function hydrate(c: Chat, row: RecordRow) {
   t.effort.set(row.draft.settings.effort);
   t.mode.set(row.draft.settings.mode);
   t.needsReview.set(row.needsReview);
-  if (row.binding) {
-    if (row.binding.harness !== "codex") throw new Error("不支持此执行端");
-    c.bindingId = row.binding.id;
-    c.log.lastCommand = row.binding.command;
-    if (row.binding.threadId || row.turns.some((v) => v.status !== "notSent"))
-      c.command = row.binding.command;
-    t.threadId.set(row.binding.threadId);
-    t.model.set(row.binding.confirmedModel);
+  const binding = activeBinding(row);
+  if (binding) {
+    if (binding.harness !== t.harness()) throw new Error("不支持此执行端");
+    c.bindingId = binding.id;
+    c.log.lastCommand = binding.command;
+    if (binding.threadId || row.turns.some((v) => v.status !== "notSent"))
+      c.command = binding.command;
+    t.threadId.set(binding.threadId);
+    t.model.set(binding.confirmedModel);
   }
   const messages: Message[] = [];
   for (const turn of row.turns) {

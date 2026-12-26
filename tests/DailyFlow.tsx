@@ -95,9 +95,9 @@ function Flow() {
                 first.identity !== second.identity &&
                 a.draft.id !== b.draft.id &&
                 a.draft.text === "first draft" &&
-                a.binding &&
-                b.binding &&
-                a.binding.id !== b.binding.id
+                a.bindings[0]?.id === a.activeBindingId &&
+                b.bindings[0]?.id === b.activeBindingId &&
+                a.activeBindingId !== b.activeBindingId
               )
                 disk.set("separate-roots");
             })}

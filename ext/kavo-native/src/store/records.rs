@@ -1,6 +1,7 @@
 // Mirrors components/workspace/contracts.ts. Reject extra fields at every
 // level so live approval data and protocol frames never enter the snapshot.
 pub(super) mod receipts;
+mod v1;
 
 use super::{StoreError, StoreResult};
 use crate::Harness;
@@ -40,6 +41,12 @@ struct Preferences {
     right_width: serde_json::Number,
     command: String,
     favorites: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opencode_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opencode_favorites: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_harness: Option<Harness>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -51,8 +58,9 @@ struct Session {
     title: String,
     updated: u64,
     draft: Draft,
+    bindings: Vec<Binding>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
-    binding: Option<Binding>,
+    active_binding_id: Option<String>,
     turns: Vec<Turn>,
     needs_review: bool,
 }
@@ -71,10 +79,16 @@ struct Binding {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Draft {
     id: String,
+    #[serde(default = "codex")]
+    harness: Harness,
     revision: u64,
     text: String,
     files: Vec<String>,
     settings: Settings,
+}
+
+fn codex() -> Harness {
+    Harness::Codex
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -156,6 +170,7 @@ struct StoredTool {
 impl Draft {
     fn valid(&self) -> bool {
         !self.id.is_empty()
+            && self.harness != Harness::Gemini
             && self.revision <= MAX_REVISION
             && self.files.iter().all(|path| {
                 !path.is_empty()
@@ -200,11 +215,15 @@ impl Snapshot {
             {
                 return false;
             }
-            if let Some(b) = &s.binding
-                && (b.harness == Harness::Opencode
-                    || b.id.is_empty()
-                    || b.command.is_empty()
-                    || !bindings.insert(&b.id))
+            let binding = s.bindings.first();
+            if s.bindings.len() > 1
+                || s.active_binding_id.as_ref() != binding.map(|b| &b.id)
+                || binding.is_some_and(|b| {
+                    b.harness != s.draft.harness
+                        || b.id.is_empty()
+                        || b.command.is_empty()
+                        || !bindings.insert(&b.id)
+                })
             {
                 return false;
             }
@@ -222,7 +241,9 @@ impl Snapshot {
                 let mut items = HashSet::new();
                 if turn.key.is_empty()
                     || !turns.insert(&turn.key)
-                    || s.binding.as_ref().is_none_or(|b| b.id != turn.binding_id)
+                    || binding.is_none_or(|b| {
+                        b.id != turn.binding_id || b.harness != turn.consumed.harness
+                    })
                     || !turn.consumed.valid()
                     || turn
                         .items
@@ -234,6 +255,7 @@ impl Snapshot {
             }
         }
         self.revision <= MAX_REVISION
+            && self.preferences.last_harness != Some(Harness::Gemini)
             && (self.current.is_empty() || sessions.contains(&self.current))
     }
 
@@ -292,8 +314,8 @@ impl Snapshot {
                     return Err(StoreError::StaleDraft);
                 }
             }
-            if let Some(bound) = &old.binding {
-                let b = new.binding.as_ref().ok_or(StoreError::Invalid)?;
+            if let Some(bound) = old.bindings.first() {
+                let b = new.bindings.first().ok_or(StoreError::Invalid)?;
                 let can_repair_command = bound.thread_id.is_empty()
                     && old
                         .turns

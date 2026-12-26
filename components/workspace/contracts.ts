@@ -11,6 +11,7 @@ export type ModelOption = {
 export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" };
 export type Project = { id: string; path: string; name: string; identity: string };
 export type Draft = {
+  harness?: Harness;
   id: string;
   revision: number;
   text: string;
@@ -33,7 +34,7 @@ export type Dispatch = {
   files: string[];
   threadId: string;
 };
-export type Receipt = Omit<Dispatch, "files" | "harness"> & {
+export type Receipt = Omit<Dispatch, "files"> & {
   phase: "bound" | "possible";
   command: string;
 };
@@ -70,7 +71,8 @@ export type RecordRow = {
   title: string;
   updated: number;
   draft: Draft;
-  binding: Binding | null;
+  bindings: Binding[];
+  activeBindingId: string | null;
   turns: Turn[];
   needsReview: boolean;
 };
@@ -85,6 +87,9 @@ export type Snapshot = {
     leftWidth: number;
     rightWidth: number;
     command: string;
+    opencodeCommand?: string;
+    opencodeFavorites?: string[];
+    lastHarness?: Harness;
     favorites: string[];
   };
 };

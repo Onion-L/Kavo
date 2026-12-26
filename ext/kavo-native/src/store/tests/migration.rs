@@ -1,0 +1,189 @@
+use super::*;
+
+fn legacy(dir: &Path) -> Value {
+    let mut data = history(dir);
+    data["preferences"]["favorites"] = json!(["one", "two"]);
+    for (index, row) in data["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        let fields = row.as_object_mut().unwrap();
+        fields.remove("activeBindingId");
+        let bindings = fields.remove("bindings").unwrap();
+        row["binding"] = if index == 0 {
+            bindings[0].clone()
+        } else {
+            Value::Null
+        };
+        row["draft"].as_object_mut().unwrap().remove("harness");
+    }
+    let first = &mut data["sessions"][0];
+    first["turns"][0]["consumed"]
+        .as_object_mut()
+        .unwrap()
+        .remove("harness");
+    let mut pending = first["turns"][0].clone();
+    pending["status"] = json!("pending");
+    pending["key"] = json!("t2");
+    pending["turnId"] = json!("");
+    pending["consumed"]["revision"] = json!(2);
+    pending["items"].as_array_mut().unwrap().truncate(1);
+    first["turns"].as_array_mut().unwrap().push(pending);
+    first["draft"]["revision"] = json!(3);
+    first["draft"]["text"] = json!("保留新草稿");
+    data
+}
+
+fn create_v1(dir: &Path, data: &Value) -> Connection {
+    let db = Connection::open(dir.join(DATABASE)).unwrap();
+    db.execute_batch(
+        "CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
+         CREATE TABLE receipts (
+            session_id TEXT NOT NULL, binding_id TEXT NOT NULL, turn_key TEXT NOT NULL,
+            identity TEXT NOT NULL, command TEXT NOT NULL, thread_id TEXT NOT NULL,
+            phase TEXT NOT NULL CHECK(phase IN ('bound', 'possible')),
+            PRIMARY KEY(session_id, binding_id, turn_key)
+         );
+         INSERT INTO receipts VALUES ('s1','binding-s1','t2','1:5','codex','same-native-id','possible');
+         PRAGMA user_version = 1;",
+    ).unwrap();
+    db.pragma_update(None, "application_id", APPLICATION_ID)
+        .unwrap();
+    db.execute("INSERT INTO workspace VALUES(1, ?1)", [data.to_string()])
+        .unwrap();
+    db
+}
+
+fn assert_v1(dir: &Path, original: &Value) {
+    let mut db = database(dir, DATABASE, true).unwrap();
+    let tx = db.transaction().unwrap();
+    assert_eq!(
+        tx.query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        1
+    );
+    let raw = snapshot(&tx).unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&raw).unwrap(), *original);
+    assert!(tx.prepare("SELECT harness FROM receipts").is_err());
+}
+
+#[test]
+fn v1_wal_backup_keeps_pending_receipts_order_and_unbound_drafts() {
+    for phase in ["bound", "possible"] {
+        let root = Temp::new();
+        let dir = &root.0;
+        let mut original = legacy(dir);
+        let db = create_v1(dir, &original);
+        db.pragma_update(None, "journal_mode", "WAL").unwrap();
+        original["sessions"][1]["draft"]["text"] = json!("最近一次提交");
+        db.execute("UPDATE workspace SET snapshot=?1", [original.to_string()])
+            .unwrap();
+        db.execute("UPDATE receipts SET phase=?1", [phase]).unwrap();
+
+        let loaded = persisted(dir);
+        let data = &loaded["snapshot"];
+        let session = &data["sessions"][0];
+        assert_eq!(session["bindings"][0], original["sessions"][0]["binding"]);
+        assert_eq!(session["activeBindingId"], "binding-s1");
+        assert_eq!(session["draft"]["harness"], "codex");
+        assert_eq!(session["turns"][1]["consumed"]["harness"], "codex");
+        assert_eq!(
+            session["turns"][0]["items"],
+            original["sessions"][0]["turns"][0]["items"]
+        );
+        assert_eq!(session["turns"][1]["status"], "pending");
+        assert_eq!(data["sessions"][1]["bindings"], json!([]));
+        assert_eq!(data["sessions"][1]["activeBindingId"], Value::Null);
+        assert_eq!(data["sessions"][1]["draft"]["text"], "最近一次提交");
+        assert_eq!(data["preferences"], original["preferences"]);
+        assert_eq!(
+            loaded["receipts"],
+            json!([{
+                "sessionId":"s1","bindingId":"binding-s1","turnKey":"t2","identity":"1:5",
+                "harness":"codex","command":"codex","threadId":"same-native-id","phase":phase
+            }])
+        );
+        assert_eq!(persisted(dir), loaded);
+        assert!(!dir.join("daily-v1-1").exists());
+        assert_v1(&dir.join("daily-v1"), &original);
+        let copy = dir.join("restore");
+        fs::create_dir(&copy).unwrap();
+        fs::copy(dir.join("daily-v1").join(DATABASE), copy.join(DATABASE)).unwrap();
+        assert_eq!(persisted(&copy), loaded);
+    }
+}
+
+#[test]
+fn incompatible_v1_never_changes_the_database_or_retries_a_backup() {
+    for case in [
+        "gemini", "opencode", "other", "orphan", "identity", "thread", "binding",
+    ] {
+        let root = Temp::new();
+        let dir = &root.0;
+        let mut data = legacy(dir);
+        if matches!(case, "gemini" | "opencode" | "other") {
+            data["sessions"][0]["binding"]["harness"] = json!(case);
+        }
+        let db = create_v1(dir, &data);
+        let column = match case {
+            "orphan" => "session_id",
+            "identity" => "identity",
+            "thread" => "thread_id",
+            "binding" => "binding_id",
+            _ => "",
+        };
+        if !column.is_empty() {
+            db.execute(&format!("UPDATE receipts SET {column}='wrong'"), [])
+                .unwrap();
+        }
+        drop(db);
+        let bytes = fs::read(dir.join(DATABASE)).unwrap();
+        let error = open(dir).unwrap_err();
+        if case == "gemini" {
+            assert_eq!(error.code(), "store.unsupportedGemini");
+        } else {
+            assert_eq!(error, StoreError::Incompatible);
+        }
+        assert_eq!(fs::read(dir.join(DATABASE)).unwrap(), bytes);
+        assert!(!dir.join("daily-v1").exists());
+    }
+}
+
+#[test]
+fn interrupted_or_full_live_migration_rolls_back_and_preserves_earlier_backup() {
+    for full in [false, true] {
+        let root = Temp::new();
+        let dir = &root.0;
+        let data = legacy(dir);
+        let mut db = create_v1(dir, &data);
+        let bytes = fs::read(dir.join(DATABASE)).unwrap();
+        if full {
+            let pages: i64 = db.query_one("PRAGMA page_count", [], |r| r.get(0)).unwrap();
+            db.pragma_update(None, "max_page_count", pages).unwrap();
+            db.execute_batch(
+                "CREATE TEMP TRIGGER fill_disk AFTER UPDATE ON workspace
+                BEGIN UPDATE workspace SET snapshot = zeroblob(1048576); END;",
+            )
+            .unwrap();
+        } else {
+            db.execute_batch(
+                "CREATE TEMP TRIGGER fail_upgrade AFTER UPDATE ON workspace
+                BEGIN SELECT RAISE(ABORT, 'interrupted'); END;",
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            super::super::migration::upgrade(&mut db, dir),
+            Err(StoreError::Unavailable)
+        );
+        drop(db);
+        assert_eq!(fs::read(dir.join(DATABASE)).unwrap(), bytes);
+        assert_v1(dir, &data);
+        assert_v1(&dir.join("daily-v1"), &data);
+        assert_eq!(persisted(dir)["receipts"][0]["phase"], "possible");
+        assert_v1(&dir.join("daily-v1"), &data);
+        assert_v1(&dir.join("daily-v1-1"), &data);
+    }
+}

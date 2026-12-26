@@ -114,8 +114,12 @@ type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | 
 let connectionOrder = 0;
 
 // Callbacks always reference the sending conversation, even in the background.
-export function createHarnessChat() {
-  const harness = (): Harness => "codex";
+export function createHarnessChat(initial: Harness = "codex") {
+  const harness = signal<Harness>(initial);
+  function models() {
+    if (harness() === "codex") return CodexModels;
+    throw new Error("当前执行端暂不可用");
+  }
   let client: CodexSession | undefined;
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
   const busy = () => status() !== "idle";
@@ -151,7 +155,7 @@ export function createHarnessChat() {
     catalog.set(available.map((option) => option.id));
   }
   async function cachedModels(cwd: string, command: string, identity: string) {
-    const raw = await CodexModels.cached(cwd, executable || command, identity);
+    const raw = await models().cached(cwd, executable || command, identity);
     return raw ? (JSON.parse(raw) as ModelOption[]) : undefined;
   }
   async function loadModels(cwd: string, command: string, identity = "", pinned = false, refresh = false) {
@@ -160,7 +164,7 @@ export function createHarnessChat() {
     lookup = source;
     loading.set(true);
     try {
-      const raw = await CodexModels.list(source.cwd, source.command, identity, pinned, refresh);
+      const raw = await models().list(source.cwd, source.command, identity, pinned, refresh);
       if (lookup !== source) return;
       const available: ModelOption[] = JSON.parse(raw);
       setModels(available);
@@ -204,6 +208,8 @@ export function createHarnessChat() {
     status.set("connecting");
     turnId.set("");
     try {
+      if (harness() !== "codex" || (dispatch && dispatch.harness !== harness()))
+        throw new Error("当前执行端不可用或已变更");
       if (!client) executable = command;
       report("connecting");
       client ??= new CodexSession(cwd, executable);
@@ -330,7 +336,7 @@ export function createHarnessChat() {
   return {
     status,
     harness,
-    source: (command: string) => CodexModels.source(command),
+    source: (command: string) => models().source(command),
     busy,
     stopping,
     connection,

@@ -14,6 +14,7 @@ pub(crate) enum Phase {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::store) struct Receipt {
+    harness: Harness,
     session_id: String,
     binding_id: String,
     turn_key: String,
@@ -29,10 +30,19 @@ pub(in crate::store) fn read(
     tx: &Transaction<'_>,
     snapshot: Option<&Snapshot>,
 ) -> StoreResult<Vec<Receipt>> {
-    let mut stmt = tx.prepare(
-        "SELECT session_id, binding_id, turn_key, identity, command, thread_id, phase
+    read_version(tx, snapshot, false)
+}
+
+pub(in crate::store) fn read_version(
+    tx: &Transaction<'_>,
+    snapshot: Option<&Snapshot>,
+    legacy: bool,
+) -> StoreResult<Vec<Receipt>> {
+    let source = if legacy { "'codex'" } else { "harness" };
+    let mut stmt = tx.prepare(&format!(
+        "SELECT session_id, binding_id, turn_key, identity, command, thread_id, phase, {source}
          FROM receipts ORDER BY session_id, binding_id, turn_key",
-    )?;
+    ))?;
     let mut rows = stmt.query([])?;
     let mut receipts = Vec::new();
     while let Some(row) = rows.next()? {
@@ -48,6 +58,11 @@ pub(in crate::store) fn read(
                 "possible" => Phase::Possible,
                 _ => return Err(StoreError::Incompatible),
             },
+            harness: match row.get::<_, String>(7)?.as_str() {
+                "codex" => Harness::Codex,
+                "opencode" => Harness::Opencode,
+                _ => return Err(StoreError::Incompatible),
+            },
         };
         let session = snapshot
             .and_then(|snapshot| {
@@ -57,10 +72,10 @@ pub(in crate::store) fn read(
                     .find(|s| s.id == receipt.session_id)
             })
             .ok_or(StoreError::Incompatible)?;
-        let binding = session.binding.as_ref().ok_or(StoreError::Incompatible)?;
+        let binding = session.bindings.first().ok_or(StoreError::Incompatible)?;
         let turn = session.turns.last().ok_or(StoreError::Incompatible)?;
         if session.identity != receipt.identity
-            || binding.harness != Harness::Codex
+            || binding.harness != receipt.harness
             || binding.id != receipt.binding_id
             || binding.command != receipt.command
             || receipt.thread_id.is_empty()
@@ -86,7 +101,7 @@ fn pending_history<'a>(
         .iter()
         .find(|s| s.id == dispatch.session_id)
         .ok_or(StoreError::Invalid)?;
-    let binding = session.binding.as_ref().ok_or(StoreError::Invalid)?;
+    let binding = session.bindings.first().ok_or(StoreError::Invalid)?;
     let (turn, history) = session.turns.split_last().ok_or(StoreError::Invalid)?;
     if session.needs_review
         || session.identity != dispatch.identity
@@ -180,18 +195,18 @@ pub(in crate::store) fn change(
     let sql = match change {
         Change::Record(Phase::Bound) => {
             "INSERT INTO receipts
-            (session_id, binding_id, turn_key, identity, command, thread_id, phase)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'bound') ON CONFLICT DO NOTHING"
+            (session_id, binding_id, turn_key, identity, command, thread_id, phase, harness)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'bound', ?7) ON CONFLICT DO NOTHING"
         }
         Change::Record(Phase::Possible) => {
             "UPDATE receipts SET phase = 'possible'
             WHERE session_id = ?1 AND binding_id = ?2 AND turn_key = ?3
-            AND identity = ?4 AND command = ?5 AND thread_id = ?6 AND phase = 'bound'"
+            AND identity = ?4 AND command = ?5 AND thread_id = ?6 AND phase = 'bound' AND harness = ?7"
         }
         Change::RetractPossible => {
             "UPDATE receipts SET phase = 'bound'
             WHERE session_id = ?1 AND binding_id = ?2 AND turn_key = ?3
-            AND identity = ?4 AND command = ?5 AND thread_id = ?6 AND phase = 'possible'"
+            AND identity = ?4 AND command = ?5 AND thread_id = ?6 AND phase = 'possible' AND harness = ?7"
         }
     };
     let changed = tx.execute(
@@ -203,6 +218,11 @@ pub(in crate::store) fn change(
             dispatch.identity,
             command,
             thread,
+            match dispatch.harness {
+                Harness::Codex => "codex",
+                Harness::Opencode => "opencode",
+                Harness::Gemini => return Err(StoreError::Invalid),
+            },
         ],
     )?;
     if changed != 1 {
@@ -232,7 +252,7 @@ pub(in crate::store) fn settle(
             .iter_mut()
             .find(|s| s.id == old.id)
             .ok_or(StoreError::Invalid)?;
-        let binding = session.binding.as_mut().ok_or(StoreError::Invalid)?;
+        let binding = session.bindings.first_mut().ok_or(StoreError::Invalid)?;
         let turn = session
             .turns
             .iter()
@@ -248,8 +268,8 @@ pub(in crate::store) fn settle(
             if turn.status == Status::Completed
                 || !turn.turn_id.is_empty()
                 || old
-                    .binding
-                    .as_ref()
+                    .bindings
+                    .first()
                     .is_none_or(|b| b.thread_id != binding.thread_id)
             {
                 return Err(StoreError::Invalid);

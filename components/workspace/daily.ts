@@ -1,7 +1,7 @@
 import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
-import type { Draft, Project, Recovery, Snapshot, Turn } from "./contracts";
+import type { Draft, Harness, Project, Recovery, Snapshot, Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 
@@ -13,8 +13,8 @@ export function isStandalone(project: Project) {
   return project.id.startsWith("solo:");
 }
 
-function conversation(project: Project) {
-  const codex = createHarnessChat();
+function conversation(project: Project, initial: Harness = "codex") {
+  const codex = createHarnessChat(initial);
   const preparing = signal(false);
   return {
     id: key(),
@@ -74,6 +74,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     rightWidth = signal(344);
   const command = signal("codex"),
     favorites = signal<string[]>([]);
+  const opencodeCommand = signal("opencode");
+  const opencodeFavorites = signal<string[]>([]);
+  const lastHarness = signal<Harness>("codex");
   const active = () => sessions().some((c) => c.busy());
   const image = (revision: number): Snapshot => ({
     revision,
@@ -86,6 +89,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       leftWidth: leftWidth(),
       rightWidth: rightWidth(),
       command: command(),
+      opencodeCommand: opencodeCommand(),
+      opencodeFavorites: opencodeFavorites(),
+      lastHarness: lastHarness(),
       favorites: favorites(),
     },
   });
@@ -94,6 +100,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   let disposed = false;
   function failure(e: unknown) {
     const message = reason(e);
+    if (message.includes("unsupportedGemini")) return "旧库含未支持的 Gemini 绑定，无法安全升级，已保留原库。";
+    if (message.includes("incompatible")) return "历史库格式或绑定不兼容，已保留原库。";
     if (message.includes("newerVersion")) return "此历史库来自更新版本，请用新版 Kavo 打开。";
     if (message.includes("stale")) return "记录已在另一窗口更新，请保留草稿并重新打开。";
     if (message.includes("readOnly")) return "历史库只读，请检查目录权限。";
@@ -125,12 +133,15 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         leftWidth.set(p.leftWidth);
         rightWidth.set(p.rightWidth);
         command.set(p.command);
+        opencodeCommand.set(p.opencodeCommand ?? "opencode");
+        opencodeFavorites.set(p.opencodeFavorites ?? []);
+        lastHarness.set(p.lastHarness ?? "codex");
         favorites.set(p.favorites);
         const chats = snapshot.sessions.map((row) => {
           const project = snapshot.projects.find((pr) => pr.id === row.projectId);
           if (!project) throw new Error("找不到原项目");
           recover(row, receipts);
-          const c = conversation(project);
+          const c = conversation(project, row.draft.harness);
           hydrate(c, row);
           return c;
         });
@@ -175,6 +186,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.updated();
       c.draft();
       c.files();
+      c.codex.harness();
       c.codex.mode();
       c.codex.selected();
       c.codex.effort();
