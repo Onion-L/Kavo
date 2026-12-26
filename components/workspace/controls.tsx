@@ -68,13 +68,7 @@ import drive from "../../assets/icons/hard-drive.svg";
 import eye from "../../assets/icons/eye.svg";
 import list from "../../assets/icons/list.svg";
 import filter from "../../assets/icons/list-filter.svg";
-import bottomPanel from "../../assets/icons/panel-bottom.svg";
 import rightPanel from "../../assets/icons/panel-right.svg";
-import summary from "../../assets/icons/square-menu.svg";
-import laptop from "../../assets/icons/laptop.svg";
-import activity from "../../assets/icons/circle-dot.svg";
-import stats from "../../assets/icons/chart-no-axes-column.svg";
-import sync from "../../assets/icons/rotate-cw.svg";
 import tree from "../../assets/icons/panel-left.svg";
 import split from "../../assets/icons/columns-2.svg";
 import minus from "../../assets/icons/minus.svg";
@@ -120,13 +114,7 @@ const icons = {
   eye,
   list,
   filter,
-  bottomPanel,
   rightPanel,
-  summary,
-  laptop,
-  activity,
-  stats,
-  sync,
   tree,
   split,
   minus,

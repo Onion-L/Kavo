@@ -5,20 +5,16 @@ import { Action, Choices, Icon, Label, muted, row, t, tones } from "../controls"
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
-import { Body, Confirm, field, Find, Item, NoResults, Pill, Popup } from "../overlays";
+import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 
 const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts"] as const;
-type SessionFilter = typeof filters[number] | "Codex" | "OpenCode";
+type SessionFilter = (typeof filters)[number];
 
 function matchesFilter(c: Chat, filter: SessionFilter) {
-  switch (filter) {
-    case "All": return true;
-    case "Drafts": return hasDraft(c);
-    case "Codex": return c.codex.harness() === "codex";
-    case "OpenCode": return c.codex.harness() === "opencode";
-    default: return status(c)?.label === filter;
-  }
+  if (filter === "All") return true;
+  if (filter === "Drafts") return hasDraft(c);
+  return status(c)?.label === filter;
 }
 
 export function navigation(app: Daily, resume: () => void) {
@@ -257,71 +253,6 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   );
 }
 
-function SidebarTools(p: { nav: Navigation }) {
-  const { nav } = p;
-  const { app } = nav;
-  const saving = signal(false);
-  async function save() {
-    if (saving()) return;
-    saving.set(true);
-    try {
-      await app.flush();
-    } finally {
-      saving.set(false);
-    }
-  }
-  const stats = () => (["Codex", "OpenCode"] as const).map((provider) => ({
-    title: provider + " · " + nav.history().filter((c) => matchesFilter(c, provider)).length,
-    icon: provider === "Codex" ? "codex" as const : "opencode" as const,
-    selected: nav.filter() === provider,
-    run: () => nav.filter.set(nav.filter() === provider ? "All" : provider),
-  }));
-  return (
-    <View class="flex-row items-center h-8 gap-2" testID="sidebar-tools">
-      <Action
-        label="Settings"
-        icon="settings"
-        disabled={!app.ready()}
-        onPress={() => nav.modal.set("settings")}
-      />
-      <Action
-        label="切换项目"
-        icon="branch"
-        disabled={!app.ready() || nav.creating()}
-        onPress={nav.chooseProject}
-      />
-      <Action
-        label="执行中的会话"
-        icon="activity"
-        selected={nav.filter() === "Running"}
-        onPress={() => nav.filter.set(nav.filter() === "Running" ? "All" : "Running")}
-      />
-      <Choices above label="会话统计" hint="按提供商查看会话" class="size-7 justify-center" options={stats()}>
-        <Icon name="stats" />
-      </Choices>
-      <View class="flex-1" />
-      <Button
-        accessibilityLabel="保存本地记录"
-        tooltip={<Tooltip>{app.unsaved() || "保存本地记录"}</Tooltip>}
-        class="size-8 items-center justify-center rounded-full bg-[#161616] hover:bg-[#242424]"
-        disabled={!app.ready() || saving()}
-        onPress={save}
-      >
-        <Icon name="sync" color="#EDEDED" />
-        <If when={app.ready() && !saving()}>
-          <View class="absolute right-0.5 bottom-0.5 size-3 rounded-full items-center justify-center bg-[#161616]">
-            <If when={!app.unsaved()} else={<Icon name="info" size={11} color={tones().error} />}>
-              <View class="size-2.5 rounded-full items-center justify-center bg-[#EDEDED]">
-                <Icon name="check" size={8} color="#171717" />
-              </View>
-            </If>
-          </View>
-        </If>
-      </Button>
-    </View>
-  );
-}
-
 export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   const { nav } = p;
   const app = nav.app;
@@ -418,65 +349,15 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
           {(project) => <ProjectGroup nav={nav} project={project()} />}
         </Each>
       </Scroll>
-      <SidebarTools nav={nav} />
-    </View>
-  );
-}
-
-function WorkspaceSummary(p: { nav: Navigation; chat: Chat; toggleRight: () => void }) {
-  const { nav } = p;
-  const open = signal(false);
-  const project = () => p.chat.project;
-  function choose(action: () => void) {
-    open.set(false);
-    action();
-  }
-  return (
-    <Popup
-      label="工作区概览"
-      end
-      width={280}
-      offset={10}
-      class="size-7 justify-center"
-      open={open()}
-      change={open.set}
-      trigger={<View tooltip={<Tooltip>工作区概览</Tooltip>}><Icon name="summary" /></View>}
-    >
-      <View testID="workspace-summary" class="p-1">
-        <Button
-          class={row + " h-8 px-2.5 gap-2.5"}
-          accessibilityLabel={t("Toggle right sidebar")}
-          tooltip={<Tooltip>{project().path}</Tooltip>}
-          onPress={() => choose(p.toggleRight)}
-        >
-          <Icon name="laptop" />
-          <Label flex middle literal color={muted}>
-            {"本机 · " + (isStandalone(project()) ? "独立工作区" : project().name)}
-          </Label>
-          <Icon name="folder" />
-        </Button>
-        <If when={nav.app.projects().length} else={
-          <Button class={row + " h-8 px-2.5 gap-2.5"} onPress={() => choose(nav.standalone)}>
-            <Icon name="compose" />
-            <Label>New standalone chat</Label>
-          </Button>
-        }>
-          <Button class={row + " h-8 px-2.5 gap-2.5"} onPress={() => choose(nav.chooseProject)}>
-            <Icon name="finder" />
-            <Label flex>切换项目</Label>
-            <Icon name="down" size={14} />
-          </Button>
-        </If>
-        <Button
-          class={row + " h-8 px-2.5 gap-2.5"}
-          testID="summary-add-project"
-          onPress={() => choose(nav.add)}
-        >
-          <Icon name="plus" />
-          <Label>Add project</Label>
-        </Button>
+      <View class="flex-row items-center h-8" testID="sidebar-tools">
+        <Action
+          label="Settings"
+          icon="settings"
+          disabled={!app.ready()}
+          onPress={() => nav.modal.set("settings")}
+        />
       </View>
-    </Popup>
+    </View>
   );
 }
 
@@ -548,23 +429,26 @@ export function Header(p: {
                 </View>
                 <Label color="#777777">/</Label>
               </If>
-              <If
-                when={
-                  !isStandalone(chat().project) ||
-                  chat().messages().length ||
-                  chat().title() !== "新建会话"
-                }
+              <View class="shrink" testID="chat-title" tooltip={<Tooltip>{sessionTitle(chat())}</Tooltip>}>
+                <Label literal weight={500} size={13.5}>
+                  {sessionTitle(chat())}
+                </Label>
+              </View>
+              <Choices
+                label="Session menu"
+                hint={t("Session menu")}
+                class="size-7 justify-center"
+                options={[
+                  ...(!p.left && !isStandalone(chat().project)
+                    ? [{ title: t("New standalone chat"), icon: "compose" as const, run: nav.standalone }]
+                    : []),
+                  { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
+                  { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
+                  { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
+                ]}
               >
-                <View
-                  class="shrink"
-                  testID="chat-title"
-                  tooltip={<Tooltip>{sessionTitle(chat())}</Tooltip>}
-                >
-                  <Label literal weight={500} size={13.5}>
-                    {sessionTitle(chat())}
-                  </Label>
-                </View>
-              </If>
+                <Icon name="down" size={14} />
+              </Choices>
             </View>
             <If when={nav.pending().length}>
               <Button
@@ -578,23 +462,6 @@ export function Header(p: {
                 </Label>
               </Button>
             </If>
-            <WorkspaceSummary nav={nav} chat={chat()} toggleRight={p.toggleRight} />
-            <Choices
-              end
-              label="Session menu"
-              hint={t("Session menu")}
-              class="size-7 justify-center"
-              options={[
-                ...(!p.left && !isStandalone(chat().project)
-                  ? [{ title: t("New standalone chat"), icon: "compose" as const, run: nav.standalone }]
-                  : []),
-                { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
-                { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
-                { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
-              ]}
-            >
-              <Icon name="bottomPanel" />
-            </Choices>
             <Action
               label="Toggle right sidebar"
               icon="rightPanel"
@@ -830,6 +697,8 @@ function Provider(p: {
 
 function Settings(p: { nav: Navigation }) {
   const { nav } = p;
+  const sections = ["Providers", "Shortcuts"] as const;
+  const section = signal<(typeof sections)[number]>("Providers");
   const codex = signal(nav.app.providerCommand("codex")());
   const opencode = signal(nav.app.providerCommand("opencode")());
   const focus = nav.configuring() ?? nav.app.chat()?.codex.harness() ?? "codex";
@@ -857,32 +726,56 @@ function Settings(p: { nav: Navigation }) {
       onOpenChange={(e) => {
         if (!e.open) nav.close();
       }}
-      class="m-auto w-[476px] max-w-[94%] max-h-[94%] rounded-[14px] border border-[#FFFFFF24] bg-[#1E1E1E] p-5 gap-2.5"
+      class="m-auto flex-row overflow-hidden w-[860px] max-w-[94%] h-[540px] max-h-[90%] rounded-2xl border border-[#FFFFFF16] bg-[#161616]"
     >
-      <Label size={16} weight={500}>
-        Settings
-      </Label>
-      <Label color={muted}>Providers</Label>
-      <Provider app={nav.app} harness="codex" command={codex} focus={focus === "codex"} apply={apply} />
-      <Provider app={nav.app} harness="opencode" command={opencode} focus={focus === "opencode"} apply={apply} />
-      <Body>填写默认命令或 CLI 绝对路径。请在对应 CLI 中登录后刷新模型。已绑定的会话继续使用原路径。</Body>
-      <Scroll class="shrink pt-2 border-t border-[#FFFFFF14]">
-        <Each of={shortcuts}>
-          {(shortcut) => (
-            <View class="flex-row items-center h-[26px]">
-              <Label flex color="#C7C7C7">
-                {shortcut()[0]}
-              </Label>
-              <Label literal color={muted} size={12}>
-                {keymap.label(shortcut()[1])}
-              </Label>
-            </View>
+      <View class="w-[22%] bg-[#101010] border-r border-[#FFFFFF14] px-2 py-3 gap-1">
+        <Each of={sections}>
+          {(name) => (
+            <Button
+              testID={"settings-" + name()}
+              class={row + " h-8 gap-2 px-2.5"}
+              selected={section() === name()}
+              selectedStyle={{ backgroundColor: "#222222" }}
+              onPress={() => section.set(name())}
+            >
+              <Icon name={name() === "Providers" ? "cube" : "keyboard"} />
+              <Label color={section() === name() ? "#EDEDED" : muted}>{name()}</Label>
+            </Button>
           )}
         </Each>
-      </Scroll>
-      <View class="flex-row gap-2 justify-end mt-1">
-        <Pill label="Cancel" onPress={nav.close} />
-        <Pill id="confirm" label="Apply" primary onPress={apply} />
+      </View>
+      <View class="flex-1 min-w-0">
+        <View class="flex-row h-12 items-center gap-3 pl-5 pr-2.5 border-b border-[#FFFFFF14]">
+          <Label color={muted}>Settings</Label>
+          <Label color={muted}>/</Label>
+          <Label flex weight={500}>{section()}</Label>
+          <Action label="Close settings" icon="close" onPress={nav.close} />
+        </View>
+        <Scroll class="flex-1" style={{ display: section() === "Providers" ? "flex" : "none" }}>
+          <View class="p-6 gap-5">
+            <Provider app={nav.app} harness="codex" command={codex} focus={focus === "codex"} apply={apply} />
+            <Provider app={nav.app} harness="opencode" command={opencode} focus={focus === "opencode"} apply={apply} />
+            <Body>填写默认命令或 CLI 绝对路径。请在对应 CLI 中登录后刷新模型。已绑定的会话继续使用原路径。</Body>
+            <View class="flex-row gap-2 justify-end">
+              <Pill label="Cancel" onPress={nav.close} />
+              <Pill id="confirm" label="Apply" primary onPress={apply} />
+            </View>
+          </View>
+        </Scroll>
+        <If when={section() === "Shortcuts"}>
+          <Scroll class="flex-1">
+            <View class="px-6 py-3">
+              <Each of={shortcuts}>
+                {(shortcut) => (
+                  <View class="flex-row items-center h-11 border-b border-[#FFFFFF10]">
+                    <Label flex>{shortcut()[0]}</Label>
+                    <Label literal color={muted} size={12}>{keymap.label(shortcut()[1])}</Label>
+                  </View>
+                )}
+              </Each>
+            </View>
+          </Scroll>
+        </If>
       </View>
     </Dialog>
   );

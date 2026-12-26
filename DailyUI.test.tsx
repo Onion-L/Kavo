@@ -232,7 +232,8 @@ test("daily: toolbar filters apply to both kinds of chat without limiting search
   expect(app.shows("独立草稿")).toBe(true);
   expect(app.shows("项目草稿")).toBe(true);
   expect(app.shows("草稿 · 2")).toBe(true);
-  await app.press("执行中的会话");
+  await app.press("筛选会话");
+  await app.press("执行中");
   expect(app.shows("执行中 · 0")).toBe(true);
   expect(app.shows("project-/project")).toBe(false);
   expect(app.shows("独立草稿")).toBe(false);
@@ -241,42 +242,42 @@ test("daily: toolbar filters apply to both kinds of chat without limiting search
   await app.submit("session-search");
   expect(app.value("message")).toBe("独立草稿");
   expect(app.shows("clear-filter")).toBe(false);
-  await app.press("会话统计");
-  await app.press("OpenCode · 0");
+  await app.press("筛选会话");
+  await app.press("失败");
   expect(app.shows("clear-filter")).toBe(true);
   expect(app.shows("project-/project")).toBe(false);
   await app.press("clear-filter");
   expect(app.shows("project-/project")).toBe(true);
-  await app.press("保存本地记录");
   expect(app.value("message")).toBe("独立草稿");
   expect(setup.calls.length).toBe(before);
 });
 
-test("daily: workspace summary floats above the draft without changing the pane layout", async () => {
+test("daily: toolbar actions only expose supported panels and preserve the draft", async () => {
   const setup = workspace(false);
   const app = await setup.app;
   await app.drag("resize-right", { x: -60 });
   expect(app.layout("sidebar")?.width).toBe(216);
-  for (const name of ["Settings", "切换项目", "执行中的会话", "会话统计", "保存本地记录"])
-    expect(app.layout(name)?.clipped).toBe(false);
-  const editor = app.layout("composer")!;
-  await app.press("工作区概览");
-  expect(app.layout("workspace-summary")?.clipped).toBe(false);
-  expect(app.layout("composer")?.x).toBe(editor.x);
-  expect(app.layout("composer")?.width).toBe(editor.width);
-  await app.keyboard.press("escape");
-  expect(app.shows("workspace-summary")).toBe(false);
-  await app.setViewport(780, 520);
+  expect(app.layout("Settings")?.clipped).toBe(false);
+  for (const name of ["切换项目", "执行中的会话", "会话统计", "保存本地记录", "工作区概览"])
+    expect(app.shows(name)).toBe(false);
   await app.type("message", "保留草稿");
-  await app.press("工作区概览");
-  await app.press("summary-add-project");
-  await app.waitFor("folder-search");
-  await app.keyboard.press("escape");
+  await app.press("Settings");
+  expect(app.shows("codex-command")).toBe(true);
+  await app.press("settings-Shortcuts");
+  expect(app.shows("codex-command")).toBe(false);
+  expect(app.shows("切换右侧栏")).toBe(true);
+  await app.press("settings-Providers");
+  expect(app.shows("codex-command")).toBe(true);
+  await app.press("Close settings");
   expect(app.value("message")).toBe("保留草稿");
-  expect(app.shows("workspace-summary")).toBe(false);
+  await app.setViewport(780, 520);
   await app.press("Toggle right sidebar");
-  for (const name of ["工作区概览", "Session menu", "Toggle right sidebar"])
-    expect(app.layout(name)?.clipped).toBe(false);
+  await app.waitFor("inspector-content");
+  expect(app.accessibility("Toggle right sidebar")?.selected).toBe(true);
+  expect(app.layout("Session menu")!.x).toBeLessThan(app.layout("Toggle right sidebar")!.x - 40);
+  await app.press("Toggle right sidebar");
+  expect(app.shows("right-panel")).toBe(false);
+  expect(app.value("message")).toBe("保留草稿");
   expect(setup.commands).toEqual([]);
 });
 
