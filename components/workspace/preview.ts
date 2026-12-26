@@ -1,4 +1,4 @@
-import { Clipboard, batch, cleanup, computed, signal } from "nsh";
+import { Clipboard, batch, cleanup, computed, locale, signal } from "nsh";
 
 import { createCodexChat, type ToolGroup } from "./codex";
 import { createPanel } from "./panelState";
@@ -182,7 +182,7 @@ export type Session = ReturnType<typeof session>;
 
 // Seeded conversations stay local. Only newly created Codex chats use the CLI.
 export function createPreview() {
-  const projects = signal([
+  const allProjects = signal([
     "holt",
     "No project",
     "Kavo",
@@ -210,7 +210,11 @@ export function createPreview() {
     session("examples", "kimi", "查看项目结构", "1mo"),
   ];
   const sessions = signal(initial);
-  const active = computed(() => sessions().filter((s) => !s.archived()));
+  const hidden = signal<{ name: string; history: Session[] }[]>([]);
+  const isHidden = (name: string) => hidden().some((entry) => entry.name === name);
+  const projects = computed(() => allProjects().filter((name) => !isHidden(name)));
+  const visibleSessions = computed(() => sessions().filter((s) => !isHidden(s.project())));
+  const active = computed(() => visibleSessions().filter((s) => !s.archived()));
   const themes = signal<{ name: string; base: string; canvas: string }[]>([]);
   const background = signal("");
   function setBackground(file?: File) {
@@ -240,6 +244,9 @@ export function createPreview() {
         ? paths()[name]
         : "~/workbench/" + name;
   const pref = (key: string, fallback = "") => options()[key] ?? fallback;
+  const chinese = () =>
+    pref("Interface language") === "简体中文" ||
+    (pref("Interface language") === "Follow system" && locale().startsWith("zh"));
   function save(key: string, value: string) {
     options.update((o) => ({ ...o, [key]: value }));
   }
@@ -310,11 +317,11 @@ export function createPreview() {
       value: name,
       action: "Rename",
       validate: (v) =>
-        v !== name && projects().includes(v) ? "Project already exists" : undefined,
+        v !== name && allProjects().includes(v) ? "Project already exists" : undefined,
       accept: (v) =>
         batch(() => {
           paths.update((all) => ({ ...all, [v]: path(name) }));
-          projects.update((list) => list.map((n) => (n === name ? v : n)));
+          allProjects.update((list) => list.map((n) => (n === name ? v : n)));
           expanded.update((list) => list.map((n) => (n === name ? v : n)));
           if (filter() === name) filter.set(v);
           for (const s of [...sessions(), ...history()]) if (s.project() === name) s.project.set(v);
@@ -323,6 +330,17 @@ export function createPreview() {
           );
         }),
     });
+  }
+  function forgetHistory(exclude: (s: Session) => boolean) {
+    const kept = history().filter((s) => !exclude(s));
+    const previous =
+      history()
+        .slice(0, index() + 1)
+        .filter((s) => !exclude(s)).length - 1;
+    if (!kept.length)
+      kept.push(active()[0] ?? session(projects()[0] ?? "No project", defaultAgent()));
+    index.set(Math.max(0, previous));
+    history.set(kept);
   }
   function remove(targets: Session[], permanent: boolean) {
     if (targets.some((s) => s.codex.status()))
@@ -334,42 +352,57 @@ export function createPreview() {
         t.archived.set(true);
       }
       if (permanent) sessions.update((list) => list.filter((t) => !targets.includes(t)));
-      const kept = history().filter((t) => !targets.includes(t));
-      const previous =
-        history()
-          .slice(0, index() + 1)
-          .filter((t) => !targets.includes(t)).length - 1;
-      if (!kept.length)
-        kept.push(active()[0] ?? session(projects()[0] ?? "No project", defaultAgent()));
-      index.set(Math.max(0, previous));
-      history.set(kept);
+      forgetHistory((s) => targets.includes(s));
     });
   }
-  function removeProject(name: string) {
-    const targets = sessions().filter((s) => s.project() === name);
-    if (targets.some((s) => s.codex.status()))
-      return notify("Stop Codex before removing this project.");
+  function hideProject(name: string) {
+    const belongs = (s: Session) => s.project() === name;
+    const busy = () => sessions().some((s) => belongs(s) && (s.running() || s.needsApproval()));
+    const warning = "Stop active sessions before hiding this project.";
+    if (busy()) return notify(warning);
+    const count = sessions().filter(belongs).length;
     prompt.set({
-      title: "Remove project?",
-      body:
-        "Removing “" +
-        name +
-        "” permanently deletes its " +
-        targets.length +
-        " session" +
-        (targets.length === 1 ? "" : "s") +
-        ". This can’t be undone.",
-      action: "Remove",
-      danger: true,
-      accept: () =>
+      title: "Hide project?",
+      body: chinese()
+        ? `隐藏「${name}」后，项目文件、${count} 条会话和定时任务都会保留。本次运行期间可从项目筛选中恢复，或重新添加同一目录。`
+        : `“${name}” keeps its files, ${count} session${count === 1 ? "" : "s"} and routines. Restore it from the project filter or re-add the same folder before quitting Kavo.`,
+      action: "Hide project",
+      accept: () => {
+        if (busy()) return notify(warning);
         batch(() => {
-          projects.update((list) => list.filter((n) => n !== name));
+          // Unsent chats only exist in navigation history.
+          const saved = history().filter(belongs);
+          if (belongs(chat()) && saved.at(-1) !== chat()) saved.push(chat());
+          hidden.update((list) => [...list, { name, history: saved }]);
           expanded.update((list) => list.filter((n) => n !== name));
           if (filter() === name) filter.set("All projects");
-          routines.update((list) => list.filter((r) => r.project !== name));
-          remove([...targets, ...history().filter((t) => t.project() === name)], true);
-        }),
+          forgetHistory(belongs);
+        });
+      },
     });
+  }
+  function showProject(name: string) {
+    const saved = hidden().find((entry) => entry.name === name);
+    batch(() => {
+      if (saved) hidden.update((list) => list.filter((entry) => entry !== saved));
+      if (!expanded().includes(name)) expanded.update((list) => [name, ...list]);
+      filter.set(name);
+      if (saved?.history.length) {
+        history.set([...history().slice(0, index() + 1), ...saved.history]);
+        index.set(history().length - 1);
+        page.set("Chat");
+      } else newChat(name);
+    });
+  }
+  function addProject(full: string, base: string) {
+    const known = allProjects().find((n) => path(n) === full);
+    if (known) return showProject(known);
+    let name = base;
+    let suffix = 2;
+    while (allProjects().includes(name)) name = base + " (" + suffix++ + ")";
+    paths.update((map) => ({ ...map, [name]: full }));
+    allProjects.update((list) => [name, ...list]);
+    showProject(name);
   }
   function archive(targets: Session[]) {
     const one = targets.length === 1;
@@ -384,16 +417,30 @@ export function createPreview() {
       accept: () => remove(targets, false),
     });
   }
+  const deleteLabel = (count: number) =>
+    chinese() ? `删除 ${count} 条记录` : `Delete ${count} record${count === 1 ? "" : "s"}`;
   function destroy(targets: Session[]) {
-    const one = targets.length === 1;
+    const count = targets.length;
+    if (!count) return;
+    const first = targets[0];
+    const zh = chinese();
+    const projectName = (s: Session) =>
+      zh && s.project() === "No project" ? "无项目" : s.project();
+    const scope =
+      count === 1
+        ? `${zh ? "「" : "“"}${first.title()}${zh ? "」" : "”"} · ${projectName(first)}`
+        : [...new Set(targets.map(projectName))].join(zh ? "、" : ", ");
     prompt.set({
-      title: one ? "Delete session?" : "Delete " + targets.length + " sessions?",
-      body: one
-        ? "“" +
-          targets[0].title() +
-          "” will be permanently deleted. Its terminals and running programs will also end. This can’t be undone."
-        : "The transcripts, terminals, and running programs go with them. This can’t be undone.",
-      action: "Delete",
+      title: zh
+        ? `删除 ${count} 条本地会话记录？`
+        : `Delete ${count} local session record${count === 1 ? "" : "s"}?`,
+      body:
+        scope +
+        "\n" +
+        (zh
+          ? "删除后无法恢复。项目文件和 CLI 历史会保留。"
+          : "This cannot be undone. Project files and CLI history are kept."),
+      action: deleteLabel(count),
       danger: true,
       accept: () => remove(targets, true),
     });
@@ -548,13 +595,17 @@ export function createPreview() {
     attachFiles,
     rewind,
     projects,
+    hidden,
+    isHidden,
+    showProject,
+    addProject,
+    visibleSessions,
     by,
     sort,
     names,
     members,
     navigation,
     path,
-    paths,
     active,
     page,
     settings,
@@ -564,13 +615,15 @@ export function createPreview() {
     notify,
     shortcuts,
     pref,
+    chinese,
     save,
     routines,
     routineDraft,
     defaultMode,
     rename,
     renameProject,
-    removeProject,
+    hideProject,
+    deleteLabel,
     archive,
     destroy,
     copy,

@@ -10,6 +10,7 @@ import {
   row,
   selectionColor,
   subtle,
+  t,
   type Glyph,
 } from "./controls";
 import {
@@ -29,6 +30,8 @@ import { Body, Caption, field, Find, Item, Pill, Popup } from "./overlays";
 import type { Preview } from "./preview";
 
 type Props = { app: Preview };
+export const minConversationWidth = 474;
+
 export function Resize(p: {
   value: Signal<number>;
   min: number;
@@ -193,7 +196,7 @@ export function Terminal(p: Props & { inDock?: boolean }) {
       </If>
       <Scroll class="flex-1 px-3 py-1">
         <Text style={{ fontFamily: font.mono, fontSize: 12, color: subtle, lineHeight: 20 }}>
-          Kavo · local preview · no shell connected
+          {t("Kavo · local preview · no shell connected")}
         </Text>
         <Each of={matches()}>
           {(line) => (
@@ -772,8 +775,9 @@ export function RightPanel(p: Props & { available: number }) {
   const width = signal(520),
     side = signal(260);
   const active = () => state().current();
+  const maxWidth = () => p.available - minConversationWidth;
   const size = () =>
-    state().expanded() ? p.available : Math.min(p.available - 320, active() ? width() : side());
+    state().expanded() ? p.available : Math.min(maxWidth(), active() ? width() : side());
   function close(name: string) {
     const panel = state();
     if (panel.drafts()[name] !== undefined)
@@ -871,6 +875,11 @@ export function RightPanel(p: Props & { available: number }) {
           }}
         />
       </View>
+      <View class="px-3 py-1">
+        <Label size={12} color={muted}>
+          Preview · in memory only
+        </Label>
+      </View>
       <View class="flex-row flex-1 min-h-0">
         <If when={active() && (!state().tree() || size() >= 480)}>
           <View class="flex-1 min-w-0">
@@ -909,8 +918,8 @@ export function RightPanel(p: Props & { available: number }) {
       <If when={!state().expanded()}>
         <Resize
           value={active() ? width : side}
-          min={active() ? 360 : 210}
-          max={p.available - 320}
+          min={active() ? 300 : 210}
+          max={maxWidth()}
           edge="left"
         />
       </If>

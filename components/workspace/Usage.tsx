@@ -461,9 +461,12 @@ export function Usage() {
   return (
     <Scroll testID="usage-page" class="flex-1">
       <View class="w-full max-w-[960px] self-center px-6 pt-3 pb-8">
-        <View class="h-[26px] justify-center">
+        <View class="h-[26px] flex-row items-center gap-2">
           <Label size={16} weight={600}>
             Usage
+          </Label>
+          <Label size={12} color={muted}>
+            Sample data
           </Label>
         </View>
         <View

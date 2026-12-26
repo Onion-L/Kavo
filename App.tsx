@@ -10,7 +10,6 @@ import {
   Image,
   keymap,
   mount,
-  locale,
   platform,
   signal,
   View,
@@ -149,9 +148,7 @@ function App() {
       });
   });
   const display = {
-    chinese: () =>
-      app.pref("Interface language") === "简体中文" ||
-      (app.pref("Interface language") === "Follow system" && locale().startsWith("zh")),
+    chinese: app.chinese,
     font: () => app.pref("Font", "Geist"),
     accent: () => app.pref("accent", "#f1f1f1"),
   };
@@ -286,7 +283,12 @@ function App() {
                   <If when={hasChat()} else={<View class="flex-1" />}>
                     <Transcript chat={chat()} app={app} />
                     <View class="h-6 justify-center px-4 w-full max-w-[768px] self-center">
-                      <If when={chat().running()}>
+                      <If
+                        when={
+                          chat().running() &&
+                          !(chat().codex.answering() && chat().codex.approvals().length)
+                        }
+                      >
                         <Label color={muted} size={12}>
                           {chat().codex.approvals().length
                             ? "Waiting for approval"

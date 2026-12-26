@@ -8,7 +8,6 @@ import {
   row,
   selectionColor,
   subtle,
-  t,
   type Glyph,
 } from "./controls";
 import {
@@ -244,8 +243,12 @@ function Providers(p: Props) {
   const providerNames = ["Kimi Code", "Codex", "Claude Code", "Antigravity", "OpenCode"];
   const provider = (name: string) =>
     name === "Kimi Code" ? "kimi" : name === "Codex" ? "codex" : "bot";
-  const configured = (name: string) =>
-    !!app.pref("cli-" + name, provider(name) === "bot" ? "" : provider(name));
+  function codexStatus() {
+    const command = app.pref("cli-Codex", "codex");
+    const connections = app.sessions().map((s) => s.codex.connection());
+    const latest = connections.find((c) => c?.command === command);
+    return latest?.state ?? "Not checked";
+  }
   function configure(n: string) {
     edit.set(n);
     endpoint.set(app.pref("cli-" + n, n.toLowerCase().replace(" code", "")));
@@ -265,28 +268,34 @@ function Providers(p: Props) {
               />
             </Setting>
           </Section>
-          <Each of={["Configured", "Available providers"]}>
+          <Each of={["Chat providers", "Other previews"]}>
             {(heading) => (
               <Section title={heading()}>
                 <Each
-                  of={providerNames.filter((n) => configured(n) === (heading() === "Configured"))}
+                  of={providerNames.filter(
+                    (n) => (provider(n) !== "bot") === (heading() === "Chat providers"),
+                  )}
                 >
                   {(name) => (
                     <View class="flex-row gap-3 items-center">
                       <Icon name={provider(name())} size={22} color={ink} />
                       <View class="flex-1 gap-1">
                         <Label weight={500}>{name()}</Label>
-                        <Body>
-                          {name() === "Codex" ? "App Server" : "ACP"} ·{" "}
+                        <Label literal size={12} color={muted}>
                           {name() === "Codex"
-                            ? app.pref("cli-Codex", "codex")
-                            : configured(name())
-                              ? t("Preview")
-                              : "Not configured"}
-                        </Body>
+                            ? "App Server · " + app.pref("cli-Codex", "codex")
+                            : "ACP"}
+                        </Label>
                       </View>
+                      <Label size={12} color={muted}>
+                        {name() === "Codex" ? codexStatus() : "Preview only"}
+                      </Label>
                       <Pill
-                        label={configured(name()) ? "Edit" : "Configure"}
+                        label={
+                          provider(name()) !== "bot" || app.pref("cli-" + name())
+                            ? "Edit"
+                            : "Configure"
+                        }
                         id={"Configure " + name()}
                         onPress={() => configure(name())}
                       />
@@ -1043,7 +1052,7 @@ function Servers(p: Props) {
   );
 }
 function Archived(p: Props) {
-  const sessions = computed(() => p.app.sessions().filter((s) => s.archived()));
+  const sessions = computed(() => p.app.visibleSessions().filter((s) => s.archived()));
   return (
     <Section title="Archived sessions">
       <If when={sessions().length} else={<Body>Nothing archived</Body>}>

@@ -80,6 +80,15 @@ test("a missing Codex executable fails visibly without sending a simulated reply
   await app.waitUntil(() => !app.shows("Stop"));
   expect(app.texts().some((text) => text.includes("absolute path"))).toBe(true);
   expect(app.texts().some((text) => text.includes("模拟回复"))).toBe(false);
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  expect(app.shows("Connection failed")).toBe(true);
+  await app.press("Configure Codex");
+  await app.clear("provider-command");
+  await app.type("provider-command", "codex");
+  await app.press("Save");
+  expect(app.shows("Not checked")).toBe(true);
+  await app.press("Close settings");
   await app.type("message", "still editable");
   expect(app.value("message")).toBe("still editable");
 });
@@ -161,7 +170,7 @@ test("right-click can rename, pin, archive and restore the current chat", async 
   await app.press("API fixes");
   expect(app.shows("transcript")).toBe(true);
 });
-test("new project, rename and remove use the same project list", async () => {
+test("re-adding a hidden folder restores its name and draft", async () => {
   const app = await workspace();
   await app.press("Filter projects");
   await app.press("New project…");
@@ -177,12 +186,66 @@ test("new project, rename and remove use the same project list", async () => {
   await app.type("dialog-input", "sandbox-ui");
   await app.press("confirm");
   expect(app.shows("project-sandbox-ui")).toBe(true);
+  await app.type("message", "keep this draft");
   await app.hover("project-sandbox-ui");
   await app.press("Project menu sandbox-ui");
-  await app.press("Remove…");
+  await app.press("Hide project…");
   await app.press("confirm");
   expect(app.shows("project-sandbox-ui")).toBe(false);
   expect(app.shows("project-holt")).toBe(true);
+  await app.press("Filter projects");
+  await app.press("New project…");
+  await app.type("folder-search", "/usr");
+  await app.press("Add project");
+  await app.waitFor("project-sandbox-ui");
+  expect(app.shows("project-usr")).toBe(false);
+  expect(app.value("message")).toBe("keep this draft");
+});
+test("hidden projects keep their chats, drafts and routines out of bulk actions", async () => {
+  const app = await workspace();
+  const title = "排查模型列表返回 404 的问题";
+  await app.type("message", "unsent");
+  await app.press("More actions");
+  await app.press("Scheduled");
+  await app.press("New routine");
+  await app.type("routine-name", "Daily check");
+  await app.type("routine-prompt", "Check");
+  await app.press("Create");
+  await app.keyboard.press("escape");
+  await app.rightClick("project-holt");
+  await app.press("Hide project…");
+  expect(app.texts().some((s) => s.includes("7 sessions"))).toBe(true);
+  await app.press("confirm");
+  expect(app.shows(title)).toBe(false);
+  expect(app.shows("Review 未提交的改动")).toBe(false);
+  await app.press("More actions");
+  await app.press("Chat manager");
+  await app.press("Select all sessions");
+  expect(app.shows("Delete 7 records")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+  await app.press("Filter projects");
+  await app.press("restore-holt");
+  expect(app.shows(title)).toBe(true);
+  expect(app.shows("Review 未提交的改动")).toBe(true);
+  expect(app.value("message")).toBe("unsent");
+  await app.press("More actions");
+  await app.press("Scheduled");
+  expect(app.shows("Daily check")).toBe(true);
+});
+test("a background approval prevents hiding its project", async () => {
+  const app = await workspace();
+  await app.press("Permissions");
+  await app.press("Confirm changes");
+  await app.type("message", "preview");
+  await app.submit("message");
+  await app.press("搭建 NSH 主窗口");
+  await app.rightClick("project-holt");
+  await app.press("Hide project…");
+  expect(app.shows("confirm")).toBe(false);
+  expect(app.shows("Stop active sessions before hiding this project.")).toBe(true);
+  await app.press("Back");
+  expect(app.shows("Run this command?")).toBe(true);
 });
 test("view options regroup the sidebar while preserving drafts", async () => {
   const app = await workspace();
@@ -203,6 +266,9 @@ test("settings pages, provider preferences and local MCP form", async () => {
   await app.press("switch-Custom title style");
   expect(app.shows("Restore default")).toBe(true);
   await app.press("settings-Providers");
+  expect(app.shows("Preview only")).toBe(true);
+  expect(app.shows("Not checked")).toBe(true);
+  expect(app.shows("Connected")).toBe(false);
   await app.press("Default agent");
   await app.press("Codex");
   await app.press("settings-Appearance");
@@ -273,6 +339,7 @@ test("file completion, approval, and queued messages", async () => {
 test("file, terminal and changes panels can be reopened independently", async () => {
   const app = await workspace();
   await app.press("Toggle files");
+  expect(app.shows("Preview · in memory only")).toBe(true);
   await app.press("file-README.md");
   await app.press("Add to Chat");
   await app.press("Preview");
@@ -299,6 +366,7 @@ test("scheduled routines have editable local state and run into a new chat", asy
   const app = await workspace();
   await app.press("More actions");
   await app.press("Scheduled");
+  expect(app.shows("Preview only · no automatic runs")).toBe(true);
   await app.press("New routine");
   await app.type("routine-name", "Morning");
   await app.type("routine-prompt", "Read the repo");
@@ -315,6 +383,7 @@ test("Usage matches the desktop layout and keeps day details inside the chart", 
   const app = await workspace();
   await app.press("More actions");
   await app.press("Usage");
+  expect(app.shows("Sample data")).toBe(true);
   expect(app.shows("55 chats · last 30 days")).toBe(true);
   expect(app.shows("1.6B")).toBe(true);
   expect(app.shows("97.2%")).toBe(true);
@@ -375,7 +444,7 @@ test("Escape dismisses the manager dialog, selection and search page in order", 
   await app.press("More actions");
   for (const key of ["down", "down", "enter"]) await app.keyboard.press(key);
   await app.press("Select all sessions");
-  await app.press("Delete");
+  await app.press("Delete 14 records");
   await app.keyboard.press("escape");
   expect(app.shows("Clear selection")).toBe(true);
   expect(app.shows("confirm")).toBe(false);
@@ -384,6 +453,42 @@ test("Escape dismisses the manager dialog, selection and search page in order", 
   await app.type("Search sessions", "404");
   await app.keyboard.press("escape");
   expect(app.shows("message")).toBe(true);
+});
+test("search clears bulk selection even for empty results and keyboard deletion", async () => {
+  const app = await workspace();
+  await app.press("More actions");
+  await app.press("Chat manager");
+  await app.press("Select all sessions");
+  await app.type("Search sessions", "404");
+  expect(app.shows("Clear selection")).toBe(false);
+  await app.keyboard.press("mod+backspace");
+  expect(app.shows("confirm")).toBe(false);
+  await app.clear("Search sessions");
+  await app.press("Select all sessions");
+  await app.type("Search sessions", "no-matches-483");
+  expect(app.shows("Nothing matches")).toBe(true);
+  expect(app.shows("Clear selection")).toBe(false);
+  await app.clear("Search sessions");
+  expect(app.shows("Clear selection")).toBe(false);
+});
+test("Chinese delete confirmation names the visible session and limits deletion to local history", async () => {
+  const app = await workspace();
+  await app.press("Settings");
+  await app.press("Interface language");
+  await app.press("简体中文");
+  await app.press("Close settings");
+  await app.press("More actions");
+  await app.press("会话管理器");
+  await app.press("Select all sessions");
+  expect(app.shows("删除 14 条记录")).toBe(true);
+  await app.type("Search sessions", "404");
+  expect(app.shows("删除 14 条记录")).toBe(false);
+  await app.press("Select all sessions");
+  await app.press("删除 1 条记录");
+  expect(app.shows("删除 1 条本地会话记录？")).toBe(true);
+  expect(app.texts().some((s) => s.includes("项目文件和 CLI 历史会保留"))).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("已选 1 条")).toBe(true);
 });
 test("chat manager search and bulk actions", async () => {
   const app = await workspace();
@@ -395,9 +500,16 @@ test("chat manager search and bulk actions", async () => {
   await app.press("confirm");
   await app.press("Archived");
   await app.press("Select all sessions");
-  await app.press("Delete");
+  await app.press("Delete 1 record");
+  expect(
+    app.texts().some((s) => s.includes("排查模型列表返回 404 的问题") && s.includes("holt")),
+  ).toBe(true);
   await app.press("confirm");
   expect(app.shows("Nothing matches")).toBe(true);
+  await app.press("All");
+  await app.clear("Search sessions");
+  await app.press("Select all sessions");
+  expect(app.shows("Delete 13 records")).toBe(true);
 });
 
 test("rewinding a user turn restores the question as a draft", async () => {
@@ -421,11 +533,32 @@ test("branch and permissions can be opened in a narrow split view", async () => 
   await app.press("Toggle files");
   await app.press("file-README.md");
   expect(app.layout("pill")?.width).toBeGreaterThanOrEqual(280);
+  expect(app.shows("Preview · no execution")).toBe(true);
+  expect(app.shows("Full access")).toBe(false);
   await app.press("Permissions");
   await app.press("Auto review");
   await app.press("Branch");
   await app.press("develop");
+  await app.press("Branch");
   expect(app.shows("develop")).toBe(true);
+});
+test("preview identity survives resizing and never follows a real CLI selection", async () => {
+  const app = await workspace();
+  await app.press("Review 未提交的改动");
+  await app.press("Toggle files");
+  await app.press("file-README.md");
+  await app.press("Toggle terminal");
+  await app.setViewport(800, 600);
+  expect(app.shows("Preview · no execution")).toBe(true);
+  expect(app.shows("Simulation")).toBe(true);
+  await app.press("New session");
+  await app.press("choose-holt");
+  expect(app.shows("Preview · no execution")).toBe(false);
+  expect(app.shows("Read only")).toBe(true);
+  await app.press("Model");
+  await app.press("Kimi K3.2 Flash");
+  await app.keyboard.press("escape");
+  expect(app.shows("Preview · no execution")).toBe(true);
 });
 
 test("nested menus and confirmation dialogs dismiss without changing a chat", async () => {
@@ -524,6 +657,33 @@ test("permission prompts and queued messages do not cross sessions", async () =>
   expect(app.shows("Run this command?")).toBe(false);
   await app.press("Back");
   expect(app.shows("Run this command?")).toBe(true);
+});
+
+test("each Codex approval requires an explicit choice and accepts only one submission", async () => {
+  const app = await open("./tests/ApprovalFlow.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 600,
+    clock: {},
+  });
+  await app.keyboard.press("enter");
+  expect(app.shows("No decisions")).toBe(true);
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  expect(app.shows("text:first:deny")).toBe(true);
+  expect(app.shows("Submitting decision…")).toBe(true);
+  expect(app.enabled("Allow once")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.wait(510);
+  expect(app.shows("second")).toBe(true);
+  await app.keyboard.press("enter");
+  expect(app.shows("text:first:deny")).toBe(true);
+  await app.keyboard.press("1");
+  expect(app.shows("text:first:deny")).toBe(true);
+  await app.keyboard.press("enter");
+  expect(app.shows("text:first:deny,second:allow")).toBe(true);
+  await app.wait(510);
+  expect(app.shows("approval-bar")).toBe(false);
 });
 
 test("Escape cancels only the topmost routine dialog", async () => {

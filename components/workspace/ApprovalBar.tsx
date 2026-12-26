@@ -15,9 +15,14 @@ const labels: Record<string, string> = {
 
 export function ApprovalBar(p: { app: Preview; chat: Session; request: Approval }) {
   const { app, chat, request } = p;
-  const active = signal(0);
+  const active = signal(-1);
   function choose(index: number) {
-    if (app.chat() === chat && chat.codex.approvals()[0] === request)
+    if (
+      index >= 0 &&
+      !chat.codex.answering() &&
+      app.chat() === chat &&
+      chat.codex.approvals()[0] === request
+    )
       chat.codex.answer(request.id, request.choices[index]);
   }
   effect(() => {
@@ -36,7 +41,7 @@ export function ApprovalBar(p: { app: Preview; chat: Session; request: Approval 
       down: () => move(1),
       enter: () => choose(active()),
     };
-    request.choices.forEach((_, i) => (keys[String(i + 1)] = () => choose(i)));
+    request.choices.forEach((_, i) => (keys[String(i + 1)] = () => active.set(i)));
     return keymap.bind(keys);
   });
   return (
@@ -95,10 +100,16 @@ export function ApprovalBar(p: { app: Preview; chat: Session; request: Approval 
         </View>
       </Scroll>
       <View class="mt-3 gap-1">
+        <Label size={12} color={muted}>
+          {chat.codex.answering()
+            ? "Submitting decision…"
+            : "↑ ↓ or number to select · Enter to confirm"}
+        </Label>
         <Each of={request.choices}>
           {(choice, i) => (
             <Button
               accessibilityLabel={t(labels[choice()])}
+              selected={active() === i()}
               disabled={!!chat.codex.answering()}
               class={
                 "flex-row gap-3 px-3 h-[38px] rounded-xl border items-center " +

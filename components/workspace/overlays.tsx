@@ -13,7 +13,7 @@ import {
   t,
   type Glyph,
 } from "./controls";
-import { context, effect, keymap, signal, Text, View, type JSX, type Point } from "nsh";
+import { context, effect, keymap, Scroll, signal, Text, View, type JSX, type Point } from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import type { Prompt } from "./preview";
 
@@ -284,7 +284,9 @@ export function Confirm(p: { prompt: Prompt; close: () => void }) {
         {item.title}
       </Label>
       <If when={item.body}>
-        <Body size={13}>{item.body}</Body>
+        <Scroll class="max-h-[220px]">
+          <Body size={13}>{item.body}</Body>
+        </Scroll>
       </If>
       <If when={item.field}>
         <Input

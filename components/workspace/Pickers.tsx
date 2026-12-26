@@ -17,9 +17,9 @@ import { codexModel, models, type Preview, type ChatModel } from "./preview";
 import usage from "../../assets/icons/usage.svg";
 
 const modes = [
-  ["Confirm changes", "Asks before every write, edit, or command."],
-  ["Auto review", "The model reviews each change first. Rejections come with a reason."],
-  ["Full access", "Everything runs without asking — only for tasks you fully trust."],
+  ["Confirm changes", "Show a sample approval before replying."],
+  ["Auto review", "Preview a reply without a manual decision."],
+  ["Full access", "Skip the sample approval. No access is granted."],
 ];
 const codexModes = [
   ["Read only", "Run in a read-only sandbox without escalation."],
@@ -31,7 +31,7 @@ function modeIcon(name: string) {
 function modeTint(name: string) {
   return name === "Full access" ? "#ff9900" : name === "Auto review" ? "#5da7ff" : undefined;
 }
-function Permissions(p: { app: Preview }) {
+function Permissions(p: { app: Preview; compact: boolean }) {
   const open = signal(false),
     { chat } = p.app;
   const focus = returnToComposer();
@@ -65,9 +65,11 @@ function Permissions(p: { app: Preview }) {
       class="h-6 px-2 gap-[6px]"
       trigger={
         <>
-          <Icon name={modeIcon(selected())} color={modeTint(selected()) ?? muted} size={12} />
-          <Label size={12} weight={500} color={subtle}>
-            {selected()}
+          <If when={!p.compact}>
+            <Icon name={modeIcon(selected())} color={modeTint(selected()) ?? muted} size={12} />
+          </If>
+          <Label size={12} weight={500} color={muted}>
+            {p.compact ? "Simulation" : selected()}
           </Label>
           <Icon name="down" size={12} color="#555555" />
         </>
@@ -92,7 +94,7 @@ function Permissions(p: { app: Preview }) {
         <Body size={11}>
           {chat().live()
             ? "This chat only · applies from the next turn"
-            : "New chats inherit this choice · applies from the next turn"}
+            : "Applies to new previews. No commands will run."}
         </Body>
       </View>
     </Popup>
@@ -306,11 +308,23 @@ function ContextUsage(p: { app: Preview }) {
     </Popup>
   );
 }
-export function Footer(p: { app: Preview; narrow: boolean }) {
+export function Footer(p: { app: Preview; width: number }) {
   const { chat } = p.app;
+  const compact = () => p.width < 600;
   return (
     <View class="h-5 mt-2 px-[10px] flex-row items-center">
-      <If when={chat().live() && chat().running()} else={<Permissions app={p.app} />}>
+      <If when={!chat().live()}>
+        <View class="flex-row gap-1 items-center">
+          <Icon name="eye" size={14} color={muted} />
+          <Label size={12} color={muted} weight={500}>
+            Preview · no execution
+          </Label>
+        </View>
+      </If>
+      <If
+        when={chat().live() && chat().running()}
+        else={<Permissions app={p.app} compact={!chat().live() && compact()} />}
+      >
         <View class="flex-row items-center gap-1.5 px-2">
           <Icon name="shield" color={muted} size={12} />
           <Label size={12} color={muted}>
@@ -320,12 +334,19 @@ export function Footer(p: { app: Preview; narrow: boolean }) {
       </If>
       <If when={chat().live()}>
         <View class="flex-row items-center gap-1.5 px-2 flex-1">
+          <Label size={12} color={muted}>
+            Codex CLI
+          </Label>
           <Label size={12} literal color={subtle} flex>
             {p.app.path(chat().project())}
           </Label>
         </View>
       </If>
-      <If when={!chat().live() && !p.narrow && chat().project() !== "No project"}>
+      <If
+        when={
+          !chat().live() && (!compact() || !chat().title()) && chat().project() !== "No project"
+        }
+      >
         <If
           when={chat().title()}
           else={
@@ -341,9 +362,11 @@ export function Footer(p: { app: Preview; narrow: boolean }) {
               }))}
             >
               <Icon name="folder" color={subtle} size={12} />
-              <Label size={12} color={subtle} weight={500}>
-                {chat().checkout() === "Local checkout" ? "Current checkout" : "New worktree"}
-              </Label>
+              <If when={!compact()}>
+                <Label size={12} color={muted} weight={500}>
+                  {chat().checkout() === "Local checkout" ? "Current checkout" : "New worktree"}
+                </Label>
+              </If>
               <Icon name="down" size={12} />
             </Choices>
           }
@@ -358,14 +381,9 @@ export function Footer(p: { app: Preview; narrow: boolean }) {
       </If>
       <If when={!chat().live()}>
         <View class="flex-1" />
-        <If when={!p.narrow}>
-          <Label size={11} color={subtle}>
-            Preview
-          </Label>
+        <If when={chat().title()}>
+          <ContextUsage app={p.app} />
         </If>
-      </If>
-      <If when={!chat().live() && chat().title()}>
-        <ContextUsage app={p.app} />
       </If>
       <If when={!chat().live() && chat().project() !== "No project"}>
         <Branch app={p.app} />
@@ -494,13 +512,7 @@ export function ModelPicker(p: { app: Preview }) {
               name={m().name}
               icon={m().agent}
               detail={
-                m() === codexModel
-                  ? "CLI default model"
-                  : "cli" in m()
-                    ? "Codex"
-                    : !chat().title()
-                      ? "Preview"
-                      : undefined
+                m() === codexModel ? "CLI default model" : "cli" in m() ? "Codex" : "Preview only"
               }
               selected={selected(m())}
               onPress={() => choose(i())}

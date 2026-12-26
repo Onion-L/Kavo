@@ -308,12 +308,11 @@ function Group(p: {
               />
               <View class={divider} />
               <Item
-                icon="trash"
-                name="Remove…"
-                danger
+                icon="folder"
+                name="Hide project…"
                 onPress={() => {
                   setMenu(false);
-                  app.removeProject(p.name);
+                  app.hideProject(p.name);
                 }}
               />
             </Popup>
@@ -358,6 +357,10 @@ function Filter(p: { app: Preview; width: number }) {
   const matches = computed(() => [
     ...(!query().trim() ? ["All projects"] : []),
     ...ranked(app.projects(), query(), (n) => (n === "No project" ? t(n) : n)),
+    ...ranked(
+      app.hidden().map((entry) => entry.name),
+      query(),
+    ),
   ]);
   const cursor = menuCursor(
     open,
@@ -371,6 +374,7 @@ function Filter(p: { app: Preview; width: number }) {
       app.picker.set("folders");
       return;
     }
+    if (app.isHidden(name)) return app.showProject(name);
     app.filter.set(name);
     if (name !== "All projects" && !app.expanded().includes(name))
       app.expanded.update((ns) => [name, ...ns]);
@@ -411,6 +415,8 @@ function Filter(p: { app: Preview; width: number }) {
             {(n, i) => (
               <Item
                 name={n()}
+                id={app.isHidden(n()) ? "restore-" + n() : undefined}
+                detail={app.isHidden(n()) ? "Hidden · Restore project" : undefined}
                 icon={n() === "All projects" ? "grid" : n() === "No project" ? "dashed" : "folder"}
                 active={cursor.active() === i()}
                 onHover={() => cursor.active.set(i())}
@@ -781,18 +787,7 @@ export function FolderPicker(p: { app: Preview }) {
     const full = folder();
     const base = full.split("/").filter(Boolean).at(-1);
     if (!base || base === "~" || base === "No project") return;
-    let name = app.projects().find((n) => app.path(n) === full);
-    if (!name) {
-      name = base;
-      let suffix = 2;
-      while (app.projects().includes(name)) name = base + " (" + suffix++ + ")";
-      const project = name;
-      app.paths.update((map) => ({ ...map, [project]: full }));
-      app.projects.update((list) => [project, ...list]);
-    }
-    if (!app.expanded().includes(name)) app.expanded.set([name, ...app.expanded()]);
-    app.filter.set(name);
-    app.newChat(name);
+    app.addProject(full, base);
     app.picker.set(null);
   }
   function move(delta: number) {

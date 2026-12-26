@@ -94,6 +94,7 @@ function trackTools(target: Session) {
 export function createCodexChat() {
   let client: CodexSession | undefined;
   const status = signal("");
+  const connection = signal<{ command: string; state: string } | null>(null);
   const model = signal("");
   const selected = signal("");
   const applied = signal("");
@@ -124,6 +125,7 @@ export function createCodexChat() {
     turnId.set("");
     try {
       if (!client) executable = command;
+      connection.set({ command: executable, state: "Connecting…" });
       client ??= new CodexSession(cwd, executable);
       const result = await client.sendMessage(
         text,
@@ -131,10 +133,12 @@ export function createCodexChat() {
         selected(),
         (event) => {
           if (event.kind === "connected") {
+            connection.set({ command: executable, state: "Connected" });
             threadId.set(event.id);
             model.set(event.text);
             applied.set(selected());
           } else if (event.kind === "started") {
+            connection.set({ command: executable, state: "Connected" });
             turnId.set(event.id);
             if (status() !== "Stopping…") status.set("Working…");
           } else if (event.tool) tools.item(event.id, event.tool);
@@ -168,9 +172,17 @@ export function createCodexChat() {
       else if (!items.size)
         append({ kind: "status", text: "Codex finished without a text reply." });
     } catch (error) {
+      connection.set({
+        command: executable,
+        state: connection()?.state === "Connected" ? "Disconnected" : "Connection failed",
+      });
       tools.finish("unknown");
       append({ kind: "error", text: error instanceof Error ? error.message : String(error) });
     } finally {
+      // An idle worker can disconnect without a UI event. Only claim a past handshake.
+      if (connection()?.state === "Connected")
+        connection.set({ command: executable, state: "Last connection succeeded" });
+      if (connection()?.state === "Connecting…") connection.set(null);
       approvals.set([]);
       answering.set("");
       if (!threadId()) disconnect();
@@ -204,6 +216,7 @@ export function createCodexChat() {
   }
   return {
     status,
+    connection,
     model,
     selected,
     applied,

@@ -117,7 +117,7 @@ function Pending(p: { app: Preview }) {
               bun test
             </Text>
           </View>
-          <Body>Preview in {chat().project()} · no command will run</Body>
+          <Body>Simulated permissions only. No commands will run.</Body>
           <If when={note()}>
             <Input
               autoFocus
@@ -343,7 +343,7 @@ export function Composer(p: { app: Preview }) {
             </Text>
           </View>
         </If>
-        <Footer app={app} narrow={width() < 425} />
+        <Footer app={app} width={width()} />
         <If when={options().length}>
           <View class="absolute left-[18px] right-[18px] bottom-full bg-[#ffffff] dark:bg-[#181818] border border-[#dedede] dark:border-[#343434] shadow-xl p-1.5 rounded-xl mb-1">
             <Caption>{token().startsWith("@") ? "Files" : "Commands"}</Caption>

@@ -215,6 +215,45 @@ async fn resolved_token_cannot_authorize_a_reused_request_id() {
 }
 
 #[tokio::test]
+async fn stale_approval_cannot_answer_a_new_connection() {
+    const ASK: &str = r#"
+        echo '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"c","command":"test"}}'
+    "#;
+    let mut stale = None;
+    let disconnected = with_approvals(ASK, |event, _, _| {
+        if event.approval.is_some() {
+            stale = Some(event.id.clone());
+        }
+    })
+    .await;
+    assert!(matches!(disconnected, Err(e) if e.contains("disconnected")));
+    let stale = stale.expect("first connection requested approval");
+
+    // Reuse every protocol ID. The next request exposes any extra reply to 42.
+    let script = [ASK, r#"
+        expect '{"id":42,"result":{"decision":"decline"}}'
+        echo '{"id":43,"method":"test/unsupported","params":{}}'
+        expect '"error"'
+        echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}'
+    "#].concat();
+    let status = with_approvals(&script, |event, tx, _| {
+        if event.approval.is_some() {
+            assert_ne!(event.id, stale);
+            for (id, choice) in [(&stale, "allow"), (&event.id, "deny")] {
+                tx.send(Answer {
+                    id: id.clone(),
+                    choice: choice.into(),
+                })
+                .unwrap();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(status, "completed");
+}
+
+#[tokio::test]
 async fn interrupt_is_available_while_waiting_on_the_user() {
     let status=with_approvals(r#"
         echo '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"c","command":"test"}}'

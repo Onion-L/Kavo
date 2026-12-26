@@ -31,7 +31,7 @@ function Manager(p: Props & { blocked: boolean }) {
     group === "All" || s.archived() === (group === "Archived");
   const results = computed(() =>
     app
-      .sessions()
+      .visibleSessions()
       .filter(
         (s) =>
           matches(s, status()) &&
@@ -39,9 +39,9 @@ function Manager(p: Props & { blocked: boolean }) {
           s.title().toLowerCase().includes(query().trim().toLowerCase()),
       ),
   );
-  const selected = computed(() => selection().filter((s) => app.sessions().includes(s)));
+  const selected = computed(() => selection().filter((s) => results().includes(s)));
   const all = () => !!results().length && results().every((s) => selected().includes(s));
-  const selectAll = () => selection.set([...new Set([...selected(), ...results()])]);
+  const selectAll = () => selection.set(results());
   function askDelete() {
     if (selected().length) app.destroy(selected());
   }
@@ -89,7 +89,14 @@ function Manager(p: Props & { blocked: boolean }) {
           Chat manager
         </Label>
         <View class="bg-[#ffffff] dark:bg-[#181818] rounded-lg w-[30%] min-w-[166px]">
-          <Find placeholder="Search sessions" value={query()} set={query.set} />
+          <Find
+            placeholder="Search sessions"
+            value={query()}
+            set={(value) => {
+              if (value !== query()) selection.set([]);
+              query.set(value);
+            }}
+          />
         </View>
       </View>
       <View class="flex-row items-center gap-1 flex-wrap">
@@ -106,7 +113,7 @@ function Manager(p: Props & { blocked: boolean }) {
             >
               <Label color={status() === n() ? ink : muted}>{n()}</Label>
               <Label color={subtle} size={11}>
-                {app.sessions().filter((s) => matches(s, n())).length}
+                {app.visibleSessions().filter((s) => matches(s, n())).length}
               </Label>
             </Button>
           )}
@@ -132,7 +139,9 @@ function Manager(p: Props & { blocked: boolean }) {
       </View>
       <If when={selected().length}>
         <View class="flex-row gap-2 items-center flex-wrap">
-          <Label flex>{selected().length} selected</Label>
+          <Label flex>
+            {app.chinese() ? `已选 ${selected().length} 条` : `${selected().length} selected`}
+          </Label>
           <If when={selected().some((s) => !s.archived())}>
             <Pill
               label="Archive"
@@ -148,7 +157,7 @@ function Manager(p: Props & { blocked: boolean }) {
               }}
             />
           </If>
-          <Pill label="Delete" danger onPress={askDelete} />
+          <Pill label={app.deleteLabel(selected().length)} danger onPress={askDelete} />
           <Action icon="close" label="Clear selection" onPress={() => selection.set([])} />
         </View>
       </If>
@@ -156,9 +165,7 @@ function Manager(p: Props & { blocked: boolean }) {
         <Check
           label="Select all sessions"
           checked={all()}
-          toggle={() =>
-            all() ? selection.set(selected().filter((s) => !results().includes(s))) : selectAll()
-          }
+          toggle={() => (all() ? selection.set([]) : selectAll())}
         />
         <Label flex size={12} color={subtle}>
           Title
@@ -341,6 +348,7 @@ function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
 }
 function Scheduled(p: Props) {
   const app = p.app;
+  const routines = computed(() => app.routines().filter((r) => !app.isHidden(r.project)));
   const edit = app.routineDraft;
   function patch(r: Routine, change: Partial<Routine>) {
     app.routines.update((list) => list.map((item) => (item === r ? { ...r, ...change } : item)));
@@ -357,12 +365,17 @@ function Scheduled(p: Props) {
     <>
       <View class="flex-row gap-3 items-center">
         <View class="flex-1 gap-2">
-          <Label size={17} weight={500}>
-            Scheduled
-          </Label>
+          <View class="flex-row items-center gap-2">
+            <Label size={17} weight={500}>
+              Scheduled
+            </Label>
+            <Label size={12} color={muted}>
+              Preview only · no automatic runs
+            </Label>
+          </View>
           <Body>
-            {app.routines().length
-              ? app.routines().length + (app.routines().length === 1 ? " routine" : " routines")
+            {routines().length
+              ? routines().length + (routines().length === 1 ? " routine" : " routines")
               : "No routines"}
           </Body>
         </View>
@@ -383,7 +396,7 @@ function Scheduled(p: Props) {
           }
         />
       </View>
-      <If when={!app.routines().length}>
+      <If when={!routines().length}>
         <View class="items-center mt-[110px] gap-2">
           <Icon name="clock" color={subtle} size={24} />
           <Label color={muted}>No routines yet</Label>
@@ -391,7 +404,7 @@ function Scheduled(p: Props) {
         </View>
       </If>
       <Scroll class="flex-1">
-        <Each of={app.routines()}>
+        <Each of={routines()}>
           {(r) => (
             <View class="flex-row gap-2 py-4 border-b border-[#dedede] dark:border-[#222] items-center">
               <Button class="flex-1 gap-1 items-start" onPress={() => edit.set(r())}>
