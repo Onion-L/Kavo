@@ -223,6 +223,9 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
 }
 
 fn local_directory() -> StoreResult<PathBuf> {
+    if crate::isolation::active() && !LocalStore::is_test_store() {
+        return Err(StoreError::Unavailable);
+    }
     directory(
         env::var_os("KAVO_DATA_DIR").map(PathBuf::from),
         env::var_os("KAVO_LAUNCH_LOG").map(PathBuf::from),

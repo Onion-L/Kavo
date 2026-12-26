@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn explicit_cli_does_not_fall_back_to_a_different_installation() {
-    let installed = std::env::current_exe().unwrap();
+    let installed = PathBuf::from(catalog_peer().1);
     assert_eq!(executable(installed.to_str().unwrap()).unwrap(), installed);
     let missing = installed.join("missing-codex");
     assert!(executable(missing.to_str().unwrap()).is_err());
@@ -308,6 +308,7 @@ while read -r line; do
 done
 "#).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    crate::isolation::register_peer(&script);
     let (tx, rx) = mpsc::channel(1);
     let worker = tokio::spawn(serve(
         project.display().to_string(),

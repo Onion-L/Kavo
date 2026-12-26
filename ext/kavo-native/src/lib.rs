@@ -1,4 +1,5 @@
 mod codex;
+mod isolation;
 mod projects;
 mod store;
 
@@ -8,6 +9,7 @@ use tokio::sync::mpsc;
 #[native_module("kavo-native")]
 fn native(registry: &mut Registry) {
     registry
+        .fake("kavo/tests", std::sync::Arc::new(isolation::Headless))
         .class::<CodexSession>()
         .module::<CodexModels>()
         .module::<store::LocalStore>()

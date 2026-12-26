@@ -19,10 +19,13 @@ const RELOAD: &str = "Codex 模型列表已变更，请在设置的提供商中�
 
 impl Catalog {
     pub(crate) fn new(cwd: &str, command: &str, identity: &str) -> Result<Self> {
+        Self::new_in(cwd, command, identity, crate::store::data_directory()?)
+    }
+
+    fn new_in(cwd: &str, command: &str, identity: &str, dir: PathBuf) -> Result<Self> {
         let cli = executable(command)?
             .canonicalize()
             .map_err(|e| e.to_string())?;
-        let dir = crate::store::data_directory()?;
         let scope = scope(&cli, Path::new(cwd), identity);
         let key = serde_json::to_string(&(&cli, env::var_os("CODEX_HOME"), scope))
             .map_err(|e| e.to_string())?;
@@ -160,10 +163,9 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
         &executable,
     )
     .unwrap();
+    crate::isolation::register_peer(&executable);
     let provider = |path: &str, id: &str| {
-        let mut catalog = Catalog::new(path, executable.to_str().unwrap(), id).unwrap();
-        catalog.path = root.clone();
-        catalog
+        Catalog::new_in(path, executable.to_str().unwrap(), id, root.clone()).unwrap()
     };
     let folder = |name: &str| {
         let dir = root.join(name);

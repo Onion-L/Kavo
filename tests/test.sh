@@ -1,17 +1,33 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+if [ "$#" -eq 0 ]; then sh tests/check-isolation.sh; fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-unset KAVO_DATA_DIR
-export KAVO_LAUNCH_LOG="$work/starts"
+# Keep the build tools installed while giving the app and its children a fresh home.
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export NSH_HOME="${NSH_HOME:-$HOME/.nsh}"
+export HOME="$work/home" KAVO_LAUNCH_LOG="$work/starts"
+export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
+export XDG_CACHE_HOME="$HOME/.cache" XDG_STATE_HOME="$HOME/.local/state"
+export CODEX_HOME="$HOME/.codex" OPENCODE_CONFIG_DIR="$HOME/.config/opencode"
+unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTENT
+mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
 touch "$KAVO_LAUNCH_LOG"
-cp tests/no-launch.sh "$work/codex"
-PATH="$work:$PATH" nsh test "$@"
-if [ "$#" -eq 0 ] && ! grep -q '^peer$' "$KAVO_LAUNCH_LOG"; then
-  echo 'Expected the local app-server fixture to start' >&2
-  exit 1
-fi
+for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin"; do
+  for name in codex opencode; do
+    cp tests/no-launch.sh "$dir/$name"
+  done
+done
+status=0
+PATH="$work/bin:$PATH" nsh test "$@" || status=$?
+codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)
+acp=$(grep -c '^acp$' "$KAVO_LAUNCH_LOG" || true)
 unexpected=$(grep -c '^unexpected$' "$KAVO_LAUNCH_LOG" || true)
+echo "Local CLI starts: Codex $codex, ACP $acp"
 echo "Unexpected CLI launches: $unexpected"
 test "$unexpected" = 0
+test "$status" = 0 || exit "$status"
+if [ "$#" -eq 0 ]; then
+  test "$codex" -gt 0 && test "$acp" -gt 0 || { echo 'Expected both local CLI fixtures to start' >&2; exit 1; }
+fi

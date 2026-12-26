@@ -378,12 +378,16 @@ pub(super) fn executable(command: &str) -> Result<PathBuf> {
     if command != "codex" {
         let path = PathBuf::from(command);
         if path.is_absolute() && path.is_file() {
+            crate::isolation::check(command)?;
             return Ok(path);
         }
         return Err(
             "Use codex or an existing absolute path to the Codex CLI in Settings → Providers."
                 .into(),
         );
+    }
+    if crate::isolation::active() {
+        return crate::isolation::default_cli();
     }
     let paths = env::var_os("PATH").unwrap_or_default();
     let mut dirs: Vec<_> = env::split_paths(&paths)
