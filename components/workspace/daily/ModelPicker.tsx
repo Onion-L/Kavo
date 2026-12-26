@@ -1,17 +1,18 @@
-import { computed, keymap, Scroll, signal, View } from "nsh";
-import { Button, Popover } from "nsh/base";
+import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
+import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { ModelOption } from "../contracts";
 import type { Chat, Daily } from "../daily";
-import { menuCursor, ranked } from "../menu";
-import { Body, Find, NoResults, Pill } from "../overlays";
+import { menuKeys, step } from "../menu";
+import { Body, Pill } from "../overlays";
+import { effortLabel, modelLabel } from "./modelLabels";
 
 type Props = {
   app: Daily;
   chat: Chat;
+  anchor: ViewRef;
   compact: boolean;
-  height: number;
   active: boolean;
   loading: boolean;
   change: (open: boolean) => void;
@@ -35,341 +36,411 @@ function lastEffort(c: Chat, model: ModelOption) {
   return value && model.efforts.some((e) => e.id === value) ? value : model.defaultEffort;
 }
 
+function Meter(p: { index: number; count: number }) {
+  return (
+    <View class="flex-row gap-[2px] items-end" accessibilityElementsHidden>
+      <Each of={[0, 1, 2, 3]}>
+        {(bar) => (
+          <View
+            class="rounded-[1px] w-[2.5px]"
+            style={{
+              height: 4 + 3 * bar(),
+              backgroundColor:
+                bar() <= Math.round((p.index * 3) / Math.max(1, p.count - 1)) ? "#C7C7C7" : "#535353",
+            }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function normalize(text: string) {
+  return text.toLowerCase().replace(/[\s._-]/g, "");
+}
+
 function Catalog(p: Props) {
   const { app, chat } = p;
   const { codex } = chat;
+  let input!: InputRef;
+  const height = signal(382);
+  const condensed = () => height() < 330;
   const search = signal("");
+  const selection = signal({ start: 0, end: 0 });
+  const composing = signal(false);
   const favoritesOnly = signal(false);
-  const model = signal(""),
-    effort = signal<string>();
-  const options = () => (p.loading ? [] : codex.options());
-  const current = computed(() => options().find((o) => o.id === (model() || codex.selected())));
-  const level = computed(() => {
-    const choice = current();
-    if (!choice) return "";
-    const value = effort();
-    return value && choice.efforts.some((e) => e.id === value) ? value : lastEffort(chat, choice);
-  });
-  const levels = () => current()?.efforts ?? [];
   const favorite = (id: string) => app.favorites().includes(id);
-  const matches = computed(() =>
-    ranked(
-      options().filter((o) => !favoritesOnly() || favorite(o.id)),
-      search(),
-      (o) => o.name + "\n" + o.id,
-    ),
-  );
-  const inLevels = signal(false);
-  const showLevels = () => levels().length > 0 && (!p.compact || inLevels());
-  const showModels = () => !p.compact || !showLevels();
-  const models = menuCursor(
-    () => p.active && !inLevels(),
-    () => matches().length,
-    () =>
-      Math.max(
-        0,
-        matches().findIndex((o) => o.id === current()?.id),
-      ),
-    (i) => select(matches()[i]),
-    true,
-    36,
-  );
-  const efforts = menuCursor(
-    () => p.active && inLevels(),
-    () => levels().length,
-    () =>
-      Math.max(
-        0,
-        levels().findIndex((e) => e.id === level()),
-      ),
-    (i) => effort.set(levels()[i].id),
-    false,
-    34,
-  );
-  function refresh() {
-    inLevels.set(false);
-    model.set("");
-    effort.set(undefined);
-    p.retry();
+  const hover = signal("");
+  const query = () => search().trim();
+  const matches = computed(() => {
+    if (p.loading) return [];
+    const options = codex.options();
+    if (!query()) {
+      if (!favoritesOnly()) return options;
+      const byId = new Map(options.map((o) => [o.id, o]));
+      return app.favorites().flatMap((id) => byId.get(id) ?? []);
+    }
+    const terms = query().split(/\s+/).map(normalize);
+    return options.filter((o) => {
+      const text = normalize(o.name + "\n" + o.id + "\nCodex");
+      return terms.every((term) => text.includes(term));
+    });
+  });
+
+  // The highlighted row drives the right column. Only an explicit choice changes the draft.
+  const activeId = signal<string>();
+  const candidate = computed(() => {
+    const id = activeId() ?? (query() ? undefined : codex.selected());
+    return matches().find((o) => o.id === id) ?? matches()[0];
+  });
+  const levels = () => candidate()?.efforts ?? [];
+  const effortIndex = signal(-1);
+  const inLevels = () => effortIndex() >= 0;
+  const modelRows = new Map<string, ViewRef>();
+  const effortRows = new Map<string, ViewRef>();
+  effect(() => {
+    const id = candidate()?.id;
+    const level = levels()[effortIndex()]?.id;
+    const frame = requestAnimationFrame(() => {
+      if (id) modelRows.get(id)?.reveal({ vertical: "nearest", animated: false });
+      if (level) effortRows.get(level)?.reveal({ vertical: "nearest", animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  function reset() {
+    effortIndex.set(-1);
+    activeId.set(undefined);
   }
-  function select(o: ModelOption) {
-    if (!options().includes(o)) return;
-    model.set(o.id);
-    effort.set(undefined);
-    inLevels.set(o.efforts.length > 0);
-    efforts.reset("");
+  function group(favorites: boolean) {
+    favoritesOnly.set(favorites);
+    search.set("");
+    selection.set({ start: 0, end: 0 });
+    reset();
+    input.focus();
   }
   function toggle(id: string) {
     app.favorites.update((list) =>
-      list.includes(id) ? list.filter((v) => v !== id) : [...list, id],
+      list.includes(id) ? list.filter((v) => v !== id) : [id, ...list],
     );
-    if (favoritesOnly()) models.reset(search());
+    reset();
+    input.focus();
+  }
+  function refresh() {
+    reset();
+    p.retry();
+    input.focus();
+  }
+  function choose(o: ModelOption | undefined, enterLevels = false, index?: number) {
+    if (!o || p.loading || app.chat() !== chat || !matches().includes(o)) return;
+    const value = index === undefined ? lastEffort(chat, o) : o.efforts[index]?.id;
+    if (value === undefined) return;
+    // A restored draft may have an unsent choice newer than the last turn.
+    const previous = codex.selected();
+    const previousEffort = codex.effort();
+    app.apply(chat, o.id, value);
+    if (chat.modelError()) return;
+    const saved = recent.get(chat) ?? new Map<string, string>();
+    if (previous) saved.set(previous, previousEffort);
+    saved.set(o.id, value);
+    recent.set(chat, saved);
+    activeId.set(o.id);
+    effortIndex.set(
+      enterLevels && o.efforts.length ? Math.max(0, o.efforts.findIndex((e) => e.id === value)) : -1,
+    );
+    input.focus();
+  }
+  function submit() {
+    if (!composing()) choose(candidate(), true, inLevels() ? effortIndex() : undefined);
   }
   function close() {
     p.change(false);
     p.focus();
   }
-  function apply() {
-    const selected = current();
-    if (!selected || !options().includes(selected) || app.chat() !== chat) return;
-    const next = level();
-    app.apply(chat, selected.id, next);
-    if (chat.modelError()) return;
-    const saved = recent.get(chat) ?? new Map<string, string>();
-    saved.set(selected.id, next);
-    recent.set(chat, saved);
-    close();
+  function move(delta: number) {
+    if (inLevels()) effortIndex.set(step(effortIndex(), levels().length, delta));
+    else {
+      const index = step(matches().indexOf(candidate()), matches().length, delta);
+      activeId.set(matches()[index]?.id);
+    }
   }
-  keymap.bind("mod+enter", apply, { when: "always", overFocused: true });
-  keymap.bind("mod+f", () => inLevels.set(false), { when: "always" });
-  keymap.bind("escape", close, { when: "always", overFocused: true });
+  const keys = { when: "always", overFocused: true } as const;
+  menuKeys(() => !composing(), move, { enter: submit });
+  effect(() => {
+    if (composing()) return;
+    const bindings: Record<string, () => void> = {
+      escape: close,
+      "mod+f": () => {
+        effortIndex.set(-1);
+        input.focus();
+      },
+    };
+    if (inLevels()) bindings.left = () => effortIndex.set(-1);
+    else if (selection().start === search().length && selection().end === search().length)
+      bindings.right = submit;
+    for (let i = 0; i < 9; i++) bindings["alt+" + (i + 1)] = () => choose(matches()[i]);
+    return keymap.bind(bindings, keys);
+  });
+
+  const header = () => (condensed() ? 36 : 44);
   return (
-    <>
-      <View class="flex-row flex-1 min-h-0">
-        <If when={showModels()}>
-          <View class="w-[52px] py-2 gap-1 items-center border-r border-[#FFFFFF12] bg-[#1C1D20]">
-            <Action
-              label="Codex"
-              icon="codex"
-              size={34}
-              glyphSize={19}
-              selected={!favoritesOnly()}
-              onPress={() => {
-                favoritesOnly.set(false);
-                inLevels.set(false);
-                models.reset(search());
-              }}
-            />
-            <Button
-              class={row + " size-[34px] justify-center"}
-              testID="favorite-filter"
-              tooltip={<Tooltip>{t("Favorites")}</Tooltip>}
-              selected={favoritesOnly()}
-              selectedStyle={{ backgroundColor: "#FFFFFF14" }}
-              onPress={() => {
-                favoritesOnly.update((v) => !v);
-                inLevels.set(false);
-                models.reset(search());
-              }}
-            >
-              <Icon name="pin" color={favoritesOnly() ? "#7ADBC3" : muted} />
-            </Button>
-          </View>
-          <View class="flex-1 min-w-0">
-            <View class="h-[44px] flex-row items-center border-b border-[#FFFFFF12] pr-2">
-              <View class="flex-1">
-                <Find
-                  id="model-search"
-                  placeholder="Search models…"
-                  value={search()}
-                  set={(v) => {
-                    inLevels.set(false);
-                    search.set(v);
-                    models.reset(v);
-                  }}
-                  submit={models.submit}
-                />
-              </View>
-              <Action
-                icon="refresh"
-                label="Refresh Codex models"
-                disabled={p.loading}
-                onPress={refresh}
-              />
-            </View>
-            <Scroll ref={models.ref} class="flex-1">
-              <View class="p-1.5">
-                <If when={p.loading}>
-                  <View class="p-2">
-                    <Body>Loading models…</Body>
-                  </View>
-                </If>
-                <If when={chat.modelError() && !p.loading}>
-                  <View class="p-2 gap-2">
-                    <Body color={tones().error}>{chat.modelError()}</Body>
-                    <View class="self-start">
-                      <Pill id="model-retry" icon="refresh" label="Retry" onPress={refresh} />
-                    </View>
-                  </View>
-                </If>
-                <If when={!p.loading}>
-                  <Each of={matches()}>
-                    {(o, i) => (
-                      <View class="flex-row h-9 items-center">
-                        <Button
-                          testID={"model-" + o().id}
-                          class={row + " flex-1 h-[34px] px-2 gap-2 border"}
-                          style={{
-                            borderColor:
-                              !inLevels() && models.active() === i() ? "#67978D" : "#00000000",
-                          }}
-                          tooltip={<Tooltip>{o().id}</Tooltip>}
-                          selected={o().id === current()?.id}
-                          selectedStyle={{ backgroundColor: "#FFFFFF0E" }}
-                          onPress={() => select(o())}
-                        >
-                          <Label
-                            literal
-                            middle
-                            flex
-                            color={o().id === current()?.id ? "#7ADBC3" : "#E9EAEC"}
-                          >
-                            {o().name}
-                          </Label>
-                          <If when={o().id === current()?.id}>
-                            <Icon name="check" color="#7ADBC3" size={15} />
-                          </If>
-                        </Button>
-                        <Button
-                          testID={"favorite-" + o().id}
-                          tooltip={
-                            <Tooltip>{t(favorite(o().id) ? "Unfavorite" : "Favorite")}</Tooltip>
-                          }
-                          class={row + " size-7 justify-center"}
-                          selected={favorite(o().id)}
-                          onPress={() => toggle(o().id)}
-                        >
-                          <Icon
-                            name="pin"
-                            size={14}
-                            color={favorite(o().id) ? "#7ADBC3" : "#8B9097"}
-                          />
-                        </Button>
-                      </View>
-                    )}
-                  </Each>
-                  <If when={!matches().length && !chat.modelError()}>
-                    <NoResults>No models found</NoResults>
-                  </If>
-                </If>
-              </View>
-            </Scroll>
-          </View>
-        </If>
-        <If when={showLevels()}>
-          <View
-            class="border-l border-[#FFFFFF12] bg-[#1F2023]"
-            style={{ width: p.compact ? "100%" : 198 }}
+    <Overlay
+      anchor={p.anchor}
+      placement="top"
+      align="end"
+      offset={8}
+      margin={10}
+      onPressOutside={() => p.change(false)}
+      onCancel={close}
+      onPosition={(e) => height.set(Math.min(382, Math.floor(e.available.height)))}
+      testID="model-catalog"
+      style={{ width: p.compact ? 436 : 572, height: height() }}
+      class="flex-row rounded-[14px] border border-[#FFFFFF24] shadow-xl overflow-hidden bg-[#202020]"
+    >
+      <Scroll class="w-[52px] border-r border-[#FFFFFF14] bg-[#1B1B1B]">
+        <View class="py-[7px] gap-1 items-center">
+          <Button
+            testID="favorite-filter"
+            accessibilityLabel={t("Favorites")}
+            tooltip={<Tooltip>{t("Favorites")}</Tooltip>}
+            class={row + " size-9 justify-center rounded-[9px]"}
+            selected={favoritesOnly()}
+            selectedStyle={{ backgroundColor: "#FFFFFF13" }}
+            onPress={() => group(true)}
           >
-            <View class="h-[44px] px-3 flex-row items-center gap-2">
-              <If when={p.compact}>
-                <Action label="Back" icon="back" onPress={() => inLevels.set(false)} />
-              </If>
-              <Label weight={500} literal middle flex>
-                {current()?.name}
-              </Label>
-              <Label size={12} color={muted}>
-                Reasoning
-              </Label>
-            </View>
-            <Scroll class="flex-1" ref={efforts.ref}>
-              <View class="px-1.5 pb-3">
-                <Each of={levels()}>
-                  {(e, i) => (
-                    <Button
-                      class={row + " h-[34px] px-2 border gap-1"}
-                      testID={"effort-" + e().id}
-                      selected={level() === e().id}
-                      selectedStyle={{ backgroundColor: "#FFFFFF0E" }}
-                      style={{
-                        borderColor:
-                          inLevels() && efforts.active() === i() ? "#67978D" : "#00000000",
-                      }}
-                      onPress={() => {
-                        inLevels.set(true);
-                        effort.set(e().id);
-                        efforts.active.set(i());
-                      }}
-                    >
-                      <Label flex literal color={level() === e().id ? "#7ADBC3" : "#E9EAEC"}>
-                        {e().id}
-                      </Label>
-                      <If when={e().id === current()?.defaultEffort}>
-                        <Label size={11} color={muted}>
-                          Default
-                        </Label>
-                      </If>
-                      <If when={level() === e().id}>
-                        <Icon name="check" size={15} color="#7ADBC3" />
-                      </If>
-                    </Button>
-                  )}
-                </Each>
-                <View class="pt-3 px-2">
-                  <Body>{levels().find((e) => e.id === level())?.description ?? ""}</Body>
+            <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
+          </Button>
+          <View class="w-[26px] h-px my-0.5 bg-[#FFFFFF14]" />
+          <Button
+            testID="codex-filter"
+            accessibilityLabel="Codex"
+            tooltip={<Tooltip>Codex</Tooltip>}
+            class={row + " size-9 justify-center rounded-[9px]"}
+            selected={!favoritesOnly()}
+            selectedStyle={{ backgroundColor: "#FFFFFF13" }}
+            onPress={() => group(false)}
+          >
+            <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
+            <Icon name="codex" color={!favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={20} />
+          </Button>
+        </View>
+      </Scroll>
+      <View class="flex-1 min-w-0">
+        <View
+          class="flex-row items-center border-b border-[#FFFFFF14] gap-2 pl-3 pr-2"
+          style={{ height: header() }}
+        >
+          <Icon name="search" size={16} />
+          <Input
+            autoFocus
+            ref={(node) => (input = node)}
+            testID="model-search"
+            accessibilityLabel={t("Search all models")}
+            placeholder={t("Search all models")}
+            submitBehavior="submit"
+            class="flex-1 h-8"
+            style={{
+              fontFamily: font.regular,
+              fontSize: 13.5,
+              color: "#EEEEEE",
+              placeholderColor: "#929292",
+            }}
+            value={search()}
+            onChange={(e) => {
+              search.set(e.value);
+              reset();
+            }}
+            onSelectionChange={selection.set}
+            onCompositionChange={(e) => composing.set(e.composing)}
+            onSubmit={submit}
+          />
+          <Action
+            icon="refresh"
+            label="Refresh Codex models"
+            glyphSize={14}
+            disabled={p.loading}
+            onPress={refresh}
+          />
+          <View class="border border-[#FFFFFF14] rounded px-1 py-px">
+            <Label color={muted} size={11}>esc</Label>
+          </View>
+        </View>
+        <Scroll class="flex-1">
+          <View class="p-1.5">
+            <If when={p.loading}>
+              <View class="p-2">
+                <Body>Loading models…</Body>
+              </View>
+            </If>
+            <If when={chat.modelError() && !p.loading}>
+              <View class="p-2 gap-2">
+                <Body color={tones().error}>{chat.modelError()}</Body>
+                <View class="self-start">
+                  <Pill id="model-retry" icon="refresh" label="Retry" onPress={refresh} />
                 </View>
               </View>
-            </Scroll>
+            </If>
+            <If when={!p.loading && (!!matches().length || !chat.modelError())}>
+              <View class="flex-row items-center px-2" style={{ height: condensed() ? 19 : 28 }}>
+                <Label flex size={11.5} color="#999999">
+                  {query() ? "Search results" : favoritesOnly() ? "My favorites" : "Codex"}
+                </Label>
+                <Label size={11.5} color="#999999">{matches().length}</Label>
+              </View>
+              <Each of={matches()}>
+                {(o, i) => (
+                  <View
+                    ref={(node) => modelRows.set(o().id, node)}
+                    class="flex-row items-center rounded-[7px] hover:bg-[#FFFFFF0C]"
+                    style={{
+                      height: condensed() ? 28 : 36,
+                      backgroundColor: o() === candidate() ? "#FFFFFF10" : undefined,
+                    }}
+                    onMouseEnter={() => hover.set(o().id)}
+                    onMouseLeave={() => hover.set("")}
+                  >
+                    <Button
+                      testID={"model-" + o().id}
+                      class="flex-row items-center h-full flex-1 pl-2 pr-1 gap-[7px]"
+                      tooltip={<Tooltip>{o().id}</Tooltip>}
+                      selected={o().id === codex.selected()}
+                      onPress={() => choose(o())}
+                    >
+                      <If when={!!query() || favoritesOnly()}>
+                        <Icon name="codex" size={15} color="#D2D2D2" />
+                      </If>
+                      <Label literal middle flex color={o() === candidate() ? "#FFFFFF" : "#D2D2D2"}>
+                        {modelLabel(o().id, o().name)}
+                      </Label>
+                      <If when={o().id === codex.selected()}>
+                        <Icon name="check" color="#EEEEEE" size={15} />
+                      </If>
+                      <If when={i() < 9 && o().id !== codex.selected()}>
+                        <Label size={12} color="#929292">{"⌥" + (i() + 1)}</Label>
+                      </If>
+                    </Button>
+                    <Button
+                      testID={"favorite-" + o().id}
+                      accessibilityLabel={t(favorite(o().id) ? "Unfavorite" : "Favorite") + " " + o().name}
+                      tooltip={<Tooltip>{t(favorite(o().id) ? "Unfavorite" : "Favorite")}</Tooltip>}
+                      class={row + " size-[26px] justify-center mr-1 focus:opacity-100"}
+                      style={{ opacity: favorite(o().id) || hover() === o().id ? 1 : 0 }}
+                      selected={favorite(o().id)}
+                      onPress={() => toggle(o().id)}
+                    >
+                      <Icon
+                        name={favorite(o().id) ? "starred" : "star"}
+                        size={13}
+                        color={favorite(o().id) ? "#ECBE7F" : "#AAAAAA"}
+                      />
+                    </Button>
+                  </View>
+                )}
+              </Each>
+              <If when={!matches().length}>
+                <View class="p-3">
+                  <Body>{query() ? "No matching models" : "Star a model to add it here"}</Body>
+                </View>
+              </If>
+            </If>
           </View>
-        </If>
+        </Scroll>
       </View>
-      <View class="h-12 flex-row items-center px-2.5 gap-2 border-t border-[#FFFFFF12]">
-        <Label flex middle literal size={12} color={muted}>
-          {[t("Next turn"), current()?.name, level()].filter(Boolean).join(" · ")}
-        </Label>
-        <Pill id="model-cancel" label="Cancel" onPress={close} />
-        <Pill
-          id="model-apply"
-          label="Apply"
-          primary
-          disabled={!current() || p.loading}
-          onPress={apply}
-        />
+      <View
+        class="border-l border-[#FFFFFF14] bg-[#1E1E1E]"
+        style={{ width: p.compact ? 166 : 196 }}
+      >
+        <View
+          class="px-3 flex-row items-center gap-2 border-b border-[#FFFFFF14]"
+          style={{ height: header() }}
+        >
+          <Label size={12} color="#BBBBBB">Reasoning effort</Label>
+          <If when={candidate()}>
+            {(model) => (
+              <View class="flex-1 items-end" tooltip={<Tooltip>{model().id}</Tooltip>}>
+                <Label size={11.5} color="#999999" literal middle>
+                  {modelLabel(model().id, model().name)}
+                </Label>
+              </View>
+            )}
+          </If>
+        </View>
+        <Scroll class="flex-1">
+          <View class="p-1.5">
+            <If when={candidate() && !levels().length}>
+              <View class="p-2">
+                <Body>This model has no adjustable reasoning effort</Body>
+              </View>
+            </If>
+            <Each of={levels()}>
+              {(e, i) => (
+                <Button
+                  ref={(node) => effortRows.set(e().id, node)}
+                  class={row + " px-2 gap-1.5"}
+                  testID={"effort-" + e().id}
+                  tooltip={<Tooltip>{e().description || e().id}</Tooltip>}
+                  selected={candidate()?.id === codex.selected() && e().id === codex.effort()}
+                  style={{
+                    height: condensed() ? 28 : 31,
+                    backgroundColor: effortIndex() === i() ? "#FFFFFF10" : undefined,
+                  }}
+                  onPress={() => choose(candidate(), true, i())}
+                >
+                  <Meter count={levels().length} index={i()} />
+                  <Label flex literal color="#DDDDDD" size={p.compact ? 12 : 13}>
+                    {effortLabel(e().id)}
+                  </Label>
+                  <If when={e().id === candidate()?.defaultEffort}>
+                    <Label size={11.5} color="#999999">Default</Label>
+                  </If>
+                  <If when={candidate()?.id === codex.selected() && e().id === codex.effort()}>
+                    <Icon name="check" size={15} color="#EEEEEE" />
+                  </If>
+                </Button>
+              )}
+            </Each>
+          </View>
+        </Scroll>
       </View>
-    </>
+    </Overlay>
   );
 }
 
 export function ModelPicker(p: Props) {
   const { codex } = p.chat;
   const label = () =>
-    codex.options().find((o) => o.id === codex.selected())?.name ||
-    codex.selected() ||
+    modelLabel(codex.selected(), codex.options().find((o) => o.id === codex.selected())?.name) ||
     t(p.loading ? "Loading models…" : "Model");
+  const summary = () => ["Codex", label(), effortLabel(codex.effort())].filter(Boolean).join(" · ");
   return (
-    <Popover
-      open={p.active}
-      placement="top"
-      align="end"
-      offset={8}
-      margin={12}
-      onOpenChange={(e) => {
-        p.change(e.open);
-        if (e.open && !p.loading && !codex.options().length && !p.chat.modelError()) p.retry();
-        if (!e.open && e.reason !== "pressOutside") p.focus();
-      }}
-      popupStyle={{
-        width: p.compact ? 394 : 564,
-        height: Math.min(368, Math.floor(p.height / 2) - 24),
-      }}
-      popupClass="rounded-[15px] border border-[#FFFFFF1A] shadow-xl overflow-hidden bg-[#222326]"
-      trigger={
-        <View
-          class={row + " h-8 px-2 gap-1.5 shrink"}
-          testID="model-picker"
-          accessibilityLabel={t("Model")}
-          tooltip={
-            <Tooltip>{["Codex", label(), codex.effort()].filter(Boolean).join(" · ")}</Tooltip>
-          }
-        >
-          <Icon name="codex" color="#D4D7DB" size={17} />
-          <View class="shrink">
-            <Label weight={500} literal middle>
-              {label()}
-            </Label>
-          </View>
-          <If when={codex.effort()}>
-            <Label literal color="#B3B7BD">
-              {codex.effort()}
-            </Label>
-          </If>
-          <Icon name="down" size={13} />
+    <>
+      <Button
+        class={row + " h-[31px] px-2 gap-[7px] shrink min-w-0"}
+        testID="model-picker"
+        accessibilityLabel={summary()}
+        tooltip={p.active ? undefined : <Tooltip>{summary() + "  ⌥M"}</Tooltip>}
+        selected={p.active}
+        selectedStyle={{ backgroundColor: "#FFFFFF11" }}
+        onPress={() => {
+          const open = !p.active;
+          p.change(open);
+          if (!open) p.focus();
+        }}
+      >
+        <Icon name="codex" color="#DDDDDD" size={18} />
+        <View class="shrink min-w-0">
+          <Label size={13.5} literal middle color="#DDDDDD">{label()}</Label>
         </View>
-      }
-    >
+        <If when={codex.effort()}>
+          <View class="max-w-[40%] shrink">
+            <Label literal size={13.5} color="#ABABAB">{effortLabel(codex.effort())}</Label>
+          </View>
+        </If>
+        <Icon name="down" size={13} color="#999999" />
+      </Button>
       <If when={p.active}>
         <Catalog {...p} />
       </If>
-    </Popover>
+    </>
   );
 }

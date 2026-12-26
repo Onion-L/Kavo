@@ -1,6 +1,15 @@
 use super::state_tests::request;
 use super::*;
 
+#[test]
+fn explicit_cli_does_not_fall_back_to_a_different_installation() {
+    let installed = std::env::current_exe().unwrap();
+    assert_eq!(executable(installed.to_str().unwrap()).unwrap(), installed);
+    let missing = installed.join("missing-codex");
+    assert!(executable(missing.to_str().unwrap()).is_err());
+    assert!(executable("./codex").is_err());
+}
+
 // A local stdio peer, never the user's CLI or account.
 async fn peer(script: &str, confirm: bool) -> Result<Server> {
     let mut cmd = Command::new("/bin/sh");

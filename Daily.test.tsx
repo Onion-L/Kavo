@@ -100,8 +100,8 @@ test("daily approvals: a later command reusing the same item ID never displays a
   await app.waitFor("idle");
 });
 
-test("daily reading: copying code and switching away preserve scroll during output", async () => {
-  const app = await open("./tests/Reader.tsx", {
+function reader() {
+  return open("./tests/Reader.tsx", {
     platform: "macos",
     width: 800,
     height: 600,
@@ -116,6 +116,34 @@ test("daily reading: copying code and switching away preserve scroll during outp
       },
     },
   });
+}
+
+test("daily reading: one identity and one expandable summary span interleaved replies", async () => {
+  const app = await reader();
+  await app.press("tools");
+  await app.waitFor("patch-src/test.ts");
+  expect(app.texts().filter((t) => t === "Codex").length).toBe(1);
+  expect(app.shows("GPT-5.4 mini（已请求） · Extra High（已请求） · 逐次确认")).toBe(true);
+  expect(app.shows("tool-before")).toBe(false);
+  expect(app.shows("tool-after")).toBe(false);
+  await app.press("已执行 2 条命令 · 已修改 1 个文件");
+  expect(app.shows("tool-before")).toBe(true);
+  expect(app.shows("tool-after")).toBe(true);
+  await app.press("patch-src/test.ts");
+  expect(app.shows("text:change:src/test.ts")).toBe(true);
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe("已完成");
+  await app.press("已执行 2 条命令 · 已修改 1 个文件");
+  await app.press("uncertain");
+  expect(app.texts().some((t) => t.includes("写入结果未知，请核对文件"))).toBe(true);
+  expect(app.shows("tool-unconfirmed")).toBe(false);
+  expect(app.shows("patch-unchecked.ts")).toBe(false);
+  expect(app.shows("patch-../outside.ts")).toBe(false);
+  expect(app.shows("patch-src/test.ts")).toBe(true);
+});
+
+test("daily reading: copying code and switching away preserve scroll during output", async () => {
+  const app = await reader();
   await app.press("load");
   await app.waitFor("transcript");
   await app.wait(70);

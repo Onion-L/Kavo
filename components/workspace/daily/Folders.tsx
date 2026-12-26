@@ -21,8 +21,8 @@ export function PickerDialog(p: {
         if (!e.open) p.close();
       }}
       backdropClass="bg-black/35"
-      class="mx-auto mb-auto w-[600px] max-w-[90%] bg-[#ffffff] dark:bg-[#181818] rounded-[14px] overflow-hidden border border-[#dedede] dark:border-[#303030] shadow-xl"
-      style={{ marginTop: Math.max(12, (p.height - 436) / 2) }}
+      class="mx-auto mb-auto w-[540px] max-w-[90%] bg-[#1E1E1E] rounded-[14px] overflow-hidden border border-[#FFFFFF24] shadow-xl"
+      style={{ marginTop: Math.max(12, Math.min(p.height * 0.15, p.height - 462)) }}
     >
       {p.children}
     </Dialog>
@@ -32,7 +32,7 @@ export function PickerDialog(p: {
 export function KeyHint(p: { keys: string; action: string }) {
   return (
     <View class="flex-row gap-1 items-center">
-      <View class="px-1.5 h-[21px] rounded bg-[#0000000b] dark:bg-[#ffffff12] justify-center">
+      <View class="px-1.5 h-[21px] rounded border border-[#FFFFFF14] justify-center">
         <Label literal size={12} color={muted}>
           {p.keys}
         </Label>
@@ -45,9 +45,9 @@ export function KeyHint(p: { keys: string; action: string }) {
 }
 
 export const pickerHeader =
-  "h-[50px] flex-row items-center px-2 gap-1 border-b border-[#e7e7e7] dark:border-[#303030]";
+  "h-[50px] flex-row items-center px-2 gap-1 border-b border-[#FFFFFF14]";
 export const pickerFooter =
-  "px-3 flex-row gap-3 items-center bg-[#fafafa] dark:bg-[#1c1c1c] border-t border-[#e7e7e7] dark:border-[#303030]";
+  "px-3 flex-row gap-3 items-center bg-[#1B1B1B] border-t border-[#FFFFFF14]";
 
 export function FolderBrowser(p: {
   height: number;

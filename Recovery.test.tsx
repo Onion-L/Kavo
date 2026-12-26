@@ -116,9 +116,10 @@ async function boot(history: Recovery, failed = false) {
               id: "saved",
               name: "saved",
               isDefault: true,
-              efforts: [{ id: "high", description: "test" }],
-              defaultEffort: "high",
+              efforts: [{ id: "low", description: "Quick" }, { id: "high", description: "Thorough" }],
+              defaultEffort: "low",
             },
+            { id: "other", name: "Other", isDefault: false, efforts: [], defaultEffort: "" },
           ]);
         },
       },
@@ -183,6 +184,47 @@ test("recovery: browsing and searching restored answers never launch Codex", asy
   expect(app.value("message")).toBe("unsubmitted");
   expect(app.layout("sidebar")?.width).toBe(282);
   expect(lookups).toEqual([]);
+});
+
+test("recovery: quoting an offline answer appends to the draft and returns the caret", async () => {
+  const history = fixture("finished", "unsubmitted");
+  const session = history.snapshot!.sessions[0];
+  session.draft.files = ["saved.md"];
+  const answer = "第一行\n\n**第二行**";
+  session.turns[0].items[1] = { id: "k/1", nativeId: "answer", kind: "reply", text: answer };
+  const { app, lookups, saves } = await boot(history);
+  expect(app.shows("saved · High（已请求） · 只读")).toBe(true);
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe(answer);
+  await app.press("引用到输入框");
+  await app.wait(80);
+  await app.keyboard.press("x");
+  await app.wait(250);
+  expect(app.value("message")).toBe("unsubmitted\n「" + answer + "」\nx");
+  expect(app.shows("remove-reference-saved.md")).toBe(true);
+  expect(saves.at(-1)?.sessions[0].turns.length).toBe(1);
+  expect(lookups).toEqual([]);
+});
+
+test("recovery: switching models remembers the restored unsent effort over an older turn", async () => {
+  const history = fixture("finished", "draft with high effort");
+  const previous = history.snapshot!.sessions[0].turns[0];
+  previous.request = { ...settings, effort: "low" };
+  previous.consumed.settings = previous.request;
+  const { app, saves, lookups } = await boot(history);
+  expect(lookups).toEqual([]);
+  await app.press("model-picker");
+  await app.waitFor("model-other");
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  await app.press("model-other");
+  await app.press("model-saved");
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(app.value("message")).toBe("draft with high effort");
+  expect(saves.at(-1)?.sessions[0].draft.settings.effort).toBe("high");
+  expect(saves.at(-1)?.sessions[0].turns[0].request.effort).toBe("low");
+  expect(lookups).toEqual(["project", "catalog"]);
 });
 
 test("recovery: a failed pre-dispatch write retains text and cannot create another turn", async () => {

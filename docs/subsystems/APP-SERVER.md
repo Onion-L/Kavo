@@ -4,7 +4,7 @@
 
 ## 连接与轮次
 
-1. 首次发送创建 `CodexSession`，固定目录和 CLI 命令。[`begin`](../../ext/kavo-native/src/lib.rs) 拦截重复发送。[codex.rs](../../ext/kavo-native/src/codex.rs) 的 `executable` 解析路径，`list_models` 另起进程查询。
+1. 首次发送创建 `CodexSession`，固定目录和 CLI 命令。[`begin`](../../ext/kavo-native/src/lib.rs) 拦截重复发送。[codex.rs](../../ext/kavo-native/src/codex.rs) 的 `executable` 解析路径，`list_models` 另起进程查询。仅默认命令 `codex` 自动查找。macOS 先看 PATH 与常见安装目录，再查 Codex 和 ChatGPT 客户端内置的 CLI。手动指定的绝对路径不可用时直接报错。
 2. `serve` 保存首次解析的规范路径和线程 ID。Unix 上还记录设备号与 inode。启动进程、创建或恢复线程、每轮发送前都核对原目录，包括复用连接时。目录消失或被替换会报错。核对并恢复原目录后可继续原线程。
 3. 切换模型或权限后，下一轮重连原线程。`Server::launch` 核对线程、目录、模型与[策略](APPROVALS.md)，不符则报错。生效配置以 `connected` 为准。
 4. `Server::turn` 负责读写和超时。[Turn::receive](../../ext/kavo-native/src/codex/turn.rs) 按线程和轮次过滤事件。同一轮只接受首次开始和首次完成，完成后忽略该条目的分片、输出和重复事件。下一轮可复用条目 ID。TS 按条目追加分片、用终稿替换。
@@ -27,6 +27,14 @@
 
 向 `turn/start` 传模型和可选 effort。没有档位时省略，显式档位须在该连接的目录中有效。用替身断言帧内容，实际模型取自线程回执，未提供逐轮强度回执时只标记「已请求」。见 [Daily.test.tsx](../../Daily.test.tsx)。
 
+## 阅读与引用
+
+[对话正文](../../components/workspace/Conversation.tsx)按每条已提交的用户消息分轮。每轮只显示一行 Codex 身份，模型和权限取自该轮记录。模型未获回执时也标记「已请求」。切换当前模型不改变历史显示。
+
+同一轮的工具合成一条摘要，点击可展开各次调用、输出和补丁。审批、失败和未知结果会留在摘要或独立提示中。已确认的项目内文件变更列在回复下方，点击后在右栏核对当前项目文件。列表不推算行数，也不代表当前 Git 状态。
+
+「复制回复」保留本轮最后一条非空文字回复的 Markdown。「引用到输入框」将这条回复用「」括起，追加到当前草稿并换行，保留文件引用，不发送。
+
 ## 流量限制
 
 - 每帧上限 1 MiB，包含换行。每轮至多排队 32 条事件，每条字符串内容合计不超过 1 MiB，末位留给轮次结果。队列剩 8 位时，连续同项文本合并，工具输出停止追加。待合并文本至多 1 MiB。控制事件超过容量则断开并报告错误，禁止静默丢弃。
@@ -41,6 +49,7 @@
 
 ## 验证
 
+- `nsh test Daily.test.tsx --filter "daily reading"` 核对跨回复工具汇总、变更定位和滚动。用 `nsh test Recovery.test.tsx --filter "quoting"` 检查离线复制、引用和继续输入。
 - `nsh test App.test.tsx --filter "Codex"` 用[本地替身](../../tests/app-server.sh)验证断线、手动核对、终稿、模型来源、连接排序和输出截断。
 - [原生测试](../../ext/kavo-native/src/codex/tests.rs)用 `slow_consumer`、`oversized_frame`、`control_overload` 和 `stop_when_peer` 验证积压、帧长、控制事件和超时。
 - `nsh test App.test.tsx --filter "missing Codex"` 验证启动失败不退回模拟回复。用 `preview identity` 查[预览标识](../../App.test.tsx)。

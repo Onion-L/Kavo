@@ -34,9 +34,17 @@ export function references(
   const loading = signal(false),
     checking = signal(false),
     error = signal("");
-  const matches = computed(() => ranked(entries(), query(), (e) => e.name));
+  const nested = signal<string[]>([]);
+  const scanning = signal(false);
+  const matches = computed(() => {
+    const direct = ranked(entries(), query(), (e) => e.name);
+    if (dir() || !query().trim()) return direct;
+    const files = ranked(nested(), query(), (path) => path.slice(path.lastIndexOf("/") + 1));
+    return direct.concat(files.slice(0, 80).map((name) => ({ name, directory: false })));
+  });
   const active = () => !!trigger() && !composing();
   let generation = 0,
+    scanned = -1,
     prefix = "";
   cleanup(() => {
     generation++;
@@ -61,6 +69,21 @@ export function references(
   function search(value: string) {
     query.set(value);
     cursor.reset(value);
+    if (!dir() && value.trim() && scanned !== generation) void scan(generation);
+  }
+  async function scan(id: number) {
+    scanned = id;
+    scanning.set(true);
+    try {
+      const paths = await app.references(chat);
+      if (generation !== id) return;
+      nested.set(paths);
+      if (cursor.active() < 0) cursor.reset(query());
+    } catch (e) {
+      if (generation === id) error.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (generation === id) scanning.set(false);
+    }
   }
   async function visit(folder: string, typed = "") {
     const id = ++generation;
@@ -68,6 +91,8 @@ export function references(
     prefix = typed;
     error.set("");
     entries.set([]);
+    nested.set([]);
+    scanning.set(false);
     loading.set(true);
     checking.set(false);
     search("");
@@ -149,7 +174,7 @@ export function references(
     matches,
     query,
     search,
-    loading,
+    loading: () => loading() || (scanning() && !matches().length),
     checking,
     error,
     cursor,
@@ -174,7 +199,7 @@ export function ReferencePicker(p: {
       testID="file-suggestions"
       onPressOutside={r.close}
       onCancel={r.dismiss}
-      class="w-[354px] rounded-xl border border-[#FFFFFF1A] bg-[#222326] shadow-xl overflow-hidden"
+      class="w-[368px] rounded-xl border border-[#FFFFFF1A] bg-[#202020] shadow-xl overflow-hidden"
     >
       <If when={attached()}>
         <View class="px-1.5 pt-1">
@@ -222,8 +247,15 @@ export function ReferencePicker(p: {
               >
                 <Icon name={entry().directory ? "folder" : "document"} size={15} />
                 <Label flex literal middle>
-                  {entry().name}
+                  {entry().name.slice(entry().name.lastIndexOf("/") + 1)}
                 </Label>
+                <If when={entry().name.includes("/")}>
+                  <View class="max-w-[150px] shrink">
+                    <Label literal middle size={12} color={muted}>
+                      {entry().name.slice(0, entry().name.lastIndexOf("/"))}
+                    </Label>
+                  </View>
+                </If>
                 <If when={entry().directory}>
                   <Icon name="right" size={14} />
                 </If>

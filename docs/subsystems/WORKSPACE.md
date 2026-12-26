@@ -4,9 +4,19 @@
 
 ## 正式工作区
 
-[App](../../App.tsx) 只挂载一个本地对话工作区。左栏 ⌘B、右栏 ⌘⌥B 各自调宽。窄窗优先显示输入与审批。⌘K 搜项目路径或会话，⌘N 在同项目新建，⌘, 设置 Codex 命令。[项目导航](../../components/workspace/daily/Navigation.tsx) 中的待审批入口会切回原会话。
+[App](../../App.tsx) 的左栏用 ⌘B 打开，右栏用 ⌘⌥B 打开，拖分隔线可调宽。窄窗下左侧改为抽屉，打开时关闭右栏，保留至少 474 点宽的对话区。⌘, 可设置 Codex 命令和查看快捷键。
 
-[输入框](../../components/workspace/daily/Composer.tsx) 空白时居中，首次发送后靠底。Enter 发送，Shift+Enter 换行，输入法组词、选择候选及其确认键不发送。模型入口整合 Codex、模型和推理强度。[选择器](../../components/workspace/daily/ModelPicker.tsx) 的搜索、收藏和高亮不改配置，应用只影响下一轮。加载或刷新错误时不可使用旧目录。
+[项目导航](../../components/workspace/daily/Navigation.tsx) 用项目名和目录区分同名项目。⌘N 在当前项目新建会话。未命名的空白会话以草稿前 36 个字符或引用路径作预览，已有标题保持不变。⌘K 搜项目名、路径、会话标题、正文、草稿和引用。搜索与浏览本地历史不启动 Codex 或 Git。待审批入口会切回原会话。
+
+新建页点击标题中的项目名或输入框下方的项目名可切到另一个项目已有的会话，原稿留在原会话。也可从选择器添加项目。开始对话后，下方「本地工作副本」打开当前项目的[右栏](../../components/workspace/daily/Inspector.tsx)。点文件或变更记录可查看项目内文件的当前内容，点「变更」才查询 Git 状态。
+
+[输入框](../../components/workspace/daily/Composer.tsx) 空白时居中，首次发送后靠底。Enter 发送，Shift+Enter 换行，输入法组词、选择候选及其确认键不发送。
+
+[模型选择器](../../components/workspace/daily/ModelPicker.tsx) 从输入框右下角或 ⌥M 打开。左栏切换收藏和 Codex，中栏可跨组搜索显示名或原始 ID。搜索与 ↑↓ 高亮只更新右栏预览，空结果不显示档位。切换分组或点星标不改模型。小窗内各栏可独立滚动。
+
+- 点模型或按 ⌥1–9 选择当前结果中对应的模型。Enter 或搜索光标在末尾时按 → 选模型并进入推理强度，↑↓ 浏览档位，Enter 确认，← 返回模型列表。点右栏档位会同时选中预览中的模型。
+- 选择立即更新当前会话的下次发送配置，菜单保持打开。Esc 关闭并回到草稿，不撤销选择、不发送。在途轮次和历史配置保持原值。
+- 返回同一模型时优先沿用仍有效的上次强度，否则取目录默认值。无档位不附加强度。显示名只用于界面，执行端使用原始 ID。加载中与查询失败时禁止使用旧目录，可手动重试。
 
 [对话](../../components/workspace/Conversation.tsx) 使用 TextView 流式 Markdown，禁用 HTML 与图片自动加载。代码块可复制，文件链接交由[右栏](../../components/workspace/daily/Inspector.tsx)在原项目核对。工具按实际执行记录展示。上翻后不强制跟随，按回到底部恢复。测试见 [DailyUI](../../DailyUI.test.tsx) 和 [Daily](../../Daily.test.tsx)。
 

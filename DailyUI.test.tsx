@@ -32,6 +32,10 @@ function workspace(missing = true, models?: (path: string) => string) {
             if (missingFile) throw new Error("找不到引用：" + files[0]);
           }
         },
+        "Projects.references": (path: string) => {
+          calls.push("references " + path);
+          return ["docs/说明.md", "src/Composer.tsx", "tests/Composer.tsx"];
+        },
         "Projects.entries": (path: string, _identity: string, dir: string) => {
           calls.push("entries " + path + "/" + dir);
           return dir
@@ -84,16 +88,16 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.windowIds()).toEqual(["main"]);
   expect(app.shows("从本地项目开始")).toBe(true);
   expect(app.shows("添加项目")).toBe(true);
-  expect(app.layout("sidebar")?.width).toBe(264);
-  expect(app.layout("workspace")?.x).toBe(264);
-  expect(app.layout("workspace")?.y).toBe(8);
+  expect(app.layout("sidebar")?.width).toBe(254);
+  expect(app.layout("workspace")?.x).toBe(254);
+  expect(app.layout("workspace")?.y).toBe(7);
   expect(app.shows("project-holt")).toBe(false);
   expect(app.shows("搭建 NSH 主窗口")).toBe(false);
   expect(app.shows("message")).toBe(false);
   expect(app.shows("Scheduled")).toBe(false);
   await app.keyboard.press("mod+b");
   await app.setViewport(800, 600);
-  expect(app.layout("workspace")?.x).toBe(8);
+  expect(app.layout("workspace")?.x).toBe(7);
   expect(app.layout("add-project")?.clipped).toBe(false);
   await app.keyboard.press("1");
   expect(setup.calls).toEqual([]);
@@ -132,7 +136,9 @@ test("daily: adding a folder loads only its Codex models and reports a missing C
   await app.press("add-folder");
   await app.waitFor("Codex CLI 未安装");
   expect(app.shows("folder-search")).toBe(false);
-  expect(app.shows("想在 项目 A 中做什么？")).toBe(true);
+  expect(app.shows("choose-project")).toBe(true);
+  expect(app.shows("项目 A")).toBe(true);
+  expect(app.shows("中构建什么？")).toBe(true);
   expect(app.shows(path)).toBe(true);
   expect(app.shows("welcome")).toBe(false);
   expect(app.shows("排查模型列表返回 404 的问题")).toBe(false);
@@ -209,8 +215,38 @@ test("daily: duplicate folder names, search and rename preserve each local draft
   await app.type("message", "同目录新稿");
   await app.press("测试笔记");
   expect(app.value("message")).toBe("甲的草稿");
-  await app.press("新建会话");
+  await app.press("同目录新稿");
   expect(app.value("message")).toBe("同目录新稿");
+});
+
+test("daily: switching projects and finding untitled drafts never rebinds or starts a CLI", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/first/work");
+  await app.type("message", "甲的草稿");
+  await add(app, "/other/work");
+  await app.type("message", "乙的草稿");
+  expect(app.shows("甲的草稿")).toBe(true);
+  expect(app.shows("草稿")).toBe(true);
+  const before = setup.calls.length;
+  await app.press("choose-project");
+  await app.type("project-search", "first");
+  await app.submit("project-search");
+  expect(app.value("message")).toBe("甲的草稿");
+  expect(app.accessibility("composer-project")?.name).toBe("/first/work");
+  await app.press("composer-project");
+  await app.press("jump-project-/other/work");
+  expect(app.value("message")).toBe("乙的草稿");
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "甲的");
+  await app.submit("session-search");
+  expect(app.value("message")).toBe("甲的草稿");
+  expect(setup.calls.length).toBe(before);
+  await app.press("New session");
+  expect(app.value("message")).toBe("");
+  expect(app.accessibility("composer-project")?.name).toBe("/first/work");
+  await app.press("乙的草稿");
+  expect(app.value("message")).toBe("乙的草稿");
 });
 
 test("daily: setting a CLI is explicit and never launches it on apply or cancel", async () => {
@@ -241,26 +277,29 @@ test("daily: both dividers and the narrow drawer preserve the focused draft", as
   await add(app, "/project");
   await app.type("message", "text");
   await app.drag("resize-right", { x: 36 });
-  expect(app.layout("sidebar")?.width).toBe(300);
+  expect(app.layout("sidebar")?.width).toBe(290);
   await app.press("Toggle right sidebar");
   await app.press("Session menu");
   await app.keyboard.press("escape");
   expect(app.shows("重命名会话")).toBe(false);
   await app.drag("resize-left", { x: -62 });
-  expect(app.layout("right-panel")?.width).toBe(372);
+  expect(app.layout("right-panel")?.width).toBe(406);
   await app.setViewport(800, 600);
   expect(app.shows("sidebar")).toBe(false);
   expect(app.layout("conversation")?.width).toBeGreaterThanOrEqual(474);
   expect(app.layout("message")?.clipped).toBe(false);
   await app.keyboard.press("mod+b");
   expect(app.shows("sidebar")).toBe(true);
+  expect(app.shows("right-panel")).toBe(false);
   expect(app.layout("conversation")?.width).toBeGreaterThanOrEqual(474);
   await app.keyboard.press("escape");
   expect(app.shows("sidebar")).toBe(false);
+  expect(app.shows("right-panel")).toBe(false);
+  await app.keyboard.press("mod+alt+b");
   expect(app.shows("right-panel")).toBe(true);
   await app.setViewport(1512, 949);
-  expect(app.layout("sidebar")?.width).toBe(300);
-  expect(app.layout("right-panel")?.width).toBe(372);
+  expect(app.layout("sidebar")?.width).toBe(290);
+  expect(app.layout("right-panel")?.width).toBe(406);
   await app.keyboard.press("mod+alt+b");
   await app.keyboard.press("mod+b");
   expect(app.shows("sidebar")).toBe(false);
@@ -341,42 +380,52 @@ const pro = {
 };
 const catalog = () => JSON.stringify([pro, basic]);
 
-test("daily models: favorite, search and cancel leave the applied model and draft unchanged", async () => {
+test("daily models: browsing and favorites only move the preview, choices commit immediately", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
   await add(app, "/work");
   await app.type("message", "还没发送");
+  const selected = () => app.accessibility("model-picker")?.name;
   await app.press("model-picker");
+  expect(app.shows("model-apply")).toBe(false);
+  expect(app.shows("model-cancel")).toBe(false);
+  expect(app.shows("effort-high")).toBe(true);
+  await app.hover("model-basic");
   await app.press("favorite-basic");
   await app.press("favorite-filter");
   expect(app.shows("model-pro")).toBe(false);
   expect(app.shows("model-basic")).toBe(true);
-  await app.type("model-search", "pro");
-  expect(app.shows("未找到模型")).toBe(true);
-  await app.clear("model-search");
-  await app.press("model-basic");
+  expect(app.shows("此模型不支持调节推理强度")).toBe(true);
   expect(app.shows("effort-high")).toBe(false);
-  await app.press("model-cancel");
-  expect(app.shows("Pro")).toBe(true);
-  expect(app.shows("low")).toBe(true);
+  await app.type("model-search", "none");
+  expect(app.shows("没有匹配的模型")).toBe(true);
+  expect(app.shows("此模型不支持调节推理强度")).toBe(false);
+  await app.submit("model-search");
+  await app.clear("model-search");
+  await app.type("model-search", "pro");
+  expect(app.shows("effort-high")).toBe(true);
+  await app.press("codex-filter");
+  expect(app.value("model-search")).toBe("");
+  await app.keyboard.press("down");
+  expect(app.shows("effort-high")).toBe(false);
+  expect(selected()).toBe("Codex · Pro · Low");
+  await app.keyboard.press("escape");
   await app.keyboard.press("1");
   expect(app.value("message")).toBe("还没发送1");
   await app.press("model-picker");
   await app.press("effort-high");
-  expect(app.shows("Thorough")).toBe(true);
-  await app.press("model-apply");
-  expect(app.shows("high")).toBe(true);
-  await app.press("model-picker");
+  expect(selected()).toBe("Codex · Pro · High");
   await app.press("favorite-filter");
   await app.press("model-basic");
-  await app.press("model-apply");
-  expect(app.shows("Basic")).toBe(true);
-  expect(app.shows("high")).toBe(false);
+  expect(selected()).toBe("Codex · Basic");
+  expect(app.shows("effort-high")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(selected()).toBe("Codex · Basic");
   await app.press("model-picker");
   await app.press("model-pro");
-  expect(app.shows("Thorough")).toBe(true);
-  await app.press("model-apply");
-  expect(app.shows("high")).toBe(true);
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  expect(selected()).toBe("Codex · Pro · High");
   expect(setup.commands.length).toBe(1);
 });
 
@@ -388,27 +437,114 @@ test("daily models: keyboard selection and Escape in a compact split never send"
   await app.press("Toggle right sidebar");
   await app.type("message", "草稿");
   const before = setup.calls.length;
-  await app.press("model-picker");
+  await app.keyboard.press("alt+m");
+  const popup = app.layout("model-catalog")!;
+  const editor = app.layout("composer")!;
+  expect(popup.clipped).toBe(false);
+  expect(popup.y + popup.height <= editor.y || popup.y >= editor.y + editor.height).toBe(true);
   await app.type("model-search", "pro");
   await app.submit("model-search");
   expect(app.shows("effort-high")).toBe(true);
   await app.keyboard.press("down");
+  expect(app.accessibility("effort-low")?.selected).toBe(true);
   await app.keyboard.press("enter");
-  expect(app.shows("Thorough")).toBe(true);
-  await app.keyboard.press("mod+enter");
-  expect(app.shows("model-apply")).toBe(false);
-  expect(app.shows("high")).toBe(true);
-  await app.press("model-picker");
-  await app.press("model-basic");
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  await app.keyboard.press("left");
+  await app.clear("model-search");
+  await app.keyboard.press("down");
+  expect(app.shows("effort-high")).toBe(false);
+  await app.keyboard.press("alt+2");
+  expect(app.accessibility("model-basic")?.selected).toBe(true);
+  await app.keyboard.press("up");
+  expect(app.accessibility("effort-high")?.selected).toBe(false);
+  await app.keyboard.press("right");
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
   await app.keyboard.press("escape");
   expect(app.shows("right-panel")).toBe(true);
   expect(app.shows("Pro")).toBe(true);
+  expect(app.shows("High")).toBe(true);
   await app.press("permissions");
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   expect(app.shows("逐次确认")).toBe(true);
   expect(app.value("message")).toBe("草稿");
   expect(setup.calls.length).toBe(before);
+});
+
+test("daily models: editing the query and selecting effort for an uncommitted model", async () => {
+  const other = { ...pro, id: "raw-id", name: "gpt-5.4-mini", isDefault: false,
+    efforts: [{ id: "xhigh", description: "" }], defaultEffort: "xhigh" };
+  const setup = workspace(false, () => JSON.stringify([pro, basic, other]));
+  const app = await setup.app;
+  await add(app, "/work");
+  const selected = () => app.accessibility("model-picker")?.name;
+  await app.press("model-picker");
+  await app.type("model-search", "basic");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("right");
+  expect(selected()).toBe("Codex · Pro · Low");
+  await app.clear("model-search");
+  await app.type("model-search", "basic");
+  await app.keyboard.press("right");
+  expect(selected()).toBe("Codex · Basic");
+  await app.clear("model-search");
+  await app.type("model-search", "raw id");
+  expect(app.shows("GPT-5.4 mini")).toBe(true);
+  expect(app.shows("Extra High")).toBe(true);
+  expect(app.accessibility("effort-xhigh")?.selected).toBe(false);
+  await app.press("effort-xhigh");
+  expect(selected()).toBe("Codex · GPT-5.4 mini · Extra High");
+  await app.clear("model-search");
+  await app.type("model-search", "pro");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("enter");
+  expect(selected()).toBe("Codex · Pro · Low");
+  await app.type("message", "回到输入框");
+  expect(app.shows("model-search")).toBe(false);
+  expect(app.value("message")).toBe("回到输入框");
+  expect(setup.commands.length).toBe(1);
+});
+
+test("daily models: a long compact catalog scrolls the ninth choice into view", async () => {
+  const items = Array.from({ length: 11 }, (_, i) => ({ ...basic, id: "m" + i, name: "Model " + i }));
+  const setup = workspace(false, () => JSON.stringify([pro, ...items]));
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.setViewport(800, 600);
+  await app.paste("message", { text: "长草稿\n".repeat(40) });
+  await app.press("model-picker");
+  await app.keyboard.press("alt+9");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Model 7");
+  expect(app.layout("model-m7")?.clipped).toBe(false);
+  const popup = app.layout("model-catalog")!;
+  const draft = app.layout("composer")!;
+  expect(popup.y + popup.height <= draft.y || popup.y >= draft.y + draft.height).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("长草稿\n".repeat(40));
+});
+
+test("daily models: refreshing the catalog does not silently replace a removed effort", async () => {
+  let i = 0;
+  const setup = workspace(false, () =>
+    i++ === 0 ? catalog() : JSON.stringify([{ ...pro, efforts: [pro.efforts[0]] }, basic]),
+  );
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.type("message", "原文");
+  await app.press("model-picker");
+  await app.press("effort-high");
+  await app.press("Refresh Codex models");
+  await app.waitFor("原模型或推理强度不可用，请重新选择。");
+  expect(app.shows("effort-high")).toBe(false);
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
+  await app.keyboard.press("escape");
+  expect(app.accessibility("send")?.disabled).toBe(true);
+  await app.press("model-picker");
+  await app.press("model-basic");
+  await app.press("model-pro");
+  await app.keyboard.press("escape");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · Low");
+  expect(app.accessibility("send")?.disabled).toBe(false);
 });
 
 test("daily models: failed and empty catalogs retry without stale choices or losing a draft", async () => {
@@ -429,7 +565,7 @@ test("daily models: failed and empty catalogs retry without stale choices or los
   await app.press("model-picker");
   await app.press("model-retry");
   await app.waitFor("model-pro");
-  await app.press("model-apply");
+  await app.keyboard.press("escape");
   expect(app.accessibility("send")?.disabled).toBe(false);
   expect(app.value("message")).toBe("未完成的草稿");
   expect(app.shows("transcript")).toBe(false);
@@ -474,7 +610,7 @@ test("daily models: a delayed first catalog cannot follow the active chat", asyn
   await app.press("model-picker");
   expect(app.shows("model-only-here")).toBe(false);
   expect(app.shows("model-other-folder")).toBe(true);
-  await app.press("model-cancel");
+  await app.keyboard.press("escape");
   await app.keyboard.press("mod+k");
   await app.type("session-search", "/tests");
   await app.submit("session-search");
@@ -488,7 +624,7 @@ test("daily input: long text scrolls internally and composing or confirming does
   await add(app, "/work");
   await app.setViewport(800, 600);
   expect(app.accessibility("send")?.disabled).toBe(true);
-  expect(app.layout("composer")?.height).toBe(112);
+  expect(app.layout("composer")?.height).toBe(113);
   await app.type("message", "123");
   await app.keyboard.press("4");
   await app.keyboard.press("shift+enter");
@@ -516,24 +652,23 @@ test("daily models: failed refresh blocks stale choices and retry restores the a
   await app.type("message", "原始草稿");
   await app.press("model-picker");
   await app.press("effort-high");
-  await app.press("model-apply");
-  await app.press("model-picker");
-  await app.press("model-basic");
+  await app.keyboard.press("left");
+  await app.keyboard.press("down");
   await app.press("Refresh Codex models");
   await app.waitFor("请登录 Codex");
   expect(app.shows("model-pro")).toBe(false);
   expect(app.shows("model-basic")).toBe(false);
   expect(app.shows("effort-high")).toBe(false);
-  expect(app.accessibility("model-apply")?.disabled).toBe(true);
-  await app.keyboard.press("mod+enter");
+  await app.keyboard.press("alt+2");
+  await app.keyboard.press("enter");
   expect(app.shows("请登录 Codex")).toBe(true);
-  await app.press("model-cancel");
+  await app.keyboard.press("escape");
   expect(app.accessibility("send")?.disabled).toBe(true);
   await app.submit("message");
   expect(setup.commands.length).toBe(2);
   await app.press("model-retry");
   await app.waitFor("Pro");
-  expect(app.shows("high")).toBe(true);
+  expect(app.shows("High")).toBe(true);
   expect(app.value("message")).toBe("原始草稿");
   expect(app.accessibility("send")?.disabled).toBe(false);
   expect(app.shows("transcript")).toBe(false);
@@ -568,6 +703,26 @@ test("daily references: @ is keyboard navigable, preserves text on Escape and ig
   expect(app.shows("remove-reference-docs/说明.md")).toBe(false);
   await app.keyboard.press("1");
   expect(app.value("message")).toBe(text + "1");
+});
+
+test("daily references: search nested names once per visit and attach the chosen relative path", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.type("message", "比较 @");
+  await app.waitFor("reference-docs");
+  expect(app.shows("reference-src/Composer.tsx")).toBe(false);
+  await app.type("message", "com");
+  await app.waitFor("reference-src/Composer.tsx");
+  await app.type("message", "poser");
+  await app.waitFor("reference-tests/Composer.tsx");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("remove-reference-tests/Composer.tsx");
+  expect(app.value("message")).toBe("比较 ");
+  expect(setup.references).toEqual([["tests/Composer.tsx"]]);
+  expect(setup.calls.filter((s) => s.startsWith("references "))).toEqual(["references /work"]);
+  expect(app.shows("transcript")).toBe(false);
 });
 
 test("daily references: attachment search shares validation with @ and does not duplicate paths", async () => {

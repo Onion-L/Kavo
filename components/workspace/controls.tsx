@@ -32,7 +32,9 @@ import document from "../../assets/icons/file-text.svg";
 import copy from "../../assets/icons/copy.svg";
 import compose from "../../assets/icons/square-pen.svg";
 import kimi from "../../assets/icons/moon.svg";
-import codex from "../../assets/icons/square-code.svg";
+import codex from "../../assets/kavo/codex.svg";
+import star from "../../assets/kavo/star.svg";
+import starred from "../../assets/kavo/star-filled.svg";
 import zed from "../../assets/icons/zap.svg";
 
 import archive from "../../assets/icons/archive.svg";
@@ -150,6 +152,8 @@ const icons = {
   compose,
   kimi,
   codex,
+  star,
+  starred,
   zed,
 } satisfies Record<string, ImageAsset>;
 
@@ -188,15 +192,15 @@ const darkTones = {
   running: "#5da7ff",
   waiting: "#ffbf70",
   error: "#ff928a",
-  code: "#dedee2",
-  codeBg: "#131416",
-  inlineBg: "#202124",
-  added: "#8dd9aa",
-  removed: "#ffa29b",
-  addedBg: "#102a20",
-  removedBg: "#321b1e",
-  addedWord: "#1b4932",
-  removedWord: "#602c30",
+  code: "#dedede",
+  codeBg: "#141414",
+  inlineBg: "#262626",
+  added: "#becb95",
+  removed: "#eba49b",
+  addedBg: "#25291d",
+  removedBg: "#302120",
+  addedWord: "#3b4528",
+  removedWord: "#59332e",
 };
 const lightTones = {
   ink: "#171717",

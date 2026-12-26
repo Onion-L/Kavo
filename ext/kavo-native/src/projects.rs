@@ -209,6 +209,57 @@ fn entries(path: &str, identity: &str, folder: &str) -> Result<Vec<Entry>, Strin
     Ok(result)
 }
 
+// Root entries are already available in the folder picker. Search nested files
+// breadth first so a deep subtree cannot crowd out nearby matches.
+fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
+    let root = verify(path, identity)?;
+    let mut folders = std::collections::VecDeque::from([String::new()]);
+    let mut files = Vec::new();
+    let mut remaining = 8192;
+    let mut directories = 512;
+    while let Some(folder) = folders.pop_front() {
+        if remaining == 0 {
+            break;
+        }
+        let Ok(dir) = resolve_in(&root, &folder, true) else {
+            continue;
+        };
+        let Ok(list) = fs::read_dir(dir) else {
+            continue;
+        };
+        for item in list.take(remaining) {
+            remaining -= 1;
+            let Ok(entry) = item else { continue };
+            let (Ok(name), Ok(kind)) = (entry.file_name().into_string(), entry.file_type()) else {
+                continue;
+            };
+            if name.starts_with('.') || name.contains(['\r', '\n']) {
+                continue;
+            }
+            let relative = if folder.is_empty() {
+                name.clone()
+            } else {
+                format!("{folder}/{name}")
+            };
+            if kind.is_file() && !folder.is_empty() {
+                files.push(relative);
+            } else if kind.is_dir()
+                && directories > 0
+                && !matches!(
+                    name.as_str(),
+                    "node_modules" | "target" | "vendor" | "dist" | "build"
+                )
+            {
+                directories -= 1;
+                folders.push_back(relative);
+            }
+        }
+    }
+    verify(path, identity)?;
+    files.sort_unstable();
+    Ok(files)
+}
+
 fn changes(root: &std::path::Path) -> Result<Changes, String> {
     let git = |args: &[&str]| {
         let output = std::process::Command::new("git")
@@ -278,6 +329,11 @@ impl Projects {
         dir: String,
     ) -> Result<Vec<Entry>, String> {
         background(move || entries(&path, &identity, &dir)).await
+    }
+
+    /// Find nested project files for one reference picker visit.
+    pub async fn references(path: String, identity: String) -> Result<Vec<String>, String> {
+        background(move || references(&path, &identity)).await
     }
 
     /// Verify the original root and references before use.
@@ -410,6 +466,28 @@ mod tests {
         fs::write(&file, "text").unwrap();
         assert!(!valid("docs/one.md"));
         assert!(entries(&info.path, &info.identity, "").is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn reference_search_distinguishes_names_and_skips_links_and_dependencies() {
+        use std::os::unix::fs::symlink;
+        let base = env::temp_dir().join(format!("kavo-search-{}", std::process::id()));
+        let folder = base.join("project");
+        for dir in ["src", "tests", "src/.hidden", "target", "node_modules/lib"] {
+            fs::create_dir_all(folder.join(dir)).unwrap();
+            fs::write(folder.join(dir).join("Composer.tsx"), "test").unwrap();
+        }
+        fs::write(folder.join("root.txt"), "root").unwrap();
+        symlink(&base, folder.join("src/out")).unwrap();
+        symlink(folder.join("tests"), folder.join("alias")).unwrap();
+        symlink(folder.join("root.txt"), folder.join("src/link")).unwrap();
+        let info = inspect(folder.to_str().unwrap()).unwrap();
+        let find = || references(&info.path, &info.identity);
+        assert_eq!(find().unwrap(), ["src/Composer.tsx", "tests/Composer.tsx"]);
+        fs::rename(&folder, base.join("old")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        assert!(find().is_err());
         fs::remove_dir_all(base).unwrap();
     }
 

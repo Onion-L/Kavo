@@ -1,5 +1,6 @@
 import { Clipboard, computed, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
+import { Tooltip } from "../ui";
 import {
   Action,
   appearance,
@@ -249,7 +250,12 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
         <View class="pl-[34px] gap-1 pb-2" selectable>
           <If when={tool().cwd}>
             <Text
-              style={{ fontFamily: font.mono, fontSize: 12, lineHeight: 18, color: tones().muted }}
+              style={{
+                fontFamily: font.mono,
+                fontSize: 12,
+                lineHeight: 18,
+                color: tones().muted,
+              }}
             >
               {tool().cwd}
             </Text>
@@ -269,10 +275,14 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
   );
 }
 
-export function Tools(p: { group: ToolGroup; approvals: Approval[] }) {
-  const manual = p.group.expanded;
+export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[] }) {
+  // The conversation presents one summary, even if text separates the calls.
+  // Keep the original records and their expansion state across stream updates.
+  const groups = () => (Array.isArray(p.group) ? p.group : [p.group]);
+  const manual = groups()[0].expanded;
+  const calls = computed(() => groups().flatMap((group) => group.calls()));
   const states = computed(() =>
-    p.group.calls().map((call) =>
+    calls().map((call) =>
       phase(
         call.value(),
         p.approvals.some((a) => (a.call ? a.call === call : a.itemId === call.id)),
@@ -281,25 +291,30 @@ export function Tools(p: { group: ToolGroup; approvals: Approval[] }) {
   );
   const title = computed(() =>
     summary(
-      p.group.calls().map((call) => call.value()),
+      calls().map((call) => call.value()),
       states(),
     ),
   );
-  const open = () => manual() ?? states().some((s) => s !== "done");
+  const open = () =>
+    manual() ??
+    states().some((s, i) => s !== "done" && (s !== "running" || !!calls()[i].value().verdict));
   return (
     <View>
       <Button
-        class={row + " min-h-7 gap-2 px-1 self-start max-w-full"}
+        class="flex-row items-center min-h-[25px] gap-1.5 self-start max-w-full hover:opacity-80"
+        tooltip={<Tooltip>{title()}</Tooltip>}
         expanded={open()}
         onPress={() => manual.set(!open())}
       >
-        <Icon name={open() ? "expanded" : "caret"} size={12} color={muted} />
+        <Icon name={open() ? "expanded" : "caret"} size={14} color={muted} />
         <Text
           style={{
             fontFamily: font.regular,
-            fontSize: 12,
+            fontSize: 13,
             lineHeight: 18,
             flexShrink: 1,
+            numberOfLines: primary(states()) === "done" ? 1 : undefined,
+            textOverflow: "ellipsis",
             color: statusColor(primary(states())),
           }}
         >
@@ -307,8 +322,8 @@ export function Tools(p: { group: ToolGroup; approvals: Approval[] }) {
         </Text>
       </Button>
       <If when={open()}>
-        <View class="mt-0.5 ml-[9px] border-l border-[#e6e6e6] dark:border-[#292929] pl-2">
-          <Each of={p.group.calls()}>
+        <View class="mt-0.5 ml-[5px] border-l border-[#e6e6e6] dark:border-[#464646] pl-2">
+          <Each of={calls()}>
             {(call, i) => (
               <ToolRow call={call()} state={states()[i()]} onExpand={() => manual.set(true)} />
             )}
@@ -316,5 +331,66 @@ export function Tools(p: { group: ToolGroup; approvals: Approval[] }) {
         </View>
       </If>
     </View>
+  );
+}
+
+function changedPaths(groups: ToolGroup[], root: string) {
+  const paths = new Set<string>();
+  const prefix = root.endsWith("/") ? root : root + "/";
+  for (const group of groups) {
+    for (const call of group.calls()) {
+      const tool = call.value();
+      if (tool.action !== "Patch" || phase(tool, false) !== "done") continue;
+      for (const target of tool.target.split("\n")) {
+        // The native tool record represents a move as "source → destination".
+        const name = target.split(" → ").at(-1)!;
+        const full = name.startsWith("/")
+          ? name
+          : (tool.cwd || root).replace(/\/$/, "") + "/" + name;
+        if (!full.startsWith(prefix)) continue;
+        const path = full.slice(prefix.length).replace(/^\.\//, "");
+        if (path.split("/").some((part) => !part || part === ".." || part === ".")) continue;
+        paths.add(path);
+      }
+    }
+  }
+  return [...paths];
+}
+
+export function ChangedFiles(p: {
+  groups: ToolGroup[];
+  root: string;
+  compact: boolean;
+  onFile: (path: string, changes?: boolean) => void;
+}) {
+  const files = computed(() => changedPaths(p.groups, p.root));
+  return (
+    <If when={files().length}>
+      <View class="bg-[#1b1b1b] border border-[#ffffff17] rounded-[11px] overflow-hidden">
+        <Each of={files()}>
+          {(path, i) => (
+            <Button
+              class="flex-row items-center gap-2 px-[14px] hover:bg-[#ffffff0c] border-[#ffffff0c]"
+              style={{ height: p.compact ? 35 : 39, borderTopWidth: i() ? 1 : 0 }}
+              testID={"patch-" + path()}
+              accessibilityLabel={"查看 " + path() + " 的变更"}
+              tooltip={<Tooltip>{path()}</Tooltip>}
+              onPress={() => p.onFile(path(), true)}
+            >
+              <Icon name="pycharm" size={16} color="#98b6ee" />
+              <View class="max-w-[60%]">
+                <Label literal middle>
+                  {path().split("/").at(-1)}
+                </Label>
+              </View>
+              <Label literal middle flex size={12} color="#8f8f8f">
+                {path().split("/").slice(0, -1).join("/")}
+              </Label>
+              <Icon name="right" size={14} color="#888888" />
+            </Button>
+          )}
+        </Each>
+      </View>
+    </If>
   );
 }

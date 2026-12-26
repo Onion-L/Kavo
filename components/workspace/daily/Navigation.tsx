@@ -9,7 +9,7 @@ import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "search" | "settings" | Chat | undefined>();
+  const modal = signal<"folders" | "projects" | "search" | "settings" | Chat | undefined>();
   const creating = signal(false);
   const collapsed = signal<string[]>([]);
   const waiting = computed(() => app.sessions().filter((c) => c.codex.approvals().length));
@@ -28,6 +28,9 @@ export function navigation(app: Daily, resume: () => void) {
   }
   function add() {
     if (app.ready() && !modal()) modal.set("folders");
+  }
+  function chooseProject() {
+    if (app.ready() && !modal()) modal.set("projects");
   }
   async function create(project = app.chat()?.project) {
     if (creating() || !app.ready() || modal()) return;
@@ -48,7 +51,19 @@ export function navigation(app: Daily, resume: () => void) {
     if (added && current) reveal(current.project);
     return added;
   }
-  return { app, modal, creating, collapsed, pending, close, select, add, addFolder, create };
+  return {
+    app,
+    modal,
+    creating,
+    collapsed,
+    pending,
+    close,
+    select,
+    add,
+    addFolder,
+    chooseProject,
+    create,
+  };
 }
 type Navigation = ReturnType<typeof navigation>;
 
@@ -59,10 +74,8 @@ function Brand() {
         class="size-[22px]"
         draw={(ctx, size) => {
           ctx.scale(size.width / 24, size.height / 24);
-          ctx.fillStyle = "#7ADBC3";
-          ctx.fill(
-            new Path2D("M2.5 3.5Q2.5 2 4 2H8V11L16 2H22L13 12 22 22H16L8 13V22H4Q2.5 22 2.5 20.5Z"),
-          );
+          ctx.fillStyle = "#F5F5F5";
+          ctx.fill(new Path2D("M2 2h5v20H2zm6 10L16 2h6l-8 10 8 10h-6z"));
         }}
       />
       <Label weight={600} size={17}>
@@ -70,6 +83,36 @@ function Brand() {
       </Label>
     </View>
   );
+}
+
+function ProjectIcon(p: { project: Project }) {
+  const colors = [
+    ["#3B364D", "#D1C2FF"],
+    ["#273947", "#BAD8FA"],
+    ["#463222", "#F4CFAD"],
+  ];
+  const palette = () =>
+    colors[Array.from(p.project.path).reduce((n, c) => n + c.charCodeAt(0), 0) % colors.length];
+  return (
+    <View
+      class="size-[17px] rounded-[5px] items-center justify-center"
+      style={{ backgroundColor: palette()[0] }}
+    >
+      <Label literal color={palette()[1]} size={11} weight={600}>
+        {Array.from(p.project.name)[0]?.toUpperCase()}
+      </Label>
+    </View>
+  );
+}
+
+function sessionTitle(c: Chat) {
+  if (c.title() !== "新建会话" || c.messages().length) return c.title();
+  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0];
+  return draft ? Array.from(draft).slice(0, 36).join("") : c.title();
+}
+
+function hasDraft(c: Chat) {
+  return !!(c.draft().trim() || c.files().length);
 }
 
 function timestamp(ms: number) {
@@ -85,7 +128,7 @@ function status(c: Chat) {
     return { icon: "shield", color: tones().waiting, label: "Pending" } as const;
   if (c.codex.needsReview())
     return { icon: "eye", color: tones().waiting, label: "Needs review" } as const;
-  if (c.busy()) return { icon: "refresh", color: "#7ADBC3", label: "Running" } as const;
+  if (c.busy()) return { icon: "refresh", color: "#ACC3FC", label: "Running" } as const;
   if (c.error() || c.modelError() || c.messages().at(-1)?.kind === "error")
     return { icon: "info", color: tones().error, label: "Failed" } as const;
 }
@@ -94,21 +137,22 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
   const { nav, chat } = p;
   return (
     <Button
-      class={row + " h-[34px] pl-[34px] pr-2 gap-1"}
-      tooltip={<Tooltip>{chat.title()}</Tooltip>}
-      accessibilityLabel={chat.title()}
+      class={row + " h-[34px] pl-[33px] pr-2 gap-2"}
+      testID={"session-" + chat.id}
+      tooltip={<Tooltip>{sessionTitle(chat)}</Tooltip>}
+      accessibilityLabel={sessionTitle(chat)}
       selected={nav.app.chat() === chat}
-      selectedStyle={{ backgroundColor: "#27292C" }}
+      selectedStyle={{ backgroundColor: "#222222" }}
       onPress={() => nav.select(chat)}
     >
-      <Label literal flex color={nav.app.chat() === chat ? "#E9EAEC" : "#B7BBC0"}>
-        {chat.title()}
+      <Label literal flex color={nav.app.chat() === chat ? "#F5F5F5" : "#AAAAAA"}>
+        {sessionTitle(chat)}
       </Label>
       <If
         when={status(chat)}
         else={
-          <Label size={11} color={muted} literal>
-            {timestamp(chat.updated())}
+          <Label size={11.5} color="#929292" literal>
+            {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
           </Label>
         }
       >
@@ -138,20 +182,23 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
     );
   }
   return (
-    <View class="mb-2">
+    <View class="mb-[17px]">
       <View class="flex-row items-center">
         <Button
-          class={row + " flex-1 h-[34px] pl-1 gap-1.5"}
+          class={row + " flex-1 h-[33px] pl-[9px] gap-2"}
+          accessibilityState={{ expanded: !collapsed() }}
           testID={"project-" + project.path}
           accessibilityLabel={project.path}
           tooltip={<Tooltip>{project.path}</Tooltip>}
           onPress={toggle}
         >
-          <Icon name={collapsed() ? "right" : "down"} size={13} />
-          <Icon name="folder" />
-          <Label literal flex middle weight={500} color="#D4D5D9">
-            {project.name}
-          </Label>
+          <ProjectIcon project={project} />
+          <View class="shrink">
+            <Label literal middle weight={500} color="#B2B2B2">
+              {project.name}
+            </Label>
+          </View>
+          <Icon name={collapsed() ? "right" : "down"} size={12} />
           <If when={collapsed() && pending()}>
             <Label color={tones().waiting} size={11}>
               {t("{n} pending").replace("{n}", String(pending()))}
@@ -166,7 +213,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
         />
       </View>
       <If when={duplicate()}>
-        <View class="pl-[24px] pr-2 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
+        <View class="pl-[33px] pr-2 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
           <Label color={muted} size={12} literal middle>
             {project.path}
           </Label>
@@ -179,54 +226,75 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   );
 }
 
-export function Sidebar(p: { nav: Navigation }) {
+export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   const { nav } = p;
   const app = nav.app;
   return (
-    <View class="flex-1 px-[13px] bg-[#0E0F10]" testID="sidebar">
+    <View class="flex-1 px-[11px] pb-3 bg-[#0A0A0A]" testID="sidebar">
       <View
-        class="h-[56px] justify-center"
+        class="h-[70px] flex-row items-center"
         desktop={{ windowDrag: true }}
-        style={{ paddingLeft: platform.os === "macos" ? 80 : 8 }}
+        style={{ paddingLeft: platform.os === "macos" ? 80 : 9 }}
       >
         <Brand />
+        <View class="flex-1" />
+        <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
       </View>
       <Button
-        class={
-          row + " h-[34px] border border-[#FFFFFF12] bg-[#FFFFFF04] rounded-[9px] px-2.5 gap-2 mb-4"
-        }
+        class={row + " h-[35px] px-2.5 gap-[11px]"}
+        accessibilityLabel="New session"
+        disabled={!app.ready() || nav.creating()}
+        onPress={() => nav.create()}
+      >
+        <Icon name="compose" />
+        <Label flex size={13.5}>
+          Start new session
+        </Label>
+        <Label literal color="#929292" size={12}>
+          {keymap.label("mod+n")}
+        </Label>
+      </Button>
+      <Button
+        class={row + " h-[35px] px-2.5 gap-[11px]"}
         accessibilityLabel="Search sessions"
         disabled={!app.ready()}
         onPress={() => nav.modal.set("search")}
       >
         <Icon name="search" />
-        <Label flex color={muted}>
-          Search
+        <Label flex color="#B2B2B2" size={13.5}>
+          Search sessions
         </Label>
-        <Label literal color={muted} size={12}>
+        <Label literal color="#929292" size={12}>
           {keymap.label("mod+k")}
         </Label>
       </Button>
-      <View class="flex-row items-center h-[34px] pl-2.5">
-        <Label flex size={12} color="#A2A7AD">
+      <View class="flex-row items-center mt-4 h-[33px] pl-2.5">
+        <Label flex size={12} color="#929292">
           Projects
         </Label>
         <Action label="Add project" icon="dashed" disabled={!app.ready()} onPress={nav.add} />
       </View>
-      <Scroll class="flex-1" testID="projects">
+      <Scroll class="flex-1 mb-2.5" testID="projects">
         <Each of={app.projects()}>
           {(project) => <ProjectGroup nav={nav} project={project()} />}
         </Each>
       </Scroll>
-      <Button
-        class={row + " self-start px-2.5 gap-2 h-[34px] my-3"}
-        accessibilityLabel="Settings"
-        disabled={!app.ready()}
-        onPress={() => nav.modal.set("settings")}
-      >
-        <Icon name="settings" />
-        <Label color="#A2A7AD">Settings</Label>
-      </Button>
+      <View class="pt-2 border-t border-[#FFFFFF14]">
+        <Button
+          class={row + " px-2.5 gap-[11px] h-[35px]"}
+          accessibilityLabel="Settings"
+          disabled={!app.ready()}
+          onPress={() => nav.modal.set("settings")}
+        >
+          <Icon name="settings" />
+          <Label color="#B2B2B2" flex>
+            Settings
+          </Label>
+          <Label color="#929292" literal size={12}>
+            {keymap.label("mod+,")}
+          </Label>
+        </Button>
+      </View>
     </View>
   );
 }
@@ -234,36 +302,60 @@ export function Sidebar(p: { nav: Navigation }) {
 export function Header(p: {
   nav: Navigation;
   left: boolean;
+  short: boolean;
   toggleLeft: () => void;
   toggleRight: () => void;
 }) {
   const { nav } = p;
   const app = nav.app;
+  const width = signal(1000);
   return (
     <View
-      class="h-[44px] flex-row items-center pr-3 gap-1"
-      style={{ paddingLeft: !p.left && platform.os === "macos" ? 80 : 12 }}
+      class="flex-row items-center pr-[14px] gap-1"
+      style={{
+        paddingLeft: !p.left && platform.os === "macos" ? 80 : 20,
+        height: p.short ? 48 : 66,
+      }}
+      onLayout={(e) => width.set(e.bounds.size.width)}
       desktop={{ windowDrag: true }}
     >
-      <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
+      <If when={!p.left}>
+        <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
+        <If when={!app.chat()}>
+          <Action label="Add project" icon="dashed" disabled={!app.ready()} onPress={nav.add} />
+          <Action
+            label="Settings"
+            icon="settings"
+            disabled={!app.ready()}
+            onPress={() => nav.modal.set("settings")}
+          />
+        </If>
+      </If>
       <If when={app.chat()}>
         {(chat) => (
           <>
-            <View class="flex-1 min-w-0 flex-row items-center pl-2 gap-2">
-              <Icon name="folder" />
-              <View class="max-w-[40%]" tooltip={<Tooltip>{chat().project.path}</Tooltip>}>
-                <Label literal middle color="#A2A7AD">
-                  {chat().project.name}
-                </Label>
+            <View class="flex-1 min-w-0 flex-row items-center gap-2.5">
+              <View
+                class="flex-row items-center gap-2 max-w-[42%]"
+                tooltip={<Tooltip>{chat().project.path}</Tooltip>}
+              >
+                <ProjectIcon project={chat().project} />
+                <If when={width() > 580}>
+                  <View class="shrink">
+                    <Label literal middle color="#AAAAAA">
+                      {chat().project.name}
+                    </Label>
+                  </View>
+                </If>
               </View>
-              <Label color="#777B81">/</Label>
+              <Label color="#777777">/</Label>
               <View
                 class="shrink"
                 testID="chat-title"
-                tooltip={<Tooltip>{chat().title()}</Tooltip>}
+                tooltip={<Tooltip>{sessionTitle(chat())}</Tooltip>}
               >
-                <Label literal weight={500}>
-                  {chat().title()}
+                <Label literal weight={500} size={13.5}>
+                  {sessionTitle(chat())}
                 </Label>
               </View>
             </View>
@@ -279,28 +371,31 @@ export function Header(p: {
                 </Label>
               </Button>
             </If>
-            <Action
-              label="New session"
-              icon="compose"
-              onPress={() => nav.create()}
-              disabled={nav.creating()}
-            />
-            <Action
-              label="Toggle right sidebar"
-              icon="split"
-              selected={app.right()}
-              onPress={p.toggleRight}
-            />
+            <If when={!p.left}>
+              <Action
+                label="New session"
+                icon="compose"
+                onPress={() => nav.create()}
+                disabled={nav.creating()}
+              />
+            </If>
             <Choices
               end
               label="Session menu"
               class="size-7 justify-center"
               options={[
                 { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
+                { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
+                { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
               ]}
             >
-              <Icon name="dots" />
+              <Icon name="dots" size={18} />
             </Choices>
+            <Action label="Toggle right sidebar" selected={app.right()} onPress={p.toggleRight}>
+              <View style={{ transform: [{ rotate: "180deg" }] }}>
+                <Icon name="tree" size={17} />
+              </View>
+            </Action>
           </>
         )}
       </If>
@@ -308,14 +403,97 @@ export function Header(p: {
   );
 }
 
+function Projects(p: { nav: Navigation; height: number }) {
+  const { nav } = p;
+  const query = signal("");
+  const matches = computed(() =>
+    ranked(nav.app.projects(), query(), (project) => project.name + "\n" + project.path),
+  );
+  function open(project: Project) {
+    const current = nav.app.chat();
+    if (current?.project.id === project.id) return nav.close();
+    const target = nav.app.sessions().find((c) => c.project.id === project.id);
+    if (target) return nav.select(target);
+    nav.modal.set(undefined);
+    void nav.create(project);
+  }
+  const cursor = menuCursor(
+    () => true,
+    () => matches().length,
+    () =>
+      Math.max(
+        0,
+        matches().findIndex((project) => project === nav.app.chat()?.project),
+      ),
+    (i) => open(matches()[i]),
+    true,
+    48,
+  );
+  keymap.bind("escape", nav.close, { when: "always", overFocused: true });
+  return (
+    <PickerDialog title="Choose project" height={p.height} close={nav.close}>
+      <View class={pickerHeader}>
+        <View class="flex-1">
+          <Find
+            id="project-search"
+            placeholder="Project name or path…"
+            value={query()}
+            set={(v) => {
+              query.set(v);
+              cursor.reset(v);
+            }}
+            submit={cursor.submit}
+          />
+        </View>
+        <Action label="Close search" icon="close" onPress={nav.close} />
+      </View>
+      <Scroll class="max-h-[312px]" ref={cursor.ref}>
+        <View class="p-1.5">
+          <Each of={matches()}>
+            {(project, i) => (
+              <Item
+                id={"jump-project-" + project().path}
+                name={project().name}
+                literal
+                path={project().path}
+                icon="folder"
+                active={cursor.active() === i()}
+                selected={project().id === nav.app.chat()?.project.id}
+                onHover={() => cursor.active.set(i())}
+                onPress={() => open(project())}
+              />
+            )}
+          </Each>
+          <If when={!matches().length}>
+            <NoResults>No projects match.</NoResults>
+          </If>
+        </View>
+      </Scroll>
+      <View class="p-1.5 border-t border-[#FFFFFF14]">
+        <Item
+          id="browse-project"
+          icon="dashed"
+          name="Add project"
+          onPress={() => nav.modal.set("folders")}
+        />
+      </View>
+    </PickerDialog>
+  );
+}
+
 function Search(p: { nav: Navigation; height: number }) {
   const { nav } = p;
   const query = signal("");
   const matches = computed(() =>
-    ranked(
-      nav.app.sessions(),
-      query(),
-      (c) => c.title() + "\n" + c.project.name + "\n" + c.project.path,
+    ranked(nav.app.sessions(), query(), (c) =>
+      [
+        c.title(),
+        c.project.name,
+        c.project.path,
+        c.draft(),
+        ...c.files(),
+        ...c.messages().flatMap((m) => (m.kind === "user" || m.kind === "reply" ? [m.text] : [])),
+      ].join("\n"),
     ),
   );
   const cursor = menuCursor(
@@ -333,7 +511,7 @@ function Search(p: { nav: Navigation; height: number }) {
         <View class="flex-1">
           <Find
             id="session-search"
-            placeholder="Search by session, project or path…"
+            placeholder="Search projects, conversations or drafts"
             value={query()}
             set={(v) => {
               query.set(v);
@@ -349,7 +527,7 @@ function Search(p: { nav: Navigation; height: number }) {
           <Each of={matches()}>
             {(c, i) => (
               <Item
-                name={c().title()}
+                name={sessionTitle(c())}
                 literal
                 path={c().project.path}
                 active={cursor.active() === i()}
@@ -371,6 +549,14 @@ function Search(p: { nav: Navigation; height: number }) {
 function Settings(p: { nav: Navigation }) {
   const { nav } = p;
   const command = signal(nav.app.command());
+  const shortcuts = [
+    ["Model", "alt+m"],
+    ["Start new session", "mod+n"],
+    ["Search sessions", "mod+k"],
+    ["Toggle left sidebar", "mod+b"],
+    ["Toggle right sidebar", "mod+alt+b"],
+    ["Insert line break", "shift+enter"],
+  ];
   function apply() {
     if (command().trim() !== nav.app.command()) nav.app.setCommand(command());
     nav.close();
@@ -385,7 +571,7 @@ function Settings(p: { nav: Navigation }) {
       onOpenChange={(e) => {
         if (!e.open) nav.close();
       }}
-      class="m-auto w-[456px] rounded-2xl border border-[#34373A] bg-[#1B1C1F] p-5 gap-3"
+      class="m-auto w-[456px] rounded-[14px] border border-[#FFFFFF24] bg-[#1E1E1E] p-5 gap-3"
     >
       <Label size={16} weight={500}>
         Settings
@@ -403,8 +589,26 @@ function Settings(p: { nav: Navigation }) {
       />
       <Body>Use codex or an absolute path. Bound sessions keep their original CLI.</Body>
       <If when={nav.app.chat()?.modelError()}>
-        {(error) => <Body color={tones().error}>{error()}</Body>}
+        {(error) => (
+          <Scroll class="max-h-12">
+            <Body color={tones().error}>{error()}</Body>
+          </Scroll>
+        )}
       </If>
+      <View class="pt-2 border-t border-[#FFFFFF14]">
+        <Each of={shortcuts}>
+          {(shortcut) => (
+            <View class="flex-row items-center h-[26px]">
+              <Label flex color="#C7C7C7">
+                {shortcut()[0]}
+              </Label>
+              <Label literal color={muted} size={12}>
+                {keymap.label(shortcut()[1])}
+              </Label>
+            </View>
+          )}
+        </Each>
+      </View>
       <View class="flex-row gap-2 justify-end mt-1">
         <Pill label="Cancel" onPress={nav.close} />
         <Pill id="confirm" label="Apply" primary onPress={apply} />
@@ -438,6 +642,9 @@ export function Dialogs(p: { nav: Navigation; height: number }) {
           error={nav.app.error()}
           close={nav.close}
         />
+      </If>
+      <If when={nav.modal() === "projects"}>
+        <Projects nav={nav} height={p.height} />
       </If>
       <If when={nav.modal() === "search"}>
         <Search nav={nav} height={p.height} />

@@ -44,7 +44,7 @@ function Permissions(p: {
       change={p.change}
       trigger={
         <>
-          <Icon name="shield" size={14} />
+          <Icon name={chat.codex.mode() === "confirm" ? "shield" : "eye"} size={14} />
           <Label color={muted} size={12}>
             {title(chat.codex.mode())}
           </Label>
@@ -83,6 +83,7 @@ export function Composer(p: {
   editor: (ref: InputRef) => void;
   height: number;
   branch: string;
+  onProject: () => void;
   blocked: boolean;
   capture: (active: boolean) => void;
 }) {
@@ -118,6 +119,7 @@ export function Composer(p: {
     if (open) {
       files.close();
       menu.set(name);
+      if (name === "model" && !codex.options().length && !chat.modelError()) void retry();
     } else if (menu() === name) menu.set(undefined);
   }
   effect(() => {
@@ -126,6 +128,10 @@ export function Composer(p: {
       menu.set(undefined);
     }
     p.capture(!!menu() || composing() || files.active());
+  });
+  effect(() => {
+    if (p.blocked || menu() || composing() || files.active()) return;
+    return keymap.bind("alt+m", () => setMenu("model", true), { when: "always" });
   });
   effect(() => {
     if (p.blocked || menu() || composing() || files.active() || app.right() || !chat.busy()) return;
@@ -138,10 +144,11 @@ export function Composer(p: {
     !loading() &&
     !chat.modelError() &&
     !composing() &&
+    !menu() &&
     !files.active() &&
     !!(chat.draft().trim() || chat.files().length);
   function send() {
-    if (!canSend() || app.chat() !== chat || menu()) return;
+    if (!canSend() || app.chat() !== chat) return;
     void app.send(chat);
     focus();
   }
@@ -163,7 +170,7 @@ export function Composer(p: {
   }
   const compact = () => !!codex.approvals().length && p.height < 680;
   const textHeight = () =>
-    Math.min(Math.max(content(), compact() ? 26 : 46), compact() ? 48 : Math.floor(p.height / 4));
+    Math.min(Math.max(content(), compact() ? 26 : 42), compact() ? 48 : Math.floor(p.height / 4));
   const notice = () => chat.error() || chat.modelError();
   return (
     <returnToComposer.Provider value={focus}>
@@ -192,12 +199,13 @@ export function Composer(p: {
         </View>
       </If>
       <View
-        class="bg-[#222426] border rounded-2xl px-3"
+        class="bg-[#242424] border rounded-2xl px-[11px] shadow-sm"
         testID="composer"
         ref={(node) => (composer = node)}
         style={{
-          borderColor: focused() ? "#555B60" : "#34373A",
-          paddingVertical: compact() ? 8 : 12,
+          borderColor: focused() || menu() || files.active() ? "#565656" : "#383838",
+          paddingTop: compact() ? 8 : 15,
+          paddingBottom: compact() ? 8 : 10,
         }}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
@@ -214,7 +222,7 @@ export function Composer(p: {
             input = node;
             p.editor(node);
           }}
-          placeholder={t("Do anything…")}
+          placeholder={t("Ask anything. Type @ to reference a file")}
           value={chat.draft()}
           submitBehavior="submit"
           class="mx-1"
@@ -223,8 +231,8 @@ export function Composer(p: {
             fontFamily: font.regular,
             fontSize: 15,
             lineHeight: 24,
-            color: "#E9EAEC",
-            placeholderColor: "#A2A7AD",
+            color: "#E9E9E9",
+            placeholderColor: "#959595",
           }}
           onContentSizeChange={(e) => content.set(e.size.height)}
           onSelectionChange={(range) => (selection = range)}
@@ -236,32 +244,33 @@ export function Composer(p: {
             if (composing() && !e.composing) committed = Date.now();
             composing.set(e.composing);
           }}
-          onFocus={() => focused.set(true)}
+          onFocus={() => {
+            focused.set(true);
+            menu.set(undefined);
+          }}
           onBlur={() => focused.set(false)}
           onSubmit={submit}
         />
-        <View class="flex-row items-center gap-1.5 h-8" style={{ marginTop: compact() ? 4 : 8 }}>
+        <View class="flex-row items-center gap-2 h-[35px]" style={{ marginTop: compact() ? 4 : 9 }}>
           <Button
             testID="attachment"
             accessibilityLabel={t("Reference a project file")}
             tooltip={<Tooltip>{t("Reference a project file")}</Tooltip>}
             class="size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF12]"
-            onPress={files.browse}
+            onPress={() => {
+              menu.set(undefined);
+              files.browse();
+            }}
           >
-            <Icon name="clip" size={17} />
+            <Icon name="clip" size={18} color="#AAAAAA" />
           </Button>
           <View class="flex-1" />
-          <If when={chat.messages().length || chat.busy()}>
-            <Label size={11} color={muted}>
-              Next turn
-            </Label>
-          </If>
           <ModelPicker
             app={app}
             chat={chat}
             active={menu() === "model"}
             compact={width() < 548}
-            height={p.height}
+            anchor={composer}
             loading={loading()}
             change={(v) => setMenu("model", v)}
             focus={focus}
@@ -274,10 +283,10 @@ export function Composer(p: {
                 testID="send"
                 accessibilityLabel={t("Send")}
                 disabled={!canSend()}
-                class="size-8 items-center justify-center rounded-full bg-[#7ADBC3] hover:bg-[#92E5CF] active:opacity-80 disabled:bg-[#3B3E42]"
+                class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#3B3B3B]"
                 onPress={send}
               >
-                <Icon name="up" size={19} color={canSend() ? "#142421" : "#A2A7AD"} />
+                <Icon name="up" size={18} color={canSend() ? "#171717" : "#939393"} />
               </Button>
             }
           >
@@ -285,26 +294,31 @@ export function Composer(p: {
               testID="stop"
               accessibilityLabel={t("Stop")}
               disabled={codex.stopping()}
-              class="size-8 items-center justify-center rounded-full bg-[#E9EAEC] active:opacity-80 disabled:opacity-40"
+              class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] active:opacity-80 disabled:opacity-40"
               onPress={() => app.cancel(chat)}
             >
-              <View class="size-3 rounded-[2px] bg-[#0E0F10]" />
+              <View class="size-3 rounded-[2px] bg-[#171717]" />
             </Button>
           </If>
         </View>
       </View>
-      <View class="flex-row items-center mt-1 h-7 px-1 gap-3">
-        <View
-          class="flex-row items-center gap-1.5 shrink"
+      <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
+        <Button
+          testID="composer-project"
+          onPress={p.onProject}
+          accessibilityLabel={chat.project.path}
+          class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
           tooltip={<Tooltip>{chat.project.path}</Tooltip>}
         >
           <Icon name="folder" size={14} />
           <View class="shrink">
             <Label literal middle size={12} color={muted}>
-              {chat.project.path}
+              {chat.messages().length ? t("Local working copy") : chat.project.name}
             </Label>
           </View>
-        </View>
+          <Icon name="down" size={11} />
+        </Button>
+        <View class="flex-1" />
         <If when={p.branch}>
           <View class="flex-row gap-1 items-center max-w-[30%]">
             <Icon name="branch" size={13} />

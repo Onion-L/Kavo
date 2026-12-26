@@ -9,7 +9,7 @@ export function Inspector(p: {
   app: Daily;
   chat: Chat;
   close: () => void;
-  requested?: { path: string };
+  requested?: { path: string; changes: boolean };
   onBranch: (name: string) => void;
 }) {
   const { app, chat } = p;
@@ -68,7 +68,7 @@ export function Inspector(p: {
     const request = p.requested;
     untracked(() => {
       if (request) {
-        tab.set("Files");
+        tab.set(request.changes ? "Changes" : "Files");
         dir.set(request.path.split("/").slice(0, -1).join("/"));
         file.set(request.path);
       }
@@ -76,22 +76,22 @@ export function Inspector(p: {
     });
   });
   return (
-    <View class="flex-1 min-h-0 bg-[#181A1C] border-l border-[#FFFFFF12]">
-      <View class="flex-row items-center gap-1 h-10 px-2">
+    <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">
+      <View class="flex-row items-center gap-1 h-[62px] px-3 border-b border-[#FFFFFF14]">
         <Each of={["Files", "Changes"] as const}>
           {(name) => (
             <Button
-              class={row + " h-7 px-2"}
+              class={row + " h-[30px] px-2.5"}
               accessibilityLabel={name()}
               selected={name() === tab()}
-              selectedStyle={{ backgroundColor: "#FFFFFF12" }}
+              selectedStyle={{ backgroundColor: "#2A2A2A" }}
               onPress={() => {
                 tab.set(name());
                 file.set("");
                 void load();
               }}
             >
-              <Label color={name() === tab() ? "#E9EAEC" : muted}>{name()}</Label>
+              <Label color={name() === tab() ? "#FFFFFF" : muted}>{name()}</Label>
             </Button>
           )}
         </Each>
@@ -100,7 +100,7 @@ export function Inspector(p: {
         <Action label="Close panel" icon="close" onPress={p.close} />
       </View>
       <If when={file() || (tab() === "Files" && dir())}>
-        <View class="flex-row items-center gap-1 px-2 h-[34px]">
+        <View class="flex-row items-center gap-1 px-3 h-[38px]">
           <Action label="Back" icon="back" onPress={back} />
           <View class="flex-1" tooltip={<Tooltip>{file() || dir()}</Tooltip>}>
             <Label literal middle color={muted} size={12}>
@@ -110,7 +110,7 @@ export function Inspector(p: {
         </View>
       </If>
       <Scroll class="flex-1" testID="inspector-content">
-        <View class="px-2 pb-4">
+        <View class="px-3 pt-2 pb-4">
           <If when={loading()}>
             <Body>Loading…</Body>
           </If>
@@ -122,14 +122,18 @@ export function Inspector(p: {
           </If>
           <If when={!error() && !loading()}>
             <If when={file()}>
-              <View selectable class="px-2 py-2" testID="file-preview">
+              <View
+                selectable
+                class="p-2.5 rounded-lg bg-[#111111] border border-[#FFFFFF14]"
+                testID="file-preview"
+              >
                 <If when={content()} else={<Body>Empty file</Body>}>
                   <Text
                     style={{
                       fontFamily: font.mono,
                       fontSize: 12.5,
                       lineHeight: 19,
-                      color: "#DADDE2",
+                      color: "#CCCCCC",
                     }}
                   >
                     {content()}
@@ -147,7 +151,7 @@ export function Inspector(p: {
                     onPress={() => open((dir() ? dir() + "/" : "") + e().name, e().directory)}
                   >
                     <Icon name={e().directory ? "folder" : "document"} size={15} />
-                    <Label literal middle flex>
+                    <Label literal middle flex size={12.5} color="#C4C4C4">
                       {e().name}
                     </Label>
                     <If when={e().directory}>
@@ -179,10 +183,14 @@ export function Inspector(p: {
                     tooltip={<Tooltip>{line().slice(3)}</Tooltip>}
                     onPress={() => open(line().slice(3), false)}
                   >
-                    <Label literal size={12} color={muted}>
+                    <Label
+                      literal
+                      size={12}
+                      color={line().slice(0, 2).includes("D") ? "#E6A699" : "#ADC68A"}
+                    >
                       {line().slice(0, 2)}
                     </Label>
-                    <Label flex literal middle>
+                    <Label flex literal middle size={12.5} color="#C4C4C4">
                       {line().slice(3)}
                     </Label>
                   </Button>

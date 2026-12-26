@@ -92,7 +92,7 @@ export function QuitDialog(p: { quit: ReturnType<typeof createQuit> }) {
         if (!e.open) back();
       }}
       backdropClass="bg-black/60"
-      class="m-auto w-[400px] p-5 gap-4 rounded-2xl bg-[#1D1E20] border border-[#FFFFFF1A] shadow-xl"
+      class="m-auto w-[400px] p-5 gap-4 rounded-[14px] bg-[#1E1E1E] border border-[#FFFFFF24] shadow-xl"
     >
       <Label size={16} weight={500}>
         {title()}

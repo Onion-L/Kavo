@@ -64,8 +64,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const chat = signal<Chat>();
   const left = signal(true),
     right = signal(false),
-    leftWidth = signal(264),
-    rightWidth = signal(310);
+    leftWidth = signal(254),
+    rightWidth = signal(344);
   const command = signal("codex"),
     favorites = signal<string[]>([]);
   const active = () => sessions().some((c) => c.busy());
@@ -185,7 +185,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (
       sessions().length ||
       command() !== "codex" ||
-      leftWidth() !== 264 ||
+      leftWidth() !== 254 ||
       !left() ||
       favorites().length
     ) {
@@ -499,6 +499,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     canConfirm: () => true,
     folders: (path: string) => Projects.folders(path),
     entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
+    references: (c: Chat) => Projects.references(c.project.path, c.project.identity),
     read: (c: Chat, path: string) => Projects.read(c.project.path, c.project.identity, path),
     changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),
   };

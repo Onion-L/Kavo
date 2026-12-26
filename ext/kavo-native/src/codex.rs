@@ -390,6 +390,7 @@ pub(super) fn executable(command: &str) -> Result<PathBuf> {
             "/opt/homebrew/bin",
             "/usr/local/bin",
             "/Applications/Codex.app/Contents/Resources",
+            "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
         ]
         .map(PathBuf::from),
     );
