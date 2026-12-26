@@ -43,3 +43,11 @@ export function popupMotion(edge: "left" | "right", animate = true) {
     start: () => animate && !placement() && popupStart(),
   };
 }
+
+// Keep the native pressed state, including drag-away cancellation.
+export const pressTransition = {
+  transitionProperty: "transform",
+  transitionDuration: motion.press,
+  transitionTimingFunction: motion.out,
+} as const;
+export const pressStyle = () => !reduceMotion() && { transform: "scale(0.97)" };

@@ -879,7 +879,13 @@ test("daily motion: pointer and keyboard popups preserve focus with either motio
     const app = await workspace(false, catalog, false, "", { reducedMotion: reduce }).app;
     await add(app, "/work");
     await app.setViewport(800, 600);
+    const submit = app.layout("send")!;
+    expect(app.accessibility("send")?.disabled).toBe(true);
     await app.type("message", "draft");
+    expect(app.accessibility("send")?.disabled).toBe(false);
+    await app.drag("send", { x: -100 }, { hold: 160 });
+    expect(app.value("message")).toBe("draft");
+    expect(app.layout("send")?.width).toBe(submit.width);
     await app.press("model-picker");
     expect(app.viewStyle("model-catalog")?.opacity).toBe(1);
     await app.type("model-search", "pro");
@@ -896,6 +902,7 @@ test("daily motion: pointer and keyboard popups preserve focus with either motio
     await app.keyboard.press("escape");
     await app.keyboard.press("z");
     expect(app.value("message")).toBe("draftz");
+    expect(app.layout("send")?.y).toBe(submit.y);
     expect(app.shows("transcript")).toBe(false);
   }
 });

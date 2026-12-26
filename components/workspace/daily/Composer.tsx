@@ -3,6 +3,7 @@ import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
+import { pressStyle, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
 import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
 import type { Harness } from "../contracts";
@@ -291,6 +292,8 @@ export function Composer(p: {
         <View class="flex-row items-center gap-2 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
           <Button
             testID="attachment"
+            style={pressTransition}
+            activeStyle={pressStyle()}
             accessibilityLabel={t("Reference a project file")}
             tooltip={<Tooltip>{t("Reference a project file")}</Tooltip>}
             class="size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF12]"
@@ -319,10 +322,12 @@ export function Composer(p: {
             else={
               <Button
                 testID="send"
+                activeStyle={pressStyle()}
                 accessibilityLabel={t("Send")}
                 disabled={!canSend()}
                 class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#808080]"
                 style={{
+                  ...pressTransition,
                   backgroundImage: canSend() ? undefined : "linear-gradient(to bottom, #909090, #6E6E6E)",
                 }}
                 onPress={send}
@@ -333,6 +338,8 @@ export function Composer(p: {
           >
             <Button
               testID="stop"
+              style={pressTransition}
+              activeStyle={pressStyle()}
               accessibilityLabel={t("Stop")}
               disabled={codex.stopping()}
               class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] active:opacity-80 disabled:opacity-40"

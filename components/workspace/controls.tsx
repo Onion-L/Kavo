@@ -1,3 +1,4 @@
+import { pressStyle, pressTransition } from "./motion";
 import { translations } from "./zh-CN";
 import { colorScheme, context, Image, Text, View, type ImageAsset, type JSX } from "nsh";
 import { Button, Menu, MenuItem } from "nsh/base";
@@ -309,7 +310,8 @@ export function Action(p: {
       accessibilityLabel={p.label}
       tooltip={<Tooltip>{t(p.label)}</Tooltip>}
       class={"items-center justify-center disabled:opacity-40 " + hover}
-      style={{ width: p.size ?? 28, height: p.size ?? 28 }}
+      style={{ ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 }}
+      activeStyle={pressStyle()}
       selected={p.selected}
       selectedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
       disabled={p.disabled}
