@@ -5,11 +5,13 @@ import {
   keymap,
   mount,
   platform,
+  reduceMotion,
   setColorScheme,
   signal,
   View,
   type InputRef,
   type JSX,
+  type ViewRef,
 } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
@@ -22,6 +24,8 @@ import { Inspector } from "./components/workspace/daily/Inspector";
 import { Dialogs, Header, navigation, Sidebar } from "./components/workspace/daily/Navigation";
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
 import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
+import { panelMotion } from "./components/workspace/daily/panelMotion";
+import { motion } from "./components/workspace/motion";
 import { Body, Pill } from "./components/workspace/overlays";
 
 const display = {
@@ -97,12 +101,13 @@ type Shell = {
   height: number;
 };
 
-function Main(p: Shell & { children: JSX.Element }) {
+function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
   const { app } = p.nav;
   return (
     <View
       class="flex-1 min-w-0 bg-[#161616] border border-[#FFFFFF16] rounded-[13px] overflow-hidden"
       testID="workspace"
+      style={{ marginRight: p.rightInset ?? 0 }}
     >
       <Header
         nav={p.nav}
@@ -134,6 +139,7 @@ function Session(
     chat: Chat;
     editor: (ref: InputRef) => void;
     maxRight: number;
+    rightPanel: ReturnType<typeof panelMotion>;
     onQuote: () => void;
     blocked: boolean;
     capture: (active: boolean) => void;
@@ -150,14 +156,14 @@ function Session(
   const inset = () => p.height < 680 ? 16 : 31;
   function showFile(path: string, changes = false) {
     requested.set({ path, changes });
-    app.right.set(true);
+    if (!app.right()) p.toggleRight();
   }
   effect(() => {
     if (app.right()) inspected.set(true);
   });
   return (
     <>
-      <Main {...p}>
+      <Main {...p} rightInset={app.right() ? rightWidth() + 7 : 0}>
         <View class="flex-1 min-w-0 min-h-0" testID="conversation">
           <If when={!empty()} else={<View class="flex-1" />}>
             <Conversation
@@ -200,8 +206,9 @@ function Session(
       <If when={inspected()}>
         <View
           testID="right-panel"
-          class="ml-[7px]"
-          style={{ width: rightWidth(), display: app.right() ? "flex" : "none" }}
+          class="absolute top-0 bottom-0 right-0"
+          accessibilityElementsHidden={!app.right()}
+          style={p.rightPanel.style(rightWidth())}
         >
           <Inspector
             app={app}
@@ -236,6 +243,9 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const captured = signal(false);
   const pinned = () => app.left() && !compact();
   const overlay = () => compact() && drawer();
+  const leftPanel = panelMotion(() => pinned() || overlay(), "left");
+  const rightPanel = panelMotion(right, "right");
+  let body: ViewRef;
   const maxLeft = () => (compact() ? 358 : Math.min(358, available() - (right() ? 248 : 0)));
   const leftPreview = signal<number>();
   const leftWidth = () => Math.min(leftPreview() ?? app.leftWidth(), maxLeft());
@@ -263,22 +273,31 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   void app.initialized.then(() => {
     if (app.ready() && !app.chat() && !quit.pending()) void nav.standalone();
   });
-  function toggleLeft() {
+  function slide(panel: ReturnType<typeof panelMotion>) {
+    if (reduceMotion()) return;
+    panel.prepare();
+    body.animateLayout({ type: "bezier", duration: motion.panel, bezier: motion.drawerBezier });
+  }
+  function toggleLeft(animate = true) {
+    if (animate) slide(leftPanel);
     if (!compact()) return app.left.update((open) => !open);
     if (drawer()) return resume();
+    if (animate && right()) rightPanel.prepare();
     app.right.set(false);
     drawer.set(true);
   }
-  function toggleRight() {
-    if (app.chat()) app.right.update((open) => !open);
+  function toggleRight(animate = true) {
+    if (!app.chat()) return;
+    if (animate) slide(rightPanel);
+    app.right.update((open) => !open);
     drawer.set(false);
   }
   effect(() => {
     if (!compact()) drawer.set(false);
     if (!app.ready() || quit.pending() || nav.modal() || captured()) return;
     return keymap.bind({
-      "mod+b": toggleLeft,
-      "mod+alt+b": toggleRight,
+      "mod+b": () => toggleLeft(false),
+      "mod+alt+b": () => toggleRight(false),
       "mod+k": () => nav.modal.set("search"),
       "mod+,": () => nav.modal.set("settings"),
       "mod+n": () => void nav.create(),
@@ -288,7 +307,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   effect(() => {
     if (quit.pending() || nav.modal() || captured()) return;
     if (overlay()) return keymap.bind("escape", resume, { when: "always", overFocused: true });
-    if (right()) return keymap.bind("escape", toggleRight, { when: "always" });
+    if (right()) return keymap.bind("escape", () => toggleRight(false), { when: "always" });
   });
 
   return (
@@ -300,6 +319,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       }}
     >
       <View
+        ref={(node) => (body = node)}
         class="flex-1 min-w-0 flex-row my-[7px] mr-[7px]"
         style={{ marginLeft: pinned() ? leftWidth() : 7 }}
       >
@@ -337,6 +357,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                 chat={c()}
                 editor={(node) => (editor = node)}
                 maxRight={maxRight()}
+                rightPanel={rightPanel}
                 height={height()}
                 blocked={quit.pending() || !!nav.modal() || overlay()}
                 capture={captured.set}
@@ -354,16 +375,19 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           </Each>
         </If>
       </View>
-      <If when={overlay()}>
+      <If when={compact() && leftPanel.visible()}>
         <Button
           class="absolute inset-0 bg-black/40"
+          style={{ opacity: leftPanel.progress, pointerEvents: overlay() ? "auto" : "none" }}
+          accessibilityElementsHidden={!overlay()}
           accessibilityLabel="Close sidebar"
-          onPress={resume}
+          onPress={() => toggleLeft()}
         />
       </If>
       <View
         class="absolute top-0 bottom-0 left-0"
-        style={{ width: leftWidth(), display: pinned() || overlay() ? "flex" : "none" }}
+        accessibilityElementsHidden={!pinned() && !overlay()}
+        style={leftPanel.style(leftWidth())}
       >
         <Sidebar nav={nav} toggleLeft={toggleLeft} />
         <Resize

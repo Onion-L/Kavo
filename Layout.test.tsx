@@ -41,3 +41,30 @@ test("dividers only save the final clamped width on release", async () => {
   expect(app.layout("sidebar")?.width).toBe(216);
   expect(setup.widths).toEqual([[358, 344], [358, 520], [216, 520]]);
 });
+
+test("panel reversals preserve the draft, focus and recorded widths with either motion preference", async () => {
+  for (const reduced of [false, true]) {
+    const { app: window } = layout(reduced);
+    const app = await window;
+    await app.type("message", "草稿");
+    await app.press("Toggle right sidebar");
+    await app.press("Close panel");
+    await app.press("Toggle right sidebar");
+    await app.wait(220);
+    expect(app.layout("right-panel")?.width).toBe(344);
+    expect(app.layout("conversation")!.width).toBeGreaterThanOrEqual(474);
+    await app.keyboard.press("escape");
+    expect(app.shows("right-panel")).toBe(false);
+    await app.press("Toggle left sidebar");
+    await app.press("Toggle left sidebar");
+    await app.wait(220);
+    expect(app.layout("workspace")?.x).toBe(254);
+    await app.setViewport(800, 600);
+    await app.press("Toggle left sidebar");
+    await app.press("Close sidebar");
+    await app.wait(220);
+    expect(app.shows("sidebar")).toBe(false);
+    await app.keyboard.press("x");
+    expect(app.value("message")).toBe("草稿x");
+  }
+});
