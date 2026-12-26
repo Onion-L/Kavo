@@ -1,7 +1,8 @@
 # 004 — 减少进入长会话时的首屏工作量
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `f0b970b`
 - **Severity** MEDIUM
 - **Category** 性能
 - **Estimated scope** 3–4 个文件，约 100 行

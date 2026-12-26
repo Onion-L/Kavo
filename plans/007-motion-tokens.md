@@ -1,7 +1,8 @@
 # 007 — 统一 NSH 动效与减少动态效果策略
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `20bb284`
 - **Severity** MEDIUM
 - **Category** 一致性与可访问性
 - **Estimated scope** 3 个文件，约 50 行

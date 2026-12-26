@@ -1,7 +1,8 @@
 # 006 — 刷新右栏时保留当前内容
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `ca9602b`
 - **Severity** MEDIUM
 - **Category** 连续性与中断
 - **Estimated scope** 3 个文件，约 55 行

@@ -1,7 +1,8 @@
 # 002 — 把拖动预览和保存宽度分开
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `5910da7`
 - **Severity** HIGH
 - **Category** 性能与中断
 - **Estimated scope** 3–4 个文件，约 60 行

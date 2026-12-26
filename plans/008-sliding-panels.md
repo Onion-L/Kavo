@@ -1,7 +1,8 @@
 # 008 — 让左右栏从边缘连续展开和收起
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `4e62f59`
 - **Severity** MEDIUM
 - **Category** 空间关系与中断
 - **Estimated scope** 2–4 个文件，约 120 行

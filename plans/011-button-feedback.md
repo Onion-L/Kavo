@@ -1,7 +1,8 @@
 # 011 — 统一按压反馈和回复操作的显隐
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `5602137`、`47df675`
 - **Severity** LOW
 - **Category** 触感与可访问性
 - **Estimated scope** 4–6 个文件，约 70 行

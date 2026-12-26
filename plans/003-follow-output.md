@@ -1,7 +1,8 @@
 # 003 — 分开处理流式跟随、回到底部与阅读恢复
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `f0b970b`
 - **Severity** HIGH
 - **Category** 连续性与可访问性
 - **Estimated scope** 2–4 个文件，约 80 行

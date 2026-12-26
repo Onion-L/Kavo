@@ -1,7 +1,8 @@
 # 001 — 复用已经完成的对话轮次
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `87bb7d3`
 - **Severity** HIGH
 - **Category** 性能
 - **Estimated scope** 3–4 个文件，约 90 行

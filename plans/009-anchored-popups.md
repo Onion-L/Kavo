@@ -1,7 +1,8 @@
 # 009 — 从触发位置打开模型、权限与附件面板
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `d3b2929`
 - **Severity** MEDIUM
 - **Category** 空间关系与缓动
 - **Estimated scope** 4–6 个文件，约 90 行

@@ -1,7 +1,8 @@
 # 010 — 衔接欢迎页与第一条消息
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `036d78a`
 - **Severity** MEDIUM
 - **Category** 空间关系与中断
 - **Estimated scope** 2–4 个文件，约 80 行

@@ -1,7 +1,8 @@
 # 005 — 让键盘导航只滚动刚出界的候选项
 
-- **Status** TODO
-- **Commit** `c12c0fe`
+- **Status** 已实施，见[合并验收](README.md#合并验收)
+- **Baseline** `c12c0fe`
+- **Commit** `54aaf62`
 - **Severity** MEDIUM
 - **Category** 频率与连续性
 - **Estimated scope** 4–6 个文件，约 70 行
