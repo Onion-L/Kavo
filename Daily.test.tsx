@@ -407,8 +407,16 @@ test("daily reading: interleaved replies share one tool summary without a model 
   expect(app.shows("tool-after")).toBe(true);
   await app.press("patch-src/test.ts");
   expect(app.shows("text:change:src/test.ts")).toBe(true);
+  const y = app.layout("patch-src/test.ts")!.y;
+  await app.hover("已完成");
+  await app.wait(50);
+  await app.hover("message-0");
+  expect(app.shows("复制回复")).toBe(false);
+  expect(app.shows("引用到输入框")).toBe(false);
+  await app.wait(30);
   await app.hover("已完成");
   await app.press("复制回复");
+  expect(app.layout("patch-src/test.ts")!.y).toBe(y);
   expect(app.clipboard()).toBe("已完成");
   await app.press("已执行 2 条命令 · 已修改 1 个文件");
   await app.press("uncertain");
@@ -517,8 +525,16 @@ test("daily reading: a recycled long history reopens at the same row and offset"
   expect(app.shows("message-199")).toBe(true);
   expect(app.shows("回到底部")).toBe(false);
   expect(app.shows("tool-block")).toBe(true);
+  await app.hover("message-199");
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe(("answer 99\n\n").repeat(4));
+  await app.hover("message-198");
+  expect(app.shows("复制回复")).toBe(false);
+  expect(app.shows("引用到输入框")).toBe(false);
+  await app.hover("message-199");
+  await app.press("引用到输入框");
+  expect(app.value("message")).toBe("「" + app.clipboard() + "」\n");
 });
-
 
 test("daily references: late validation cannot modify the new draft", async () => {
   const app = await setup();

@@ -8,6 +8,7 @@ import { projectTurns, type Turn } from "./turns";
 import type { Chat, Daily } from "./daily";
 import type { Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
+import { motion } from "./motion";
 
 type Props = {
   app: Daily;
@@ -266,8 +267,30 @@ export function Conversation(p: Props) {
                 />
               </If>
               <If when={turn().answer && !(c.codex.busy() && i() === turns().length - 1)}>
-                <View class="h-[26px] flex-row gap-px items-center" style={{ marginLeft: -5 }}>
-                  <If when={hovered() === turn().start}>
+                <View
+                  class="h-[26px] flex-row gap-px items-center"
+                  style={{
+                    marginLeft: -5,
+                    opacity: hovered() === turn().start ? 1 : 0,
+                    transitionProperty: "opacity",
+                    transitionDuration: motion.hover,
+                    transitionTimingFunction: "ease",
+                  }}
+                >
+                  <If
+                    when={hovered() === turn().start}
+                    else={
+                      // Retire the buttons immediately. Only inert glyphs fade out.
+                      <View
+                        class="flex-row px-[6px] gap-[13px]"
+                        accessibilityElementsHidden
+                        style={{ pointerEvents: "none" }}
+                      >
+                        <Icon name="copy" size={14} />
+                        <Icon name="chat" size={14} />
+                      </View>
+                    }
+                  >
                     <Action
                       label="复制回复"
                       size={26}
