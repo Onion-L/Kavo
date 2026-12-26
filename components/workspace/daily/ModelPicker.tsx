@@ -23,7 +23,6 @@ type Props = {
 const recent = new WeakMap<object, Map<string, string>>();
 const sources: Harness[] = ["codex", "opencode"];
 const title = (h: Harness) => h === "codex" ? "Codex" : "OpenCode";
-const glyph = (h: Harness) => h === "codex" ? "codex" : "terminal";
 
 function lastEffort(c: Chat, h: Harness, model: ModelOption) {
   const options = c.codex.models(h);
@@ -247,7 +246,7 @@ function Catalog(p: Props) {
                 <If when={chat.codex.harness() === h()}>
                   <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
                 </If>
-                <Icon name={glyph(h())} color={source() === h() ? "#FFFFFF" : "#BBBBBB"} size={20} />
+                <Icon name={h()} size={20} />
               </Button>
             )}
           </Each>
@@ -347,7 +346,7 @@ function Catalog(p: Props) {
                       onPress={() => choose(o())}
                     >
                       <If when={!!query() || favoritesOnly()}>
-                        <Icon name={glyph(source())} size={15} color="#D2D2D2" />
+                        <Icon name={source()} size={15} />
                       </If>
                       <Label literal middle flex color={o() === candidate() ? "#FFFFFF" : "#D2D2D2"}>
                         {modelLabel(o().id, o().name)}
@@ -471,7 +470,7 @@ export function ModelPicker(p: Props) {
           if (!open) p.focus();
         }}
       >
-        <Icon name={glyph(codex.harness())} color="#DDDDDD" size={18} />
+        <Icon name={codex.harness()} size={18} />
         <View class="shrink min-w-0">
           <Label size={13.5} literal middle color="#DDDDDD">{label()}</Label>
         </View>

@@ -1,11 +1,29 @@
 # 随包资源
 
-[文件校验表](SHA256SUMS)覆盖本目录中的资源、许可与说明。第三方资源路径相对于上游 npm 包的 `package/` 目录。应用仅在界面中为图标着色，第三方资源均按原字节保存。程序不依赖 npm 上的这些包。
+[文件校验表](SHA256SUMS)覆盖本目录中的资源、许可与说明。品牌图标随应用提供，运行时不请求网络资源。
+
+## 提供商标志
+
+以下标志归各品牌所有，仅用于标识相应的产品或服务，不表示合作或背书。分发前应核对各品牌的使用条款。文件名中的 `dark` 和 `light` 指背景，切换主题使用原版配色。图标按原比例显示，不应用通用图标的着色。
+
+| 文件 | 官方来源 | 核对方法 |
+| --- | --- | --- |
+| `providers/codex-{dark,light}.svg` | [OpenAI 品牌指南](https://openai.com/brand/)与 [OpenAI 标志包](https://assets.ctfassets.net/kftzwdyauwt9/1HZOG40P2AQ264b9J2jklX/c16adce3ceff2f2c98669a1c5e100dd9/OpenAI-logos.zip) | Codex 使用独立 Blossom。分别与 `OpenAI-logos/SVGs/OAI_OpenAI-Blossom_{White,Black}.svg` 逐字节核对，保留透明画布 |
+| `providers/opencode-{dark,light}.svg` | [OpenCode 品牌页](https://opencode.ai/brand) | 与官方[深色背景版](https://opencode.ai/brand/files/opencode-logo-dark.svg)和[浅色背景版](https://opencode.ai/brand/files/opencode-logo-light.svg)逐字节核对 |
+| `providers/kimi.svg` | [Kimi Code](https://www.kimi.com/code) 桌面版 1.4.2 | `Contents/Resources/desktop-dist/assets/main-BVDCsvvI.js` 的 `ch-logo` 内联 SVG，保留原 viewBox、渐变、路径及颜色，去掉组件样式标记和交互 |
+| `providers/claude.svg` | [Claude Code 文档](https://code.claude.com/docs/en/overview)的[横排标志](https://mintcdn.com/claude-code/c5r9_6tjPMzFdDDT/logo/light.svg) | 取首个独立星形 path，保留原色与坐标，画布为左侧 28×28 的图形区域 |
+| `providers/antigravity.svg` | [Google Antigravity](https://antigravity.google/) IDE 2.9.0 | 与应用内 `Contents/Resources/app/out/media/antigravity-gradient-logo.svg` 逐字节核对 |
+
+Kimi Code、Claude Code、Antigravity 仅在预览夹具中展示。正式工作区支持范围见[子系统说明](../docs/subsystems/README.md)。
+
+## 通用图标和字体
+
+第三方资源路径相对于上游 npm 包的 `package/` 目录。文件按原字节保存，程序不依赖这些 npm 包。
 
 | 文件 | 作者与固定来源 | 使用依据 |
 | --- | --- | --- |
-| `kavo/codex.svg`、`kavo/star.svg`、`kavo/star-filled.svg` | Kavo 三栏联选原型中的图形，分别保留 i-codex、i-star、i-filled 的路径，补齐 SVG 画布和线条样式 | 项目内图形，仅用于标识 Codex 和收藏状态 |
-| `icons/*.svg` | Lucide Contributors 与 Cole Bemis。[lucide-static 0.541.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.541.0.tgz) 的 `icons/` 同名文件。服务与编辑器使用通用图形，名称仅用于区分选项 | 按 [Lucide 许可](https://lucide.dev/license)保留 [ISC 及 Feather 部分的 MIT 声明](Lucide-LICENSE.txt) |
+| `kavo/star.svg`、`kavo/star-filled.svg` | Kavo 三栏联选原型中的 i-star、i-filled 路径，补齐 SVG 画布和线条样式 | 项目内收藏状态图形 |
+| `icons/*.svg` | Lucide Contributors 与 Cole Bemis。[lucide-static 0.541.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.541.0.tgz) 的 `icons/` 同名文件 | 按 [Lucide 许可](https://lucide.dev/license)保留 [ISC 及 Feather 部分的 MIT 声明](Lucide-LICENSE.txt) |
 | `fonts/Geist.ttf`、`Geist-Medium.ttf`、`Geist-SemiBold.ttf` | Vercel 与 basement.studio。[geist 1.10.0](https://registry.npmjs.org/geist/-/geist-1.10.0.tgz) 的 `dist/fonts/geist-sans/`，Regular 文件本地名省略 `-Regular` | 按 [Geist 项目](https://github.com/vercel/geist-font)说明随附 [SIL OFL 1.1](fonts/Geist-OFL.txt) |
 | `fonts/GeistMono.ttf` | 同一 Geist 包的 `dist/fonts/geist-mono/GeistMono-Regular.ttf` | 同上 |
 

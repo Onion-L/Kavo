@@ -641,7 +641,7 @@ function Provider(p: {
   return (
     <View class="gap-1.5">
       <View class="flex-row items-center gap-2">
-        <Icon name={codex ? "codex" : "terminal"} size={17} color="#EEEEEE" />
+        <Icon name={harness} size={17} />
         <Label size={14} weight={500} literal>{name}</Label>
         <Label flex size={12} color={muted}>{status()}</Label>
         <Pill

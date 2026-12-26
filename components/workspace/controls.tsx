@@ -31,8 +31,13 @@ import close from "../../assets/icons/x.svg";
 import document from "../../assets/icons/file-text.svg";
 import copy from "../../assets/icons/copy.svg";
 import compose from "../../assets/icons/square-pen.svg";
-import kimi from "../../assets/icons/moon.svg";
-import codex from "../../assets/kavo/codex.svg";
+import codex from "../../assets/providers/codex-dark.svg";
+import codexLight from "../../assets/providers/codex-light.svg";
+import opencode from "../../assets/providers/opencode-dark.svg";
+import opencodeLight from "../../assets/providers/opencode-light.svg";
+import kimi from "../../assets/providers/kimi.svg";
+import claude from "../../assets/providers/claude.svg";
+import antigravity from "../../assets/providers/antigravity.svg";
 import star from "../../assets/kavo/star.svg";
 import starred from "../../assets/kavo/star-filled.svg";
 import zed from "../../assets/icons/zap.svg";
@@ -68,7 +73,6 @@ import minus from "../../assets/icons/minus.svg";
 import info from "../../assets/icons/info.svg";
 import cloud from "../../assets/icons/cloud.svg";
 import add from "../../assets/icons/file-plus.svg";
-import bot from "../../assets/icons/bot.svg";
 import tag from "../../assets/icons/tag.svg";
 import prompt from "../../assets/icons/scroll-text.svg";
 import external from "../../assets/icons/arrow-up-right.svg";
@@ -79,7 +83,9 @@ import cursor from "../../assets/icons/mouse-pointer-2.svg";
 import vscode from "../../assets/icons/code-xml.svg";
 import pycharm from "../../assets/icons/file-code.svg";
 import shell from "../../assets/icons/terminal.svg";
+const providerLogos = { codex, opencode, kimi, claude, antigravity };
 const icons = {
+  ...providerLogos,
   archive,
   unarchive,
   keyboard,
@@ -111,7 +117,6 @@ const icons = {
   info,
   cloud,
   add,
-  bot,
   tag,
   prompt,
   external,
@@ -150,8 +155,6 @@ const icons = {
   document,
   copy,
   compose,
-  kimi,
-  codex,
   star,
   starred,
   zed,
@@ -234,14 +237,28 @@ export const hover =
 export const row = "flex-row items-center " + hover;
 
 export function Icon(p: { name: Glyph; size?: number; color?: string }) {
+  const provider = () => Object.hasOwn(providerLogos, p.name);
+  // The Blossom occupies half its canvas. Render at the final resolution
+  // and let only the transparent padding extend outside the icon slot.
+  const size = () => p.size ?? 16;
+  const padding = () => p.name === "codex" ? size() / 2 : 0;
+  function source() {
+    if (p.name === "codex" && colorScheme() === "light") return codexLight;
+    if (p.name === "opencode" && colorScheme() === "light") return opencodeLight;
+    return icons[p.name];
+  }
   return (
     <Image
-      src={icons[p.name]}
+      src={source()}
+      testID={provider() ? "provider-logo-" + p.name : undefined}
       style={{
-        width: p.size ?? 16,
-        height: p.size ?? 16,
+        width: size() + padding() * 2,
+        height: size() + padding() * 2,
+        margin: -padding(),
         flexShrink: 0,
-        tintColor: foreground(p.color ?? muted),
+        objectFit: provider() ? "contain" : undefined,
+        pointerEvents: provider() ? "none" : undefined,
+        tintColor: provider() ? undefined : foreground(p.color ?? muted),
       }}
     />
   );

@@ -334,6 +334,8 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   await app.type("message", "保留原稿");
   await app.keyboard.press("mod+,");
   await app.waitFor("opencode-command");
+  expect(app.shows("provider-logo-codex")).toBe(true);
+  expect(app.shows("provider-logo-opencode")).toBe(true);
   expect(app.value("opencode-command")).toBe("opencode");
   expect(app.layout("opencode-refresh")?.clipped).toBe(false);
   expect(app.layout("confirm")?.clipped).toBe(false);
@@ -608,6 +610,7 @@ test("daily models: browsing and favorites only move the preview, choices commit
   await app.press("favorite-filter");
   expect(app.shows("model-pro")).toBe(false);
   expect(app.shows("model-basic")).toBe(true);
+  expect(app.shows("id:model-basic >> id:provider-logo-codex")).toBe(true);
   expect(app.shows("此模型不支持调节推理强度")).toBe(true);
   expect(app.shows("effort-high")).toBe(false);
   await app.type("model-search", "none");
@@ -819,16 +822,22 @@ test("daily models: delayed Codex refresh cannot disable an OpenCode choice", as
   await openLocal(app, "tests");
   await app.waitFor("only-here");
   await app.type("message", "不丢草稿");
+  expect(app.shows("id:model-picker >> id:provider-logo-codex")).toBe(true);
   await app.press("model-picker");
+  expect(app.shows("id:codex-filter >> id:provider-logo-codex")).toBe(true);
+  expect(app.shows("id:opencode-filter >> id:provider-logo-opencode")).toBe(true);
   await app.press("Refresh Codex models");
   await app.press("opencode-filter");
   await app.waitFor("model-pro");
+  await app.type("model-search", "pro");
+  expect(app.shows("id:model-pro >> id:provider-logo-opencode")).toBe(true);
   await app.press("model-pro");
   await app.press("effort-high");
   await app.keyboard.press("escape");
   expect(app.accessibility("send")?.disabled).toBe(false);
   await app.wait(300);
   expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Pro · High");
+  expect(app.shows("id:model-picker >> id:provider-logo-opencode")).toBe(true);
   expect(app.value("message")).toBe("不丢草稿");
 });
 

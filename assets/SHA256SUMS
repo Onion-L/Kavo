@@ -1,5 +1,5 @@
 3c57143f22dac950efebf84002e360bba5458c7b90fe583b0667aaaef1a7256e  ./Lucide-LICENSE.txt
-25271938e0eea0a6489281e69febe2d683d3d06bf49e64b29b6fc75a6858dac9  ./NOTICE.md
+cc5e888bee866db0cc265a412e44d765c9e2da86fede6cc185fb64f2028d9db4  ./NOTICE.md
 a611cc6c46d5d4276a0a48eaa74515770ef05370ed532110a3e555e1840fdc05  ./fonts/Geist-Medium.ttf
 930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137  ./fonts/Geist-OFL.txt
 a79334bea16e53922ead1025dc56417df7a01870f07727189f85c57a7ecd8fd1  ./fonts/Geist-SemiBold.ttf
@@ -13,7 +13,6 @@ c16885f16bfbfe1b6c0e6d3a8edeee2695fc303f6f3c932238ed4b0c1e71fbaf  ./icons/arrow-
 42ff5b1631aeb04045095350bed0e846ce3e5db848fef7ee353b3f7cd333739b  ./icons/arrow-right.svg
 14ee845ba48432974efdfe6e50ffdd87ee06cdb460e8729133ccfd0e0d82a55e  ./icons/arrow-up-right.svg
 f100a7ec596ba81b4035e5e6dc4c57c6278082b05c7e2a58f5cc68e6f924703e  ./icons/arrow-up.svg
-8aaefc71b0b0f80fe9a4c51361bfe0d3f481d7823b51f8eaf461408133588e24  ./icons/bot.svg
 4966bbae740b5eeb036961814cc53d1e37b86fdb89536556615d5ba73ce30131  ./icons/box.svg
 9b094cfa276020de579009aabb8b557f5f5d7219f3ea343f701b25fe82bf268d  ./icons/calendar.svg
 c6711f5cda2dc0f85a3b5f49e91ac37bbaeeb469c5113b2ccd6310b252972689  ./icons/chart-column.svg
@@ -51,7 +50,6 @@ a5bc46e5209b4d3aeb210e8e5329dd9ff60088fc0c72999977e18aa9b080ae61  ./icons/list.s
 edd9c0dc919f5a27216643ba8a5c3d80bf4d4e6352f9577d515b3e65576c6e9c  ./icons/message-circle.svg
 bee777ce0ce6d465ac26401a394d2773ac442ec91cd6a84eecc442cf801b1b4f  ./icons/minimize-2.svg
 d4341c977a02422c57d1913c81cab112ee99d744be027aac91905cbd9df4a7fc  ./icons/minus.svg
-d7c020ae163d3aa3e06324d86cc7cff9a24efb169ae78d1c2001d2b8cf8bd61e  ./icons/moon.svg
 d3e466df78803e25463e40c8dc819678904b6e5a56ee9c7ed802ffa922c1b266  ./icons/mouse-pointer-2.svg
 72229f3404100bfe30a3dd2ada740c7fbcc3555529bc4915b8ca2fb284750bb2  ./icons/panel-left.svg
 e8f6dd12551b7539c8727c8c367ec313c81ca031ea0de6c58c197872bb9e8371  ./icons/paperclip.svg
@@ -76,6 +74,12 @@ ddc6c75dda15b011116cd569b6fb3123241229489697466394384edf1d0f5a2b  ./icons/trash-
 65e5c4b6e7a0dcd416a35033a703b66f26153c0587b358c14ed23228350452d8  ./icons/undo-2.svg
 6307defa7e3d0f8d3aaddade7b25862d90629c01eedf1ce1c5dbf4c33f8035bb  ./icons/x.svg
 eb3808374074f08fafb5b705613827067c1003265c36b56ec371eac626489ac1  ./icons/zap.svg
-417ca92e00cc2a512e70fe287849439355dfaf2552fb6b5a6bf6b528bfef98df  ./kavo/codex.svg
 da692eb219d1cdb99194f35df23205edb9b0ab9a464cd93bbba95749165136d0  ./kavo/star-filled.svg
 76cef8c62882592c37b739dbe64b1f102403b3b138b5de22a3821d3805dc8795  ./kavo/star.svg
+5d7fa107688b7d89bba3ef1d380cbe1ddc27892d07a997c6706db3474cddc01c  ./providers/antigravity.svg
+31d8b9da46cdf2869f870da25db598e2c268980b9c45d64ec4be4dc678422149  ./providers/claude.svg
+01d158767c4eec0e47bd617e67759c33da0accd1438be1a8d29dfdb99ce87285  ./providers/codex-dark.svg
+75c1e9fffa5e8c437bec1d67197a73992bca45d166c6ff23215185dea8fae92a  ./providers/codex-light.svg
+c997b29298e666561c1f8a3fd146909a67a0e6a994af9328041d1dd5d40ae2db  ./providers/kimi.svg
+c6e736136fe3c57f98ea73228907c6ac7cc1ced6216ddef1feb637d84737a2b5  ./providers/opencode-dark.svg
+0192e1384d474d2d2d4fef81c02bf6aa0d75d2d47b28a529e86c01a1664c842a  ./providers/opencode-light.svg

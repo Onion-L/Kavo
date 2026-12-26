@@ -666,6 +666,9 @@ test("settings pages, provider preferences and local MCP form", async () => {
   await app.press("switch-Custom title style");
   expect(app.shows("Restore default")).toBe(true);
   await app.press("settings-Providers");
+  for (const logo of ["kimi", "codex", "claude", "antigravity", "opencode"]) {
+    expect(app.shows("provider-logo-" + logo)).toBe(true);
+  }
   expect(app.shows("Preview only")).toBe(true);
   expect(app.shows("Not checked")).toBe(true);
   expect(app.shows("Connected")).toBe(false);

@@ -247,9 +247,16 @@ function Providers(p: Props) {
   const app = p.app;
   const edit = signal("");
   const endpoint = signal("");
-  const providerNames = ["Kimi Code", "Codex", "Claude Code", "Antigravity", "OpenCode"];
-  const provider = (name: string) =>
-    name === "Kimi Code" ? "kimi" : name === "Codex" ? "codex" : "bot";
+  const providerLogos = {
+    "Kimi Code": "kimi",
+    Codex: "codex",
+    "Claude Code": "claude",
+    Antigravity: "antigravity",
+    OpenCode: "opencode",
+  } as const satisfies Record<string, Glyph>;
+  const providerNames = Object.keys(providerLogos) as (keyof typeof providerLogos)[];
+  const agent = (name: string) =>
+    name === "Kimi Code" ? "kimi" : name === "Codex" ? "codex" : undefined;
   const connectionLabels = {
     unchecked: "Not checked",
     connecting: "Connecting…",
@@ -301,12 +308,12 @@ function Providers(p: Props) {
               >
                 <Each
                   of={providerNames.filter(
-                    (n) => (provider(n) !== "bot") === (heading() === "Chat providers"),
+                    (n) => !!agent(n) === (heading() === "Chat providers"),
                   )}
                 >
                   {(name) => (
                     <View class="flex-row gap-3 items-center">
-                      <Icon name={provider(name())} size={22} color={ink} />
+                      <Icon name={providerLogos[name()]} size={22} />
                       <View class="flex-1 gap-1">
                         <Label weight={500}>{name()}</Label>
                         <Label literal size={12} color={muted}>
@@ -329,7 +336,7 @@ function Providers(p: Props) {
                       </If>
                       <Pill
                         label={
-                          provider(name()) !== "bot" || app.pref("cli-" + name())
+                          agent(name()) || app.pref("cli-" + name())
                             ? "Edit"
                             : "Configure"
                         }
@@ -383,9 +390,9 @@ function Providers(p: Props) {
           />
         </View>
       </Section>
-      <If when={edit() !== "Codex" && models.some((m) => m.agent === provider(edit()))}>
+      <If when={edit() !== "Codex" && models.some((m) => m.agent === agent(edit()))}>
         <Section title="Models">
-          <Each of={models.filter((m) => m.agent === provider(edit()))}>
+          <Each of={models.filter((m) => m.agent === agent(edit()))}>
             {(m) => <Preference app={app} name={m().name} initial="On" />}
           </Each>
         </Section>
