@@ -2,6 +2,7 @@ import { Clipboard, batch, cleanup, computed, locale, signal } from "nsh";
 
 import { createCodexChat, type ToolGroup } from "./codex";
 import { createPanel } from "./panelState";
+export const noProject = ":none";
 export type Agent = "kimi" | "codex";
 export const models = [
   { agent: "kimi", name: "Kimi K3.2 Flash" },
@@ -11,7 +12,9 @@ export const models = [
 ] as const;
 
 export const codexModel = { agent: "codex", name: "Codex" } as const;
-export type ChatModel = (typeof models)[number] | typeof codexModel;
+type PreviewMode = "full" | "auto" | "confirm";
+type PreviewModel = (typeof models)[number];
+export type ChatModel = PreviewModel | typeof codexModel;
 export type Message =
   | ToolGroup
   | { kind: "status" | "error"; text: string; images?: never }
@@ -76,6 +79,16 @@ const example: Message[] = [
     text: "全部 42 项测试通过，原有配置无需修改。可以在设置中重新加载模型列表，确认服务端返回的模型和之前的选择都能正常显示。",
   },
 ];
+
+type Draft = { text: string; files: string[]; images: File[] };
+
+function draftOf(target: Session): Draft {
+  return { text: target.draft(), files: target.files(), images: target.images() };
+}
+
+function messageText(draft: Draft) {
+  return [...draft.files.map((file) => "@" + file), draft.text.trim()].join("\n");
+}
 
 export type Page = "Chat" | "Chat manager" | "Scheduled" | "Usage";
 export type Prompt = {
@@ -154,7 +167,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     !title && agent === "codex" ? codexModel : models.find((m) => m.agent === agent)!,
   );
   const live = () => model() === codexModel;
-  const running = () => !!codex.status() || timer() !== undefined;
+  const running = () => codex.busy() || timer() !== undefined;
   return {
     id: ++serial,
     codex,
@@ -168,7 +181,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     approval,
     denialNote: signal<string | undefined>(),
     needsApproval: () => approval() || !!codex.approvals().length,
-    queue: signal<string[]>([]),
+    queue: signal<Draft[]>([]),
     plan: signal(false),
     title: signal(title),
     project: signal(project),
@@ -178,7 +191,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     draft: signal(""),
     files: signal<string[]>([]),
     images: signal<File[]>([]),
-    mode: signal("Full access"),
+    mode: signal<PreviewMode>("full"),
     effort: signal("Max"),
     timer,
   };
@@ -188,16 +201,17 @@ export type Session = ReturnType<typeof session>;
 
 // Seeded conversations stay local. Only newly created Codex chats use the CLI.
 export function createPreview() {
-  const allProjects = signal([
+  const examples = [
     "holt",
-    "No project",
+    noProject,
     "Kavo",
     "docs",
     "desktop",
     "api",
     "playground",
     "examples",
-  ]);
+  ];
+  const allProjects = signal(examples);
   const sample = session("holt", "kimi", "排查模型列表返回 404 的问题", "2m", example);
   const initial = [
     sample,
@@ -216,8 +230,8 @@ export function createPreview() {
     session("examples", "kimi", "查看项目结构", "1mo"),
   ];
   const sessions = signal(initial);
-  const hidden = signal<{ name: string; history: Session[] }[]>([]);
-  const isHidden = (name: string) => hidden().some((entry) => entry.name === name);
+  const hidden = signal<{ id: string; history: Session[] }[]>([]);
+  const isHidden = (name: string) => hidden().some((entry) => entry.id === name);
   const projects = computed(() => allProjects().filter((name) => !isHidden(name)));
   const visibleSessions = computed(() => sessions().filter((s) => !isHidden(s.project())));
   const active = computed(() => visibleSessions().filter((s) => !s.archived()));
@@ -241,19 +255,57 @@ export function createPreview() {
   const shortcuts = signal({ ...bindings });
   const routines = signal<Routine[]>([]);
   const routineDraft = signal<Routine | null>(null);
-  const defaultMode = signal("Full access");
-  const paths = signal<Record<string, string>>({});
-  const path = (name: string) =>
-    name === "No project"
-      ? ""
-      : Object.hasOwn(paths(), name)
-        ? paths()[name]
-        : "~/workbench/" + name;
+  const defaultMode = signal<PreviewMode>("full");
+  // Sessions, drafts and routines keep these keys when labels change.
+  const folders = signal<Record<string, { name: string; path: string }>>(
+    Object.fromEntries(
+      examples
+        .filter((id) => id !== noProject)
+        .map((id) => [id, { name: id, path: "~/workbench/" + id }]),
+    ),
+  );
+  const path = (id: string) => folders()[id]?.path ?? "";
+  const projectName = (id: string) =>
+    id === "" ? "All projects" : id === noProject ? "No project" : folders()[id]?.name ?? "";
+  function projectOption(id: string) {
+    const label = projectName(id);
+    return path(id) && (label === "All projects" || label === "No project")
+      ? label + " · " + path(id)
+      : label;
+  }
+  const confirmed = new Set<string>();
+  function checkProject(id: string) {
+    const folder = path(id);
+    if (!folder) {
+      notify("Choose a local project for Codex.");
+      return false;
+    }
+    if (confirmed.has(folder)) return true;
+    prompt.set({
+      title: "Confirm project folder",
+      body: chinese()
+        ? "这是示例项目路径。请核对本机目录，确认后再加载模型或发送消息。\n" + folder
+        : "This example path may point to a real folder. Verify it before loading models or sending a message.\n" + folder,
+      action: "Use this folder",
+      accept: () => confirmed.add(folder),
+    });
+    return false;
+  }
   const pref = (key: string, fallback = "") => options()[key] ?? fallback;
+  const previewModels = computed(() => models.filter((m) => pref(m.name) !== "Off"));
   const chinese = () =>
     pref("Interface language") === "简体中文" ||
     (pref("Interface language") === "Follow system" && locale().startsWith("zh"));
   function save(key: string, value: string) {
+    if (key === "cli-Codex" && value !== pref(key, "codex")) {
+      const chats = [
+        ...sessions(),
+        ...history(),
+        ...savedDrafts(),
+        ...hidden().flatMap((p) => p.history),
+      ];
+      for (const target of new Set(chats)) target.codex.resetModels();
+    }
     options.update((o) => ({ ...o, [key]: value }));
   }
   let timeout: number | undefined;
@@ -266,13 +318,13 @@ export function createPreview() {
   const history = signal([initial[1], sample]);
   const index = signal(1);
   const chat = computed(() => history()[index()]);
-  const filter = signal("All projects");
+  const filter = signal("");
   const expanded = signal(["holt", "Kavo"]);
   const by = () => pref("Group by", "Project"),
     sort = () => pref("Sort", "Last updated");
   const ordered = computed(() =>
     active()
-      .filter((s) => filter() === "All projects" || s.project() === filter())
+      .filter((s) => filter() === "" || s.project() === filter())
       .sort(
         (a, b) =>
           Number(b.pinned()) - Number(a.pinned()) || (sort() === "Created" ? b.id - a.id : 0),
@@ -280,7 +332,7 @@ export function createPreview() {
   );
   const names = computed(() =>
     by() === "Project"
-      ? projects().filter((n) => filter() === "All projects" || n === filter())
+      ? projects().filter((n) => filter() === "" || n === filter())
       : (by() === "Timeline"
           ? ["Today", "Yesterday", "This week", "Earlier"]
           : ["Needs attention", "Recently finished", "Idle"]
@@ -291,13 +343,26 @@ export function createPreview() {
   const navigation = computed(() => names().flatMap(members));
   const defaultAgent = signal<Agent>("codex");
 
+  const savedDrafts = signal<Session[]>([]);
+  const drafts = computed(() =>
+    savedDrafts().filter(
+      (s) => !isHidden(s.project()) && (filter() === "" || filter() === s.project()),
+    ),
+  );
+  function pushHistory(next: Session[]) {
+    const keep = history().slice(0, index() + 1);
+    const lost = history()
+      .slice(keep.length)
+      .filter((s) => !s.title() && (s.draft().trim() || s.files().length || s.images().length));
+    const updated = [...keep, ...next];
+    savedDrafts.update((old) => [...new Set([...old, ...lost])].filter((s) => !updated.includes(s)));
+    history.set(updated);
+    index.set(updated.length - 1);
+  }
   function select(next: Session) {
     page.set("Chat");
     if (chat() === next) return;
-    batch(() => {
-      history.set([...history().slice(0, index() + 1), next]);
-      index.set(history().length - 1);
-    });
+    batch(() => pushHistory([next]));
   }
 
   function newChat(project = chat().project()) {
@@ -316,25 +381,17 @@ export function createPreview() {
       accept: (v) => target.title.set(v),
     });
   }
-  function renameProject(name: string) {
+  function renameProject(id: string) {
     prompt.set({
       title: "Rename project",
       field: "Project name",
-      value: name,
+      value: projectName(id),
       action: "Rename",
-      validate: (v) =>
-        v !== name && allProjects().includes(v) ? "Project already exists" : undefined,
-      accept: (v) =>
-        batch(() => {
-          paths.update((all) => ({ ...all, [v]: path(name) }));
-          allProjects.update((list) => list.map((n) => (n === name ? v : n)));
-          expanded.update((list) => list.map((n) => (n === name ? v : n)));
-          if (filter() === name) filter.set(v);
-          for (const s of [...sessions(), ...history()]) if (s.project() === name) s.project.set(v);
-          routines.update((list) =>
-            list.map((r) => (r.project === name ? { ...r, project: v } : r)),
-          );
-        }),
+      validate: (name) =>
+        Object.entries(folders()).some(([key, p]) => key !== id && p.name === name)
+          ? "Project already exists"
+          : undefined,
+      accept: (name) => folders.update((all) => ({ ...all, [id]: { ...all[id], name } })),
     });
   }
   function forgetHistory(exclude: (s: Session) => boolean) {
@@ -344,12 +401,12 @@ export function createPreview() {
         .slice(0, index() + 1)
         .filter((s) => !exclude(s)).length - 1;
     if (!kept.length)
-      kept.push(active()[0] ?? session(projects()[0] ?? "No project", defaultAgent()));
+      kept.push(active()[0] ?? session(projects()[0] ?? noProject, defaultAgent()));
     index.set(Math.max(0, previous));
     history.set(kept);
   }
   function remove(targets: Session[], permanent: boolean) {
-    if (targets.some((s) => s.codex.status()))
+    if (targets.some((s) => s.codex.busy()))
       return notify("Stop Codex before removing this session.");
     batch(() => {
       for (const t of targets) {
@@ -367,48 +424,49 @@ export function createPreview() {
     const warning = "Stop active sessions before hiding this project.";
     if (busy()) return notify(warning);
     const count = sessions().filter(belongs).length;
+    const label = projectName(name);
     prompt.set({
       title: "Hide project?",
       body: chinese()
-        ? `隐藏「${name}」后，项目文件、${count} 条会话和定时任务都会保留。本次运行期间可从项目筛选中恢复，或重新添加同一目录。`
-        : `“${name}” keeps its files, ${count} session${count === 1 ? "" : "s"} and routines. Restore it from the project filter or re-add the same folder before quitting Kavo.`,
+        ? `隐藏「${label}」后，项目文件、${count} 条会话和定时任务都会保留。本次运行期间可从项目筛选中恢复，或重新添加同一目录。`
+        : `“${label}” keeps its files, ${count} session${count === 1 ? "" : "s"} and routines. Restore it from the project filter or re-add the same folder before quitting Kavo.`,
       action: "Hide project",
       accept: () => {
         if (busy()) return notify(warning);
         batch(() => {
-          // Unsent chats only exist in navigation history.
           const saved = history().filter(belongs);
           if (belongs(chat()) && saved.at(-1) !== chat()) saved.push(chat());
-          hidden.update((list) => [...list, { name, history: saved }]);
+          hidden.update((list) => [...list, { id: name, history: saved }]);
           expanded.update((list) => list.filter((n) => n !== name));
-          if (filter() === name) filter.set("All projects");
+          if (filter() === name) filter.set("");
           forgetHistory(belongs);
         });
       },
     });
   }
   function showProject(name: string) {
-    const saved = hidden().find((entry) => entry.name === name);
+    const saved = hidden().find((entry) => entry.id === name);
     batch(() => {
       if (saved) hidden.update((list) => list.filter((entry) => entry !== saved));
       if (!expanded().includes(name)) expanded.update((list) => [name, ...list]);
       filter.set(name);
       if (saved?.history.length) {
-        history.set([...history().slice(0, index() + 1), ...saved.history]);
-        index.set(history().length - 1);
+        pushHistory(saved.history);
         page.set("Chat");
       } else newChat(name);
     });
   }
   function addProject(full: string, base: string) {
+    confirmed.add(full);
     const known = allProjects().find((n) => path(n) === full);
     if (known) return showProject(known);
     let name = base;
     let suffix = 2;
-    while (allProjects().includes(name)) name = base + " (" + suffix++ + ")";
-    paths.update((map) => ({ ...map, [name]: full }));
-    allProjects.update((list) => [name, ...list]);
-    showProject(name);
+    while (Object.values(folders()).some((p) => p.name === name)) name = base + " (" + suffix++ + ")";
+    const id = "folder:" + full;
+    folders.update((all) => ({ ...all, [id]: { name, path: full } }));
+    allProjects.update((list) => [id, ...list]);
+    showProject(id);
   }
   function archive(targets: Session[]) {
     const one = targets.length === 1;
@@ -439,12 +497,12 @@ export function createPreview() {
     if (!count) return;
     const first = targets[0];
     const zh = chinese();
-    const projectName = (s: Session) =>
-      zh && s.project() === "No project" ? "无项目" : s.project();
+    const projectLabel = (s: Session) =>
+      zh && s.project() === noProject ? "无项目" : projectOption(s.project());
     const scope =
       count === 1
-        ? `${zh ? "「" : "“"}${first.title()}${zh ? "」" : "”"} · ${projectName(first)}`
-        : [...new Set(targets.map(projectName))].join(zh ? "、" : ", ");
+        ? `${zh ? "「" : "“"}${first.title()}${zh ? "」" : "”"} · ${projectLabel(first)}`
+        : [...new Set(targets.map(projectLabel))].join(zh ? "、" : ", ");
     prompt.set({
       title: zh
         ? `删除 ${count} 条本地会话记录？`
@@ -524,52 +582,94 @@ export function createPreview() {
     const target = chat();
     const question = target.draft().trim();
     const images = target.images();
-    if (target.live()) {
-      if (target.running()) return;
-      if (!path(target.project())) return notify("Choose a local project for Codex.");
+    if (!question && !images.length) return;
+    const model = target.model();
+    if (model === codexModel) {
+      if (target.running() || target.codex.needsReview()) return;
+      if (!checkProject(target.project())) return;
       if (
-        target.codex.mode() === "Confirm changes" &&
+        target.codex.mode() === "confirm" &&
         sessions().some(
           (s) =>
             s !== target &&
-            s.codex.status() &&
-            s.codex.mode() === "Confirm changes" &&
+            s.codex.busy() &&
+            s.codex.mode() === "confirm" &&
             path(s.project()) === path(target.project()),
         )
       )
         notify("Another chat can change files in this folder.");
       if (images.length || target.files().length)
         return notify("Remove attachments to send text to Codex.");
+      clearDraft(target);
+      record(target, question, []);
+      void target.codex.send(target, path(target.project()), question, pref("cli-Codex", "codex"));
+      return;
     }
-    if (!question && !images.length) return;
-    const text = [...target.files().map((file) => "@" + file), question].join("\n");
+    const preview = previewModels().find((m) => m === model);
+    if (!preview) return notify("Choose a preview model");
+    const draft = draftOf(target);
+    clearDraft(target);
+    if (target.timer() !== undefined || target.approval()) {
+      target.queue.update((q) => [...q, draft]);
+      return;
+    }
+    respondPreview(target, preview, draft);
+  }
+  function clearDraft(target: Session) {
     target.draft.set("");
     target.files.set([]);
     target.images.set([]);
-    if (target.timer() !== undefined || target.approval()) {
-      target.queue.update((q) => [...q, [text, ...images.map((f) => "@" + f.name)].join("\n")]);
+  }
+  function runRoutine(r: Routine) {
+    const model = previewModels().find((m) => m.name === r.model);
+    if (!model) {
+      routineDraft.set(r);
       return;
     }
-    respond(target, text, images);
+    const next = newChat(r.project);
+    next.model.set(model);
+    next.checkout.set(r.checkout === "New worktree" ? r.checkout : "Local checkout");
+    respondPreview(next, model, { text: r.prompt, images: [], files: [] });
+    return next.id;
   }
-  function respond(target: Session, text: string, images: File[] = []) {
+  function resumeQueue(target: Session) {
+    const next = target.queue()[0];
+    if (!next || target.live() || target.running() || target.approval()) return;
+    const model = previewModels().find((m) => m === target.model());
+    if (!model) return notify("Choose a preview model");
+    target.queue.update((q) => q.slice(1));
+    respondPreview(target, model, next);
+  }
+  function editQueued(target: Session, i: number) {
+    const queued = target.queue()[i];
+    if (!queued || target.live()) return;
+    const draft = draftOf(target);
+    if (draft.text || draft.files.length || draft.images.length)
+      return notify("Finish your current draft before editing a queued message.");
+    target.queue.update((q) => q.filter((_, j) => j !== i));
+    target.draft.set(queued.text);
+    target.files.set(queued.files);
+    target.images.set(queued.images);
+  }
+  function record(target: Session, text: string, images: File[]) {
     batch(() => {
       if (!target.title()) target.title.set(text.split("\n")[0] || images[0]?.name || "New chat");
       target.age.set("now");
       sessions.update((list) => [target, ...list.filter((s) => s !== target)]);
       if (!expanded().includes(target.project()))
         expanded.update((list) => [...list, target.project()]);
-      if (filter() !== "All projects") filter.set(target.project());
+      if (filter() !== "") filter.set(target.project());
       target.messages.update((list) => [...list, { kind: "user", text, images }]);
     });
-    if (target.live()) {
-      void target.codex.send(target, path(target.project()), text, pref("cli-Codex", "codex"));
-      return;
-    }
-    if (target.mode() === "Confirm changes" && !target.plan()) target.approval.set(true);
+  }
+  function respondPreview(target: Session, model: PreviewModel, draft: Draft) {
+    if (model !== target.model()) return;
+    record(target, messageText(draft), draft.images);
+    if (target.mode() === "confirm" && !target.plan()) target.approval.set(true);
     else approve(target, true);
   }
   function approve(target: Session, allow: boolean) {
+    if (target.live()) return;
     const reason = target.denialNote()?.trim();
     if (!allow && reason)
       target.messages.update((list) => [...list, { kind: "user", text: reason }]);
@@ -591,11 +691,7 @@ export function createPreview() {
         ]);
         if (length >= answer.length) {
           stop(target);
-          const next = target.queue()[0];
-          if (next) {
-            target.queue.update((q) => q.slice(1));
-            respond(target, next);
-          }
+          resumeQueue(target);
         }
       }, 48),
     );
@@ -608,11 +704,14 @@ export function createPreview() {
     }),
   );
   return {
+    drafts,
     themes,
     background,
     setBackground,
     gallery,
     attachFiles,
+    editQueued,
+    resumeQueue,
     rewind,
     projects,
     hidden,
@@ -626,6 +725,9 @@ export function createPreview() {
     members,
     navigation,
     path,
+    projectName,
+    projectOption,
+    checkProject,
     active,
     page,
     settings,
@@ -638,6 +740,8 @@ export function createPreview() {
     chinese,
     save,
     routines,
+    previewModels,
+    runRoutine,
     routineDraft,
     defaultMode,
     rename,

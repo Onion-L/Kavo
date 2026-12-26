@@ -22,8 +22,13 @@ export function ApprovalBar(p: { app: Preview; chat: Session; request: Approval 
       !chat.codex.answering() &&
       app.chat() === chat &&
       chat.codex.approvals()[0] === request
-    )
-      chat.codex.answer(request.id, request.choices[index]);
+    ) {
+      try {
+        chat.codex.answer(request.id, request.choices[index]);
+      } catch {
+        app.notify("The approval could not be queued.");
+      }
+    }
   }
   effect(() => {
     if (

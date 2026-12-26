@@ -1,8 +1,7 @@
-use super::{Request, Result, Server, tools::string};
-use crate::ApprovalInfo;
+use super::{ApprovalInfo, Request, Result, tools::string};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::atomic::{AtomicU64, Ordering},
 };
 
@@ -24,26 +23,32 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct Approvals {
     pending: Vec<Pending>,
+    finished: HashSet<String>,
     pub files: HashMap<String, String>,
 }
 
 impl Approvals {
+    pub fn finished(&self, item: &str) -> bool {
+        self.finished.contains(item)
+    }
+
     pub fn waiting(&self) -> bool {
         !self.pending.is_empty()
     }
 
     // Never reuse a server id as a UI handle: ids may repeat on reconnect,
     // and two subcommands of one item can both be awaiting approval.
-    pub fn enqueue(&mut self, msg: &Value, request: &Request, cwd: &str) -> bool {
+    pub fn enqueue(&mut self, msg: &Value, request: &Request, cwd: &str) -> Result<bool> {
         let id = &msg["id"];
         let p = &msg["params"];
         let item = string(&p["itemId"]);
         if !request.confirm
             || item.is_empty()
+            || self.finished(item)
             || !(id.is_string() || id.is_i64())
             || self.pending.iter().any(|entry| entry.id == *id)
         {
-            return false;
+            return Ok(false);
         }
         let mut permissions = None;
         let mut choices = vec!["allow", "deny"];
@@ -59,7 +64,7 @@ impl Approvals {
             }
             "item/fileChange/requestApproval" => {
                 let Some(paths) = self.files.get(item) else {
-                    return false;
+                    return Ok(false);
                 };
                 ("Apply this patch?", paths.clone())
             }
@@ -68,10 +73,10 @@ impl Approvals {
                 choices = vec!["turn", "deny"];
                 ("Allow this action?", format!("{:#}", p["permissions"]))
             }
-            _ => return false,
+            _ => return Ok(false),
         };
         if target.trim().is_empty() {
-            return false;
+            return Ok(false);
         }
         for key in [
             "networkApprovalContext",
@@ -84,7 +89,7 @@ impl Approvals {
         }
         if permissions.is_none() && !p["availableDecisions"].is_null() {
             let Some(decisions) = p["availableDecisions"].as_array() else {
-                return false;
+                return Ok(false);
             };
             choices.clear();
             for (wire, label) in [
@@ -100,7 +105,7 @@ impl Approvals {
             // Never offer a permanent policy amendment as a session grant.
             if !choices.contains(&"deny") {
                 if !decisions.iter().any(|d| d == "cancel") {
-                    return false;
+                    return Ok(false);
                 }
                 choices.push("cancel");
             }
@@ -121,44 +126,31 @@ impl Approvals {
             choices: info.choices.clone(),
             permissions,
         });
-        request.send("approval", &token, "", None, Some(info));
-        true
+        request.send("approval", &token, "", None, Some(info))?;
+        Ok(true)
     }
 
-    pub fn resolve(&mut self, request: &Request, id: &Value) {
-        self.pending.retain(|entry| {
-            if entry.id != *id {
-                return true;
-            }
-            request.emit("resolved", &entry.token, "");
-            false
-        });
+    pub fn resolve(&mut self, request: &Request, id: &Value) -> Result<()> {
+        for entry in self.pending.extract_if(.., |entry| entry.id == *id) {
+            request.emit("resolved", &entry.token, "")?;
+        }
+        Ok(())
     }
 
-    pub fn finish_item(&mut self, request: &Request, item: &str) {
+    pub fn finish_item(&mut self, request: &Request, item: &str) -> Result<()> {
+        self.finished.insert(item.to_owned());
         self.files.remove(item);
-        self.pending.retain(|entry| {
-            if entry.item != item {
-                return true;
-            }
-            request.emit("resolved", &entry.token, "");
-            false
-        });
+        for entry in self.pending.extract_if(.., |entry| entry.item == item) {
+            request.emit("resolved", &entry.token, "")?;
+        }
+        Ok(())
     }
 
-    pub async fn answer(
-        &mut self,
-        request: &Request,
-        server: &mut Server,
-        answer: Answer,
-    ) -> Result<()> {
-        let Some(index) = self
+    pub fn reply(&mut self, answer: &Answer) -> Option<Value> {
+        let index = self
             .pending
             .iter()
-            .position(|p| p.token == answer.id && p.choices.contains(&answer.choice))
-        else {
-            return Ok(());
-        };
+            .position(|p| p.token == answer.id && p.choices.contains(&answer.choice))?;
         let pending = self.pending.remove(index);
         let result = if let Some(profile) = pending.permissions {
             let granted = if answer.choice == "turn" {
@@ -176,10 +168,6 @@ impl Approvals {
             };
             json!({"decision":decision})
         };
-        server
-            .write(json!({"id":pending.id,"result":result}))
-            .await?;
-        request.emit("resolved", &pending.token, &answer.choice);
-        Ok(())
+        Some(json!({"id":pending.id,"result":result}))
     }
 }

@@ -255,7 +255,7 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
             </Text>
           </If>
           <ToolBlock text={tool().invocation || tool().target} diff={tool().action === "Patch"} />
-          <If when={tool().output}>
+          <If when={tool().output || tool().truncated}>
             <ToolBlock text={tool().output} truncated={tool().truncated} />
           </If>
           <If when={tool().exitCode != null}>

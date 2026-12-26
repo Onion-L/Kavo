@@ -55,7 +55,8 @@ function Actions(p: { app: Preview; expanded: boolean }) {
         class="size-7 items-center justify-center bg-[#ededed] rounded-full hover:bg-white active:opacity-75"
         style={{ backgroundColor: appearance().accent() }}
         disabled={
-          chat().codex.status() === "Stopping…" ||
+          chat().codex.needsReview() ||
+          chat().codex.stopping() ||
           (!running() && !chat().draft().trim() && !chat().images().length)
         }
         onPress={() => (running() ? stop(chat()) : send())}
@@ -79,15 +80,12 @@ function Pending(p: { app: Preview; short?: boolean }) {
               <View class="bg-[#fcfcfc] dark:bg-[#161616] rounded-xl flex-row px-3 py-1 items-center gap-1">
                 <Icon name="clock" size={14} />
                 <Label flex color={muted}>
-                  {msg()}
+                  {[msg().text, ...msg().files, ...msg().images.map((f) => f.name)].join(" ")}
                 </Label>
                 <Action
                   label="Edit queued message"
                   icon="pen"
-                  onPress={() => {
-                    chat().draft.set(msg());
-                    chat().queue.update((q) => q.filter((_, j) => i() !== j));
-                  }}
+                  onPress={() => p.app.editQueued(chat(), i())}
                 />
                 <Action
                   label="Delete queued message"
@@ -102,13 +100,7 @@ function Pending(p: { app: Preview; short?: boolean }) {
       <If when={chat().timer() === undefined && !chat().approval() && chat().queue().length}>
         <Button
           class={row + " px-2 gap-2 h-7"}
-          onPress={() => {
-            const draft = chat().draft();
-            chat().draft.set(chat().queue()[0]);
-            chat().queue.update((q) => q.slice(1));
-            p.app.send();
-            chat().draft.set(draft);
-          }}
+          onPress={() => p.app.resumeQueue(chat())}
         >
           <Icon name="play" size={13} />
           <Label>Resume the message queue</Label>
@@ -249,6 +241,32 @@ export function Composer(p: {
         </If>
         <If when={!chat().title()}>
           <ProjectSelect app={p.app} />
+        </If>
+        <If when={chat().codex.needsReview()}>
+          <View class="gap-2 mb-2">
+            <Body>
+              Result unknown. Check the original thread and project files before sending again.
+            </Body>
+            <Pill
+              label="Review previous turn"
+              onPress={() => {
+                const target = chat();
+                const { codex } = target;
+                const thread = (app.chinese() ? "线程 " : "Thread ") + codex.threadId();
+                app.prompt.set({
+                  title: "Review previous turn",
+                  body: [
+                    thread,
+                    codex.turnId(),
+                    app.path(target.project()),
+                    t("Confirm only after checking the thread and files. Nothing will be resent."),
+                  ].filter(Boolean).join("\n"),
+                  action: "I checked",
+                  accept: () => codex.acknowledgeReview(),
+                });
+              }}
+            />
+          </View>
         </If>
         <Each of={chat().codex.approvals().slice(0, 1)}>
           {(a) => <ApprovalBar app={app} chat={chat()} request={a()} />}

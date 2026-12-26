@@ -48,8 +48,12 @@ export function trackTools(target: Session) {
     const call = records.get(id);
     if (!call) return add(id, info);
     const before = call.value();
+    if (before.action !== "Permission" && before.state !== "running") return;
+    const missingPatch = info.action === "Patch" && before.action === "Patch" && !info.target;
     call.update({
       ...info,
+      target: missingPatch ? before.target : info.target,
+      invocation: missingPatch ? before.invocation : info.invocation,
       verdict: before.verdict,
       output: info.output || before.output,
       truncated: !info.output && before.truncated,
@@ -59,6 +63,10 @@ export function trackTools(target: Session) {
     const call = records.get(id);
     if (!call || call.value().truncated || call.value().state !== "running") return;
     call.update({ ...call.value(), output: call.value().output + delta });
+  }
+  function truncated(id: string) {
+    const call = records.get(id);
+    if (call) call.update({ ...call.value(), truncated: true });
   }
   function approval(info: ApprovalInfo) {
     if (records.has(info.itemId)) return;
@@ -87,63 +95,93 @@ export function trackTools(target: Session) {
       if (call.value().state === "running") call.update({ ...call.value(), state });
     }
   }
-  return { item, output, approval, verdict, finish };
+  return { item, output, truncated, approval, verdict, finish };
 }
+
+type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | "succeeded";
+let connectionOrder = 0;
 
 // Callbacks always reference the sending conversation, even in the background.
 export function createCodexChat() {
   let client: CodexSession | undefined;
-  const status = signal("");
-  const connection = signal<{ command: string; state: string } | null>(null);
+  const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
+  const busy = () => status() !== "idle";
+  const stopping = () => status() === "stopping";
+  const connection = signal<{ command: string; state: ConnectionState; order: number } | null>(null);
+  function report(state: ConnectionState) {
+    connection.set({ command: executable, state, order: ++connectionOrder });
+  }
   const model = signal("");
   const selected = signal("");
   const applied = signal("");
   const catalog = signal<string[]>([]);
   const loading = signal(false);
   let executable = "";
+  let lookup: { cwd: string; command: string } | undefined;
+  function resetModels() {
+    if (client) return;
+    lookup = undefined;
+    selected.set("");
+    catalog.set([]);
+    loading.set(false);
+  }
   async function loadModels(cwd: string, command: string) {
-    if (loading()) return;
+    const source = { cwd, command: executable || command };
+    if (loading() && lookup?.cwd === cwd && lookup.command === source.command) return;
+    lookup = source;
     loading.set(true);
     try {
-      catalog.set(await CodexModels.list(cwd, executable || command));
+      const names = await CodexModels.list(source.cwd, source.command);
+      if (lookup !== source) return;
+      catalog.set(names);
+      return names.length;
+    } catch (error) {
+      if (lookup === source) throw error;
     } finally {
-      loading.set(false);
+      if (lookup === source) loading.set(false);
     }
   }
-  const mode = signal("Read only");
+  const needsReview = signal(false);
+  function acknowledgeReview() {
+    if (!needsReview() || busy()) return;
+    client?.acknowledgeReview();
+    needsReview.set(false);
+  }
+  const mode = signal<"readOnly" | "confirm">("readOnly");
   const threadId = signal("");
   const turnId = signal("");
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
 
   async function send(target: Session, cwd: string, text: string, command: string) {
-    if (status()) return;
+    if (busy() || needsReview()) return;
     const items = new Map<string, number>();
     const tools = trackTools(target);
     const append = (message: Message) => target.messages.update((list) => [...list, message]);
-    status.set("Connecting…");
+    status.set("connecting");
     turnId.set("");
     try {
       if (!client) executable = command;
-      connection.set({ command: executable, state: "Connecting…" });
+      report("connecting");
       client ??= new CodexSession(cwd, executable);
       const result = await client.sendMessage(
         text,
-        mode() === "Confirm changes",
+        mode() === "confirm",
         selected(),
         (event) => {
           if (event.kind === "connected") {
-            connection.set({ command: executable, state: "Connected" });
+            report("connected");
             threadId.set(event.id);
             model.set(event.text);
             applied.set(selected());
           } else if (event.kind === "started") {
-            connection.set({ command: executable, state: "Connected" });
+            report("connected");
             turnId.set(event.id);
-            if (status() !== "Stopping…") status.set("Working…");
+            if (!stopping()) status.set("working");
           } else if (event.tool) tools.item(event.id, event.tool);
           else if (event.kind === "output") tools.output(event.id, event.text);
-          else if (event.approval && status() !== "Stopping…") {
+          else if (event.kind === "truncated") tools.truncated(event.id);
+          else if (event.approval && !stopping()) {
             const approval = { ...event.approval, id: event.id };
             tools.approval(approval);
             approvals.update((list) => [...list, approval]);
@@ -167,26 +205,28 @@ export function createCodexChat() {
           }
         },
       );
-      tools.finish(result === "interrupted" ? "stopped" : "unknown");
-      if (result === "interrupted") append({ kind: "status", text: "Stopped" });
+      if (result.status === "unknown") {
+        needsReview.set(true);
+        if (!target.draft()) target.draft.set(text);
+      }
+      if (result.status !== "completed" && result.status !== "interrupted")
+        throw new Error(result.error || "Codex did not confirm completion.");
+      tools.finish(result.status === "interrupted" ? "stopped" : "unknown");
+      if (result.status === "interrupted") append({ kind: "status", text: "Stopped" });
       else if (!items.size)
         append({ kind: "status", text: "Codex finished without a text reply." });
     } catch (error) {
-      connection.set({
-        command: executable,
-        state: connection()?.state === "Connected" ? "Disconnected" : "Connection failed",
-      });
+      report(connection()?.state === "connected" ? "disconnected" : "failed");
       tools.finish("unknown");
       append({ kind: "error", text: error instanceof Error ? error.message : String(error) });
     } finally {
       // An idle worker can disconnect without a UI event. Only claim a past handshake.
-      if (connection()?.state === "Connected")
-        connection.set({ command: executable, state: "Last connection succeeded" });
-      if (connection()?.state === "Connecting…") connection.set(null);
+      if (connection()?.state === "connected") report("succeeded");
+      if (connection()?.state === "connecting") connection.set(null);
       approvals.set([]);
       answering.set("");
-      if (!threadId()) disconnect();
-      status.set("");
+      if (!threadId() && !needsReview()) disconnect();
+      status.set("idle");
     }
   }
   function answer(id: string, choice: string) {
@@ -197,15 +237,16 @@ export function createCodexChat() {
       first.id !== id ||
       !first.choices.includes(choice) ||
       answering() ||
-      status() !== "Working…"
+      status() !== "working"
     )
       return;
+    if (!client.respondToPermission(id, choice))
+      throw new Error("The approval could not be queued.");
     answering.set(id);
-    client.respondToPermission(id, choice);
   }
   function cancel() {
-    if (!client || !status() || status() === "Stopping…") return;
-    status.set("Stopping…");
+    if (!client || !busy() || stopping()) return;
+    status.set("stopping");
     approvals.set([]);
     client.cancel();
   }
@@ -213,20 +254,26 @@ export function createCodexChat() {
     client?.disconnect();
     client = undefined;
     executable = "";
+    resetModels();
   }
   return {
     status,
+    busy,
+    stopping,
     connection,
     model,
     selected,
     applied,
     catalog,
     loadModels,
+    resetModels,
     loading,
     mode,
     approvals,
     answering,
     answer,
+    needsReview,
+    acknowledgeReview,
     threadId,
     turnId,
     send,

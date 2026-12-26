@@ -250,11 +250,22 @@ function Providers(p: Props) {
   const providerNames = ["Kimi Code", "Codex", "Claude Code", "Antigravity", "OpenCode"];
   const provider = (name: string) =>
     name === "Kimi Code" ? "kimi" : name === "Codex" ? "codex" : "bot";
+  const connectionLabels = {
+    unchecked: "Not checked",
+    connecting: "Connecting…",
+    connected: "Connected",
+    disconnected: "Disconnected",
+    failed: "Connection failed",
+    succeeded: "Last connection succeeded",
+  };
   function codexStatus() {
     const command = app.pref("cli-Codex", "codex");
     const connections = app.sessions().map((s) => s.codex.connection());
-    const latest = connections.find((c) => c?.command === command);
-    return latest?.state ?? "Not checked";
+    const latest = connections.reduce(
+      (last, c) => (c?.command === command && c.order > (last?.order ?? 0) ? c : last),
+      null,
+    );
+    return latest?.state ?? "unchecked";
   }
   function configure(n: string) {
     edit.set(n);
@@ -308,12 +319,12 @@ function Providers(p: Props) {
                         <Label
                           size={12}
                           color={
-                            name() === "Codex" && codexStatus() === "Connection failed"
+                            name() === "Codex" && codexStatus() === "failed"
                               ? tones().error
                               : muted
                           }
                         >
-                          {name() === "Codex" ? codexStatus() : "Preview only"}
+                          {name() === "Codex" ? connectionLabels[codexStatus()] : "Preview only"}
                         </Label>
                       </If>
                       <Pill
@@ -1143,7 +1154,11 @@ function Archived(p: Props) {
         </View>
         <Each of={sessions()}>
           {(s) => (
-            <Setting literal name={s().title()} hint={s().project() + " · " + s().age()}>
+            <Setting
+              literal
+              name={s().title()}
+              hint={p.app.projectName(s().project()) + " · " + s().age()}
+            >
               <View class="flex-row items-center gap-2">
                 <Pill icon="unarchive" label="Unarchive" onPress={() => s().archived.set(false)} />
                 <Action

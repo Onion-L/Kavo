@@ -50,7 +50,7 @@ function Changes(p: { app: Preview; show: () => void }) {
         <Button class={row + " h-[32px] px-[6px] gap-4"} onPress={p.show}>
           <Icon name="branch" size={14} color={ink} />
           <Label flex>
-            {chat().project()} · {chat().branch()}
+            {p.app.projectName(chat().project())} · {chat().branch()}
           </Label>
           <Label color="#868686">
             {chat().panel.changes().length ? chat().panel.changes().length + " files" : "+0 -0"}
@@ -226,7 +226,7 @@ function App() {
                 </View>
                 <View class="ml-0.5 max-w-[18%] shrink">
                   <Label literal size={12} color={muted}>
-                    {chat().project()}
+                    {app.projectName(chat().project())}
                   </Label>
                 </View>
               </If>

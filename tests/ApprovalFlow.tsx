@@ -8,7 +8,12 @@ function ApprovalFlow() {
   const chat = untracked(() => app.newChat("Kavo"));
   const decisions = signal<string[]>([]);
   chat.title.set("Check");
-  chat.codex.status.set("Working…");
+  chat.codex.mode.set("confirm");
+  chat.codex.status.set("working");
+  chat.codex.cancel = () => {
+    chat.codex.status.set("stopping");
+    chat.codex.approvals.set([]);
+  };
   chat.codex.approvals.set(
     ["first", "second"].map((id) => ({
       id,

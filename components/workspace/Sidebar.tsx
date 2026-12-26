@@ -16,7 +16,7 @@ import {
 import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../ui";
 import { Body, Caption, divider, Find, Item, NoResults, Popup, Pill } from "./overlays";
-import type { Preview, Session } from "./preview";
+import { noProject, type Preview, type Session } from "./preview";
 
 function ApprovalLabel(p: { count?: number }) {
   return (
@@ -284,6 +284,7 @@ function Group(p: {
   manual: boolean;
 }) {
   const app = p.app;
+  const label = () => p.project ? app.projectName(p.name) : p.name;
   const collapsed = signal(false);
   const open = () => (p.project ? app.expanded().includes(p.name) : !collapsed());
   const hovered = signal(false),
@@ -310,7 +311,7 @@ function Group(p: {
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
         onContextMenu={(e) => {
-          if (!p.project || p.name === "No project") return;
+          if (!p.project || p.name === noProject) return;
           point.set(e.position);
           setMenu(true);
         }}
@@ -318,19 +319,19 @@ function Group(p: {
         <View
           class="flex-1 h-full flex-row items-center gap-2"
           role="button"
-          accessibilityLabel={(open() ? "Collapse " : "Expand ") + p.name}
+          accessibilityLabel={(open() ? "Collapse " : "Expand ") + label()}
           accessibilityState={{ expanded: open() }}
-          testID={"project-" + p.name}
+          testID={"project-" + label()}
           onPress={(e) => {
             if (e.modifiers.alt && p.project) app.expanded.set(open() ? [] : app.projects());
             else toggle();
           }}
         >
           <If when={p.project}>
-            <Icon name={p.name === "No project" ? "dashed" : "folder"} />
+            <Icon name={p.name === noProject ? "dashed" : "folder"} />
           </If>
-          <Label literal={p.project && p.name !== "No project"} color={muted} flex>
-            {p.name}
+          <Label literal={p.project && p.name !== noProject} color={muted} flex>
+            {label()}
           </Label>
           <If when={!open() && hiddenPending()}>
             <ApprovalLabel count={hiddenPending()} />
@@ -340,12 +341,12 @@ function Group(p: {
           </If>
         </View>
         <If when={actions()}>
-          <If when={p.name !== "No project"}>
+          <If when={p.name !== noProject}>
             <Popup
               open={menu()}
               change={setMenu}
               point={point()}
-              label={"Project menu " + p.name}
+              label={"Project menu " + label()}
               class="size-6 justify-center"
               width={170}
               trigger={<Icon name="dots" size={14} />}
@@ -370,7 +371,7 @@ function Group(p: {
             </Popup>
           </If>
           <Action
-            label={"New chat in " + p.name}
+            label={"New chat in " + label()}
             icon="compose"
             size={24}
             glyphSize={14}
@@ -412,12 +413,15 @@ function Filter(p: { app: Preview; width: number }) {
   const open = signal(false),
     query = signal("");
   const matches = computed(() => [
-    ...(!query().trim() ? ["All projects"] : []),
-    ...rankedProjects(app.projects(), query(), app.path, t("No project")),
+    ...(!query().trim() ? [""] : []),
+    ...rankedProjects(app.projects(), query(), app.path, (id) =>
+      id === noProject ? t("No project") : app.projectName(id),
+    ),
     ...rankedProjects(
-      app.hidden().map((entry) => entry.name),
+      app.hidden().map((entry) => entry.id),
       query(),
       app.path,
+      app.projectName,
     ),
   ]);
   const cursor = menuCursor(
@@ -428,13 +432,13 @@ function Filter(p: { app: Preview; width: number }) {
   );
   function choose(name?: string) {
     open.set(false);
-    if (!name) {
+    if (name === undefined) {
       app.picker.set("folders");
       return;
     }
     if (app.isHidden(name)) return app.showProject(name);
     app.filter.set(name);
-    if (name !== "All projects" && !app.expanded().includes(name))
+    if (name !== "" && !app.expanded().includes(name))
       app.expanded.update((ns) => [name, ...ns]);
   }
   return (
@@ -451,11 +455,11 @@ function Filter(p: { app: Preview; width: number }) {
         <>
           <Icon name="grid" />
           <Label
-            literal={app.filter() !== "All projects" && app.filter() !== "No project"}
+            literal={app.filter() !== "" && app.filter() !== noProject}
             color={muted}
             flex
           >
-            {app.filter()}
+            {app.projectOption(app.filter())}
           </Label>
           <Icon name="down" size={12} color="#555555" />
         </>
@@ -477,11 +481,11 @@ function Filter(p: { app: Preview; width: number }) {
           <Each of={matches()}>
             {(n, i) => (
               <Item
-                name={n()}
-                literal={n() !== "All projects" && n() !== "No project"}
-                id={app.isHidden(n()) ? "restore-" + n() : undefined}
+                name={app.projectOption(n())}
+                literal={n() !== "" && n() !== noProject}
+                id={app.isHidden(n()) ? "restore-" + app.projectName(n()) : undefined}
                 detail={app.isHidden(n()) ? "Hidden · Restore project" : undefined}
-                icon={n() === "All projects" ? "grid" : n() === "No project" ? "dashed" : "folder"}
+                icon={n() === "" ? "grid" : n() === noProject ? "dashed" : "folder"}
                 active={cursor.active() === i()}
                 onHover={() => cursor.active.set(i())}
                 selected={n() === app.filter()}
@@ -627,6 +631,20 @@ export function Sidebar(p: { app: Preview; chooseProject: () => void }) {
       <Filter app={app} width={sidebarWidth() - 16} />
       <Scroll class="flex-1 mt-[15px]" scrollbar={false}>
         <View class="gap-1.5">
+          <If when={app.drafts().length}>
+            <Caption>Drafts</Caption>
+            <Each of={app.drafts()}>
+              {(s) => (
+                <Button class={row + " h-8 gap-2 px-2"} onPress={() => app.select(s())}>
+                  <Icon name="pen" />
+                  <Label literal flex>
+                    {s().draft() || s().files()[0] || s().images()[0]?.name}
+                  </Label>
+                  <Label color={muted}>{app.projectName(s().project())}</Label>
+                </Button>
+              )}
+            </Each>
+          </If>
           <Each of={names()}>
             {(n) => (
               <Group
@@ -703,23 +721,23 @@ const pickerFooter =
 export function ProjectPicker(p: { app: Preview; height: number; close: () => void }) {
   const query = signal("");
   const active = signal(0);
-  const preferred = p.app.filter() === "All projects" ? p.app.chat().project() : p.app.filter();
-  const projects = p.app.projects().filter((n) => n !== "No project");
+  const preferred = p.app.filter() === "" ? p.app.chat().project() : p.app.filter();
+  const projects = p.app.projects().filter((n) => n !== noProject);
   const matches = computed(() => {
-    const rows = rankedProjects(projects, query(), p.app.path);
+    const rows = rankedProjects(projects, query(), p.app.path, p.app.projectName);
     const current = rows.indexOf(preferred);
     if (!query().trim() && current > 0) rows.unshift(...rows.splice(current, 1));
     if (ranked(["No project"], query(), t).length)
-      rows.splice(rows[0] === preferred ? 1 : 0, 0, "No project");
+      rows.splice(rows[0] === preferred ? 1 : 0, 0, noProject);
     return rows;
   });
   const bindings = p.app.shortcuts();
   function badge(name: string) {
     const slot =
       matches()
-        .filter((n) => n !== "No project")
+        .filter((n) => n !== noProject)
         .indexOf(name) + 1;
-    const combo = bindings[name === "No project" ? "New session" : "Jump to session " + slot];
+    const combo = bindings[name === noProject ? "New session" : "Jump to session " + slot];
     return combo ? keymap.label(combo) : "";
   }
   let list: ScrollRef;
@@ -738,10 +756,10 @@ export function ProjectPicker(p: { app: Preview; height: number; close: () => vo
   }
 
   menuKeys(() => true, move, { escape: p.close });
-  keymap.bind(bindings["New session"], () => choose("No project"));
+  keymap.bind(bindings["New session"], () => choose(noProject));
   for (let i = 1; i <= 9; i++) {
     keymap.bind(bindings["Jump to session " + i], () =>
-      choose(matches().filter((name) => name !== "No project")[i - 1]),
+      choose(matches().filter((name) => name !== noProject)[i - 1]),
     );
   }
   return (
@@ -780,32 +798,32 @@ export function ProjectPicker(p: { app: Preview; height: number; close: () => vo
           <Each of={matches()}>
             {(name, i) => (
               <Button
-                testID={"choose-" + name()}
+                testID={"choose-" + p.app.projectOption(name())}
                 class={row + " px-3 gap-3"}
-                style={{ height: name() === "No project" ? 38 : 46 }}
+                style={{ height: name() === noProject ? 38 : 46 }}
                 selected={active() === i()}
                 selectedStyle={{ backgroundColor: selectionColor("#303030") }}
                 onMouseEnter={() => active.set(i())}
                 onPress={() => choose(name())}
                 tooltip={
-                  name() === "No project" ? undefined : <Tooltip>{p.app.path(name())}</Tooltip>
+                  name() === noProject ? undefined : <Tooltip>{p.app.path(name())}</Tooltip>
                 }
               >
-                <Icon name={name() === "No project" ? "dashed" : "folder"} size={17} />
+                <Icon name={name() === noProject ? "dashed" : "folder"} size={17} />
                 <View class="flex-1 gap-0.5">
                   <View class="flex-row items-center gap-2">
                     <View class="max-w-[78%]">
-                      <Label middle literal={name() !== "No project"} weight={500}>
-                        {name()}
+                      <Label middle literal={name() !== noProject} weight={500}>
+                        {p.app.projectName(name())}
                       </Label>
                     </View>
-                    <If when={name() !== "No project" && name() === p.app.chat().project()}>
+                    <If when={name() !== noProject && name() === p.app.chat().project()}>
                       <Label size={11} color={muted}>
                         Current project
                       </Label>
                     </If>
                   </View>
-                  <If when={name() !== "No project"}>
+                  <If when={name() !== noProject}>
                     <Label literal middle size={12} color={muted}>
                       {p.app.path(name())}
                     </Label>
@@ -857,26 +875,29 @@ export function FolderPicker(p: { app: Preview; height: number }) {
     const stale = () => id !== generation || (!initial && input !== query());
     loading.set(true);
     error.set("");
+    function failed(kind?: string) {
+      if (stale()) return false;
+      if (initial && path !== "~") return go("~", true);
+      if (!query() && !initial) query.set(path);
+      error.set(
+        kind === "notFound"
+          ? "Folder not found. Check the path."
+          : "Cannot open this folder. Check access and try again.",
+      );
+      return false;
+    }
     try {
       const result = await Projects.folders(path);
       if (stale()) return false;
+      if (result.errorKind) return failed(result.errorKind);
       folder.set(result.path);
       folders.set(result.entries);
       if (!initial) query.set("");
       active.set(0);
       scroll?.scrollTo({ y: 0 });
       return true;
-    } catch (e) {
-      if (stale()) return false;
-      if (initial && path !== "~") return go("~", true);
-      if (!query() && !initial) query.set(path);
-      const message = e instanceof Error ? e.message : String(e);
-      error.set(
-        message.includes("Project folder not found:")
-          ? "Folder not found. Check the path."
-          : "Cannot open this folder. Check access and try again.",
-      );
-      return false;
+    } catch {
+      return failed();
     } finally {
       if (id === generation) loading.set(false);
     }
@@ -910,7 +931,7 @@ export function FolderPicker(p: { app: Preview; height: number }) {
     if (loading() || error()) return;
     const full = folder();
     const base = full.split("/").filter(Boolean).at(-1);
-    if (!base || base === "~" || base === "No project") return;
+    if (!base || base === "~") return;
     app.addProject(full, base);
     app.picker.set(null);
   }

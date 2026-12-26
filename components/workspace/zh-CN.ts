@@ -1,5 +1,14 @@
 // Matching labels from Holt’s zh-CN locale, plus Kavo preview strings.
 export const translations: Record<string, string> = {
+  "Confirm project folder": "确认项目目录",
+  "Use this folder": "使用此目录",
+  "Finish your current draft before editing a queued message.": "请先处理当前草稿，再编辑排队消息。",
+  Drafts: "草稿",
+  "Result unknown. Check the original thread and project files before sending again.": "上一轮结果未知，请先核对原线程和项目文件。",
+  "Review previous turn": "核对上一轮",
+  "Confirm only after checking the thread and files. Nothing will be resent.": "请在核对线程和文件后确认。确认不会重发消息。",
+  "I checked": "已核对",
+  "The approval could not be queued.": "审批未能提交，请核对当前请求。",
   "Add project": "添加项目",
   "Current project": "当前项目",
   "Project name or path…": "搜索项目名称或路径…",
@@ -338,8 +347,7 @@ export const translations: Record<string, string> = {
   "Find in terminal": "在终端中查找",
   "Close search": "关闭搜索",
   "Discard changes": "放弃更改",
-  "Working…": "正在处理…",
-  "Stopping…": "正在停止…",
+  "Choose a preview model": "选择预览模型",
   "Use codex or its absolute path. New chats use your CLI account and start in read-only mode.":
     "填写 codex 或其绝对路径。新会话使用 CLI 账号，默认只读。",
   "Connecting…": "正在连接…",

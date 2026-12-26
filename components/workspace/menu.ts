@@ -24,11 +24,9 @@ export function rankedProjects(
   names: string[],
   query: string,
   path: (name: string) => string,
-  noProject = "No project",
+  label: (id: string) => string,
 ) {
-  return ranked(names, query, (name) =>
-    name === "No project" ? noProject : name + "\n" + path(name),
-  );
+  return ranked(names, query, (id) => label(id) + "\n" + path(id));
 }
 
 // Bind only while the popup is visible so arrows and Return never leak into the composer.

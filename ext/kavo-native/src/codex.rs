@@ -1,8 +1,10 @@
 mod approvals;
+mod events;
 mod tools;
-use super::{ApprovalInfo, CodexEvent, ToolInfo};
+mod turn;
+
 pub use approvals::Answer;
-use approvals::Approvals;
+pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -11,33 +13,98 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
     sync::mpsc,
-    time::{Instant, timeout},
+    time::{Instant, timeout, timeout_at},
 };
+use turn::{Step, Turn};
 
 type Result<T> = std::result::Result<T, String>;
 const STARTUP: Duration = Duration::from_secs(20);
 const INTERRUPT: Duration = Duration::from_secs(8);
+const WRITE: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(180);
+
+pub const EVENTS: usize = 32;
+const CONTROL_SLOTS: usize = 8;
+const MAX_FRAME: usize = 1024 * 1024;
+const MAX_OUTPUT: usize = 64 * 1024;
 
 pub enum Update {
     Event(Box<CodexEvent>),
-    End(Result<String>),
+    End(TurnOutcome),
 }
+
+pub enum Delivery {
+    NotSent,
+    InFlight,
+    Confirmed,
+}
+
 pub struct Request {
+    pub pending_text: Option<(String, String)>,
+    pub delivery: Delivery,
     pub text: String,
     pub confirm: bool,
     pub model: String,
-    pub answers: mpsc::UnboundedReceiver<Answer>,
-    pub events: mpsc::UnboundedSender<Update>,
+    pub answers: mpsc::Receiver<Answer>,
+    pub events: mpsc::Sender<Update>,
     pub cancelled: mpsc::Receiver<()>,
 }
 
 impl Request {
-    fn emit(&self, kind: &str, id: &str, text: &str) {
-        self.send(kind, id, text, None, None);
+    fn delta(&mut self, id: &str, text: &str) -> Result<()> {
+        if self
+            .pending_text
+            .as_ref()
+            .is_some_and(|(previous, _)| previous != id)
+        {
+            self.flush_text()?;
+        }
+        if self.events.capacity() > CONTROL_SLOTS {
+            self.flush_text()?;
+            return self.emit("delta", id, text);
+        }
+        let (_, pending) = self
+            .pending_text
+            .get_or_insert_with(|| (id.to_owned(), String::new()));
+        if pending.len() + text.len() > MAX_FRAME {
+            return Err("Codex text backlog too large. Connection closed.".into());
+        }
+        pending.push_str(text);
+        Ok(())
+    }
+
+    fn flush_text(&mut self) -> Result<()> {
+        if let Some((id, text)) = self.pending_text.take() {
+            self.emit("delta", &id, &text)?;
+        }
+        Ok(())
+    }
+
+    fn end(mut self, result: Result<String>) {
+        let result = self.flush_text().and(result);
+        let outcome = match result {
+            Ok(status) => TurnOutcome {
+                status,
+                error: String::new(),
+            },
+            Err(error) => TurnOutcome {
+                status: match self.delivery {
+                    Delivery::NotSent => "notSent",
+                    Delivery::InFlight => "unknown",
+                    Delivery::Confirmed => "failed",
+                }
+                .into(),
+                error,
+            },
+        };
+        let _ = self.events.try_send(Update::End(outcome));
+    }
+
+    fn emit(&self, kind: &str, id: &str, text: &str) -> Result<()> {
+        self.send(kind, id, text, None, None)
     }
     fn send(
         &self,
@@ -46,21 +113,31 @@ impl Request {
         text: &str,
         tool: Option<ToolInfo>,
         approval: Option<ApprovalInfo>,
-    ) {
-        let _ = self.events.send(Update::Event(Box::new(CodexEvent {
+    ) -> Result<()> {
+        // One producer per turn. Always leave a slot for the outcome, even on overload.
+        if self.events.capacity() <= 1 {
+            return Err("Codex event queue full. Connection closed.".into());
+        }
+        let event = CodexEvent {
             tool,
             approval,
             kind: kind.into(),
             id: id.into(),
             text: text.into(),
-        })));
+        };
+        if event.bytes() > MAX_FRAME {
+            return Err("Codex event exceeds the size limit.".into());
+        }
+        self.events
+            .try_send(Update::Event(Box::new(event)))
+            .map_err(|_| "Codex event receiver unavailable".into())
     }
 }
 
 // Keep child I/O and timers off the NSH VM thread. The command channel owns
 // the session lifetime, and each turn has its own cancellation and output.
-pub fn spawn(cwd: String, command: String) -> Result<mpsc::UnboundedSender<Request>> {
-    let (tx, rx) = mpsc::unbounded_channel();
+pub fn spawn(cwd: String, command: String) -> Result<mpsc::Sender<Request>> {
+    let (tx, rx) = mpsc::channel(1);
     run_worker(serve(cwd, command, rx))?;
     Ok(tx)
 }
@@ -79,7 +156,50 @@ pub fn run_worker(task: impl Future<Output = ()> + Send + 'static) -> Result<()>
     Ok(())
 }
 
-async fn serve(cwd: String, command: String, mut requests: mpsc::UnboundedReceiver<Request>) {
+// Keep this binding across server restarts. A path can point elsewhere on resume.
+#[derive(PartialEq)]
+struct SessionDirectory<'a> {
+    folder: &'a str,
+    path: PathBuf,
+    #[cfg(unix)]
+    identity: (u64, u64),
+}
+
+impl<'a> SessionDirectory<'a> {
+    fn bind(folder: &'a str) -> Result<Self> {
+        let path = super::projects::directory(folder)?;
+        #[cfg(unix)]
+        let identity = {
+            use std::os::unix::fs::MetadataExt;
+            let info = path.metadata().map_err(|e| e.to_string())?;
+            (info.dev(), info.ino())
+        };
+        Ok(Self {
+            folder,
+            path,
+            #[cfg(unix)]
+            identity,
+        })
+    }
+
+    fn verify(&self) -> Result<()> {
+        if Self::bind(self.folder).as_ref() != Ok(self) {
+            return Err("The project directory changed or is unavailable. Check the original folder before continuing.".into());
+        }
+        Ok(())
+    }
+}
+
+async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Request>) {
+    let directory = match SessionDirectory::bind(&cwd) {
+        Ok(directory) => directory,
+        Err(error) => {
+            if let Some(request) = requests.recv().await {
+                request.end(Err(error));
+            }
+            return;
+        }
+    };
     let mut server: Option<Server> = None;
     let mut thread_id = None;
     loop {
@@ -87,7 +207,10 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::UnboundedReceiv
             tokio::select! {
                 next=requests.recv()=>next,
                 notification=active.read_unprompted()=>{
-                    if notification.is_err() { server=None; }
+                    if notification.is_err() {
+                        active.terminate().await;
+                        server=None;
+                    }
                     continue;
                 }
             }
@@ -106,21 +229,24 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::UnboundedReceiv
             let connected = tokio::select! {
                 biased;
                 _=request.cancelled.recv()=>{
-                    let _=request.events.send(Update::End(Ok("interrupted".into())));
+                    request.end(Ok("interrupted".into()));
                     continue;
                 }
-                result = timeout(STARTUP, Server::open(&cwd, &command, thread_id.as_deref(), request.confirm, &request.model)) => {
+                result = timeout(STARTUP, Server::open(&directory, &command, thread_id.as_deref(), request.confirm, &request.model)) => {
                     result.unwrap_or_else(|_| Err("Codex startup timed out".into()))
                 }
             };
             match connected {
                 Ok(s) => {
-                    request.emit("connected", &s.thread, &s.model);
+                    if let Err(error) = request.emit("connected", &s.thread, &s.model) {
+                        request.end(Err(error));
+                        continue;
+                    }
                     thread_id = Some(s.thread.clone());
                     server = Some(s);
                 }
                 Err(e) => {
-                    let _ = request.events.send(Update::End(Err(e)));
+                    request.end(Err(e));
                     continue;
                 }
             }
@@ -128,11 +254,15 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::UnboundedReceiv
         let Some(connected) = server.as_mut() else {
             break;
         };
-        let result = connected.turn(&mut request).await;
+        let result = match directory.verify() {
+            Ok(()) => connected.turn(&mut request).await,
+            Err(error) => Err(error),
+        };
         if result.is_err() {
+            connected.terminate().await;
             server = None;
         }
-        let _ = request.events.send(Update::End(result));
+        request.end(result);
     }
     if let Some(mut s) = server {
         drop(s.stdin);
@@ -218,7 +348,8 @@ pub async fn list_models(folder: &str, command: &str) -> Result<Vec<String>> {
 struct Server {
     child: Child,
     stdin: ChildStdin,
-    lines: Lines<BufReader<ChildStdout>>,
+    stdout: BufReader<ChildStdout>,
+    frame: Vec<u8>,
     sequence: u64,
     thread: String,
     model: String,
@@ -239,15 +370,19 @@ fn policy(confirm: bool) -> &'static str {
 }
 
 impl Server {
+    async fn terminate(&mut self) {
+        let _ = timeout(Duration::from_secs(1), self.child.kill()).await;
+    }
+
     async fn open(
-        folder: &str,
+        directory: &SessionDirectory<'_>,
         command: &str,
         resume: Option<&str>,
         confirm: bool,
         selected: &str,
     ) -> Result<Self> {
-        let cwd = super::projects::directory(folder)?;
-        Self::launch(cli(command)?, &cwd, resume, confirm, selected).await
+        directory.verify()?;
+        Self::launch(cli(command)?, directory, resume, confirm, selected).await
     }
 
     async fn initialize(mut command: Command, cwd: &Path) -> Result<Self> {
@@ -261,7 +396,8 @@ impl Server {
             .map_err(|e| format!("Could not start Codex: {e}"))?;
         let mut server = Self {
             stdin: child.stdin.take().ok_or("Codex stdin unavailable")?,
-            lines: BufReader::new(child.stdout.take().ok_or("Codex stdout unavailable")?).lines(),
+            stdout: BufReader::new(child.stdout.take().ok_or("Codex stdout unavailable")?),
+            frame: Vec::new(),
             child,
             sequence: 0,
             thread: String::new(),
@@ -287,12 +423,14 @@ impl Server {
 
     async fn launch(
         command: Command,
-        cwd: &Path,
+        directory: &SessionDirectory<'_>,
         resume: Option<&str>,
         confirm: bool,
         selected: &str,
     ) -> Result<Self> {
+        let cwd = directory.path.as_path();
         let mut server = Self::initialize(command, cwd).await?;
+        directory.verify()?;
         server.confirm = confirm;
         server.selected = selected.to_owned();
         let mut params = json!({"cwd":cwd,"sandbox":"read-only","approvalPolicy":policy(confirm)});
@@ -329,23 +467,44 @@ impl Server {
         Ok(server)
     }
 
+    fn encode(message: Value) -> Result<Vec<u8>> {
+        let mut bytes = message.to_string().into_bytes();
+        bytes.push(b'\n');
+        if bytes.len() > MAX_FRAME {
+            return Err("Codex request exceeds the frame limit.".into());
+        }
+        Ok(bytes)
+    }
+
     async fn write(&mut self, message: Value) -> Result<()> {
-        let mut buf = message.to_string();
-        buf.push('\n');
-        self.stdin
-            .write_all(buf.as_bytes())
+        self.write_frame(Self::encode(message)?).await
+    }
+
+    async fn write_frame(&mut self, bytes: Vec<u8>) -> Result<()> {
+        timeout(WRITE, self.stdin.write_all(&bytes))
             .await
+            .map_err(|_| "Codex write timed out")?
             .map_err(|e| format!("Codex write failed: {e}"))
     }
 
     async fn read(&mut self) -> Result<Value> {
-        let line = self
-            .lines
-            .next_line()
+        // select! can cancel a partial read. Account for bytes already in the frame.
+        let remaining = MAX_FRAME + 1 - self.frame.len();
+        let n = (&mut self.stdout)
+            .take(remaining as u64)
+            .read_until(b'\n', &mut self.frame)
             .await
-            .map_err(|e| e.to_string())?
-            .ok_or("Codex disconnected")?;
-        serde_json::from_str(&line).map_err(|e| format!("Invalid Codex message: {e}"))
+            .map_err(|e| e.to_string())?;
+        if self.frame.len() > MAX_FRAME {
+            return Err("Codex response exceeds the frame limit.".into());
+        }
+        if n == 0 || !self.frame.ends_with(b"\n") {
+            return Err("Codex disconnected".into());
+        }
+        let value =
+            serde_json::from_slice(&self.frame).map_err(|e| format!("Invalid Codex message: {e}"));
+        self.frame.clear();
+        value
     }
 
     async fn unsupported(&mut self, msg: &Value) -> Result<()> {
@@ -362,53 +521,109 @@ impl Server {
         }
     }
 
-    async fn request(&mut self, method: &str, params: Value) -> Result<u64> {
+    fn prepare(&self, method: &str, params: Value) -> Result<Vec<u8>> {
+        Self::encode(json!({"id":self.sequence+1,"method":method,"params":params}))
+    }
+
+    async fn send_request(&mut self, frame: Vec<u8>) -> Result<u64> {
+        self.write_frame(frame).await?;
         self.sequence += 1;
-        self.write(json!({"id":self.sequence,"method":method,"params":params}))
-            .await?;
         Ok(self.sequence)
     }
 
     async fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
-        let id = self.request(method, params).await?;
+        let frame = self.prepare(method, params)?;
+        let response = self.rpc_frame(frame).await?;
+        Self::result(method, response)
+    }
+
+    async fn rpc_frame(&mut self, frame: Vec<u8>) -> Result<Value> {
+        let id = self.send_request(frame).await?;
         loop {
-            let mut msg = self.read_unprompted().await?;
-            if msg["id"] != id {
-                continue;
+            let msg = self.read_unprompted().await?;
+            if msg["id"] == id {
+                return Ok(msg);
             }
-            if let Some(error) = msg["error"]["message"].as_str() {
-                return Err(format!("{method}: {error}"));
-            }
-            return Ok(msg["result"].take());
         }
+    }
+
+    fn result(method: &str, mut msg: Value) -> Result<Value> {
+        if let Some(error) = msg["error"]["message"].as_str() {
+            return Err(format!("{method}: {error}"));
+        }
+        Ok(msg["result"].take())
     }
 
     async fn turn(&mut self, request: &mut Request) -> Result<String> {
         let params = json!({"threadId":self.thread,"input":[{"type":"text","text":request.text,"text_elements":[]}],
             "approvalPolicy":policy(self.confirm), "sandboxPolicy":{"type":"readOnly","networkAccess":false}});
-        let result = timeout(STARTUP, self.rpc("turn/start", params))
-            .await
-            .map_err(|_| "Codex turn/start timed out")??;
+        let frame = self.prepare("turn/start", params)?;
+        // After dispatch the request may already have run. Wait for its ID before interrupting.
+        if request.cancelled.is_closed()
+            || !request.cancelled.is_empty()
+            || request.events.is_closed()
+        {
+            return Ok("interrupted".into());
+        }
+        request.delivery = Delivery::InFlight;
+        let mut stopping = None;
+        let result = {
+            let start = timeout(STARTUP, self.rpc_frame(frame));
+            tokio::pin!(start);
+            tokio::select! {
+                result = &mut start => result,
+                _ = request.cancelled.recv() => {
+                    let deadline = Instant::now() + INTERRUPT;
+                    stopping = Some(deadline);
+                    timeout_at(deadline, &mut start).await
+                        .map_err(|_| "Codex did not return a turn ID before cancellation timed out")?
+                }
+            }.map_err(|_| "Codex turn/start timed out")??
+        };
+        // Only an explicit JSON-RPC rejection proves that no turn was started.
+        if result.get("result").is_none()
+            && matches!(result["error"]["code"].as_i64(), Some(-32602..=-32600))
+            && result["error"]["message"].is_string()
+        {
+            request.delivery = Delivery::Confirmed;
+        }
+        let result = Self::result("turn/start", result)?;
         let turn = field(&result, "/turn/id")?;
-        request.emit("started", turn, "");
-        let mut approvals = Approvals::default();
+        request.emit("started", turn, "")?;
+        let thread = self.thread.clone();
+        let cwd = self.cwd.clone();
+        let mut state = Turn::new(&thread, turn, &cwd);
         let mut interrupt = None;
         let mut deadline = Instant::now() + IDLE;
         loop {
+            if let Some(limit) = stopping.take() {
+                deadline = limit;
+                let params = json!({"threadId":self.thread,"turnId":turn});
+                interrupt = Some(
+                    timeout_at(
+                        limit,
+                        self.send_request(self.prepare("turn/interrupt", params)?),
+                    )
+                    .await
+                    .map_err(|_| "Codex interrupt write timed out")??,
+                );
+            }
             let msg = tokio::select! {
                 biased;
                 _=request.cancelled.recv(),if interrupt.is_none()=>{
-                    let params=json!({"threadId":self.thread,"turnId":turn});
-                    interrupt=Some(self.request("turn/interrupt",params).await?);
-                    deadline=Instant::now()+INTERRUPT;
+                    stopping = Some(Instant::now()+INTERRUPT);
                     continue;
                 }
-                Some(answer)=request.answers.recv(),if interrupt.is_none() && approvals.waiting()=>{
-                    approvals.answer(request,self,answer).await?;
+                Some(answer)=request.answers.recv(),if interrupt.is_none() && state.approvals.waiting()=>{
+                    request.flush_text()?;
+                    if let Some(reply) = state.approvals.reply(&answer) {
+                        self.write(reply).await?;
+                        request.emit("resolved", &answer.id, &answer.choice)?;
+                    }
                     deadline=Instant::now()+IDLE;
                     continue;
                 }
-                _=tokio::time::sleep_until(deadline),if interrupt.is_some() || !approvals.waiting()=>{
+                _=tokio::time::sleep_until(deadline),if interrupt.is_some() || !state.approvals.waiting()=>{
                     let message = if interrupt.is_some() {
                         "Codex did not confirm cancellation. Connection closed."
                     } else {
@@ -418,83 +633,26 @@ impl Server {
                 }
                 next=self.read()=> next?,
             };
-            let p = &msg["params"];
-            if msg.get("id").is_some() && msg.get("method").is_some() {
-                if interrupt.is_some()
-                    || p["threadId"] != self.thread
-                    || p["turnId"] != turn
-                    || !approvals.enqueue(&msg, request, &self.cwd)
-                {
-                    self.unsupported(&msg).await?;
-                }
-                continue;
-            }
-            if interrupt.is_some_and(|id| msg["id"] == id)
-                && let Some(e) = msg["error"]["message"].as_str()
-            {
-                return Err(format!("turn/interrupt: {e}"));
-            }
-            if p["threadId"] != self.thread {
-                continue;
-            }
-            if msg["method"] == "serverRequest/resolved" && interrupt.is_none() {
-                approvals.resolve(request, &p["requestId"]);
-                deadline = Instant::now() + IDLE;
-                continue;
-            }
-            if msg["method"] == "turn/completed" && p["turn"]["id"] == turn {
-                return match field(p, "/turn/status")? {
-                    "completed" => Ok("completed".into()),
-                    "interrupted" => Ok("interrupted".into()),
-                    "failed" => Err(p["turn"]["error"]["message"]
-                        .as_str()
-                        .unwrap_or("Codex turn failed")
-                        .into()),
-                    status => Err(format!("Unexpected Codex turn status: {status}")),
-                };
-            }
-            if p["turnId"] != turn {
-                continue;
-            }
-            if interrupt.is_none() {
-                deadline = Instant::now() + IDLE;
-            }
-            match msg["method"].as_str() {
-                Some("item/agentMessage/delta") => {
-                    if let Some(delta) = p["delta"].as_str().filter(|d| !d.is_empty()) {
-                        request.emit("delta", field(p, "/itemId")?, delta);
+            match state.receive(request, &msg, interrupt)? {
+                Step::End(status) => return Ok(status.into()),
+                Step::Progress if interrupt.is_none() => deadline = Instant::now() + IDLE,
+                Step::Progress | Step::Ignore => {}
+                Step::Unsupported => {
+                    if interrupt.is_some() {
+                        timeout_at(deadline, self.unsupported(&msg))
+                            .await
+                            .map_err(|_| "Codex cancellation timed out")??;
+                    } else {
+                        self.unsupported(&msg).await?;
                     }
                 }
-                Some("item/completed") if p["item"]["type"] == "agentMessage" => {
-                    if let Some(text) = p["item"]["text"].as_str() {
-                        request.emit("message", field(p, "/item/id")?, text);
-                    }
-                }
-                Some("item/started" | "item/completed") => {
-                    let done = msg["method"] == "item/completed";
-                    if let Some(mut tool) = tools::describe(&p["item"], done) {
-                        if tool.cwd.is_empty() {
-                            tool.cwd.clone_from(&self.cwd);
-                        }
-                        let id = field(p, "/item/id")?;
-                        if done {
-                            approvals.finish_item(request, id);
-                        } else if p["item"]["type"] == "fileChange" {
-                            approvals.files.insert(id.into(), tool.target.clone());
-                        }
-                        request.send("tool", id, "", Some(tool), None);
-                    }
-                }
-                Some("item/commandExecution/outputDelta" | "item/fileChange/outputDelta") => {
-                    if let Some(delta) = p["delta"].as_str() {
-                        request.emit("output", field(p, "/itemId")?, delta);
-                    }
-                }
-                _ => {}
             }
         }
     }
 }
+
+#[cfg(test)]
+mod state_tests;
 
 #[cfg(all(test, unix))]
 mod tests;

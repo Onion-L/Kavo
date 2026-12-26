@@ -9,6 +9,6 @@
 | [发送、模型与工具](APP-SERVER.md) | Codex 只接收文本。Kimi Code 为预览，ACP 尚未接入 |
 | [审批与停止](APPROVALS.md) | 支持当前 Codex 轮次。关最后一个窗口后的行为与退出提示待原生实测 |
 
-[首版验收](../PRODUCT.md#发布检查)仍缺 AC-05 双端并发、AC-08 重启续聊和 AC-09 崩溃恢复。
+[两天试用目标](../DAILY.md)优先验证 Codex，Gemini 审查单列。上表是当前实现。[完整发布检查](../PRODUCT.md#发布检查)仍缺 AC-05 双端并发、AC-08 重启续聊和 AC-09 崩溃恢复。
 
 [目标架构](../ARCHITECTURE.md) · [决策理由](../ADR.md) · [开发与验证](../DEVELOPMENT.md)

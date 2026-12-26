@@ -219,7 +219,7 @@ export function Terminal(p: Props & { inDock?: boolean }) {
         </Each>
         <View class="flex-row gap-2 items-center">
           <Label color="#81cfa3" size={12}>
-            {p.app.chat().project()} ❯
+            {p.app.projectName(p.app.chat().project())} ❯
           </Label>
           <Input
             testID="terminal-command"
@@ -411,7 +411,7 @@ function Tree(p: Props) {
     <View class="flex-1 min-w-0 bg-[#f5f5f5] dark:bg-[#0c0c0c] px-2">
       <View class="h-9 flex-row gap-0.5 items-center pl-1.5">
         <Label color={muted} size={12} weight={500} flex>
-          {p.app.chat().project()}
+          {p.app.projectName(p.app.chat().project())}
         </Label>
         <Action
           label="Find files"

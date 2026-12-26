@@ -26,22 +26,29 @@ import {
   Popup,
   returnToComposer,
 } from "./overlays";
-import { codexModel, models, type Preview, type ChatModel } from "./preview";
+import { noProject, codexModel, type Preview, type ChatModel } from "./preview";
 
-const modes = [
-  ["Confirm changes", "Show a sample approval before replying."],
-  ["Auto review", "Preview a reply without a manual decision."],
-  ["Full access", "Skip the sample approval. No access is granted."],
+const modeLabels = {
+  readOnly: "Read only",
+  confirm: "Confirm changes",
+  auto: "Auto review",
+  full: "Full access",
+};
+type Mode = keyof typeof modeLabels;
+const modes: [Mode, string][] = [
+  ["confirm", "Show a sample approval before replying."],
+  ["auto", "Preview a reply without a manual decision."],
+  ["full", "Skip the sample approval. No access is granted."],
 ];
-const codexModes = [
-  ["Read only", "Run in a read-only sandbox without escalation."],
-  ["Confirm changes", "Ask before edits and commands Codex does not trust."],
+const codexModes: [Mode, string][] = [
+  ["readOnly", "Run in a read-only sandbox without escalation."],
+  ["confirm", "Ask before edits and commands Codex does not trust."],
 ];
-function modeIcon(name: string) {
-  return name === "Full access" ? "lock" : name === "Auto review" ? "eye" : "shield";
+function modeIcon(mode: Mode) {
+  return mode === "full" ? "lock" : mode === "auto" ? "eye" : "shield";
 }
-function modeTint(name: string) {
-  return name === "Full access" ? "#ff9900" : name === "Auto review" ? "#5da7ff" : undefined;
+function modeTint(mode: Mode) {
+  return mode === "full" ? "#ff9900" : mode === "auto" ? "#5da7ff" : undefined;
 }
 function Permissions(p: { app: Preview; compact: boolean }) {
   const open = signal(false),
@@ -56,13 +63,14 @@ function Permissions(p: { app: Preview; compact: boolean }) {
     (i) => choose(options()[i][0]),
     false,
   );
-  function choose(name: string) {
+  function choose(mode: Mode) {
     if (chat().live()) {
-      if (chat().running()) return;
-      chat().codex.mode.set(name);
+      if (chat().running() || (mode !== "readOnly" && mode !== "confirm")) return;
+      chat().codex.mode.set(mode);
     } else {
-      chat().mode.set(name);
-      p.app.defaultMode.set(name);
+      if (mode === "readOnly") return;
+      chat().mode.set(mode);
+      p.app.defaultMode.set(mode);
     }
     open.set(false);
     focus();
@@ -81,7 +89,7 @@ function Permissions(p: { app: Preview; compact: boolean }) {
             <Icon name={modeIcon(selected())} color={modeTint(selected()) ?? muted} size={12} />
           </If>
           <Label size={12} weight={500} color={muted}>
-            {p.compact ? "Simulation" : selected()}
+            {p.compact ? "Simulation" : modeLabels[selected()]}
           </Label>
           <Icon name="down" size={12} color="#555555" />
         </>
@@ -90,7 +98,7 @@ function Permissions(p: { app: Preview; compact: boolean }) {
       <Each of={options()}>
         {(m, i) => (
           <Item
-            name={m()[0]}
+            name={modeLabels[m()[0]]}
             icon={modeIcon(m()[0])}
             tint={modeTint(m()[0])}
             detail={m()[1]}
@@ -304,7 +312,7 @@ function ContextUsage(p: { app: Preview; compact: boolean }) {
       trigger={p.compact ? <Icon name="dots" size={14} /> : <Icon name="usage" size={12} />}
     >
       <View class="p-2 gap-2">
-        <If when={p.compact && chat().project() !== "No project"}>
+        <If when={p.compact && chat().project() !== noProject}>
           <View class="flex-row items-center gap-2">
             <Icon name="folder" size={14} />
             <Label flex>
@@ -314,7 +322,7 @@ function ContextUsage(p: { app: Preview; compact: boolean }) {
               Preview only
             </Label>
           </View>
-          <Body>{chat().project() + " · " + chat().branch()}</Body>
+          <Body>{p.app.projectName(chat().project()) + " · " + chat().branch()}</Body>
           <View class={divider} />
         </If>
         <View class="flex-row items-center">
@@ -373,7 +381,7 @@ export function Footer(p: { app: Preview; width: number }) {
         <View class="flex-row items-center gap-1.5 px-2">
           <Icon name="shield" color={muted} size={12} />
           <Label size={12} color={muted}>
-            {chat().codex.mode()}
+            {modeLabels[chat().codex.mode()]}
           </Label>
         </View>
       </If>
@@ -389,7 +397,7 @@ export function Footer(p: { app: Preview; width: number }) {
       </If>
       <If
         when={
-          !chat().live() && (!compact() || !chat().title()) && chat().project() !== "No project"
+          !chat().live() && (!compact() || !chat().title()) && chat().project() !== noProject
         }
       >
         <If
@@ -430,7 +438,7 @@ export function Footer(p: { app: Preview; width: number }) {
           <ContextUsage app={p.app} compact={compact()} />
         </If>
       </If>
-      <If when={!chat().live() && chat().project() !== "No project"}>
+      <If when={!chat().live() && chat().project() !== noProject}>
         <Branch app={p.app} compact={compact()} />
       </If>
     </View>
@@ -460,7 +468,7 @@ export function ModelPicker(p: { app: Preview }) {
     }
     if (!chat().title() || !chat().live()) {
       const agent = chat().title() ? chat().model().agent : "kimi";
-      options.push(...models.filter((m) => m.agent === agent && p.app.pref(m.name) !== "Off"));
+      options.push(...p.app.previewModels().filter((m) => m.agent === agent));
     }
     return ranked(options, query(), (m) => m.name);
   });
@@ -488,12 +496,15 @@ export function ModelPicker(p: { app: Preview }) {
   async function loadModels() {
     const target = chat();
     const path = p.app.path(target.project());
-    if (!path) return p.app.notify("Choose a local project for Codex.");
+    if (!p.app.checkProject(target.project())) {
+      open.set(false);
+      return;
+    }
     try {
-      await target.codex.loadModels(path, p.app.pref("cli-Codex", "codex"));
-      if (!target.codex.catalog().length) p.app.notify("No models found");
+      const count = await target.codex.loadModels(path, p.app.pref("cli-Codex", "codex"));
+      if (target === chat() && count === 0) p.app.notify("No models found");
     } catch (e) {
-      p.app.notify(e instanceof Error ? e.message : String(e));
+      if (target === chat()) p.app.notify(e instanceof Error ? e.message : String(e));
     }
   }
   return (
@@ -630,9 +641,10 @@ export function ProjectSelect(p: { app: Preview }) {
   const focus = returnToComposer();
   const projects = computed(() =>
     rankedProjects(
-      p.app.projects().filter((n) => n !== "No project"),
+      p.app.projects().filter((n) => n !== noProject),
       query(),
       p.app.path,
+      p.app.projectName,
     ),
   );
   const cursor = menuCursor(
@@ -646,6 +658,7 @@ export function ProjectSelect(p: { app: Preview }) {
   function select(n?: string) {
     if (!n) return;
     if (n !== chat().project()) {
+      chat().codex.resetModels();
       chat().project.set(n);
       chat().branch.set("main");
       chat().checkout.set("Local checkout");
@@ -675,13 +688,13 @@ export function ProjectSelect(p: { app: Preview }) {
             }
           >
             <Label
-              literal={chat().project() !== "No project"}
+              literal={chat().project() !== noProject}
               middle
               size={12}
               color={muted}
               weight={500}
             >
-              {chat().project()}
+              {p.app.projectName(chat().project())}
             </Label>
           </View>
           <Icon name="down" size={12} color={subtle} />
@@ -705,7 +718,7 @@ export function ProjectSelect(p: { app: Preview }) {
             <Item
               active={cursor.active() === i()}
               onHover={() => cursor.active.set(i())}
-              name={n()}
+              name={p.app.projectOption(n())}
               icon="folder"
               literal
               path={p.app.path(n())}
@@ -722,8 +735,8 @@ export function ProjectSelect(p: { app: Preview }) {
       <Item
         name="No project"
         icon="dashed"
-        selected={chat().project() === "No project"}
-        onPress={() => select("No project")}
+        selected={chat().project() === noProject}
+        onPress={() => select(noProject)}
       />
       <Item
         name="New project…"

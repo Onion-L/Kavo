@@ -16,6 +16,8 @@ nsh run
 2. 选择 Codex，核对目录和输入区的 **Codex CLI** 标识。「预览 · 不执行」只会模拟回复。
 3. 保持「只读」，发送「只回复 OK」。真实请求消耗 CLI 账号额度。用「加载 Codex 模型」切换模型，下一轮连接确认后生效。
 
+使用示例项目时，首次加载模型或发送前需确认本机目录。断线后若提示「结果未知」，先核对原线程与项目文件，再点「核对上一轮」。确认不会自动发送消息。
+
 找不到 CLI 时，在「设置 → 提供商 → Codex」填可执行文件绝对路径，不带参数，再新建会话。「上次连接成功」只代表历史状态。
 
 ## 权限与退出
@@ -26,4 +28,4 @@ nsh run
 
 ⌘B 切换侧栏 · ⌘, 打开设置 · ⌘J 切换终端预览 · ⌘⌥B 切换右栏
 
-[开发与测试](docs/DEVELOPMENT.md) · [Agent 入口](AGENTS.md) · [验收](docs/PRODUCT.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md) · [决策](docs/ADR.md) · [路线图](docs/PRODUCT-ROADMAP.md) · [专题研究](docs/research/)
+[开发与测试](docs/DEVELOPMENT.md) · [长期维护](docs/MAINTENANCE.md) · [Agent 入口](AGENTS.md) · [验收](docs/PRODUCT.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md) · [决策](docs/ADR.md) · [路线图](docs/PRODUCT-ROADMAP.md) · [专题研究](docs/research/)

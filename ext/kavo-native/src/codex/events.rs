@@ -1,0 +1,54 @@
+pub struct CodexEvent {
+    pub kind: String,
+    pub id: String,
+    pub text: String,
+    pub tool: Option<ToolInfo>,
+    pub approval: Option<ApprovalInfo>,
+}
+
+impl CodexEvent {
+    pub(super) fn bytes(&self) -> usize {
+        let mut size = self.kind.len() + self.id.len() + self.text.len();
+        if let Some(t) = &self.tool {
+            size += t.action.len()
+                + t.target.len()
+                + t.invocation.len()
+                + t.cwd.len()
+                + t.output.len()
+                + t.state.len();
+        }
+        if let Some(a) = &self.approval {
+            size += a.item_id.len()
+                + a.title.len()
+                + a.target.len()
+                + a.cwd.len()
+                + a.reason.len()
+                + a.choices.iter().map(String::len).sum::<usize>();
+        }
+        size
+    }
+}
+
+pub struct ToolInfo {
+    pub action: String,
+    pub target: String,
+    pub invocation: String,
+    pub cwd: String,
+    pub output: String,
+    pub state: String,
+    pub exit_code: Option<i32>,
+}
+
+pub struct ApprovalInfo {
+    pub item_id: String,
+    pub title: String,
+    pub target: String,
+    pub cwd: String,
+    pub reason: String,
+    pub choices: Vec<String>,
+}
+
+pub struct TurnOutcome {
+    pub status: String,
+    pub error: String,
+}

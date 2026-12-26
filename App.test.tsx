@@ -249,7 +249,7 @@ test("a missing Codex executable fails visibly without sending a simulated reply
   await app.press("Close settings");
   await app.press("Filter projects");
   await app.press("New project…");
-  await app.type("folder-search", "/usr");
+  await app.type("folder-search", localFolder);
   await app.press("Add project");
   await app.waitFor("Read only");
   await app.press("Permissions");
@@ -367,30 +367,55 @@ test("pickers: the draft project can be inspected and switched without losing te
   expect(app.value("message")).toBe("unsent");
 });
 
+// Navigation depends on a known tree. Native listing is exercised separately on disk.
+function folderWorkspace() {
+  const tree: Record<string, string[]> = {
+    "~": [],
+    "/": ["bin", "sample"],
+    "/bin": [],
+    "/sample": ["bin", "sbin"],
+    "/sample/bin": [],
+    "/sample/sbin": [],
+  };
+  return open("./App.tsx", {
+    platform: "macos",
+    width: 1512,
+    height: 949,
+    clock: {},
+    modules: {
+      "kavo-native": {
+        "Projects.folders": (path: string) =>
+          tree[path] ? { path, entries: tree[path] } : { path, entries: [], errorKind: "notFound" },
+      },
+    },
+  });
+}
+
 test("pickers: a folder prefix previews the exact add target and follows the cursor", async () => {
-  const app = await workspace();
+  const app = await folderWorkspace();
   await app.press("Filter projects");
   await app.press("New project…");
-  await app.type("folder-search", "/usr");
+  await app.type("folder-search", "/sample");
   await app.submit("folder-search");
   await app.waitFor("bin");
   const top = app.layout("folder-search")!.y;
   await app.type("folder-search", "bi");
-  expect(app.shows("/usr/bin")).toBe(true);
+  expect(app.shows("/sample/bin")).toBe(true);
   await app.keyboard.press("down");
-  expect(app.shows("/usr/sbin")).toBe(true);
+  expect(app.shows("/sample/sbin")).toBe(true);
   expect(app.layout("folder-search")!.y).toBe(top);
   await app.press("Clear search");
-  expect(app.shows("/usr/sbin")).toBe(false);
+  expect(app.shows("/sample/sbin")).toBe(false);
   await app.keyboard.press("escape");
-  expect(app.shows("project-usr")).toBe(false);
+  expect(app.shows("project-sample")).toBe(false);
 });
 
 test("pickers: failed folder navigation keeps the query editable in the last valid directory", async () => {
-  const app = await chineseWorkspace();
+  const app = await folderWorkspace();
+  await switchToChinese(app);
   await app.press("Filter projects");
   await app.press("新建项目…");
-  await app.type("folder-search", "/usr");
+  await app.type("folder-search", "/sample");
   await app.submit("folder-search");
   await app.waitFor("bin");
   await app.type("folder-search", "kavo-missing");
@@ -402,7 +427,7 @@ test("pickers: failed folder navigation keeps the query editable in the last val
   expect(app.shows("找不到此文件夹，请检查路径。")).toBe(false);
   expect(app.shows("bin")).toBe(true);
   await app.keyboard.press("mod+enter");
-  await app.waitFor("project-usr");
+  await app.waitFor("project-sample");
 });
 
 test("pickers: model search keeps the compact choices and the draft separate", async () => {
@@ -546,16 +571,16 @@ test("right-click can rename, pin, archive and restore the current chat", async 
   expect(app.shows("transcript")).toBe(true);
 });
 test("re-adding a hidden folder restores its name and draft", async () => {
-  const app = await workspace();
+  const app = await folderWorkspace();
   await app.press("Filter projects");
   await app.press("New project…");
-  await app.type("folder-search", "/usr");
+  await app.type("folder-search", "/sample");
   await app.submit("folder-search");
   await app.waitFor("bin");
   expect(app.shows("folder-search")).toBe(true);
   await app.keyboard.press("mod+enter");
-  expect(app.shows("project-usr")).toBe(true);
-  await app.rightClick("project-usr");
+  expect(app.shows("project-sample")).toBe(true);
+  await app.rightClick("project-sample");
   await app.press("Rename…");
   await app.clear("dialog-input");
   await app.type("dialog-input", "sandbox-ui");
@@ -570,10 +595,10 @@ test("re-adding a hidden folder restores its name and draft", async () => {
   expect(app.shows("project-holt")).toBe(true);
   await app.press("Filter projects");
   await app.press("New project…");
-  await app.type("folder-search", "/usr");
+  await app.type("folder-search", "/sample");
   await app.press("Add project");
   await app.waitFor("project-sandbox-ui");
-  expect(app.shows("project-usr")).toBe(false);
+  expect(app.shows("project-sample")).toBe(false);
   expect(app.value("message")).toBe("keep this draft");
 });
 test("hidden projects keep their chats, drafts and routines out of bulk actions", async () => {
@@ -1121,12 +1146,12 @@ test("branch creation cancels one level at a time and preserves the search", asy
   expect(app.shows("Search refs…")).toBe(false);
 });
 test("the folder picker completes a name before entering and adding the open folder", async () => {
-  const app = await workspace();
+  const app = await folderWorkspace();
   await app.press("Filter projects");
   await app.press("New project…");
   await app.press("Locations");
-  await app.waitFor("usr");
-  await app.type("folder-search", "usr");
+  await app.waitFor("sample");
+  await app.type("folder-search", "sample");
   await app.keyboard.press("right");
   await app.waitFor("bin");
   await app.type("folder-search", "bi");
@@ -1134,13 +1159,13 @@ test("the folder picker completes a name before entering and adding the open fol
   expect(app.value("folder-search")).toBe("bin");
   await app.clear("folder-search");
   await app.keyboard.press("left");
-  await app.waitFor("usr");
-  await app.type("folder-search", "usr");
+  await app.waitFor("sample");
+  await app.type("folder-search", "sample");
   await app.submit("folder-search");
   await app.waitFor("bin");
   await app.keyboard.press("mod+enter");
-  expect(app.shows("project-usr")).toBe(true);
-  expect(app.shows("/usr")).toBe(true);
+  expect(app.shows("project-sample")).toBe(true);
+  expect(app.shows("/sample")).toBe(true);
 });
 test("model and reasoning changes share the same popup until dismissed", async () => {
   const app = await workspace();
@@ -1255,6 +1280,9 @@ test("tool records: pending, allowed, streamed and confirmed are distinct and ex
   expect(app.shows("checking paths")).toBe(true);
   expect(app.shows("成功")).toBe(true);
   expect(app.shows("执行中…")).toBe(false);
+  await app.press("late");
+  expect(app.shows("已修改 2 个文件")).toBe(true);
+  expect(app.shows("成功")).toBe(true);
 });
 
 test("tool records: nonzero exits reopen a completed group and remain visible in its summary", async () => {
@@ -1280,6 +1308,23 @@ test("tool records: an unconfirmed write still needs verification when collapsed
   expect(app.shows("已修改 2 个文件")).toBe(false);
   await app.press("写入结果未知，请核对文件");
   expect(app.shows("执行状态未知")).toBe(true);
+});
+
+test("tool records: a completed turn cannot confirm an unknown patch result", async () => {
+  const app = await toolFlow();
+  await app.press("allow");
+  await app.press("unknown");
+  const warning = "写入结果未知，请核对文件";
+  expect(app.shows(warning)).toBe(true);
+  expect(app.shows("执行状态未知")).toBe(true);
+  await app.press("tool-edit");
+  expect(app.texts().some((text) => text.includes("update src/api/models.ts"))).toBe(true);
+  expect(app.shows("已修改 2 个文件")).toBe(false);
+  expect(app.shows("成功")).toBe(false);
+  await app.press(warning);
+  expect(app.shows("tool-edit")).toBe(false);
+  expect(app.shows(warning)).toBe(true);
+  expect(app.shows("已修改 2 个文件")).toBe(false);
 });
 
 test("tool records: denial and interruption never become successful writes", async () => {
@@ -1364,11 +1409,15 @@ test("Git diff: history count and fold actions follow the visible files", async 
 
 async function chineseWorkspace() {
   const app = await workspace();
+  await switchToChinese(app);
+  return app;
+}
+
+async function switchToChinese(app: Awaited<ReturnType<typeof workspace>>) {
   await app.press("Settings");
   await app.press("Interface language");
   await app.press("简体中文");
   await app.press("Close settings");
-  return app;
 }
 
 test("Settings: language, preview and new chat scope are distinct in a narrow window", async () => {
@@ -1568,4 +1617,398 @@ test("File panel: narrow tabs show the file once and reveal the full path on hov
   await app.hover("panel-tab-" + file);
   await app.wait(650);
   expect(app.shows(file)).toBe(true);
+});
+
+test("queue resume preserves the next draft and its separate attachments", async () => {
+  const app = await workspace();
+  await app.press("Permissions");
+  await app.press("Confirm changes");
+  await app.type("message", "first");
+  await app.submit("message");
+  await app.type("message", "queued");
+  await app.submit("message");
+  await app.press("Allow once");
+  await app.press("send");
+  await app.type("message", "@models");
+  await app.press("src/api/models.ts");
+  await app.type("message", "separate draft");
+  await app.press("Resume the message queue");
+  expect(app.value("message")).toBe("separate draft");
+  expect(app.shows("queued")).toBe(true);
+  expect(app.shows("src/api/models.ts")).toBe(true);
+  expect(app.texts().some((t) => t.includes("@src/api/models.ts") && t.includes("queued"))).toBe(false);
+});
+
+test("drafts remain reachable after Back and a different new chat", async () => {
+  const app = await workspace();
+  await app.press("new-chat");
+  await app.press("choose-Kavo");
+  await app.type("message", "draft text");
+  await app.press("Back");
+  await app.press("new-chat");
+  await app.press("choose-holt");
+  expect(app.value("message")).toBe("");
+  await app.press("draft text");
+  expect(app.value("message")).toBe("draft text");
+  expect(app.shows("Kavo")).toBe(true);
+});
+
+test("project identity keeps an All projects folder separate from the global filter", async () => {
+  const app = await workspace();
+  await app.rightClick("project-Kavo");
+  await app.press("Rename…");
+  await app.clear("dialog-input");
+  await app.type("dialog-input", "All projects");
+  await app.press("confirm");
+  await app.press("Filter projects");
+  await app.type("Search projects…", "All projects");
+  await app.submit("Search projects…");
+  expect(app.shows("project-All projects")).toBe(true);
+  expect(app.shows("project-holt")).toBe(false);
+  await app.press("More actions");
+  await app.press("Chat manager");
+  await app.press("Manager project");
+  await app.press("All projects · ~/workbench/Kavo");
+  await app.keyboard.press("mod+a");
+  expect(app.shows("2 selected")).toBe(true);
+  expect(app.shows("Review 未提交的改动")).toBe(false);
+});
+
+async function configureCli(app: Awaited<ReturnType<typeof workspace>>, command: string) {
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("Configure Codex");
+  await app.clear("provider-command");
+  await app.type("provider-command", command);
+  expect(app.value("provider-command")).toBe(command);
+  await app.press("Save");
+  await app.press("Close settings");
+}
+
+test("project identity requires checking an example path before a lookup or send", async () => {
+  const app = await workspace();
+  await configureCli(app, "invalid/test-cli");
+  await app.press("new-chat");
+  await app.press("choose-Kavo");
+  await app.type("message", "keep draft");
+  await app.submit("message");
+  expect(app.shows("Confirm project folder")).toBe(true);
+  expect(app.texts().some((s) => s.includes("~/workbench/Kavo"))).toBe(true);
+  await app.press("Cancel");
+  expect(app.value("message")).toBe("keep draft");
+  await app.press("Model");
+  await app.press("Load Codex models");
+  expect(app.shows("Confirm project folder")).toBe(true);
+  await app.press("confirm");
+  expect(app.value("message")).toBe("keep draft");
+  expect(app.shows("Stop")).toBe(false);
+});
+
+// NSH exposes the absolute test source as an asset URL.
+const root = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "");
+const localFolder = root + "tests";
+const peer = localFolder + "/app-server.sh";
+const probe = localFolder + "/no-launch.sh";
+async function addFolder(app: Awaited<ReturnType<typeof workspace>>, folder: string) {
+  await app.press("Filter projects");
+  await app.press("New project…");
+  await app.type("folder-search", folder);
+  await app.press("Add project");
+  await app.waitFor("Read only");
+}
+
+test("Codex source changes discard the previous model list and selection", async () => {
+  const app = await workspace();
+  await configureCli(app, peer);
+  await addFolder(app, localFolder);
+  await app.press("Model");
+  await app.press("Load Codex models");
+  await app.waitFor("only-here");
+  await app.press("only-here");
+  await app.keyboard.press("escape");
+  await app.press("Project");
+  await app.press("Kavo");
+  await app.press("Model");
+  expect(app.shows("only-here")).toBe(false);
+  expect(app.shows("Load Codex models")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("Project");
+  await app.press("tests");
+  await app.press("Model");
+  await app.press("Load Codex models");
+  await app.waitFor("only-here");
+  await app.keyboard.press("escape");
+  await configureCli(app, "invalid/new-cli");
+  await app.press("Model");
+  expect(app.shows("only-here")).toBe(false);
+});
+
+async function localChat() {
+  const app = await workspace();
+  await configureCli(app, peer);
+  await addFolder(app, localFolder);
+  return app;
+}
+
+test("Codex final messages reject late deltas and permit item reuse next turn", async () => {
+  const app = await localChat();
+  for (const n of [3, 4]) {
+    await app.type("message", "message " + n);
+    await app.submit("message");
+    await app.waitUntil(() => !app.shows("Stop"));
+    expect(app.shows("final" + n)).toBe(true);
+    expect(app.shows("final" + n + "tail")).toBe(false);
+  }
+  expect(app.shows("final3")).toBe(true);
+});
+
+for (const when of ["drop-before-id", "drop-after-id"]) {
+  test("Codex disconnect requires review before another send: " + when, async () => {
+    const app = await localChat();
+    await app.type("message", when);
+    await app.submit("message");
+    await app.waitUntil(() => !app.shows("Stop"));
+    expect(app.shows("Review previous turn")).toBe(true);
+    expect(app.value("message")).toBe(when);
+    await app.clear("message");
+    await app.type("message", "send-two");
+    await app.submit("message");
+    expect(app.enabled("send")).toBe(false);
+    expect(app.value("message")).toBe("send-two");
+    expect(app.shows("final3")).toBe(false);
+    await app.press("Review previous turn");
+    expect(app.texts().some((s) => s.includes("Thread a") && s.includes("/tests"))).toBe(true);
+    await app.press("Cancel");
+    expect(app.enabled("send")).toBe(false);
+    await app.press("Review previous turn");
+    await app.press("confirm");
+    expect(app.value("message")).toBe("send-two");
+    expect(app.shows("Stop")).toBe(false);
+    await app.submit("message");
+    await app.waitFor("final3");
+  });
+}
+
+test("Codex confirmed failure does not require unknown-result review", async () => {
+  const app = await localChat();
+  await app.type("message", "fail-turn");
+  await app.submit("message");
+  await app.waitFor("failed normally");
+  expect(app.shows("Review previous turn")).toBe(false);
+  await app.type("message", "new turn");
+  await app.submit("message");
+  await app.waitFor("final3");
+});
+
+test("Codex output reports native truncation after the command completes", async () => {
+  const app = await localChat();
+  await app.type("message", "output-flood");
+  await app.submit("message");
+  await app.waitFor("final3");
+  await app.press("tool-c");
+  expect(app.shows("Output truncated")).toBe(true);
+});
+
+test("Codex source ignores a slower project lookup after switching folders", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1512, height: 949 });
+  await configureCli(app, peer);
+  await addFolder(app, root + "ext");
+  await addFolder(app, localFolder);
+  await app.waitFor("project-tests");
+  await app.press("Model");
+  await app.press("Load Codex models");
+  await app.keyboard.press("escape");
+  await app.press("Project");
+  await app.press("ext");
+  await app.press("Model");
+  await app.press("Load Codex models");
+  await app.waitFor("other-folder");
+  await app.wait(350);
+  expect(app.shows("only-here")).toBe(false);
+  expect(app.shows("other-folder")).toBe(true);
+});
+
+test("Codex connection follows the latest event after manual sidebar reordering", async () => {
+  const app = await localChat();
+  await app.type("message", "first");
+  await app.submit("message");
+  await app.waitFor("final3");
+  await app.press("new-chat");
+  await app.press("choose-tests");
+  await app.type("message", "drop-after-id");
+  await app.submit("message");
+  await app.waitFor("Review previous turn");
+  await app.press("Sort chats");
+  await app.press("Manual");
+  await app.drag("drag-drop-after-id", { y: 40 });
+  expect(app.layout("drag-first")!.y).toBeLessThan(app.layout("drag-drop-after-id")!.y);
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  expect(app.shows("Disconnected")).toBe(true);
+});
+
+test("Codex bound thread keeps its CLI when provider preferences change", async () => {
+  const app = await localChat();
+  await app.type("message", "first");
+  await app.submit("message");
+  await app.waitFor("final3");
+  await configureCli(app, "invalid/new-cli");
+  await app.press("Model");
+  await app.press("Load Codex models");
+  await app.waitFor("only-here");
+  await app.keyboard.press("escape");
+  await app.type("message", "second");
+  await app.submit("message");
+  await app.waitFor("final4");
+});
+
+test("project identity separates same-basename folders and the No project choice", async () => {
+  const app = await folderWorkspace();
+  await addFolder(app, "/bin");
+  await app.waitFor("project-bin");
+  await addFolder(app, "/sample/bin");
+  await app.waitFor("project-bin (2)");
+  await app.type("message", "second path");
+  await app.rightClick("project-bin (2)");
+  await app.press("Rename…");
+  await app.clear("dialog-input");
+  await app.type("dialog-input", "No project");
+  await app.press("confirm");
+  await app.press("Project");
+  await app.press("No project · /sample/bin");
+  expect(app.shows("/sample/bin")).toBe(true);
+  await app.press("Project");
+  await app.press("No project");
+  expect(app.shows("/sample/bin")).toBe(false);
+  expect(app.value("message")).toBe("second path");
+  await app.press("Project");
+  await app.press("bin");
+  expect(app.shows("/bin")).toBe(true);
+});
+
+test("Codex disconnect before dispatch and an explicit rejection leave no uncertain turn", async () => {
+  const app = await workspace();
+  await configureCli(app, peer);
+  await addFolder(app, root + "ext");
+  await app.type("message", "never dispatched");
+  await app.submit("message");
+  await app.waitFor("Codex disconnected");
+  expect(app.shows("Review previous turn")).toBe(false);
+  await addFolder(app, localFolder);
+  await app.waitFor("project-tests");
+  await app.type("message", "reject-turn");
+  await app.submit("message");
+  await app.waitFor("turn/start: rejected turn");
+  expect(app.shows("Review previous turn")).toBe(false);
+});
+
+test("pickers: an invalid path is not a missing folder even with misleading text", async () => {
+  const app = await workspace();
+  await app.press("Filter projects");
+  await app.press("New project…");
+  const invalid = "/Project folder not found:" + "x".repeat(300);
+  await app.type("folder-search", invalid);
+  await app.submit("folder-search");
+  await app.waitFor("Cannot open this folder. Check access and try again.");
+  expect(app.value("folder-search")).toBe(invalid);
+});
+
+test("Codex stop stays disabled while waiting for confirmation", async () => {
+  const app = await open("./tests/ApprovalFlow.tsx", {
+    platform: "macos",
+    width: 800,
+    height: 600,
+  });
+  expect(app.shows("Confirm changes")).toBe(true);
+  await app.press("Stop");
+  expect(app.shows("approval-bar")).toBe(false);
+  expect(app.enabled("send")).toBe(false);
+});
+
+test("Scheduled: a Codex draft requires an explicit preview model", async () => {
+  const app = await workspace();
+  await configureCli(app, probe);
+  await addFolder(app, localFolder);
+  await app.press("More actions");
+  await app.press("Scheduled");
+  await app.press("New routine");
+  await app.type("routine-name", "Demo");
+  await app.type("routine-prompt", "Preview only");
+  expect(app.shows("Choose a preview model")).toBe(true);
+  expect(app.enabled("Create")).toBe(false);
+  await app.keyboard.press("mod+enter");
+  expect(app.shows("routine-name")).toBe(true);
+  await app.press("Routine model");
+  await app.press("GPT-5 Mini");
+  await app.press("Create");
+  await app.press("Run now");
+  await app.wait(2500);
+  expect(app.shows("Preview · no execution")).toBe(true);
+  expect(app.texts().some((s) => s.includes("GPT-5 Mini 的模拟回复"))).toBe(true);
+});
+
+test("Scheduled: an unavailable model reopens the original routine without running it", async () => {
+  const app = await workspace();
+  await app.press("More actions");
+  await app.press("Scheduled");
+  await app.press("New routine");
+  await app.type("routine-name", "Daily");
+  await app.type("routine-prompt", "Only on the chosen model");
+  await app.press("Create");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("Configure Kimi Code");
+  await app.press("switch-Kimi K3.2 Flash");
+  await app.press("Save");
+  await app.press("Close settings");
+  await app.press("Run now");
+  expect(app.shows("Choose a preview model")).toBe(true);
+  expect(app.value("routine-prompt")).toBe("Only on the chosen model");
+  expect(app.enabled("Save")).toBe(false);
+  expect(app.shows("Open run")).toBe(false);
+  await app.press("Routine model");
+  expect(app.shows("Kimi K3.2 Flash")).toBe(false);
+  await app.press("Kimi K3.2");
+  await app.press("Save");
+  await app.press("Run now");
+  await app.wait(2500);
+  expect(app.texts().some((s) => s.includes("Kimi K3.2 的模拟回复"))).toBe(true);
+});
+
+test("preview sends, timer continuation and manual queue resume stay local", async () => {
+  const app = await workspace();
+  await configureCli(app, probe);
+  await addFolder(app, localFolder);
+  await app.press("Model");
+  await app.press("Kimi K3.2");
+  await app.keyboard.press("escape");
+  for (const text of ["one", "two", "three"]) {
+    await app.type("message", text);
+    await app.submit("message");
+  }
+  await app.wait(1800);
+  expect(app.shows("two")).toBe(true);
+  await app.press("send");
+  await app.press("Resume the message queue");
+  await app.wait(2000);
+  expect(app.shows("three")).toBe(true);
+  expect(app.texts().filter((s) => s.includes("模拟回复")).length).toBeGreaterThanOrEqual(2);
+});
+
+test("Codex approval keeps the pending request through a language change", async () => {
+  const app = await localChat();
+  await app.press("Permissions");
+  await app.press("Confirm changes");
+  await app.type("message", "ask-before-completing");
+  await app.submit("message");
+  await app.waitFor("Run this command?");
+  await switchToChinese(app);
+  expect(app.shows("运行此命令？")).toBe(true);
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  await app.waitFor("final3");
+  expect(app.shows("approval-bar")).toBe(false);
+  await app.press("设置");
+  await app.press("settings-Providers");
+  expect(app.shows("上次连接成功")).toBe(true);
 });

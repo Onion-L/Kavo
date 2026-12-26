@@ -14,7 +14,7 @@ import {
 import { computed, effect, keymap, Scroll, signal, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Body, field, Find, Pill } from "./overlays";
-import { models, type Preview, type Routine, type Session } from "./preview";
+import { noProject, type Preview, type Routine, type Session } from "./preview";
 
 type Props = { app: Preview };
 function Check(p: { checked: boolean; label: string; toggle: () => void }) {
@@ -35,7 +35,7 @@ function Check(p: { checked: boolean; label: string; toggle: () => void }) {
 function Manager(p: Props & { blocked: boolean }) {
   const app = p.app;
   const status = signal("All"),
-    filter = signal("All projects"),
+    filter = signal(""),
     query = signal("");
   const selection = signal<Session[]>([]);
   const matches = (s: Session, group: string) =>
@@ -46,7 +46,7 @@ function Manager(p: Props & { blocked: boolean }) {
       .filter(
         (s) =>
           matches(s, status()) &&
-          (filter() === "All projects" || filter() === s.project()) &&
+          (filter() === "" || filter() === s.project()) &&
           s.title().toLowerCase().includes(query().trim().toLowerCase()),
       ),
   );
@@ -134,8 +134,9 @@ function Manager(p: Props & { blocked: boolean }) {
           label="Manager project"
           end
           class="px-2 h-8 gap-1.5"
-          options={["All projects", ...app.projects()].map((n) => ({
-            title: n,
+          options={["", ...app.projects()].map((n) => ({
+            title: app.projectOption(n),
+            literal: !!app.path(n),
             selected: n === filter(),
             run: () => {
               filter.set(n);
@@ -144,7 +145,7 @@ function Manager(p: Props & { blocked: boolean }) {
           }))}
         >
           <Icon name="folder" size={14} />
-          <Label color={muted}>{filter()}</Label>
+          <Label color={muted}>{app.projectOption(filter())}</Label>
           <Icon name="down" size={12} />
         </Choices>
       </View>
@@ -235,7 +236,7 @@ function Manager(p: Props & { blocked: boolean }) {
                       </If>
                     </Button>
                     <View class="w-1/5">
-                      <Label color={muted}>{s().project()}</Label>
+                      <Label color={muted}>{app.projectName(s().project())}</Label>
                     </View>
                     <View class="w-[82px] items-end">
                       <Label color={muted} size={12}>
@@ -255,12 +256,14 @@ function Manager(p: Props & { blocked: boolean }) {
 function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
   const original = p.initial,
     editing = p.app.routines().includes(original);
-  const data = signal({ ...original });
+  const available = (name: string) => p.app.previewModels().some((m) => m.name === name);
+  const data = signal({ ...original, model: available(original.model) ? original.model : "" });
   function update(key: keyof Routine, value: string) {
     data.update((r) => ({ ...r, [key]: value }));
   }
   const valid = () =>
     !!(
+      available(data().model) &&
       data().name.trim() &&
       data().prompt.trim() &&
       (/^([01]\d|2[0-3]):[0-5]\d$/.test(data().time) || data().interval === "Hourly")
@@ -279,12 +282,19 @@ function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
       label={"Routine " + key}
       class="h-8 bg-[#eeeeee] dark:bg-[#252525] px-2.5 gap-2"
       options={values.map((n) => ({
-        title: n,
+        title: key === "project" ? p.app.projectOption(n) : n,
+        literal: key === "project" && !!p.app.path(n),
         selected: data()[key] === n,
         run: () => update(key, n),
       }))}
     >
-      <Label>{data()[key]}</Label>
+      <Label>
+        {key === "project"
+          ? p.app.projectOption(data().project)
+          : key === "model" && !data().model
+            ? "Choose a preview model"
+            : data()[key]}
+      </Label>
       <Icon name="down" size={12} />
     </Choices>
   );
@@ -341,7 +351,7 @@ function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
             {pick("project", p.app.projects())}
             {pick(
               "model",
-              models.map((m) => m.name),
+              p.app.previewModels().map((m) => m.name),
             )}
             {pick("checkout", ["Main checkout", "New worktree"])}
           </View>
@@ -365,18 +375,14 @@ function Scheduled(p: Props) {
     app.routines.update((list) => list.map((item) => (item === r ? { ...r, ...change } : item)));
   }
   function run(r: Routine) {
-    const next = app.newChat(r.project);
-    next.model.set(models.find((m) => m.name === r.model) ?? models[0]);
-    next.checkout.set(r.checkout === "New worktree" ? r.checkout : "Local checkout");
-    next.draft.set(r.prompt);
-    app.send();
-    patch(r, { lastRun: next.id.toString() });
+    const id = app.runRoutine(r);
+    if (id !== undefined) patch(r, { lastRun: id.toString() });
   }
   function create() {
     edit.set({
       name: "",
       prompt: "",
-      model: app.chat().model().name,
+      model: app.chat().live() ? "" : app.chat().model().name,
       project: app.chat().project(),
       interval: "Daily",
       time: "09:00",
@@ -385,7 +391,7 @@ function Scheduled(p: Props) {
     });
   }
   function schedule(r: Routine) {
-    const project = r.project === "No project" ? t(r.project) : r.project;
+    const project = r.project === noProject ? t("No project") : app.projectName(r.project);
     const time = r.interval === "Hourly" ? "" : (app.chinese() ? " " : " at ") + r.time;
     return project + " · " + (r.enabled ? t(r.interval) + time : t("Paused"));
   }

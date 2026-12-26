@@ -55,6 +55,14 @@ function ToolFlow() {
     append: () =>
       chat.messages.update((list) => [...list, { kind: "reply", text: "New response" }]),
     finish: () => tools.item("edit", { ...patch, state: "done" }),
+    unknown: () => {
+      tools.item("edit", { ...patch, target: "", invocation: "", state: "unknown" });
+      tools.finish("unknown");
+    },
+    late: () => {
+      tools.item("edit", patch);
+      tools.item("edit", { ...patch, state: "failed" });
+    },
     disconnect: () => tools.finish("unknown"),
     stop: () => tools.finish("stopped"),
     fail: () =>

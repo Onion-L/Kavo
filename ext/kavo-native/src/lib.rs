@@ -42,6 +42,60 @@ pub struct ApprovalInfo {
     choices: Vec<String>,
 }
 
+#[derive(JsObject)]
+pub struct TurnOutcome {
+    status: String,
+    error: String,
+}
+
+impl From<codex::CodexEvent> for CodexEvent {
+    fn from(value: codex::CodexEvent) -> Self {
+        Self {
+            kind: value.kind,
+            id: value.id,
+            text: value.text,
+            tool: value.tool.map(Into::into),
+            approval: value.approval.map(Into::into),
+        }
+    }
+}
+
+impl From<codex::ToolInfo> for ToolInfo {
+    fn from(value: codex::ToolInfo) -> Self {
+        Self {
+            action: value.action,
+            target: value.target,
+            invocation: value.invocation,
+            cwd: value.cwd,
+            output: value.output,
+            state: value.state,
+            exit_code: value.exit_code,
+        }
+    }
+}
+
+impl From<codex::ApprovalInfo> for ApprovalInfo {
+    fn from(value: codex::ApprovalInfo) -> Self {
+        Self {
+            item_id: value.item_id,
+            title: value.title,
+            target: value.target,
+            cwd: value.cwd,
+            reason: value.reason,
+            choices: value.choices,
+        }
+    }
+}
+
+impl From<codex::TurnOutcome> for TurnOutcome {
+    fn from(value: codex::TurnOutcome) -> Self {
+        Self {
+            status: value.status,
+            error: value.error,
+        }
+    }
+}
+
 /// Local model discovery for the configured Codex CLI.
 #[module]
 pub struct CodexModels;
@@ -63,9 +117,10 @@ impl CodexModels {
 pub struct CodexSession {
     cwd: String,
     command: String,
-    worker: Option<mpsc::UnboundedSender<codex::Request>>,
+    needs_review: bool,
+    worker: Option<mpsc::Sender<codex::Request>>,
     cancel: Option<mpsc::Sender<()>>,
-    answers: Option<mpsc::UnboundedSender<codex::Answer>>,
+    answers: Option<mpsc::Sender<codex::Answer>>,
 }
 
 impl CodexSession {
@@ -74,7 +129,10 @@ impl CodexSession {
         text: String,
         confirm: bool,
         model: String,
-    ) -> Result<mpsc::UnboundedReceiver<codex::Update>, String> {
+    ) -> Result<mpsc::Receiver<codex::Update>, String> {
+        if self.needs_review {
+            return Err("Check the previous turn and project files before continuing.".into());
+        }
         if self.cancel.is_some() {
             return Err("A turn is already running".into());
         }
@@ -87,10 +145,12 @@ impl CodexSession {
                 .worker
                 .insert(codex::spawn(self.cwd.clone(), self.command.clone())?),
         };
-        let (events, rx) = mpsc::unbounded_channel();
+        let (events, rx) = mpsc::channel(codex::EVENTS);
         let (cancel, cancelled) = mpsc::channel(1);
-        let (tx, answers) = mpsc::unbounded_channel();
+        let (tx, answers) = mpsc::channel(8);
         let request = codex::Request {
+            pending_text: None,
+            delivery: codex::Delivery::NotSent,
             confirm,
             model,
             answers,
@@ -99,7 +159,7 @@ impl CodexSession {
             cancelled,
         };
         worker
-            .send(request)
+            .try_send(request)
             .map_err(|_| "Codex worker stopped. Start a new chat.")?;
         self.cancel = Some(cancel);
         self.answers = Some(tx);
@@ -114,44 +174,59 @@ impl CodexSession {
         Self {
             cwd,
             command,
+            needs_review: false,
             worker: None,
             cancel: None,
             answers: None,
         }
     }
 
-    /// Streams one turn in order. Resolves on completion or interruption, rejects on failure.
+    /// Acknowledges a manual check. Does not send or resume anything.
+    pub fn acknowledge_review(&mut self) {
+        self.needs_review = false;
+    }
+
+    /// Streams one turn and reports whether its outcome is known.
     pub async fn send_message(
         this: Instance<Self>,
         text: String,
         confirm: bool,
         model: String,
         on_event: Callback<CodexEvent>,
-    ) -> Result<String, String> {
+    ) -> Result<TurnOutcome, String> {
         let mut events = this.with_mut(|s| s.begin(text, confirm, model))?;
         let result = loop {
             match events.recv().await {
                 Some(codex::Update::Event(event)) => {
-                    if let Err(error) = on_event.call_async(*event).await {
-                        break Err(error);
+                    if let Err(error) = on_event.call_async((*event).into()).await {
+                        break TurnOutcome {
+                            status: "unknown".into(),
+                            error,
+                        };
                     }
                 }
-                Some(codex::Update::End(result)) => break result,
-                None => break Err("Codex worker disconnected".into()),
+                Some(codex::Update::End(result)) => break TurnOutcome::from(result),
+                None => {
+                    break TurnOutcome {
+                        status: "unknown".into(),
+                        error: "Codex worker disconnected".into(),
+                    };
+                }
             }
         };
         this.with_mut(|s| {
+            s.needs_review = result.status == "unknown";
             s.cancel = None;
             s.answers = None;
         });
-        result
+        Ok(result)
     }
 
     /// Returns the decision to the worker for this turn only.
-    pub fn respond_to_permission(&self, id: String, choice: String) {
-        if let Some(answers) = &self.answers {
-            let _ = answers.send(codex::Answer { id, choice });
-        }
+    pub fn respond_to_permission(&self, id: String, choice: String) -> bool {
+        self.answers
+            .as_ref()
+            .is_some_and(|answers| answers.try_send(codex::Answer { id, choice }).is_ok())
     }
 
     /// Asks Codex to interrupt the active turn. Repeated calls are harmless.

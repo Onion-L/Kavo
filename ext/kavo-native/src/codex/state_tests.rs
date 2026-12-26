@@ -1,0 +1,265 @@
+use super::*;
+
+pub(super) fn request(model: &str) -> (Request, mpsc::Sender<()>, mpsc::Receiver<Update>) {
+    let (tx, cancelled) = mpsc::channel(1);
+    let (events, rx) = mpsc::channel(EVENTS);
+    let request = Request {
+        pending_text: None,
+        delivery: Delivery::NotSent,
+        text: "hello".into(),
+        confirm: false,
+        model: model.into(),
+        answers: mpsc::channel(8).1,
+        cancelled,
+        events,
+    };
+    (request, tx, rx)
+}
+
+#[test]
+fn request_and_terminal_are_bound_to_the_current_turn() {
+    let (mut req, _cancel, mut events) = request("");
+    req.confirm = true;
+    let mut state = Turn::new("a", "t", "/");
+    let mut ask = json!({"id":42,"method":"item/commandExecution/requestApproval",
+        "params":{"threadId":"a","turnId":"old","itemId":"c","command":"test"}});
+    assert!(matches!(
+        state.receive(&mut req, &ask, None),
+        Ok(Step::Unsupported)
+    ));
+    ask["params"]["turnId"] = json!("t");
+    assert!(matches!(
+        state.receive(&mut req, &ask, Some(7)),
+        Ok(Step::Unsupported)
+    ));
+    assert!(events.try_recv().is_err());
+    state.receive(&mut req, &ask, None).unwrap();
+    let Update::Event(approval) = events.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(approval.approval.unwrap().item_id, "c");
+    let done = json!({"method":"item/completed","params":{"threadId":"a","turnId":"t",
+        "item":{"id":"c","type":"unknown"}}});
+    state.receive(&mut req, &done, None).unwrap();
+    assert!(!state.approvals.waiting());
+    let late = Answer {
+        id: approval.id,
+        choice: "allow".into(),
+    };
+    assert!(state.approvals.reply(&late).is_none());
+    assert!(matches!(
+        state.receive(&mut req, &ask, None),
+        Ok(Step::Unsupported)
+    ));
+}
+
+#[test]
+fn interrupt_ack_requires_the_bound_terminal_event() {
+    let (mut req, _cancel, _events) = request("");
+    let mut state = Turn::new("a", "t", "/");
+    let ack = json!({"id":7, "result":{}});
+    assert!(matches!(
+        state.receive(&mut req, &ack, Some(7)),
+        Ok(Step::Ignore)
+    ));
+    let mut result = json!({"method":"turn/completed",
+        "params":{"threadId":"a","turn":{"id":"old","status":"interrupted"}}});
+    assert!(matches!(
+        state.receive(&mut req, &result, Some(7)),
+        Ok(Step::Ignore)
+    ));
+    result["params"]["turn"]["id"] = json!("t");
+    assert!(matches!(
+        state.receive(&mut req, &result, Some(7)),
+        Ok(Step::End("interrupted"))
+    ));
+}
+
+fn replay(messages: impl IntoIterator<Item = Value>) -> (&'static str, Vec<CodexEvent>) {
+    let (mut req, _cancel, mut rx) = request("");
+    let mut state = Turn::new("a", "t", "/");
+    req.emit("started", "t", "").unwrap();
+    for msg in messages {
+        match state.receive(&mut req, &msg, None).unwrap() {
+            Step::Unsupported => panic!("unexpected request"),
+            Step::End(status) => {
+                let mut stream = Vec::new();
+                while let Ok(Update::Event(event)) = rx.try_recv() {
+                    stream.push(*event);
+                }
+                return (status, stream);
+            }
+            _ => {}
+        }
+    }
+    panic!("no terminal event");
+}
+
+#[test]
+fn streams_only_the_bound_turn_and_waits_for_its_terminal_event() {
+    let (status, events) = replay([
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"b","turnId":"t","itemId":"x","delta":"wrong"}}),
+        json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"old","status":"failed"}}}),
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t","itemId":"m","delta":"你"}}),
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t","itemId":"m","delta":"好"}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"agentMessage","id":"m","text":"你好"}}}),
+        json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}),
+    ]);
+    assert_eq!(status, "completed");
+    assert_eq!(
+        events
+            .iter()
+            .map(|e| (e.kind.as_str(), e.id.as_str(), e.text.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("started", "t", ""),
+            ("delta", "m", "你"),
+            ("delta", "m", "好"),
+            ("message", "m", "你好")
+        ]
+    );
+}
+
+#[test]
+fn tools_keep_output_deltas_and_the_authoritative_result() {
+    let (_, events) = replay([
+        json!({"method":"item/started","params":{"threadId":"a","turnId":"old","item":{"type":"commandExecution","id":"other"}}}),
+        json!({"method":"item/started","params":{"threadId":"a","turnId":"t","item":{"type":"commandExecution","command":"cat x","commandActions":[{"type":"read","path":"/x"}],"id":"c"}}}),
+        json!({"method":"item/commandExecution/outputDelta","params":{"threadId":"a","turnId":"t","itemId":"c","delta":"oops"}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"commandExecution","id":"c","status":"failed","aggregatedOutput":"oops!","exitCode":2}}}),
+        json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}),
+    ]);
+    assert_eq!(events.len(), 4);
+    let start = events[1].tool.as_ref().unwrap();
+    assert_eq!(start.action, "Read");
+    assert_eq!(start.target, "/x");
+    assert_eq!(events[2].text, "oops");
+    let end = events[3].tool.as_ref().unwrap();
+    assert_eq!(end.output, "oops!");
+    assert_eq!(end.exit_code, Some(2));
+    assert_eq!(end.state, "failed");
+}
+
+#[test]
+fn completed_turn_does_not_confirm_ambiguous_writes() {
+    let (status, events) = replay([
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"fileChange","id":"missing","changes":[{"path":"example.txt"}]}}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"fileChange","id":"new","status":"unknown-to-client","changes":[{"path":"example.txt"}]}}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"fileChange","id":"ok","status":"completed","changes":[{"path":"example.txt"}]}}}),
+        json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}),
+    ]);
+    assert_eq!(status, "completed");
+    let results = events
+        .iter()
+        .filter_map(|event| {
+            let tool = event.tool.as_ref()?;
+            assert_eq!(tool.action, "Patch");
+            assert_eq!(tool.target, "example.txt");
+            Some((event.id.as_str(), tool.state.as_str()))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        results,
+        [("missing", "unknown"), ("new", "unknown"), ("ok", "done")]
+    );
+}
+
+#[test]
+fn completed_items_reject_late_text_and_tool_events() {
+    let (_, events) = replay([
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"agentMessage","id":"m","text":"final"}}}),
+        json!({"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t","itemId":"m","delta":"tail"}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"agentMessage","id":"m","text":"duplicate"}}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"commandExecution","id":"c","status":"completed","exitCode":0}}}),
+        json!({"method":"item/started","params":{"threadId":"a","turnId":"t","item":{"type":"commandExecution","id":"c"}}}),
+        json!({"method":"item/commandExecution/outputDelta","params":{"threadId":"a","turnId":"t","itemId":"c","delta":"late"}}),
+        json!({"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"commandExecution","id":"c","status":"failed"}}}),
+        json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}),
+    ]);
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[1].text, "final");
+    assert_eq!(events[2].tool.as_ref().unwrap().state, "done");
+}
+
+#[test]
+fn slow_consumer_preserves_adjacent_text_without_crossing_item_boundaries() {
+    let (status, events) = replay(std::iter::repeat_n(json!({"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t","itemId":"m","delta":"x"}}), 500).chain([
+json!({"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t","itemId":"n","delta":"next"}}),
+json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}),
+]));
+    assert_eq!(status, "completed");
+    let text = events
+        .iter()
+        .filter(|e| e.id == "m")
+        .map(|e| e.text.as_str())
+        .collect::<String>();
+    assert_eq!(text, "x".repeat(500));
+    assert_eq!(events.last().unwrap().text, "next");
+}
+
+#[test]
+fn command_cancel_does_not_persist_a_suggested_policy() {
+    let (mut req, _cancel, mut rx) = request("");
+    req.confirm = true;
+    let mut state = Turn::new("a", "t", "/");
+    let msg = json!({"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"c","command":"touch x","availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch"]}},"cancel"]}});
+    state.receive(&mut req, &msg, None).unwrap();
+    let Update::Event(event) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    let info = event.approval.unwrap();
+    assert_eq!(info.choices, ["allow", "cancel"]);
+    let answer = Answer {
+        id: event.id,
+        choice: "cancel".into(),
+    };
+    assert_eq!(
+        state.approvals.reply(&answer),
+        Some(json!({"id":0,"result":{"decision":"cancel"}}))
+    );
+    assert!(state.approvals.reply(&answer).is_none());
+}
+
+#[test]
+fn only_requested_permissions_can_be_granted_for_one_turn() {
+    let (mut req, _cancel, mut rx) = request("");
+    req.confirm = true;
+    let mut state = Turn::new("a", "t", "/");
+    let msg = json!({"id":"p","method":"item/permissions/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"p","permissions":{"network":{"enabled":true}}}});
+    state.receive(&mut req, &msg, None).unwrap();
+    let Update::Event(event) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    let info = event.approval.unwrap();
+    assert!(info.target.contains("network"));
+    let answer = Answer {
+        id: event.id,
+        choice: "turn".into(),
+    };
+    assert_eq!(
+        state.approvals.reply(&answer),
+        Some(
+            json!({"id":"p","result":{"permissions":{"network":{"enabled":true}},"scope":"turn"}})
+        )
+    );
+    assert!(state.approvals.reply(&answer).is_none());
+}
+
+#[test]
+fn disconnect_is_only_uncertain_after_dispatch_without_confirmation() {
+    for (delivery, status) in [
+        (Delivery::NotSent, "notSent"),
+        (Delivery::InFlight, "unknown"),
+        (Delivery::Confirmed, "failed"),
+    ] {
+        let (mut req, _cancel, mut rx) = request("");
+        req.delivery = delivery;
+        req.end(Err("disconnected".into()));
+        let Update::End(outcome) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(outcome.status, status);
+        assert_eq!(outcome.error, "disconnected");
+        assert!(rx.try_recv().is_err());
+    }
+}
