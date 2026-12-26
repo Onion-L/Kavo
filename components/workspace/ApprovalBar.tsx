@@ -1,7 +1,7 @@
 import { effect, keymap, Scroll, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import type { Approval } from "./codex";
-import { Action, font, foreground, ink, Label, muted, subtle, t } from "./controls";
+import { Action, font, foreground, ink, Label, muted, t, tones } from "./controls";
 import { step } from "./menu";
 import type { Preview, Session } from "./preview";
 
@@ -53,7 +53,7 @@ export function ApprovalBar(p: { app: Preview; chat: Session; request: Approval 
         <Label flex size={15} weight={500}>
           {request.title}
         </Label>
-        <Label size={11} color={subtle}>
+        <Label size={11} color={muted}>
           Codex
         </Label>
         <If when={chat.codex.approvals().length > 1}>
@@ -127,13 +127,13 @@ export function ApprovalBar(p: { app: Preview; chat: Session; request: Approval 
                     : "bg-[#0000000d] dark:bg-[#ffffff0d]")
                 }
               >
-                <Label size={11} color={active() === i() ? ink : subtle}>
+                <Label size={11} color={active() === i() ? ink : muted}>
                   {String(i() + 1)}
                 </Label>
               </View>
               <Label
                 weight={500}
-                color={choice() === "deny" || choice() === "cancel" ? "#dc6965" : ink}
+                color={choice() === "deny" || choice() === "cancel" ? tones().error : ink}
               >
                 {labels[choice()]}
               </Label>

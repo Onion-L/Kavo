@@ -3,7 +3,7 @@ import { signal } from "nsh";
 import type { Message, Session } from "./preview";
 
 export type Approval = ApprovalInfo & { id: string };
-type ToolState = ToolInfo & { verdict?: string; truncated?: boolean };
+export type ToolState = ToolInfo & { verdict?: string; truncated?: boolean };
 
 function toolRecord(id: string, initial: ToolState) {
   const value = signal(initial);
@@ -35,7 +35,7 @@ export type ToolGroup = ReturnType<typeof group>;
 
 // Each turn has its own item ids. Keep records stable as output streams so
 // expanding a tool or scrolling its details survives subsequent deltas.
-function trackTools(target: Session) {
+export function trackTools(target: Session) {
   const records = new Map<string, ToolRecord>();
   function add(id: string, info: ToolState) {
     const call = toolRecord(id, info);

@@ -11,6 +11,7 @@ import {
   selectionColor,
   subtle,
   t,
+  tones,
   type Glyph,
 } from "./controls";
 import {
@@ -25,7 +26,8 @@ import {
   View,
   type Signal,
 } from "nsh";
-import { Button, Editor, Input } from "nsh/base";
+import { Tooltip } from "../ui";
+import { Button, DiffView, Editor, Input } from "nsh/base";
 import { Body, Caption, field, Find, Item, Pill, Popup } from "./overlays";
 import type { Preview } from "./preview";
 
@@ -569,17 +571,114 @@ function FileEditor(p: Props) {
   );
 }
 
+function FileDiff(p: {
+  path: string;
+  before: string;
+  after: string;
+  folded: boolean;
+  toggle: () => void;
+  comment: () => void;
+  restore?: () => void;
+}) {
+  const height = signal(20);
+  const stats = signal({ added: 0, deleted: 0 });
+  const styles = computed(() => {
+    const c = tones();
+    return {
+      side: { backgroundColor: c.codeBg, color: c.code },
+      gutter: { backgroundColor: c.codeBg, color: c.muted },
+      lineNumber: { color: c.muted },
+      lineNumberAdded: { color: c.added },
+      lineNumberDeleted: { color: c.removed },
+      content: { color: c.code },
+      lineAdded: { backgroundColor: c.addedBg },
+      lineDeleted: { backgroundColor: c.removedBg },
+      wordAdded: { backgroundColor: c.addedWord },
+      wordDeleted: { backgroundColor: c.removedWord },
+      indicatorAdded: { color: c.added },
+      indicatorDeleted: { color: c.removed },
+    };
+  });
+  return (
+    <View>
+      <View class="h-9 flex-row items-center gap-1 px-1">
+        <Button
+          class={row + " h-7 flex-1 gap-2 px-1"}
+          expanded={!p.folded}
+          onPress={p.toggle}
+          tooltip={<Tooltip>{p.path}</Tooltip>}
+        >
+          <Icon name={p.folded ? "right" : "down"} size={12} />
+          <Label literal flex size={12} weight={500}>
+            {p.path}
+          </Label>
+          <If when={stats().added > 0}>
+            <Label size={12} color={tones().added}>
+              {"+" + stats().added}
+            </Label>
+          </If>
+          <If when={stats().deleted > 0}>
+            <Label size={12} color={tones().removed}>
+              {"−" + stats().deleted}
+            </Label>
+          </If>
+        </Button>
+        <Action
+          icon="chat"
+          size={26}
+          glyphSize={14}
+          label={"Comment " + p.path}
+          onPress={p.comment}
+        />
+        <If when={p.restore}>
+          <Action
+            icon="undo"
+            size={26}
+            glyphSize={14}
+            label={"Restore " + p.path}
+            onPress={() => p.restore?.()}
+          />
+        </If>
+      </View>
+      <If when={!p.folded}>
+        <DiffView
+          testID={"diff-" + p.path}
+          oldValue={p.before}
+          newValue={p.after}
+          layout="unified"
+          softWrap
+          indicators="classic"
+          inline="word"
+          fontFamily={font.mono}
+          fontSize={12}
+          lineHeight={20}
+          style={{ height: height(), backgroundColor: tones().codeBg }}
+          styles={styles()}
+          onStatsChange={(e) => stats.set(e.stats)}
+          onScroll={({ contentSize }) =>
+            height.set(Math.min(440, Math.max(20, contentSize.height)))
+          }
+        />
+      </If>
+    </View>
+  );
+}
+
 function Git(p: Props) {
   const state = () => p.app.chat().panel;
   const mode = signal(state().current() === "Git" ? "Working tree" : "Latest turn");
   const sample = () => mode() !== "Working tree";
-  const files = computed(() =>
-    sample() ? ["src/api/models.ts", "tests/models.test.ts"] : state().changes(),
-  );
   const folded = signal<string[]>([]),
     note = signal(""),
     comment = signal(""),
     history = signal("Fix model request path");
+  const files = computed(() => {
+    if (!sample()) return state().changes();
+    if (mode() === "History" && history() === "Add regression tests")
+      return ["tests/models.test.ts"];
+    return ["src/api/models.ts", "tests/models.test.ts"];
+  });
+  const allFolded = () => files().length > 0 && files().every((file) => folded().includes(file));
   function restore(file: string) {
     const panel = state();
     p.app.prompt.set({
@@ -598,17 +697,11 @@ function Git(p: Props) {
       },
     });
   }
-  function diff(path: string) {
-    const next = (state().entries()[path] ?? "").split("\n");
-    const old = sample()
-      ? path.endsWith("models.ts")
-        ? next.map((line) => line.replace('"/models"', '"/v1/models"'))
-        : []
-      : (state().original[path] ?? "").split("\n");
-    return [
-      ...old.filter((v) => v && !next.includes(v)).map((v) => "- " + v),
-      ...next.filter(Boolean).map((v) => (old.includes(v) ? "  " : "+ ") + v),
-    ];
+  function original(path: string) {
+    if (!sample()) return state().original[path] ?? "";
+    return path === "src/api/models.ts"
+      ? (state().original[path] ?? "").replace('"/models"', '"/v1/models"')
+      : "";
   }
   return (
     <View class="flex-1 min-h-0">
@@ -627,12 +720,15 @@ function Git(p: Props) {
           <Icon name="down" size={12} />
         </Choices>
         <Label flex size={12} color={muted}>
-          {files().length} changed files
+          {files().length === 1
+            ? t("1 changed file")
+            : t("# changed files").replace("#", String(files().length))}
         </Label>
         <Action
-          icon="collapse"
-          label="Fold files"
-          onPress={() => folded.set(folded().length ? [] : files())}
+          icon={allFolded() ? "expand" : "collapse"}
+          label={allFolded() ? "Expand files" : "Fold files"}
+          disabled={!files().length}
+          onPress={() => folded.set(allFolded() ? [] : files())}
         />
       </View>
       <If when={mode() === "History"}>
@@ -658,81 +754,25 @@ function Git(p: Props) {
               <Body>No uncommitted changes</Body>
             </View>
           </If>
-          <Each
-            of={files().filter(
-              (n) =>
-                mode() !== "History" ||
-                history() === "Fix model request path" ||
-                n.includes("test"),
-            )}
-          >
+          <Each of={files()}>
             {(path) => (
-              <View class="border border-[#dedede] dark:border-[#292929] rounded-lg overflow-hidden">
-                <View class="h-9 bg-[#f2f2f2] dark:bg-[#151515] flex-row items-center gap-1 px-2">
-                  <Button
-                    class="flex-row h-full flex-1 items-center gap-2"
-                    onPress={() =>
-                      folded.update((ns) =>
-                        ns.includes(path()) ? ns.filter((n) => n !== path()) : [...ns, path()],
-                      )
-                    }
-                  >
-                    <Icon name={folded().includes(path()) ? "right" : "down"} size={12} />
-                    <Label flex size={12}>
-                      {path()}
-                    </Label>
-                  </Button>
-                  <Action
-                    icon="chat"
-                    size={22}
-                    glyphSize={13}
-                    label={"Comment " + path()}
-                    onPress={() => {
-                      comment.set(comment() === path() ? "" : path());
-                      note.set("");
-                    }}
-                  />
-                  <If when={!sample()}>
-                    <Action
-                      icon="undo"
-                      size={22}
-                      glyphSize={13}
-                      label={"Restore " + path()}
-                      onPress={() => restore(path())}
-                    />
-                  </If>
-                </View>
-                <If when={!folded().includes(path())}>
-                  <Each of={diff(path())}>
-                    {(line) => (
-                      <View
-                        class="px-2"
-                        style={{
-                          backgroundColor: line().startsWith("-")
-                            ? "#36191a"
-                            : line().startsWith("+")
-                              ? "#102e20"
-                              : "#101010",
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontFamily: font.mono,
-                            fontSize: 12,
-                            color: line().startsWith("-")
-                              ? "#ffa7a6"
-                              : line().startsWith("+")
-                                ? "#89d8a1"
-                                : "#bababa",
-                            lineHeight: 21,
-                          }}
-                        >
-                          {line()}
-                        </Text>
-                      </View>
-                    )}
-                  </Each>
-                </If>
+              <View class="border border-[#dedede] dark:border-[#292929] bg-white dark:bg-[#151515] rounded-lg overflow-hidden">
+                <FileDiff
+                  path={path()}
+                  before={original(path())}
+                  after={state().entries()[path()] ?? ""}
+                  folded={folded().includes(path())}
+                  toggle={() =>
+                    folded.update((ns) =>
+                      ns.includes(path()) ? ns.filter((n) => n !== path()) : [...ns, path()],
+                    )
+                  }
+                  comment={() => {
+                    comment.set(comment() === path() ? "" : path());
+                    note.set("");
+                  }}
+                  restore={sample() ? undefined : () => restore(path())}
+                />
                 <If when={comment() === path()}>
                   <View class="p-2 gap-2">
                     <Input
@@ -740,7 +780,7 @@ function Git(p: Props) {
                       class={field + " h-16 py-1"}
                       multiline
                       value={note()}
-                      placeholder="Request a change…"
+                      placeholder={t("Request a change…")}
                       onChange={(e) => note.set(e.value)}
                     />
                     <View class="self-end">

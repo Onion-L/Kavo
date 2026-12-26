@@ -159,7 +159,13 @@ export const appearance = context<{
   font: () => string;
   accent: () => string;
   chinese: () => boolean;
-}>({ font: () => "Geist", accent: () => "#f1f1f1", chinese: () => false });
+  canvas: () => string;
+}>({
+  font: () => "Geist",
+  accent: () => "#f1f1f1",
+  chinese: () => false,
+  canvas: () => (colorScheme() === "dark" ? "#000" : "#fff"),
+});
 export function t(value: string) {
   if (!appearance().chinese()) return value;
   return Object.hasOwn(translations, value) ? translations[value] : value;
@@ -182,12 +188,32 @@ const darkTones = {
   muted: "#a1a1a1",
   running: "#5da7ff",
   waiting: "#ffbf70",
+  error: "#ff928a",
+  code: "#dedee2",
+  codeBg: "#131416",
+  inlineBg: "#202124",
+  added: "#8dd9aa",
+  removed: "#ffa29b",
+  addedBg: "#102a20",
+  removedBg: "#321b1e",
+  addedWord: "#1b4932",
+  removedWord: "#602c30",
 };
 const lightTones = {
   ink: "#171717",
   muted: "#555555",
   running: "#1664b2",
   waiting: "#914600",
+  error: "#b32626",
+  code: "#323439",
+  codeBg: "#f6f6f7",
+  inlineBg: "#f1f1f3",
+  added: "#11613c",
+  removed: "#a1282f",
+  addedBg: "#e6f6ec",
+  removedBg: "#fdebec",
+  addedWord: "#bce9cd",
+  removedWord: "#ffc8c8",
 };
 export const tones = () => (colorScheme() === "dark" ? darkTones : lightTones);
 export function foreground(dark: string) {

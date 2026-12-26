@@ -16,7 +16,12 @@ export type Message =
   | ToolGroup
   | { kind: "status" | "error"; text: string; images?: never }
   | { kind: "user" | "reply" | "bullet"; text: string; images?: File[] }
+  | { kind: "route"; text: string; base: string; path: string }
   | { kind: "tool"; text: string; details: string };
+
+function route(base: string, path: string): Message {
+  return { kind: "route", base, path, text: "`" + base + "` 请求 `" + path + "`" };
+}
 
 const example: Message[] = [
   { kind: "user", text: "看一下这个项目里模型选择器的代码。" },
@@ -31,12 +36,12 @@ const example: Message[] = [
   { kind: "user", text: "只检查这个请求，暂时别动其他接口。" },
   { kind: "reply", text: "我会先对照配置和模型列表的实际请求路径。" },
   { kind: "user", text: "模型列表为什么会返回 404？先帮我定位一下。" },
-  { kind: "tool", text: "Thought · Read 2 files", details: "src/api/models.ts\nsrc/api/client.ts" },
+  { kind: "tool", text: "Read 2 files", details: "src/api/models.ts\nsrc/api/client.ts" },
   {
     kind: "reply",
     text: "请求在拼接地址时多加了一层版本号。配置里的服务地址已经以 `/v1` 结尾，客户端又补了一次 `/v1`。",
   },
-  { kind: "tool", text: "Thought · Ran 1 command", details: "rg -n 'models|baseURL' src/api" },
+  { kind: "tool", text: "Ran 1 command", details: "rg -n 'models|baseURL' src/api" },
   { kind: "reply", text: "两个地方需要一起检查。" },
   { kind: "bullet", text: "`src/api/client.ts` 负责处理服务地址和末尾的斜杠。" },
   { kind: "bullet", text: "`src/api/models.ts` 只需要传入相对路径 `models`。" },
@@ -49,7 +54,7 @@ const example: Message[] = [
   { kind: "reply", text: "我会先复现重复的路径，再验证修复对自定义服务地址的影响。" },
   {
     kind: "tool",
-    text: "Thought · Ran 3 commands",
+    text: "Ran 3 commands",
     details: "bun test models.test.ts\nrg 'baseURL' src\ngit diff --stat",
   },
   {
@@ -58,14 +63,14 @@ const example: Message[] = [
   },
   {
     kind: "tool",
-    text: "Thought · Ran 2 commands",
+    text: "Ran 2 commands",
     details: "bun test models.test.ts\nbun run lint",
   },
   { kind: "reply", text: "原有的服务地址可以继续使用。带代理前缀的配置也会保留完整路径。" },
-  { kind: "tool", text: "Thought · Ran 1 command", details: "bun test\n42 pass · 0 fail" },
+  { kind: "tool", text: "Ran 1 command", details: "bun test\n42 pass · 0 fail" },
   { kind: "reply", text: "回归测试覆盖了两种常用配置。" },
-  { kind: "bullet", text: "`https://example.com/v1` 请求 `/v1/models`" },
-  { kind: "bullet", text: "`https://example.com/proxy/v1/` 请求 `/proxy/v1/models`" },
+  route("https://example.com/v1", "/v1/models"),
+  route("https://example.com/proxy/v1/", "/proxy/v1/models"),
   {
     kind: "reply",
     text: "全部 42 项测试通过，原有配置无需修改。可以在设置中重新加载模型列表，确认服务端返回的模型和之前的选择都能正常显示。",

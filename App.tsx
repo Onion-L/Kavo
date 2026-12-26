@@ -173,6 +173,7 @@ function App() {
   });
   const display = {
     chinese: app.chinese,
+    canvas: () => canvas(),
     font: () => app.pref("Font", "Geist"),
     accent: () => app.pref("accent", "#f1f1f1"),
   };

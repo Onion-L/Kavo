@@ -276,9 +276,9 @@ test("a missing Codex executable fails visibly without sending a simulated reply
 });
 test("tool details expand inline and disappear when closed", async () => {
   const app = await workspace();
-  await app.press("Thought · Ran 2 commands");
+  await app.press("Ran 2 commands");
   expect(app.shows("Copy")).toBe(true);
-  await app.press("Thought · Ran 2 commands");
+  await app.press("Ran 2 commands");
   expect(app.shows("Copy")).toBe(false);
 });
 
@@ -974,4 +974,196 @@ test("permission and view options wrap and activate without leaking Enter to the
   await app.keyboard.press("enter");
   expect(app.shows("Today")).toBe(true);
   expect(app.value("message")).toBe("draft");
+});
+
+function contrast(a: string, b: string) {
+  const luminance = (color: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(color.slice(i, i + 2), 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const x = luminance(a),
+    y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+test("transcript: inline paths and commands stay legible on both themes without closing details", async () => {
+  const app = await workspace();
+  await app.press("Ran 2 commands");
+  function verify() {
+    const command = app.spanStyle("text:bun test models.test.ts");
+    const path = app.spanStyle("text:v1/v1/models");
+    const body = app.spanStyle("text:已经复现");
+    expect(body.fontSize).toBe(14);
+    expect(body.lineHeight).toBe(22);
+    expect(path.fontFamily).toBe("Geist Mono");
+    expect(command.fontFamily).toBe(path.fontFamily);
+    expect(command.lineHeight).toBe(18);
+    expect(command.color).toBe(path.color);
+    expect(
+      contrast(command.color, app.viewStyle("tool-block")!.backgroundColor!),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(path.color, path.backgroundColor!)).toBeGreaterThanOrEqual(4.5);
+    return command.color;
+  }
+  const dark = verify();
+  await app.press("Settings");
+  await app.press("settings-Appearance");
+  await app.press("Light");
+  await app.press("settings-General");
+  await app.press("Interface language");
+  await app.press("简体中文");
+  await app.press("Close settings");
+  expect(app.shows("已执行 2 条命令")).toBe(true);
+  expect(verify() !== dark).toBe(true);
+});
+
+test("transcript: request paths align and hover leaves room for copy in a narrow split", async () => {
+  const app = await workspace();
+  await app.press("Toggle files");
+  await app.press("Add panel");
+  await app.press("Diff");
+  await app.setViewport(800, 600);
+  const path = app.layout("route-/proxy/v1/models")!;
+  expect(path.x).toBe(app.layout("route-/v1/models")!.x);
+  expect(path.height).toBe(22);
+  expect(path.clipped).toBe(false);
+  await app.hover("route-/proxy/v1/models");
+  expect(app.layout("route-/proxy/v1/models")).toEqual(path);
+  expect(app.layout("Copy message")!.x).toBeGreaterThanOrEqual(path.x + path.width);
+});
+
+const toolFlow = () =>
+  open("./tests/ToolFlow.tsx", {
+    platform: "macos",
+    width: 680,
+    height: 560,
+    clock: {},
+  });
+
+test("tool records: pending, allowed, streamed and confirmed are distinct and expansion survives", async () => {
+  const app = await toolFlow();
+  expect(app.shows("等待审批 · 修改 2 个文件")).toBe(true);
+  expect(app.shows("已修改 2 个文件")).toBe(false);
+  expect(
+    contrast(app.spanStyle("id:tool-edit >> text:等待审批").color, "#ffffff"),
+  ).toBeGreaterThanOrEqual(4.5);
+  await app.press("tool-edit");
+  await app.press("allow");
+  expect(app.shows("已允许本次操作 · 执行中")).toBe(true);
+  expect(app.shows("成功")).toBe(false);
+  await app.press("stream");
+  expect(app.shows("checking paths")).toBe(true);
+  await app.press("finish");
+  expect(app.shows("已修改 2 个文件")).toBe(true);
+  expect(app.shows("checking paths")).toBe(true);
+  expect(app.shows("成功")).toBe(true);
+  expect(app.shows("执行中…")).toBe(false);
+});
+
+test("tool records: nonzero exits reopen a completed group and remain visible in its summary", async () => {
+  const app = await toolFlow();
+  await app.press("allow");
+  await app.press("finish");
+  expect(app.shows("tool-edit")).toBe(false);
+  await app.press("fail");
+  expect(app.shows("退出码 1")).toBe(true);
+  expect(app.shows("1 个成功，1 个失败")).toBe(true);
+  expect(contrast(app.spanStyle("text:退出码 1").color, "#ffffff")).toBeGreaterThanOrEqual(4.5);
+  await app.press("1 个成功，1 个失败");
+  expect(app.shows("tool-edit")).toBe(false);
+  expect(app.shows("1 个成功，1 个失败")).toBe(true);
+});
+
+test("tool records: an unconfirmed write still needs verification when collapsed", async () => {
+  const app = await toolFlow();
+  await app.press("allow");
+  await app.press("已允许本次操作 · 执行中");
+  await app.press("disconnect");
+  expect(app.shows("写入结果未知，请核对文件")).toBe(true);
+  expect(app.shows("已修改 2 个文件")).toBe(false);
+  await app.press("写入结果未知，请核对文件");
+  expect(app.shows("执行状态未知")).toBe(true);
+});
+
+test("tool records: denial and interruption never become successful writes", async () => {
+  const denied = await toolFlow();
+  await denied.press("deny");
+  await denied.press("disconnect");
+  expect(denied.shows("⊘ 已拒绝")).toBe(true);
+  expect(denied.shows("已修改 2 个文件")).toBe(false);
+  const stopped = await toolFlow();
+  await stopped.press("allow");
+  await stopped.press("stop");
+  expect(stopped.shows("⊘ 已中断")).toBe(true);
+  expect(stopped.shows("已允许本次操作 · 执行中")).toBe(false);
+});
+
+test("tool records: long output reports the visible limit and new replies respect scroll position", async () => {
+  const app = await toolFlow();
+  await app.press("allow");
+  await app.press("tool-edit");
+  await app.press("long");
+  expect(app.shows("输出已截断")).toBe(true);
+  expect(app.texts().some((t) => t.endsWith("line-24"))).toBe(true);
+  await app.press("展开更多 · 376");
+  expect(app.texts().some((t) => t.endsWith("line-400"))).toBe(true);
+  await app.scroll("transcript", -650);
+  const y = app.layout("message-0")!.y;
+  await app.press("append");
+  await app.wait(80);
+  expect(app.layout("message-0")!.y).toBe(y);
+});
+
+test("Git diff: replacement stays in context with line signs, blank lines and theme-aware wrapping", async () => {
+  const app = await workspace();
+  await app.press("Toggle files");
+  await app.press("Add panel");
+  await app.press("Diff");
+  const view = "diff-src/api/models.ts";
+  const lines = app.texts();
+  const start = lines.indexOf("export async function models(base: string) {");
+  expect(lines.slice(start + 1, start + 4)).toEqual([
+    '  const url = endpoint(base) + "/v1/models";',
+    '  const url = endpoint(base) + "/models";',
+    "  return (await fetch(url)).json();",
+  ]);
+  expect(lines.includes("+") && lines.includes("−")).toBe(true);
+  expect(lines.includes("+1") && lines.includes("−1")).toBe(true);
+  expect(lines.includes("+6")).toBe(true);
+  const wide = app.layout(view)!;
+  expect(wide.height).toBe(7 * 20);
+  const dark = app.viewStyle(view)!.backgroundColor!;
+  await app.press("Settings");
+  await app.press("settings-Appearance");
+  await app.press("Light");
+  await app.press("Close settings");
+  const light = app.viewStyle(view)!.backgroundColor!;
+  expect(contrast(dark, light)).toBeGreaterThan(4.5);
+  expect(contrast(app.spanStyle("text:+1").color, light)).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(app.spanStyle("text:−1").color, light)).toBeGreaterThanOrEqual(4.5);
+  await app.setViewport(800, 600);
+  expect(app.layout(view)!.height).toBeGreaterThan(wide.height);
+  expect(app.layout(view)!.width).toBeLessThan(wide.width);
+});
+
+test("Git diff: history count and fold actions follow the visible files", async () => {
+  const app = await workspace();
+  await app.press("Toggle files");
+  await app.press("Add panel");
+  await app.press("Diff");
+  await app.press("src/api/models.ts");
+  expect(app.shows("diff-src/api/models.ts")).toBe(false);
+  expect(app.shows("diff-tests/models.test.ts")).toBe(true);
+  await app.press("Diff mode");
+  await app.press("History");
+  await app.press("Commit");
+  await app.press("Add regression tests");
+  expect(app.shows("1 changed file")).toBe(true);
+  await app.press("Fold files");
+  expect(app.shows("diff-tests/models.test.ts")).toBe(false);
+  await app.press("Expand files");
+  expect(app.shows("diff-tests/models.test.ts")).toBe(true);
 });

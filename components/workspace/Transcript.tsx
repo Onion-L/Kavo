@@ -1,15 +1,25 @@
-import { Action, Icon, Label, font, foreground, ink, muted, row } from "./controls";
-import { Tools } from "./Tools";
+import {
+  Action,
+  Icon,
+  Label,
+  font,
+  foreground,
+  ink,
+  muted,
+  row,
+  tones,
+  appearance,
+} from "./controls";
+import { ToolBlock, Tools } from "./Tools";
 import { Images } from "./Images";
 import {
   Clipboard,
-  colorScheme,
   computed,
   effect,
   Scroll,
   signal,
-  Text,
   untracked,
+  Text,
   View,
   type ScrollRef,
 } from "nsh";
@@ -22,31 +32,17 @@ function Thought(p: { text: string; details: string }) {
   return (
     <View>
       <Button
-        class={row + " h-6 gap-[10px] px-2 self-start"}
+        class={row + " h-7 gap-2 px-1 self-start"}
         expanded={open()}
         onPress={() => open.update((v) => !v)}
       >
-        <Icon name={open() ? "expanded" : "caret"} size={12} color="#767676" />
+        <Icon name={open() ? "expanded" : "caret"} size={12} color={muted} />
         <Label size={12} color={muted}>
           {p.text}
         </Label>
       </Button>
       <If when={open()}>
-        <View class="flex-row p-3 mt-1 gap-2 rounded-xl bg-[#f6f6f6] dark:bg-[#111111]">
-          <Text
-            class="flex-1"
-            style={{ fontFamily: font.mono, color: muted, fontSize: 12, lineHeight: 20 }}
-          >
-            {p.details}
-          </Text>
-          <Action
-            label="Copy"
-            icon="copy"
-            glyphSize={14}
-            size={22}
-            onPress={() => void Clipboard.writeText(p.details)}
-          />
-        </View>
+        <ToolBlock text={p.details} />
       </If>
     </View>
   );
@@ -61,7 +57,7 @@ function MessageBody(p: { message: Message; app: Preview }) {
           fontFamily: font.regular,
           fontSize: 13,
           lineHeight: 20,
-          color: message.kind === "error" ? "#dc6965" : foreground(muted),
+          color: message.kind === "error" ? tones().error : tones().muted,
         }}
       >
         {message.text}
@@ -84,11 +80,30 @@ function MessageBody(p: { message: Message; app: Preview }) {
       </View>
     );
   }
+  if (message.kind === "route") {
+    const code = () => ({
+      fontFamily: font.mono,
+      fontSize: 12.5,
+      lineHeight: 22,
+      color: tones().code,
+    });
+    return (
+      <View class="flex-row items-start gap-2">
+        <Text class="w-[232px] max-w-[56%]" style={code()}>
+          {message.base}
+        </Text>
+        <Text style={{ color: tones().muted, fontSize: 14, lineHeight: 22 }}>→</Text>
+        <Text testID={"route-" + message.path} class="flex-1" style={code()}>
+          {message.path}
+        </Text>
+      </View>
+    );
+  }
   return (
     <View class="flex-row">
       <If when={message.kind === "bullet"}>
-        <View class="w-[26px] pl-px pt-[9px]">
-          <View class="size-[5px] rounded-full bg-[#5da7ff]" />
+        <View class="w-[18px] pl-px pt-[9px]">
+          <View class="size-[4px] rounded-full" style={{ backgroundColor: tones().muted }} />
         </View>
       </If>
       <Text
@@ -101,15 +116,16 @@ function MessageBody(p: { message: Message; app: Preview }) {
           lineHeight: 22,
         }}
       >
-        <Each of={message.text.split("`")} key="index">
+        <Each of={message.text.split(/`([^`\n]+)`/)} key="index">
           {(part, i) => (
             <Text
               style={
                 i() % 2
                   ? {
-                      color: foreground("#5da7ff"),
+                      color: tones().code,
+                      fontSize: 12.5,
                       fontFamily: font.mono,
-                      backgroundColor: colorScheme() === "dark" ? "#0f0f0f" : "#edf3fb",
+                      backgroundColor: tones().inlineBg,
                     }
                   : {}
               }
@@ -125,10 +141,10 @@ function MessageBody(p: { message: Message; app: Preview }) {
 
 function spacing(prev: Message | undefined, next: Message) {
   if (!prev) return 0;
-  if (next.kind === "user") return 44;
-  if (prev.kind === "user") return 46;
-  if (prev.kind === "bullet" && next.kind === "bullet") return 4;
-  return prev.kind.startsWith("tool") || next.kind.startsWith("tool") ? 14 : 12;
+  if (next.kind === "user") return 32;
+  if (prev.kind === "user") return 24;
+  if ((prev.kind === "bullet" || prev.kind === "route") && prev.kind === next.kind) return 4;
+  return prev.kind.startsWith("tool") || next.kind.startsWith("tool") ? 8 : 12;
 }
 
 export function Transcript(p: { chat: Session; app: Preview }) {
@@ -141,10 +157,10 @@ export function Transcript(p: { chat: Session; app: Preview }) {
   const current = signal(0);
   const wide = signal(true);
   const end = () => scroll?.scrollToEnd({ animated: false });
-  const length = computed(() => p.chat.messages().length);
+  const lastTurn = computed(() => turns().at(-1));
   effect(() => {
     // New conversations and newly sent messages jump down. Streaming text leaves the reader in place.
-    if (!p.chat.title() || !length()) return;
+    if (!lastTurn()) return;
     distance.set(0);
     scrolled.set(false);
     current.set(untracked(turns).length - 1);
@@ -188,12 +204,22 @@ export function Transcript(p: { chat: Session; app: Preview }) {
                 onMouseLeave={() => {
                   if (hover() === m()) hover.set(null);
                 }}
-                style={{ marginTop: spacing(p.chat.messages()[i() - 1], m()) }}
+                style={{
+                  marginTop: spacing(p.chat.messages()[i() - 1], m()),
+                  // Leave the copy target outside the text, including before hover.
+                  ...(m().kind === "user" || m().kind.startsWith("tool")
+                    ? {}
+                    : { paddingRight: 24, marginRight: wide() ? -24 : -16 }),
+                }}
               >
                 <MessageBody message={m()} app={p.app} />
                 <If when={hover() === m() && !m().kind.startsWith("tool")}>
                   <View
-                    class="absolute flex-row rounded-lg bg-[#f5f5f5] dark:bg-[#121212] border border-[#dedede] dark:border-[#272727] p-0.5"
+                    class={
+                      m().kind === "user"
+                        ? "absolute flex-row rounded-lg bg-[#f5f5f5] dark:bg-[#121212] border border-[#dedede] dark:border-[#272727] p-0.5"
+                        : "absolute"
+                    }
                     style={m().kind === "user" ? { left: 0, bottom: 0 } : { right: 0, top: 0 }}
                     onMouseEnter={() => hover.set(m())}
                   >
@@ -229,9 +255,7 @@ export function Transcript(p: { chat: Session; app: Preview }) {
           style={{
             pointerEvents: "none",
             backgroundImage:
-              colorScheme() === "dark"
-                ? "linear-gradient(to bottom, #000, #00000000)"
-                : "linear-gradient(to bottom, #fff, #ffffff00)",
+              "linear-gradient(to bottom, " + appearance().canvas() + ", transparent)",
           }}
         />
       </If>
@@ -250,7 +274,10 @@ export function Transcript(p: { chat: Session; app: Preview }) {
               >
                 <View
                   class="w-3 h-0.5 rounded-full"
-                  style={{ backgroundColor: current() === i() ? "#bdbdbd" : "#292929" }}
+                  style={{
+                    backgroundColor: current() === i() ? tones().ink : tones().muted,
+                    opacity: current() === i() ? 1 : 0.55,
+                  }}
                 />
               </Button>
             )}
