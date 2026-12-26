@@ -297,6 +297,12 @@ test("daily bridge: a second writer keeps the draft and never queues behind a pe
   expect(app.shows("pending=0")).toBe(true);
   expect(app.shows("messages=")).toBe(true);
   expect(app.shows("draft=ask-before-completing")).toBe(true);
+  expect(app.shows("工作区正在被「ask-before-completing」使用，请等待完成或核对结果。")).toBe(false);
+  await app.press("ask");
+  await app.waitFor("decide-deny");
+  await app.press("decide-deny");
+  await app.waitFor("idle");
+  expect(app.shows("draft=")).toBe(true);
 });
 
 test("daily bridge: a pending approval and an interrupt stay in the sending chat", async () => {
@@ -524,6 +530,35 @@ test("daily OpenCode: rejected configuration restores the unsubmitted draft", as
   await app.waitFor("disk=notSent/保留原文");
 });
 
+test("daily OpenCode: a conflicting config notification must block the prompt", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("config-conflict");
+  await app.waitFor("OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
+  await app.press("acp-inspect");
+  await app.waitFor("disk=notSent/保留原文");
+});
+
+test("daily OpenCode: a provider login refusal restores the draft and references without resending", async () => {
+  const app = await openCodeBridge("project");
+  await app.press("login-error");
+  await app.waitFor("draft=login-expired");
+  await app.waitFor("refs=acp.py");
+  await app.waitFor("idle");
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|a|failed");
+});
+
+test("daily OpenCode: ambiguous responses freeze both dispatch and login retries", async () => {
+  for (const action of ["null-error", "both-results"]) {
+    const app = await openCodeBridge("standalone");
+    await app.press(action);
+    await app.waitFor("unknown");
+    await app.press("acp-inspect");
+    await app.waitFor("acp=opencode|a|unknown");
+    expect(app.shows("draft=" + action)).toBe(false);
+  }
+});
+
 test("daily OpenCode: reject escaped references before creating a binding", async () => {
   const app = await openCodeBridge("project");
   await app.press("lost");
@@ -579,7 +614,7 @@ test("daily OpenCode approval: reused wire IDs need a new decision and only allo
   await app.press("acp-read-flag");
   await app.waitFor('flag="apple\\n"');
   await app.press("acp-inspect");
-  await app.waitFor("acp=opencode|w|completed|completed");
+  await app.waitFor("acp=opencode|a|completed|completed");
 });
 
 test("daily OpenCode approval: a permanent grant disguised as once is cancelled without a prompt", async () => {
@@ -607,8 +642,42 @@ test("daily OpenCode: losing the approval connection invalidates the old action 
   await app.press("acp-read-flag");
   await app.waitFor('flag="orange\\n"');
   await app.press("acp-inspect");
-  await app.waitFor("acp=opencode|w|unknown");
+  await app.waitFor("acp=opencode|a|unknown");
   expect(app.shows("unknown")).toBe(true);
+});
+
+test("daily OpenCode: equal model, thread, tool and approval IDs stay with their own peer", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1180, 1150);
+  await app.press("quit-edit");
+  await app.waitFor("decide-allow");
+  await app.press("acp-remember");
+  await app.press("B");
+  await app.waitFor("unbound");
+  await app.press("same-peer");
+  await app.waitFor("local/basic/");
+  await app.press("ask");
+  await app.waitFor("pending=2");
+  await app.press("late-other");
+  expect(app.shows("decide-deny")).toBe(true);
+  await app.press("A");
+  await app.press("stop");
+  await app.waitFor("Stopped");
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="orange\\n"');
+  await app.press("B");
+  expect(app.shows("pending=1")).toBe(true);
+  await app.press("decide-deny");
+  await app.waitFor("idle");
+  await app.waitFor("text:final3");
+  await app.press("disconnect");
+  await app.waitFor("unknown");
+  await app.press("A");
+  expect(app.shows("unknown")).toBe(false);
+  await app.press("acp-next");
+  await app.waitFor("text:echo:第二轮");
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|a|interrupted|completed");
 });
 
 test("quit: OpenCode stops only the selected approval and saves both interrupted turns before exit", async () => {
@@ -656,5 +725,5 @@ test("quit: OpenCode stops only the selected approval and saves both interrupted
   const restored = await launch();
   await restored.waitFor("ready");
   await restored.press("acp-check-quit");
-  await restored.waitFor("saved=a/interrupted/echo:quit-stream-tail|w/interrupted/approval-tail");
+  await restored.waitFor("saved=a/interrupted/echo:quit-stream-tail|a/interrupted/approval-tail");
 });

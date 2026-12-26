@@ -119,6 +119,18 @@ function Flow() {
             </View>
           </If>
           <View class="flex-row gap-2">
+            {command("login-error", async () => {
+              if (await app.attach(c(), "acp.py")) send("login-expired");
+            })}
+            {command("null-error", () => send("null-error"))}
+            {command("both-results", () => send("both-results"))}
+            {command("config-conflict", () => {
+              app.apply(c(), "local/conflict", "");
+              send("保留原文");
+            })}
+            <Text>{"refs=" + c().files().join(",")}</Text>
+          </View>
+          <View class="flex-row gap-2">
             {command("acp-replaced", async () => {
               const chat = c();
               const original = chat.command;
@@ -134,6 +146,7 @@ function Flow() {
               send("保留原文");
             })}
             {command("acp-next", () => {
+              c().codex.mode.set("readOnly");
               app.apply(c(), "local/smart", "high");
               send("第二轮");
             })}
@@ -162,6 +175,13 @@ function Flow() {
           <Text>{c().codex.threadId() ? "bound" : "unbound"}</Text>
           <Text>{"next=" + c().codex.mode()}</Text>
           <View class="flex-row gap-2">
+            {command("same-peer", async () => {
+              app.setCommand(path() + "/app-server.sh", "codex");
+              const chat = c();
+              await app.loadProvider(chat, "codex");
+              app.apply(chat, "local/basic", "", "codex");
+            })}
+            {command("late-other", () => app.answer(c(), previousApproval, "allow"))}
             {command("direct", () => send("expect-low"))}
             {command("edit-default", () => {
               send("expect-low");
@@ -208,7 +228,7 @@ function Flow() {
             })}
           </View>
         </If>
-        <Text>{c().error() || c().modelError()}</Text>
+        <Text>{c().error() || c().modelError() || app.writerConflict(c())?.message}</Text>
         <Text>{c().codex.selected() + "/" + c().codex.effort()}</Text>
         <Text>
           {c()

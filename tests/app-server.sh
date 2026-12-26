@@ -21,7 +21,11 @@ catalog() {
   id=$((id+1))
   IFS= read -r page
   case "$page" in *'"method":"model/list"'*'"cursor":"second"'*'"includeHidden":false'*) ;; *) exit 12 ;; esac
-  printf '{"id":%d,"result":{"data":[{"model":"no-effort","displayName":"No effort","supportedReasoningEfforts":[],"defaultReasoningEffort":"low"}],"nextCursor":null}}\n' "$id"
+  extra=
+  case "$PWD" in
+    */Workspaces/*) extra=',{"model":"local/basic","displayName":"local / basic","supportedReasoningEfforts":[]}' ;;
+  esac
+  printf '{"id":%d,"result":{"data":[{"model":"no-effort","displayName":"No effort","supportedReasoningEfforts":[],"defaultReasoningEffort":"low"}%s],"nextCursor":null}}\n' "$id" "$extra"
   id=$((id+1))
 }
 IFS= read -r request
@@ -36,6 +40,7 @@ case "$request" in *'"approvalPolicy":"untrusted"'*) policy=untrusted ;; esac
 model=local
 case "$request" in
   *'"model":"no-effort"'*) model=no-effort ;;
+  *'"model":"local/basic"'*) model=local/basic ;;
   *'"model":"'"$primary"'"'*) model=$primary ;;
 esac
 # One disposable data directory per recovery test, shared across CLI processes.

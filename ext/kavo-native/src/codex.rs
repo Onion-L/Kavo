@@ -45,6 +45,7 @@ pub enum Update {
 pub enum Delivery {
     NotSent,
     InFlight,
+    LoginRejected,
     Confirmed,
 }
 
@@ -134,14 +135,16 @@ impl Request {
         let result = self.flush_text().and(result);
         let outcome = match result {
             Ok(status) => TurnOutcome {
+                restore_draft: false,
                 status,
                 error: String::new(),
             },
             Err(error) => TurnOutcome {
+                restore_draft: matches!(self.delivery, Delivery::LoginRejected),
                 status: match self.delivery {
                     Delivery::NotSent => "notSent",
                     Delivery::InFlight => "unknown",
-                    Delivery::Confirmed => "failed",
+                    Delivery::Confirmed | Delivery::LoginRejected => "failed",
                 }
                 .into(),
                 error,

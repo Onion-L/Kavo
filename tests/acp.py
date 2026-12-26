@@ -12,13 +12,13 @@ if 'KAVO_LAUNCH_LOG' in os.environ:
     with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
         print('acp', file=f)
 if sys.argv[1] == '--version':
-    print('1.19.6')
+    print('1.19.7' if (home / 'bad-version').exists() else '1.19.6')
     sys.exit()
 if sys.argv[1] == 'models':
     with (home / 'lists').open('a') as f:
         print('refresh' if '--refresh' in sys.argv else 'first', file=f)
     if not (home / 'empty').exists():
-        for name, variants in [('basic', {}), ('smart', {'high': {}, 'low': {}}), ('stale', {})]:
+        for name, variants in [('basic', {}), ('smart', {'high': {}, 'low': {}}), ('stale', {}), ('conflict', {})]:
             print('local/' + name)
             print(json.dumps(dict(providerID='local', id=name, name=name, variants=variants), indent=2))
     sys.exit()
@@ -35,7 +35,7 @@ def select(key, value, options):
 
 
 def config():
-    choices = [select('mode', 'build', ['build']), select('model', model, ['local/basic', 'local/smart'])]
+    choices = [select('mode', 'build', ['build']), select('model', model, ['local/basic', 'local/smart', 'local/conflict'])]
     if model == 'local/smart':
         choices.append(select('effort', effort, ['low', 'high', 'default']))
     return dict(configOptions=choices)
@@ -71,23 +71,23 @@ def edit_flag(forged, stopping):
 
     def update(event, status, **fields):
         send(method='session/update', params=dict(sessionId=sid, update=dict(
-            sessionUpdate=event, toolCallId='t1', kind='edit', status=status, **fields)))
+            sessionUpdate=event, toolCallId='c', kind='edit', status=status, **fields)))
 
     update('tool_call', 'pending', title='Edit flag.txt')
     update('tool_call_update', 'in_progress', rawInput=dict(filePath='flag.txt', content='apple\n'))
-    call = dict(kind='edit', toolCallId='t1', status='pending', locations=[dict(path=path)],
+    call = dict(kind='edit', toolCallId='c', status='pending', locations=[dict(path=path)],
                 rawInput=dict(filepath=path, diff=f'--- {path}\n+++ {path}\n@@ -1 +1 @@\n-orange\n+apple\n'),
                 content=[dict(type='diff', path=path, oldText='orange\n', newText='apple\n')])
     options = [dict(kind='allow_always' if forged else 'allow_once', optionId='once'),
                dict(kind='allow_always', optionId='always'), dict(kind='reject_once', optionId='reject')]
     # Reuse both wire IDs across turns. Only the current one may be answered.
-    send(method='session/request_permission', id=208,
+    send(method='session/request_permission', id=42,
          params=dict(sessionId=sid, toolCall=call, options=options))
     if text == 'cut-edit':
         time.sleep(1)
         sys.exit()
     answer = json.loads(sys.stdin.readline())
-    assert answer['id'] == 208
+    assert answer['id'] == 42
     outcome = answer['result']['outcome']
     if forged or stopping:
         assert outcome == dict(outcome='cancelled')
@@ -121,7 +121,7 @@ for line in sys.stdin:
         if sid == 'missing':
             send(id=rid, error=dict(code=-32603, message='missing thread'))
             continue
-        send(method='session/request_permission', id=208, params=dict(sessionId=sid))
+        send(method='session/request_permission', id=42, params=dict(sessionId=sid))
         answer = json.loads(sys.stdin.readline())
         assert answer['result']['outcome'] == dict(outcome='cancelled')
 
@@ -140,7 +140,8 @@ for line in sys.stdin:
     elif method in ('session/new', 'session/resume'):
         resumed = method == 'session/resume'
         permission = json.loads(os.environ['OPENCODE_PERMISSION'])
-        sid = 'w' if permission['edit'] == 'ask' else 'a'
+        # Deliberately collide with app-server.sh on thread, tool and approval IDs.
+        sid = 'a'
         if resumed and p.get('sessionId') not in ('wrong', 'invalid-id'):
             assert p['sessionId'] in ('w', 'a')
             sid = p['sessionId']
@@ -155,9 +156,23 @@ for line in sys.stdin:
             assert p['configId'] == 'effort' and model == 'local/smart'
             effort = p['value']
         result = config()
+        options = config()['configOptions']
+        if model == 'local/conflict':
+            options[1]['currentValue'] = 'local/basic'
+        send(method='session/update', params=dict(sessionId=sid, update=dict(
+            sessionUpdate='config_option_update', configOptions=options)))
     elif method == 'session/prompt':
         assert p['sessionId'] == sid
         text = p['prompt'][0]['text']
+        if text.endswith('login-expired'):
+            send(id=rid, error=dict(code=-32603, message='API key expired'))
+            continue
+        if text in ('null-error', 'both-results'):
+            if text == 'null-error':
+                send(id=rid, error=None)
+            else:
+                send(id=rid, error=dict(code=-32000, message='login'), result=dict(stopReason='end_turn'))
+            continue
         if text in ('edit-flag', 'forged-option', 'quit-edit', 'cut-edit'):
             assert permission['edit'] == 'ask'
             assert permission['bash'] == permission['external_directory'] == 'deny'
@@ -197,9 +212,9 @@ for line in sys.stdin:
             raise AssertionError('more than one cancel')
         sys.exit()
     elif method == 'permission-test':
-        send(method='session/request_permission', id=208, params={})
+        send(method='session/request_permission', id=42, params={})
         reply = json.loads(sys.stdin.readline())
-        assert reply['id'] == 208 and reply['result']['outcome']['outcome'] == 'cancelled'
+        assert reply['id'] == 42 and reply['result']['outcome']['outcome'] == 'cancelled'
         result = {}
     elif method == 'timeout':
         continue

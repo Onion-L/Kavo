@@ -153,9 +153,19 @@ async fn checked(exe: &Path, home: &Path, confirm: bool) -> Result<Command> {
     command(exe, home, confirm)
 }
 
-fn explain(err: &Value) -> String {
+fn response_error(msg: &Value) -> Result<Option<&Value>> {
+    let Some(error) = msg.get("error") else {
+        return Ok(None);
+    };
+    if msg.get("result").is_some() || !error["code"].is_i64() || !error["message"].is_string() {
+        return Err(INVALID.into());
+    }
+    Ok(Some(error))
+}
+
+fn authentication_error(err: &Value) -> bool {
     let msg = err["message"].as_str().unwrap_or("").to_lowercase();
-    if [
+    [
         "api key",
         "unauthoriz",
         "login",
@@ -165,7 +175,11 @@ fn explain(err: &Value) -> String {
     .iter()
     .any(|s| msg.contains(s))
         || err["code"] == -32000
-    {
+}
+
+fn explain(err: &Value) -> String {
+    let msg = err["message"].as_str().unwrap_or("").to_lowercase();
+    if authentication_error(err) {
         "OpenCode 登录不可用，请在原 CLI 完成认证后重试。"
     } else if msg.contains("limit") || msg.contains("quota") {
         "OpenCode 模型额度不足或限流，请稍后再试。"
@@ -346,11 +360,23 @@ impl Connection {
         self.write(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
             .await?;
         timeout(deadline, async {
+            let mut announced = None;
             loop {
                 let mut msg = self.read().await?;
                 if msg.get("method").is_some() {
                     if msg.get("id").is_some() {
                         self.reject(&msg).await?;
+                    } else if method == "session/set_config_option"
+                        && msg["method"] == "session/update"
+                        && msg["params"]["sessionId"] == params["sessionId"]
+                        && msg["params"]["update"]["sessionUpdate"] == "config_option_update"
+                    {
+                        let options = msg["params"]["update"]["configOptions"].take();
+                        if !options.is_array() || announced.as_ref().is_some_and(|v| v != &options)
+                        {
+                            return Err(models::STALE.into());
+                        }
+                        announced = Some(options);
                     } else if let Some(check) = replay.as_deref_mut() {
                         check.observe(&msg)?;
                     }
@@ -360,11 +386,14 @@ impl Connection {
                 if msg["id"] != id {
                     return Err(INVALID.into());
                 }
-                if let Some(e) = msg.get("error") {
+                if let Some(e) = response_error(&msg)? {
                     return Err(explain(e));
                 }
                 if !msg["result"].is_object() {
                     return Err(INVALID.into());
+                }
+                if announced.is_some_and(|v| v != msg["result"]["configOptions"]) {
+                    return Err(models::STALE.into());
                 }
                 return Ok(msg["result"].take());
             }
@@ -401,6 +430,13 @@ mod tests {
             assert!(err.contains(expected), "{err}");
             c.close().await;
         }
+        std::fs::write(home.join("bad-version"), "").unwrap();
+        let error = Connection::start(&exe, &home, home.to_str().unwrap(), false)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(error, INCOMPATIBLE);
+        std::fs::remove_file(home.join("bad-version")).unwrap();
         std::fs::write(home.join("slow-init"), "").unwrap();
         let err = Connection::connect(
             &exe,

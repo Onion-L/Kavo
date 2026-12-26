@@ -58,6 +58,7 @@ pub struct ApprovalInfo {
 
 #[derive(JsObject)]
 pub struct TurnOutcome {
+    pub restore_draft: bool,
     status: String,
     error: String,
 }
@@ -104,6 +105,7 @@ impl From<codex::ApprovalInfo> for ApprovalInfo {
 impl From<codex::TurnOutcome> for TurnOutcome {
     fn from(value: codex::TurnOutcome) -> Self {
         Self {
+            restore_draft: value.restore_draft,
             status: value.status,
             error: value.error,
         }
@@ -366,6 +368,7 @@ impl CodexSession {
                 Some(codex::Update::Event(event)) => {
                     if let Err(error) = on_event.call_async((*event).into()).await {
                         break TurnOutcome {
+                            restore_draft: false,
                             status: "unknown".into(),
                             error,
                         };
@@ -374,6 +377,7 @@ impl CodexSession {
                 Some(codex::Update::End(result)) => break TurnOutcome::from(result),
                 None => {
                     break TurnOutcome {
+                        restore_draft: false,
                         status: "unknown".into(),
                         error: "Local worker disconnected".into(),
                     };

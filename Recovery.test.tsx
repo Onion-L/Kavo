@@ -92,7 +92,7 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", h
   };
 }
 
-async function boot(history: Recovery, fault?: "write" | "directory") {
+async function boot(history: Recovery, fault?: "write" | "directory" | "writer") {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
   let fail = fault === "write";
@@ -106,7 +106,12 @@ async function boot(history: Recovery, fault?: "write" | "directory") {
         "LocalStore.load": () => JSON.stringify(history),
         "LocalStore.save": (raw: string) => {
           if (fail) throw new Error("store.readOnly");
-          saves.push(JSON.parse(raw));
+          const next: Snapshot = JSON.parse(raw);
+          if (fault === "writer" && next.sessions.some((row) => row.turns.at(-1)?.status === "pending")) {
+            const owner = next.sessions.find((row) => row.needsReview);
+            if (owner) throw new Error("store.writerBusy:" + owner.id);
+          }
+          saves.push(next);
         },
         "Projects.validate": () => {
           lookups.push("project");
@@ -189,6 +194,46 @@ test("recovery: a possible dispatch freezes sending and never replays an old app
   expect(lookups).toEqual([]);
 });
 
+test("recovery: a writer conflict opens the exact same-title owner and leaves the other draft unsent", async () => {
+  const history = fixture("possible", "owner draft");
+  const snapshot = history.snapshot!;
+  const owner = snapshot.sessions[0];
+  owner.turns[0].request = { ...settings, mode: "confirm" };
+  owner.turns[0].consumed.settings = owner.turns[0].request;
+  snapshot.current = "second";
+  snapshot.sessions.unshift({
+    ...owner,
+    id: "second",
+    activeBindingId: null,
+    bindings: [],
+    turns: [],
+    draft: {
+      id: "other", revision: 1, text: "second draft", files: ["next.md"],
+      harness: "opencode", settings: { ...settings, mode: "confirm" },
+    },
+  });
+  const { app, saves, lookups } = await boot(history, "writer");
+  await app.setViewport(780, 520);
+  await app.press("send");
+  await app.waitFor("open-writer");
+  expect(app.layout("open-writer")?.clipped).toBe(false);
+  expect(app.value("message")).toBe("second draft");
+  await app.press("open-writer");
+  await app.waitFor("acknowledge");
+  expect(app.value("message")).toBe("owner draft");
+  expect(saves.at(-1)?.current).toBe(owner.id);
+  await app.press("acknowledge");
+  await app.setViewport(1060, 720);
+  await app.press("session-second");
+  await app.wait(250);
+  expect(app.shows("open-writer")).toBe(false);
+  expect(app.accessibility("send")?.disabled).toBe(false);
+  expect(app.value("message")).toBe("second draft");
+  expect(app.shows("remove-reference-next.md")).toBe(true);
+  expect(saves.at(-1)?.sessions[0].turns).toEqual([]);
+  expect(lookups).toEqual(["project", "source opencode"]);
+});
+
 test("recovery: browsing and searching restored answers never launch Codex", async () => {
   const { app, lookups } = await boot(fixture("finished", "unsubmitted"));
   await app.keyboard.press("mod+k");
@@ -269,10 +314,11 @@ test("recovery: switching models remembers the restored unsent effort over an ol
   await app.waitFor("model-other");
   expect(app.accessibility("effort-high")?.selected).toBe(true);
   await app.press("model-other");
+  await app.waitUntil(() => saves.at(-1)?.sessions[0].draft.settings.model === "other");
   await app.press("model-saved");
   expect(app.accessibility("effort-high")?.selected).toBe(true);
   await app.keyboard.press("escape");
-  await app.wait(250);
+  await app.waitUntil(() => saves.at(-1)?.sessions[0].draft.settings.model === "saved");
   expect(app.value("message")).toBe("draft with high effort");
   expect(saves.at(-1)?.sessions[0].draft.settings.effort).toBe("high");
   expect(saves.at(-1)?.sessions[0].turns[0].request.effort).toBe("low");

@@ -123,6 +123,7 @@ impl Connection {
     ) -> Result<String> {
         let mut tools = super::tools::Tools::default();
         let mut stopping = false;
+        let mut activity = false;
         let mut deadline = Instant::now() + Duration::from_secs(180);
         loop {
             let msg = tokio::select! {
@@ -144,6 +145,7 @@ impl Connection {
             };
             if msg.get("method").is_some() {
                 if msg.get("id").is_some() {
+                    activity = true;
                     if !stopping
                         && msg["method"] == "session/request_permission"
                         && msg["params"]["sessionId"] == id
@@ -161,6 +163,12 @@ impl Connection {
                     deadline = Instant::now() + Duration::from_secs(180)
                 }
                 let update = &msg["params"]["update"];
+                if matches!(
+                    update["sessionUpdate"].as_str(),
+                    Some("agent_message_chunk" | "tool_call" | "tool_call_update")
+                ) {
+                    activity = true;
+                }
                 if update["sessionUpdate"] == "config_option_update" {
                     super::models::confirmed(update, &req.model, &req.effort)?;
                 }
@@ -187,8 +195,12 @@ impl Connection {
             if msg["id"] != self.sequence {
                 return Err(INVALID.into());
             }
-            if let Some(error) = msg.get("error") {
-                req.delivery = Delivery::Confirmed;
+            if let Some(error) = super::response_error(&msg)? {
+                req.delivery = if !activity && !stopping && super::authentication_error(error) {
+                    Delivery::LoginRejected
+                } else {
+                    Delivery::Confirmed
+                };
                 return Err(explain(error));
             }
             return match msg["result"]["stopReason"].as_str() {

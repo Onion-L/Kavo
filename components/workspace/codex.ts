@@ -219,8 +219,9 @@ export function createHarnessChat(initial: Harness = "codex") {
     command: string,
     settings?: Settings,
     dispatch?: Dispatch,
-  ): Promise<Turn["status"]> {
-    if (busy() || needsReview()) return "notSent";
+  ): Promise<{ status: Turn["status"]; restoreDraft: boolean }> {
+    if (busy() || needsReview()) return { status: "notSent", restoreDraft: false };
+    let restoreDraft = false;
     const sent = settings ?? { model: models().selected(), effort: models().effort(), mode: mode() };
     const source = harness();
     const provider = source === "opencode" ? "OpenCode" : "Codex";
@@ -297,6 +298,7 @@ export function createHarnessChat(initial: Harness = "codex") {
         },
       );
       const state = result.status;
+      restoreDraft = state === "failed" && source === "opencode" && result.restoreDraft;
       outcome =
         state === "completed" ||
         state === "interrupted" ||
@@ -327,7 +329,7 @@ export function createHarnessChat(initial: Harness = "codex") {
       if (!threadId() && !needsReview() && !settings) disconnect();
       status.set("idle");
     }
-    return outcome;
+    return { status: outcome, restoreDraft };
   }
   function answer(id: string, choice: string) {
     const first = approvals()[0];

@@ -44,7 +44,7 @@ function Reader() {
               await new Promise((resolve) => setTimeout(resolve, 1500));
               return "/fixture";
             };
-            chat.codex.send = async () => "completed";
+            chat.codex.send = async () => ({ status: "completed", restoreDraft: false });
             void app.send(chat);
           }}
         >

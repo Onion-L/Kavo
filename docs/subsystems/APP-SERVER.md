@@ -69,7 +69,7 @@
 
 ## OpenCode 模型来源
 
-[模型发现](../../ext/kavo-native/src/acp/models.rs) 先握手，再执行 `models --pure --verbose`。只允许通过权限试验的 OpenCode 1.19.6。读取模型不创建对话。登录由原 CLI 管理，列出模型不能证明密钥或余额可用。Kavo 使用独立配置与线程库，忽略项目和全局自定义代理、插件与模型覆盖。
+[模型发现](../../ext/kavo-native/src/acp/models.rs) 先握手，再执行 `models --pure --verbose`。只允许通过权限试验的 OpenCode 1.19.6。读取模型不创建对话。登录由原 CLI 管理，列出模型不能证明密钥或余额可用。Kavo 使用独立配置与线程库，忽略项目和全局自定义 Agent、插件与模型覆盖。
 
 缓存按 OpenCode、规范命令路径、CLI 数据目录及项目身份分开，独立对话复用同一份。容量沿用上面的限制，同一来源的并发刷新只执行一次。首选模型需用户明确指定。档位按模型重新计算，无档位时省略，明确选择默认时传 `default`。原始提供商配置和认证信息不进入缓存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp` 核对配置、握手、缓存和协议异常。
 
@@ -83,6 +83,6 @@
 
 第一次绑定时，把程序来源和线程、绑定编号与 bound 回执写入同一事务。来源包含程序路径、macOS 设备号与 inode、修改时间、文件大小、配置和工作区范围。缓存用同一来源区分。发送前若程序被替换、原绑定来源缺失或不同，保留输入。恢复原程序和环境后手动重试，或另开会话。不能用更新缓存接管旧线程。这项检查针对常规升级和误换程序，不验证程序签名或包装脚本背后的依赖。
 
-优先按原 ID 请求 `session/resume`，失败不换方法。只声明 load 的端需要[逐段核对回放](../../ext/kavo-native/src/acp/replay.rs)。用户原文、回复顺序、回复编号和正文须全部匹配，历史工具不执行，旧审批取消，缺失或冲突时不发正文。恢复后再次确认模型、档位与 build 模式。派发后配置不符、断线或终态缺失均需核对。
+优先按原 ID 请求 `session/resume`，失败不换方法。只声明 load 的端需要[逐段核对回放](../../ext/kavo-native/src/acp/replay.rs)。用户原文、回复顺序、回复编号和正文须全部匹配，历史工具不执行，旧审批取消，缺失或冲突时不发正文。恢复后再次确认模型、档位与 build 模式。配置阶段收到的配置更新必须与返回的完整选项一致，冲突时保留草稿并阻止派发。派发后配置不符、断线、结果与错误并存、错误格式异常或终态缺失均需核对。若模型在生成回复或调用工具前明确拒绝登录，保留这条失败记录。输入框还是空的才恢复原文和引用，重新登录之后由用户决定是否发送。
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml load_only` 验证回放，`cargo test --locked --manifest-path ext/kavo-native/Cargo.toml opencode_source` 检查首次保存失败和旧绑定。运行 `sh tests/test.sh Recovery.test.tsx` 和上面的 Daily 测试，核对离线草稿、待核对状态和审批失效。

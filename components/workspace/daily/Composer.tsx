@@ -184,7 +184,15 @@ export function Composer(p: {
   const compact = () => !!codex.approvals().length && p.height < 680;
   const textHeight = () =>
     Math.min(Math.max(content(), compact() ? 26 : 42), compact() ? 48 : Math.floor(p.height / 4));
-  const notice = () => chat.error() || chat.modelError();
+  const conflict = () => chat.error() || chat.modelError() ? undefined : app.writerConflict(chat);
+  const notice = () => chat.error() || chat.modelError() || conflict()?.message;
+  function openWriter() {
+    const owner = conflict()?.owner;
+    if (owner && app.chat() === chat && !p.blocked) {
+      chat.writerId.set("");
+      app.select(owner);
+    }
+  }
   return (
     <returnToComposer.Provider value={focus}>
       <If when={notice() && menu() !== "model"}>
@@ -206,8 +214,14 @@ export function Composer(p: {
               onPress={retry}
             />
           </If>
-          <If when={chat.error()}>
-            <Action label="Close" icon="close" onPress={() => chat.error.set("")} />
+          <If when={conflict()?.owner}>
+            <Pill id="open-writer" label="查看占用会话" onPress={openWriter} />
+          </If>
+          <If when={chat.error() || conflict()}>
+            <Action label="Close" icon="close" onPress={() => {
+              chat.error.set("");
+              chat.writerId.set("");
+            }} />
           </If>
         </View>
       </If>

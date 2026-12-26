@@ -49,6 +49,7 @@ pub struct ApprovalInfo {
 }
 
 pub struct TurnOutcome {
+    pub restore_draft: bool,
     pub status: String,
     pub error: String,
 }

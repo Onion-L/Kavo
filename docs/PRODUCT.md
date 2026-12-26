@@ -6,7 +6,7 @@
 
 ## 多 Harness 验收
 
-**下一阶段，待实施。** 在 macOS 上先让只装 OpenCode 的开发者从 Kavo 完成一次真实开发，再支持同一会话跨端协作。保留 NSH + Rust、Codex App Server 和现有三栏联选。下方 0.1 Daily 的 D01–D08 与 G01 保留原验收含义，接入次序见 [ADR-010](ADR.md#adr-010-opencode-优先)。
+**OpenCode 已进入试用，见[逐项实测](OPENCODE-RESULTS.md)。** 在 macOS 上先让只装 OpenCode 的开发者从 Kavo 完成一次真实开发，再支持同一会话跨端协作。保留 NSH + Rust、Codex App Server 和现有三栏联选。下方 0.1 Daily 的 D01–D08 与 G01 保留原验收含义，接入次序见 [ADR-010](ADR.md#adr-010-opencode-优先)。
 
 ### OpenCode 首批必验
 

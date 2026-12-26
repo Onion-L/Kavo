@@ -39,6 +39,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     messages: signal<Message[]>([]),
     codex,
     error: signal(""),
+    writerId: signal(""),
     get modelError() { return codex.models().error; },
     preparing,
     busy: () => preparing() || codex.busy(),
@@ -124,8 +125,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     } catch (e) {
       const conflict = reason(e).split("store.writerBusy:")[1];
       if (conflict && sender) {
-        const owner = sessions().find((s) => s.id === conflict);
-        sender.error.set("工作区正在被「" + (owner?.title() || "另一条会话") + "」使用，请等待完成或核对结果。");
+        sender.writerId.set(conflict);
         await flush();
         return false;
       }
@@ -183,6 +183,14 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   const initialized = load();
   effect(() => {
+    for (const c of sessions()) {
+      const id = c.writerId();
+      if (!id) continue;
+      const owner = sessions().find((s) => s.id === id);
+      if (owner && !owner.busy() && !owner.codex.needsReview() && !unsaved()) c.writerId.set("");
+    }
+  });
+  effect(() => {
     if (!ready()) return;
     // Track only visible state. Model discovery and browsing must not start a turn.
     left();
@@ -236,6 +244,15 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       void restoreModels(c, discoverIfMissing);
       void flush();
     }
+  }
+  function writerConflict(c: Chat) {
+    const id = c.writerId();
+    if (!id) return;
+    const owner = sessions().find((s) => s.id === id);
+    return {
+      owner,
+      message: "工作区正在被「" + (owner?.title() || "另一条会话") + "」使用，请等待完成或核对结果。",
+    };
   }
   function rename(c: Chat, title: string) {
     if (title.trim()) c.title.set(title.trim());
@@ -440,6 +457,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const files = [...c.files()];
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
     if (!ready() || !text || c.busy() || thread.needsReview()) return;
+    c.writerId.set("");
     if (harness === "opencode" && !settings.model) {
       c.error.set("请先选择可用的 OpenCode 模型");
       return;
@@ -520,9 +538,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }, c);
       if (!saved || !accepted) return;
       const turn = c.log.turns.at(-1)!;
-      const result =
+      const { status: result, restoreDraft } =
         c.cancelled || staleSource
-          ? "notSent"
+          ? { status: "notSent" as const, restoreDraft: false }
           : await thread.send(c, path, text, executable, settings, {
               harness,
               sessionId: c.id,
@@ -542,6 +560,12 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             index === offset && m.kind === "user" ? { ...m, confirmed: thread.model() } : m,
           ),
         );
+      }
+      // A login rejection reached the original thread. Keep its failure in history
+      // and only restore editable input when the user has not started another draft.
+      if (restoreDraft && !c.draft() && !c.files().length) {
+        c.draft.set(original);
+        c.files.set(files);
       }
       if (result === "notSent") {
         const last = c.messages().at(-1);
@@ -629,6 +653,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     loadProvider,
     loadModels,
     select,
+    writerConflict,
     rename,
     standalone,
     create,
