@@ -2,12 +2,25 @@
 
 ## 验证
 
-仓库根目录按[子系统](subsystems/README.md)选测，核对用例名，零命中算未测。全量用 [`bun run check`](../package.json)，其中 `nsh test` 已含 Rust 测试。
+仓库根目录按[子系统](subsystems/README.md)选测，核对用例名，零命中算未测。全量用 [`bun run check`](../package.json)，其中 [tests/test.sh](../tests/test.sh) 运行的 `nsh test` 已含 Rust 测试。验证启动次数时也用该脚本，例如 `sh tests/test.sh App.test.tsx --filter Scheduled`。脚本把拒绝执行的替身放在 PATH 首位，意外启动次数必须为零。全量运行还要求观察到指定的本地替身启动。`check` 首先运行 `cargo tree --locked`，避免 NSH 先改写过期锁。其中的 `sh tests/check-lock.sh` 在临时目录用[过期锁用例](../tests/check-lock.sh)确认启动 NSH 之前已失败且锁文件原样保留。
 
 | 范围 | 自动检查 | 手动验证 |
 | --- | --- | --- |
 | 界面与键盘 | [App.test.tsx](../App.test.tsx)、[控件测试](../UiPreview.test.tsx) | `nsh run` 实测输入法、焦点和窗口生命周期 |
-| 事件、审批与中断 | [协议测试](../ext/kavo-native/src/codex/tests.rs) 用 `/bin/sh` 模拟服务端 | [发布检查](PRODUCT.md#发布检查)用可丢弃目录和真实 CLI，可能消耗额度或改动文件 |
+| 事件、审批与中断 | [协议测试](../ext/kavo-native/src/codex/tests.rs) 在 Unix 用 `/bin/sh` 模拟服务端。[状态测试](../ext/kavo-native/src/codex/state_tests.rs)和工具解析测试不依赖 shell | [发布检查](PRODUCT.md#发布检查)用可丢弃目录和真实 CLI，可能消耗额度或改动文件 |
+
+## 依赖检查
+
+首次在新副本里运行 `nsh check` 生成 [tsconfig.json](../tsconfig.json) 依赖的 `.nsh/tsconfig.json`。缺少它时，单跑 `bun run lint` 可能漏掉循环依赖。`bun run check` 已按此顺序执行。
+
+改[模块分工](MAINTENANCE.md#当前分工)、[导入规则](../.oxlintrc.json)或升级 Oxlint 时，在临时副本里跑 `bun run lint`。逐项试下面的反例，确认命中指定规则，撤销样例后再跑一次。只报未使用变量或找不到模块不算通过。
+
+| 在临时副本中添加 | 应命中 |
+| --- | --- |
+| 在 `App.tsx` 末尾加 `export { CodexSession } from "kavo-native";` | `no-restricted-imports` |
+| 分别在 `Sidebar.tsx` 引入 `CodexSession`、在 `codex.ts` 引入 `Projects` | 两处都报 `no-restricted-imports` |
+| 在 `components/ui/index.ts` 加 `export { step } from "../workspace/menu";` | `no-restricted-imports` |
+| 新建相邻的 `a.ts` 与 `b.ts`，各导出一个函数，在函数体内调用从对方导入的函数 | `import/no-cycle` |
 
 ## 前后对比
 
@@ -26,8 +39,34 @@
 
 职责、路径、状态、兼容性或失败行为变化时，同步更新子系统页，链接源码和测试。重构只修失效引用。
 
-试用步骤改 [README](../README.md)，验收条件改 [PRODUCT](PRODUCT.md)，目标契约改[架构](ARCHITECTURE.md)，长期取舍追加 [ADR](ADR.md)。普通修复留在测试和 Git 历史，重复根因见[踩坑记录](LESSON.md)。
+试用步骤改 [README](../README.md)，验收条件改 [PRODUCT](PRODUCT.md)，目标契约改[架构](ARCHITECTURE.md)，模块分工和兼容策略改[长期维护规则](MAINTENANCE.md)，长期取舍追加 [ADR](ADR.md)。普通修复留在测试和 Git 历史，重复根因见[踩坑记录](LESSON.md)。
+
+## 干净重建
+
+用新检出的发布提交，不带 `.nsh/`、`node_modules/` 或任何 `target/`。按该版本的 [README](../README.md) 准备工具，记录操作系统、架构和以下结果。首次运行可能下载依赖和 NSH 使用的类型检查器。自动检查无需登录真实 CLI。
+
+```sh
+git rev-parse HEAD
+bun --version
+nsh --version
+rustc -vV
+cargo --version
+bun install --frozen-lockfile
+cargo tree --locked --manifest-path ext/kavo-native/Cargo.toml --depth 1
+bun run check
+git diff --exit-code HEAD -- bun.lock nsh.lock ext/kavo-native/Cargo.lock
+```
+
+逐步检查退出码。缺少 `check` 脚本的旧版依次跑 `nsh check`、`bun run lint`、`cargo clippy --locked --manifest-path ext/kavo-native/Cargo.toml --all-targets -- -D warnings`、`nsh test`。核对工作区、控件和 Rust 协议测试均实际执行，锁文件无变化。界面导航用固定目录树，原生列目录和路径替换测试使用临时目录。本地替身从副本的 `tests` 和 `ext` 目录启动。按平台核对实际执行数，单列仅 Unix 编译的管道测试。发布还要核对安装包和[原生窗口](PRODUCT.md#发布检查)。
+
+### 从独立归档恢复
+
+1. 核对归档来源和外存的 SHA-256。在空目录解包，检查含三个锁文件、测试替身、资源及许可，脚本执行位未丢失。禁止带入原副本的构建产物、依赖目录、会话或凭据。
+2. 用 `shasum -a 256 bun.lock nsh.lock ext/kavo-native/Cargo.lock` 记录初值。在解包目录按上节安装和检查。没有 Git 元数据时，用 `shasum -a 256 -c` 核对记录的锁文件摘要，单独保存提交号与未提交差异的快照说明。
+3. 记录归档摘要、环境、用到的缓存与网络、各套件实跑数和未验项。恢复失败时保留上一个已验证的归档。当前无持久化迁移，回退前先保存需要的会话内容，已发出的任务按[未知结果](subsystems/APP-SERVER.md#结果未知)处理。
 
 ## 依赖与发布
 
-依赖变化核对来源与锁文件。按需跑 `bun audit`（向注册表发送包清单）、在 `ext/kavo-native` 跑 `cargo audit`（需另装），或用 Gitleaks 脱敏检查凭据。审计与真实发布验收均需单独执行。
+新增依赖先说明现有工具缺什么、引入成本和退出办法。升级时核对来源、许可和锁文件，区分 Bun 工具、NSH 与 `nsh-core`、Rust crate 和用户安装的 CLI。字体、图标等随包资源同步更新[来源与许可](../assets/NOTICE.md)。全量检查含 [资源校验](../tests/check-assets.sh)，校验目录与清单一致、内容未变，并在临时副本验证多余文件和篡改声明会被拒绝。
+
+按需跑 `bun audit`（向注册表发送包清单）、在 `ext/kavo-native` 跑 `cargo audit`（需另装），或用 Gitleaks 脱敏检查凭据。审计与真实发布验收均需单独执行。归档和恢复演练见[发布与交接](MAINTENANCE.md#发布与交接)。

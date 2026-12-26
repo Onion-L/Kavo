@@ -2,6 +2,7 @@
   "name": "kavo",
   "private": true,
   "scripts": {
+    "check": "cargo tree --locked --manifest-path ext/kavo-native/Cargo.toml --depth 1 && nsh check && bun run lint && cargo clippy --locked --manifest-path ext/kavo-native/Cargo.toml --all-targets -- -D warnings && sh tests/check-lock.sh && sh tests/check-assets.sh && sh tests/test.sh",
     "lint": "oxlint --deny-warnings .",
     "lint:fix": "oxlint --fix ."
   },

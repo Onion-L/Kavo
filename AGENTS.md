@@ -1,6 +1,6 @@
 # Kavo · NSH + Rust
 
-改代码先看工作区差异，选一页核对源码和测试，跨模块再扩读。
+改代码先看工作区差异，选一页核对源码和测试。跨模块、换依赖或改数据格式时先查[长期维护规则](docs/MAINTENANCE.md)。
 
 [项目与草稿](docs/subsystems/PROJECTS.md) · [界面、快捷键与 Usage](docs/subsystems/WORKSPACE.md) · [Codex 发送、模型与工具](docs/subsystems/APP-SERVER.md) · [审批与停止](docs/subsystems/APPROVALS.md)
 

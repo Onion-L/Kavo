@@ -1,6 +1,48 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "oxc", "unicorn"],
+  "plugins": ["typescript", "oxc", "unicorn", "import"],
   "categories": { "correctness": "error" },
+  "rules": {
+    "import/no-cycle": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "name": "kavo-native",
+        "message": "原生调用限于 Sidebar.tsx 的目录查询和 codex.ts 的会话与模型操作。见 docs/MAINTENANCE.md。"
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["components/ui/**/*"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": ["kavo-native"],
+            "patterns": ["**/workspace/**", "**/App", "**/App.*", "**/UiPreview", "**/UiPreview.*"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["components/workspace/Sidebar.tsx"],
+      "rules": {
+        "no-restricted-imports": ["error", { "name": "kavo-native", "allowImportNames": ["Projects"] }]
+      }
+    },
+    {
+      "files": ["components/workspace/codex.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "name": "kavo-native",
+            "allowImportNames": ["CodexModels", "CodexSession", "ApprovalInfo", "ToolInfo"]
+          }
+        ]
+      }
+    }
+  ],
   "ignorePatterns": ["**/.nsh/**", "**/target/**", "**/node_modules/**"]
 }
