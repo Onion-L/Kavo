@@ -1,5 +1,16 @@
 import { Usage } from "./Usage";
-import { Action, Choices, Icon, Label, ink, muted, row, selectionColor, subtle } from "./controls";
+import {
+  Action,
+  Choices,
+  Icon,
+  Label,
+  ink,
+  muted,
+  row,
+  selectionColor,
+  t,
+  tones,
+} from "./controls";
 import { computed, effect, keymap, Scroll, signal, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Body, field, Find, Pill } from "./overlays";
@@ -12,11 +23,11 @@ function Check(p: { checked: boolean; label: string; toggle: () => void }) {
       accessibilityLabel={p.label}
       class="size-[15px] rounded-[4px] items-center justify-center border border-[#dedede] dark:border-[#383838] hover:border-[#777]"
       selected={p.checked}
-      selectedStyle={{ backgroundColor: ink }}
+      selectedStyle={{ backgroundColor: tones().ink }}
       onPress={p.toggle}
     >
       <If when={p.checked}>
-        <Icon name="check" size={12} color="#111" />
+        <Icon name="check" size={12} color={tones().ink === ink ? "#111" : "#fff"} />
       </If>
     </Button>
   );
@@ -112,7 +123,7 @@ function Manager(p: Props & { blocked: boolean }) {
               selectedStyle={{ backgroundColor: selectionColor("#242424") }}
             >
               <Label color={status() === n() ? ink : muted}>{n()}</Label>
-              <Label color={subtle} size={11}>
+              <Label color={muted} size={11}>
                 {app.visibleSessions().filter((s) => matches(s, n())).length}
               </Label>
             </Button>
@@ -167,16 +178,16 @@ function Manager(p: Props & { blocked: boolean }) {
           checked={all()}
           toggle={() => (all() ? selection.set([]) : selectAll())}
         />
-        <Label flex size={12} color={subtle}>
+        <Label flex size={12} color={muted}>
           Title
         </Label>
         <View class="w-1/5">
-          <Label size={12} color={subtle}>
+          <Label size={12} color={muted}>
             Project
           </Label>
         </View>
         <View class="w-[82px] items-end">
-          <Label size={12} color={subtle}>
+          <Label size={12} color={muted}>
             Updated
           </Label>
         </View>
@@ -192,7 +203,7 @@ function Manager(p: Props & { blocked: boolean }) {
           {(period) => (
             <If when={results().some((s) => group(s) === period())}>
               <View class="px-3 py-2">
-                <Label color={subtle} size={11}>
+                <Label color={muted} size={11}>
                   {period()}
                 </Label>
               </View>
@@ -227,7 +238,7 @@ function Manager(p: Props & { blocked: boolean }) {
                       <Label color={muted}>{s().project()}</Label>
                     </View>
                     <View class="w-[82px] items-end">
-                      <Label color={subtle} size={12}>
+                      <Label color={muted} size={12}>
                         {s().age()}
                       </Label>
                     </View>
@@ -301,7 +312,7 @@ function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
             testID="routine-name"
             value={data().name}
             class={field}
-            placeholder="Morning triage"
+            placeholder={t("Morning triage")}
             onChange={(e) => update("name", e.value)}
           />
           <Label>Schedule</Label>
@@ -323,7 +334,7 @@ function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
             multiline
             value={data().prompt}
             class={field + " h-28 py-2"}
-            placeholder="What should the agent do?"
+            placeholder={t("What should the agent do?")}
             onChange={(e) => update("prompt", e.value)}
           />
           <View class="flex-row flex-wrap gap-2">
@@ -337,7 +348,7 @@ function RoutineForm(p: Props & { initial: Routine; close: () => void }) {
         </View>
       </Scroll>
       <View class="flex-row items-center gap-2 justify-end">
-        <Label color={subtle} size={12} flex>
+        <Label color={muted} size={12} flex>
           ⌘↩ to save
         </Label>
         <Pill label="Cancel" onPress={p.close} />
@@ -361,100 +372,112 @@ function Scheduled(p: Props) {
     app.send();
     patch(r, { lastRun: next.id.toString() });
   }
+  function create() {
+    edit.set({
+      name: "",
+      prompt: "",
+      model: app.chat().model().name,
+      project: app.chat().project(),
+      interval: "Daily",
+      time: "09:00",
+      checkout: "Main checkout",
+      enabled: true,
+    });
+  }
+  function schedule(r: Routine) {
+    const project = r.project === "No project" ? t(r.project) : r.project;
+    const time = r.interval === "Hourly" ? "" : (app.chinese() ? " " : " at ") + r.time;
+    return project + " · " + (r.enabled ? t(r.interval) + time : t("Paused"));
+  }
   return (
     <>
       <View class="flex-row gap-3 items-center">
-        <View class="flex-1 gap-2">
+        <View class="flex-1 gap-1">
           <View class="flex-row items-center gap-2">
-            <Label size={17} weight={500}>
+            <Label size={17} weight={600}>
               Scheduled
             </Label>
             <Label size={12} color={muted}>
               Preview only · no automatic runs
             </Label>
           </View>
-          <Body>
-            {routines().length
-              ? routines().length + (routines().length === 1 ? " routine" : " routines")
-              : "No routines"}
-          </Body>
+          <If when={routines().length > 0}>
+            <Body>
+              {app.chinese()
+                ? routines().length + " 个定时任务"
+                : routines().length + (routines().length === 1 ? " routine" : " routines")}
+            </Body>
+          </If>
         </View>
-        <Pill
-          primary
-          label="New routine"
-          onPress={() =>
-            edit.set({
-              name: "",
-              prompt: "",
-              model: app.chat().model().name,
-              project: app.chat().project(),
-              interval: "Daily",
-              time: "09:00",
-              checkout: "Main checkout",
-              enabled: true,
-            })
-          }
-        />
+        <If when={routines().length > 0}>
+          <Pill primary label="New routine" onPress={create} />
+        </If>
       </View>
       <If when={!routines().length}>
-        <View class="items-center mt-[110px] gap-2">
-          <Icon name="clock" color={subtle} size={24} />
-          <Label color={muted}>No routines yet</Label>
-          <Body>Schedule a prompt to run in a new chat at a time you choose.</Body>
+        <View class="flex-1 items-center justify-center gap-2 pb-12">
+          <Icon name="clock" color={muted} size={24} />
+          <Label weight={500} size={15}>
+            No routines yet
+          </Label>
+          <Body>Create a routine and run it manually in a new chat.</Body>
+          <View class="mt-2">
+            <Pill primary icon="plus" label="New routine" onPress={create} />
+          </View>
         </View>
       </If>
-      <Scroll class="flex-1">
-        <Each of={routines()}>
-          {(r) => (
-            <View class="flex-row gap-2 py-4 border-b border-[#dedede] dark:border-[#222] items-center">
-              <Button class="flex-1 gap-1 items-start" onPress={() => edit.set(r())}>
-                <Label literal weight={500}>
-                  {r().name}
-                </Label>
-                <Label size={12} color={muted}>
-                  {r().project} ·{" "}
-                  {r().enabled
-                    ? r().interval + (r().interval === "Hourly" ? "" : " at " + r().time)
-                    : "Paused"}
-                </Label>
-              </Button>
-              <If when={app.active().find((s) => String(s.id) === r().lastRun)}>
-                {(s) => <Pill label="Open run" onPress={() => app.select(s())} />}
-              </If>
-              <Action icon="play" label="Run now" onPress={() => run(r())} />
-              <Choices
-                label="Routine actions"
-                end
-                class="size-7 justify-center"
-                options={[
-                  {
-                    title: r().enabled ? "Pause" : "Resume",
-                    icon: r().enabled ? "pause" : "play",
-                    run: () => patch(r(), { enabled: !r().enabled }),
-                  },
-                  { title: "Edit routine", icon: "pen", run: () => edit.set(r()) },
-                  {
-                    title: "Delete",
-                    icon: "trash",
-                    run: () => {
-                      const target = r();
-                      app.prompt.set({
-                        title: "Delete “" + target.name + "”?",
-                        danger: true,
-                        action: "Delete",
-                        accept: () =>
-                          app.routines.update((list) => list.filter((item) => item !== target)),
-                      });
+      <If when={routines().length > 0}>
+        <Scroll class="flex-1">
+          <Each of={routines()}>
+            {(r) => (
+              <View class="flex-row gap-2 py-4 border-b border-[#dedede] dark:border-[#222] items-center">
+                <Button class="flex-1 gap-1 items-start" onPress={() => edit.set(r())}>
+                  <Label literal weight={500}>
+                    {r().name}
+                  </Label>
+                  <Label literal size={12} color={muted}>
+                    {schedule(r())}
+                  </Label>
+                </Button>
+                <If when={app.active().find((s) => String(s.id) === r().lastRun)}>
+                  {(s) => <Pill label="Open run" onPress={() => app.select(s())} />}
+                </If>
+                <Action icon="play" label="Run now" onPress={() => run(r())} />
+                <Choices
+                  label="Routine actions"
+                  end
+                  class="size-7 justify-center"
+                  options={[
+                    {
+                      title: r().enabled ? "Pause" : "Resume",
+                      icon: r().enabled ? "pause" : "play",
+                      run: () => patch(r(), { enabled: !r().enabled }),
                     },
-                  },
-                ]}
-              >
-                <Icon name="dots" />
-              </Choices>
-            </View>
-          )}
-        </Each>
-      </Scroll>
+                    { title: "Edit routine", icon: "pen", run: () => edit.set(r()) },
+                    {
+                      title: "Delete",
+                      icon: "trash",
+                      run: () => {
+                        const target = r();
+                        app.prompt.set({
+                          title: app.chinese()
+                            ? "删除定时任务「" + target.name + "」？"
+                            : "Delete “" + target.name + "”?",
+                          danger: true,
+                          action: "Delete",
+                          accept: () =>
+                            app.routines.update((list) => list.filter((item) => item !== target)),
+                        });
+                      },
+                    },
+                  ]}
+                >
+                  <Icon name="dots" />
+                </Choices>
+              </View>
+            )}
+          </Each>
+        </Scroll>
+      </If>
       <If when={edit()}>
         {(r) => <RoutineForm app={app} initial={r()} close={() => edit.set(null)} />}
       </If>
@@ -469,7 +492,7 @@ export function Pages(p: Props & { blocked: boolean }) {
       <If
         when={p.app.page() === "Usage"}
         else={
-          <View class="w-full max-w-[968px] self-center flex-1 px-6 pt-7 gap-3 pb-4">
+          <View class="w-full max-w-[960px] self-center flex-1 px-6 pt-3 gap-3 pb-4">
             <If when={p.app.page() === "Chat manager"}>
               <Manager app={p.app} blocked={p.blocked} />
             </If>

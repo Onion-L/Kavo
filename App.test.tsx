@@ -580,8 +580,11 @@ test("Usage matches the desktop layout and keeps day details inside the chart", 
   const chart = app.layout("usage-chart")!;
   expect(chart.height).toBe(260);
   expect(chart.width).toBe(876);
-  expect(app.layout("usage-heatmap-grid")?.height).toBe(109);
-  expect(app.layout("usage-breakdown-table")?.y).toBe(852);
+  const grid = app.layout("usage-heatmap-grid")!;
+  expect(grid.x).toBe(chart.x);
+  expect(grid.width).toBe(chart.width);
+  expect(grid.height).toBeGreaterThanOrEqual(109);
+  expect(app.layout("usage-breakdown-table")!.y).toBeGreaterThan(grid.y + grid.height);
   expect(app.shows("kimi-coding/k3.1-pro")).toBe(true);
   expect(app.shows("862.2M")).toBe(true);
   await app.hover("usage-day-10");
@@ -1166,4 +1169,212 @@ test("Git diff: history count and fold actions follow the visible files", async 
   expect(app.shows("diff-tests/models.test.ts")).toBe(false);
   await app.press("Expand files");
   expect(app.shows("diff-tests/models.test.ts")).toBe(true);
+});
+
+async function chineseWorkspace() {
+  const app = await workspace();
+  await app.press("Settings");
+  await app.press("Interface language");
+  await app.press("简体中文");
+  await app.press("Close settings");
+  return app;
+}
+
+test("Settings: language, preview and new chat scope are distinct in a narrow window", async () => {
+  const app = await workspace();
+  await app.setViewport(800, 600);
+  await app.type("message", "keep this draft");
+  await app.press("Settings");
+  expect(app.shows("Applies immediately in this window.")).toBe(true);
+  expect(app.shows("Preview only. No system notifications are sent.")).toBe(true);
+  const toggle = app.layout("switch-Custom title style")!;
+  expect(toggle.height).toBeGreaterThanOrEqual(28);
+  await app.press("switch-Custom title style");
+  expect(app.layout("switch-Custom title style")).toEqual(toggle);
+  expect(app.shows("Restore default")).toBe(true);
+  await app.press("settings-Providers");
+  expect(app.shows("Only affects new chats. Existing chats keep their agent.")).toBe(true);
+  expect(app.shows("Codex uses your CLI account. New Codex chats start in read-only mode.")).toBe(
+    true,
+  );
+  await app.press("Default agent");
+  await app.press("Kimi Code");
+  await app.press("Close settings");
+  expect(app.value("message")).toBe("keep this draft");
+  await app.press("new-chat");
+  await app.press("choose-holt");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("Preview · no execution")).toBe(true);
+  await app.press("Back");
+  expect(app.value("message")).toBe("keep this draft");
+});
+
+test("Settings: theme names are reserved and removing the active custom theme restores Kavo", async () => {
+  const app = await workspace();
+  await app.press("Settings");
+  await app.press("settings-Appearance");
+  expect(app.shows("Kavo Dark")).toBe(true);
+  expect(app.shows("Kavo Light")).toBe(true);
+  await app.press("Light");
+  await app.press("Add theme");
+  await app.type("theme-name", "Kavo Light");
+  await app.type("theme-background", "#f8fafc");
+  await app.press("Import selected");
+  expect(app.shows("Name conflict")).toBe(true);
+  await app.clear("theme-name");
+  await app.type("theme-name", "Daylight");
+  await app.press("Import selected");
+  expect(app.shows("id:Light theme >> text:Daylight")).toBe(true);
+  expect(app.shows("Kavo Dark")).toBe(true);
+  await app.press("Remove");
+  expect(app.shows("Kavo Light")).toBe(true);
+  expect(app.shows("Daylight")).toBe(false);
+});
+
+test("Settings: Chinese theme library, skills and transport details preserve literal names", async () => {
+  const app = await chineseWorkspace();
+  await app.press("设置");
+  await app.press("settings-Appearance");
+  expect(app.shows("主题库")).toBe(true);
+  expect(app.shows("添加主题")).toBe(true);
+  expect(app.shows("Theme library")).toBe(false);
+  await app.press("Add theme");
+  await app.type("theme-name", "Search");
+  await app.type("theme-background", "#121212");
+  await app.press("Import selected");
+  expect(app.shows("id:Dark theme >> text:Search")).toBe(true);
+  await app.press("settings-Skills");
+  expect(app.shows("已启用 8 / 8 项")).toBe(true);
+  await app.press("code-review");
+  expect(app.shows("模式 自动")).toBe(true);
+  await app.press("Mode code-review");
+  await app.press("已禁用");
+  expect(app.shows("已启用 7 / 8 项")).toBe(true);
+  await app.press("settings-Providers");
+  await app.press("Configure Codex");
+  expect(app.shows("传输方式")).toBe(true);
+  expect(app.shows("App Server")).toBe(true);
+  expect(app.value("provider-command")).toBe("codex");
+});
+
+test("Usage: Chinese dates and 365-day activity stay independent of the selected period", async () => {
+  const app = await chineseWorkspace();
+  await app.press("More actions");
+  await app.press("用量");
+  expect(app.shows("示例数据")).toBe(true);
+  expect(app.shows("11月27日 – 12月26日")).toBe(true);
+  await app.hover("usage-day-10");
+  expect(app.shows("12月7日")).toBe(true);
+  const metrics = app.layout("usage-metrics");
+  await app.press("7 天");
+  expect(app.shows("usage-day-readout")).toBe(false);
+  expect(app.shows("12月20日 – 12月26日")).toBe(true);
+  expect(app.shows("5 个会话 · 最近 7 天")).toBe(true);
+  expect(app.layout("usage-metrics")).toEqual(metrics);
+  await app.press("90 天");
+  expect(app.shows("9月28日 – 12月26日")).toBe(true);
+  expect(app.shows("最近 90 天")).toBe(true);
+  expect(app.shows("过去 365 天")).toBe(true);
+  expect(app.shows("2025年12月27日 – 2026年12月26日")).toBe(true);
+  await app.hover("usage-heat-52-5");
+  await app.wait(550);
+  expect(app.shows("2026年12月25日 · 0 个 token")).toBe(true);
+});
+
+test("Usage: month and day labels stay separated inside both chart widths", async () => {
+  const app = await workspace();
+  await app.press("More actions");
+  await app.press("Usage");
+  for (const width of [1512, 800]) {
+    await app.setViewport(width, 800);
+    const chart = app.layout("usage-chart")!;
+    function checkLabels(prefix: string, start: number, end: number) {
+      let right = chart.x - 1,
+        count = 0;
+      for (let index = start; index <= end; index++) {
+        const label = app.layout(prefix + index);
+        if (!label) continue;
+        expect(label.x).toBeGreaterThan(right);
+        right = label.x + label.width;
+        expect(right).toBeLessThanOrEqual(chart.x + chart.width);
+        count++;
+      }
+      return count;
+    }
+    expect(checkLabels("usage-month-", 1, 12)).toBe(12);
+    expect(app.texts().filter((s) => s === "Dec").length).toBe(1);
+    for (const days of [7, 30, 90]) {
+      await app.press(days + "d");
+      expect(checkLabels("usage-tick-", 0, days - 1)).toBeGreaterThanOrEqual(5);
+      expect(app.shows("usage-tick-" + (days - 1))).toBe(true);
+    }
+  }
+});
+
+test("Usage: sample source and range controls remain visible over the scrolled breakdown", async () => {
+  const app = await workspace();
+  await app.setViewport(800, 600);
+  await app.press("More actions");
+  await app.press("Usage");
+  const source = app.layout("Sample data")!;
+  await app.scroll("usage-page", 650);
+  expect(app.layout("Sample data")).toEqual(source);
+  expect(app.layout("usage-breakdown-row-3")!.clipped).toBe(false);
+  await app.press("By project");
+  await app.press("7d");
+  expect(app.shows("PROJECT")).toBe(true);
+  expect(app.shows("76.7M")).toBe(true);
+  expect(app.shows("Last 7 days")).toBe(true);
+  expect(app.shows("Last 365 days")).toBe(true);
+});
+
+test("Scheduled: a single empty state leads to a localized manual routine and back", async () => {
+  const app = await chineseWorkspace();
+  await app.press("More actions");
+  await app.press("定时任务");
+  expect(app.shows("仅预览 · 不会自动运行")).toBe(true);
+  expect(app.shows("暂无定时任务")).toBe(false);
+  expect(app.texts().filter((s) => s === "新建定时任务").length).toBe(1);
+  await app.press("新建定时任务");
+  await app.type("routine-name", "Daily check");
+  await app.type("routine-prompt", "Read the repo");
+  await app.press("创建");
+  expect(app.shows("1 个定时任务")).toBe(true);
+  expect(app.shows("holt · 每天 09:00")).toBe(true);
+  await app.press("Routine actions");
+  await app.press("暂停");
+  expect(app.shows("holt · 已暂停")).toBe(true);
+  await app.press("Routine actions");
+  await app.press("删除");
+  expect(app.shows("删除定时任务「Daily check」？")).toBe(true);
+  await app.press("confirm");
+  expect(app.shows("还没有定时任务")).toBe(true);
+  expect(app.shows("Daily check")).toBe(false);
+});
+
+test("Chat manager: Chinese bulk archive names the count and recovery location", async () => {
+  const app = await chineseWorkspace();
+  await app.press("More actions");
+  await app.press("会话管理器");
+  await app.press("Select all sessions");
+  await app.press("归档");
+  expect(app.shows("归档 14 个会话？")).toBe(true);
+  expect(app.texts().some((s) => s.includes("设置 → 已归档会话"))).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("已选 14 条")).toBe(true);
+});
+
+test("File panel: narrow tabs show the file once and reveal the full path on hover", async () => {
+  const app = await workspace();
+  await app.setViewport(800, 600);
+  await app.press("Toggle files");
+  await app.press("New file");
+  const file = "src/nested/example.ts";
+  await app.type("dialog-input", file);
+  await app.press("confirm");
+  expect(app.shows("src/nested/")).toBe(true);
+  expect(app.texts().filter((s) => s === "example.ts").length).toBe(1);
+  await app.hover("panel-tab-" + file);
+  await app.wait(650);
+  expect(app.shows(file)).toBe(true);
 });

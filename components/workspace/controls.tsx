@@ -308,7 +308,13 @@ export function PanelIcon(p: { right?: boolean; open: boolean }) {
   );
 }
 
-export type Choice = { title: string; icon?: Glyph; selected?: boolean; run: () => void };
+export type Choice = {
+  title: string;
+  literal?: boolean;
+  icon?: Glyph;
+  selected?: boolean;
+  run: () => void;
+};
 
 export function Choices(p: {
   label: string;
@@ -335,10 +341,12 @@ export function Choices(p: {
           <MenuItem
             onSelect={() => item().run()}
             accessibilityLabel={item().title}
-            class={row + " h-8 gap-2 px-2 focus:bg-[#2b2b2b]"}
+            class={row + " h-8 gap-2 px-2 focus:bg-[#ebebeb] dark:focus:bg-[#2b2b2b]"}
           >
             <If when={item().icon}>{(icon) => <Icon name={icon()} size={14} />}</If>
-            <Label flex>{item().title}</Label>
+            <Label flex literal={item().literal}>
+              {item().title}
+            </Label>
             <If when={item().selected}>
               <Icon name="check" size={14} color={ink} />
             </If>

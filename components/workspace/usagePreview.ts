@@ -48,6 +48,8 @@ export const year = Array.from({ length: 365 }, (_, i) => {
   const [total, kimi, chats] = history[i - (365 - history.length)] ?? [0, 0, 0];
   return {
     month,
+    monthNumber: date.getUTCMonth() + 1,
+    day: date.getUTCDate(),
     date: month + " " + date.getUTCDate(),
     year: date.getUTCFullYear(),
     weekday: date.getUTCDay(),

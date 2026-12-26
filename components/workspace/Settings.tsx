@@ -7,7 +7,8 @@ import {
   muted,
   row,
   selectionColor,
-  subtle,
+  t,
+  tones,
   type Glyph,
 } from "./controls";
 import {
@@ -38,13 +39,25 @@ const tabs: Record<Tab, Glyph> = {
 };
 type Props = { app: Preview };
 
-function Section(p: { title: string; description?: string; children: JSX.Element }) {
+function Section(p: {
+  title: string;
+  description?: string;
+  preview?: boolean;
+  children: JSX.Element;
+}) {
   return (
-    <View class="gap-5">
+    <View class="gap-4">
       <View class="gap-1.5">
-        <Label weight={500} size={14}>
-          {p.title}
-        </Label>
+        <View class="flex-row items-center gap-2">
+          <Label weight={600} size={15}>
+            {p.title}
+          </Label>
+          <If when={p.preview}>
+            <Label size={12} color={muted}>
+              Preview only
+            </Label>
+          </If>
+        </View>
         <If when={p.description}>
           <Body>{p.description}</Body>
         </If>
@@ -53,11 +66,13 @@ function Section(p: { title: string; description?: string; children: JSX.Element
     </View>
   );
 }
-function Setting(p: { name: string; hint?: string; children: JSX.Element }) {
+function Setting(p: { name: string; literal?: boolean; hint?: string; children: JSX.Element }) {
   return (
-    <View class="flex-row items-center gap-5 min-h-8">
+    <View class="flex-row items-center gap-4 min-h-8">
       <View class="flex-1 gap-1">
-        <Label weight={500}>{p.name}</Label>
+        <Label weight={500} literal={p.literal}>
+          {p.name}
+        </Label>
         <If when={p.hint}>
           <Body>{p.hint}</Body>
         </If>
@@ -73,38 +88,46 @@ function Toggle(p: { name: string; checked: boolean; set: (v: boolean) => void }
       testID={"switch-" + p.name}
       selected={p.checked}
       onPress={() => p.set(!p.checked)}
-      class="w-8 h-[18px] p-0.5 rounded-full hover:opacity-80"
-      style={{
-        backgroundColor:
-          colorScheme() === "dark"
-            ? p.checked
-              ? "#e9e9e9"
-              : "#2a2a2a"
-            : p.checked
-              ? "#222222"
-              : "#dddddd",
-      }}
+      class="w-9 h-8 justify-center items-end hover:opacity-90 active:opacity-75"
     >
       <View
-        class="size-[14px] rounded-full"
-        style={{
-          alignSelf: p.checked ? "flex-end" : "flex-start",
-          backgroundColor: colorScheme() === "dark" ? (p.checked ? "#080808" : "#bdbdbd") : "#fff",
-        }}
-      />
+        class="w-8 h-[18px] p-0.5 rounded-full"
+        style={{ backgroundColor: p.checked ? tones().ink : "#818181" }}
+      >
+        <View
+          class="size-[14px] rounded-full"
+          style={{
+            alignSelf: p.checked ? "flex-end" : "flex-start",
+            backgroundColor: p.checked && colorScheme() === "dark" ? "#080808" : "#fff",
+          }}
+        />
+      </View>
     </Button>
   );
 }
-function Select(p: { name: string; values: string[]; value: string; set: (v: string) => void }) {
+function Select(p: {
+  name: string;
+  literal?: boolean;
+  values: string[];
+  value: string;
+  set: (v: string) => void;
+}) {
   return (
     <Choices
       label={p.name}
       end
       class="px-2.5 gap-1 bg-[#0000000b] dark:bg-[#ffffff0d] w-[42%] max-w-[280px] h-8"
-      options={p.values.map((v) => ({ title: v, selected: p.value === v, run: () => p.set(v) }))}
+      options={p.values.map((v) => ({
+        title: v,
+        literal: p.literal,
+        selected: p.value === v,
+        run: () => p.set(v),
+      }))}
     >
-      <Label flex>{p.value}</Label>
-      <Icon name="down" size={12} color={subtle} />
+      <Label flex literal={p.literal}>
+        {p.value}
+      </Label>
+      <Icon name="down" size={12} color={muted} />
     </Choices>
   );
 }
@@ -143,49 +166,38 @@ function General(p: Props) {
   const checked = signal(false);
   return (
     <>
-      <Section
-        title="Language"
-        description="Applies to this device. Open cards and notices update when they reopen."
-      >
+      <Section title="General">
         <Preference
           app={app}
           name="Interface language"
           initial="English"
-          hint="Follow the system language, or pin one."
+          hint="Applies immediately in this window."
           values={["Follow system", "English", "简体中文"]}
         />
-      </Section>
-      <Section
-        title="Notifications"
-        description="Show banners on this device when all Kavo windows are in the background."
-      >
         <Preference
           app={app}
           name="Completion notifications"
           initial="On"
-          hint="Show a banner when a background turn succeeds or fails."
+          hint="Preview only. No system notifications are sent."
         />
       </Section>
-      <Section
-        title="Automatic chat titles"
-        description="A new chat starts with the first line of your message. A background request can replace it with a generated title. Manual renames always take priority."
-      >
+      <Section title="Automatic chat titles" preview>
         <Preference
           app={app}
           name="Title model"
-          hint="Choose a configured provider model. Disabled keeps the fallback title."
+          hint="New chats use the first line until you rename them."
           values={["Disabled", ...names]}
         />
         <Preference
           app={app}
           name="Custom title style"
-          hint="Set the language, tone and naming conventions for automatic titles."
+          hint="Set the language and tone for generated titles."
         />
         <If when={app.pref("Custom title style") === "On"}>
           <Input
             class={field + " h-24 py-2"}
             multiline
-            placeholder="Title style notes"
+            placeholder={t("Title style notes")}
             value={notes()}
             onChange={(e) => notes.set(e.value)}
           />
@@ -200,24 +212,19 @@ function General(p: Props) {
           </View>
         </If>
       </Section>
-      <Section
-        title="Goal verifier"
-        description="Choose a model to verify each round of goal work. A second model can catch issues the working model missed. If unavailable, the chat’s model takes over."
-      >
+      <Section title="Agent preferences" preview>
         <Preference
           app={app}
           name="Verifier model"
-          hint="Runs after each round at the lowest reasoning level."
+          hint="Check progress after each round of goal work."
           values={["Chat's model", ...names]}
         />
-      </Section>
-      <Section
-        title="Tool output (experimental)"
-        description="Reduce repetition in test, build, Git and search results. Changes apply to new turns."
-      >
-        <Preference app={app} name="Filter mode" values={["Off", "Shadow · measure only", "On"]} />
-      </Section>
-      <Section title="Web search">
+        <Preference
+          app={app}
+          name="Filter mode"
+          hint="Reduce repeated lines in tool output."
+          values={["Off", "Shadow · measure only", "On"]}
+        />
         <Preference
           app={app}
           name="Search service"
@@ -258,8 +265,11 @@ function Providers(p: Props) {
       when={edit()}
       else={
         <>
-          <Section title="Providers" description="Coding providers and accounts on this device.">
-            <Setting name="Default agent">
+          <Section title="Providers">
+            <Setting
+              name="Default agent"
+              hint="Only affects new chats. Existing chats keep their agent."
+            >
               <Select
                 name="Default agent"
                 values={["Kimi Code", "Codex"]}
@@ -270,7 +280,14 @@ function Providers(p: Props) {
           </Section>
           <Each of={["Chat providers", "Other previews"]}>
             {(heading) => (
-              <Section title={heading()}>
+              <Section
+                title={heading()}
+                description={
+                  heading() === "Chat providers"
+                    ? "Codex uses your CLI account. New Codex chats start in read-only mode."
+                    : undefined
+                }
+              >
                 <Each
                   of={providerNames.filter(
                     (n) => (provider(n) !== "bot") === (heading() === "Chat providers"),
@@ -287,9 +304,18 @@ function Providers(p: Props) {
                             : "ACP"}
                         </Label>
                       </View>
-                      <Label size={12} color={muted}>
-                        {name() === "Codex" ? codexStatus() : "Preview only"}
-                      </Label>
+                      <If when={heading() === "Chat providers"}>
+                        <Label
+                          size={12}
+                          color={
+                            name() === "Codex" && codexStatus() === "Connection failed"
+                              ? tones().error
+                              : muted
+                          }
+                        >
+                          {name() === "Codex" ? codexStatus() : "Preview only"}
+                        </Label>
+                      </If>
                       <Pill
                         label={
                           provider(name()) !== "bot" || app.pref("cli-" + name())
@@ -326,13 +352,13 @@ function Providers(p: Props) {
           testID="provider-command"
           value={endpoint()}
           onChange={(e) => endpoint.set(e.value)}
-          placeholder="Executable path"
+          placeholder={t("Executable path")}
         />
-        <Preference
-          app={app}
-          name={edit() + " transport"}
-          values={edit() === "Codex" ? ["App Server"] : ["ACP"]}
-        />
+        <Setting name="Transport">
+          <Label literal color={muted}>
+            {edit() === "Codex" ? "App Server" : "ACP"}
+          </Label>
+        </Setting>
         <View class="flex-row gap-2 justify-end">
           <Pill label="Cancel" onPress={() => edit.set("")} />
           <Pill
@@ -357,8 +383,9 @@ function Providers(p: Props) {
   );
 }
 
+const defaultTheme = (base: string) => "Kavo " + base;
 const accents: Record<string, string> = {
-  Holt: "#f1f1f1",
+  Kavo: "#f1f1f1",
   Orange: "#ff9840",
   Amber: "#e8ba45",
   Green: "#72d39b",
@@ -404,9 +431,13 @@ function ThemeLibrary(p: Props) {
   function save() {
     if (!valid()) return;
     if (
-      ["Holt Light", "Holt Dark", "Graphite", "Paper", ...app.themes().map((t) => t.name)].includes(
-        name().trim(),
-      )
+      [
+        defaultTheme("Light"),
+        defaultTheme("Dark"),
+        "Graphite",
+        "Paper",
+        ...app.themes().map((t) => t.name),
+      ].includes(name().trim())
     ) {
       error.set("Name conflict");
       return;
@@ -421,13 +452,13 @@ function ThemeLibrary(p: Props) {
     <Section title="Theme library" description="Preview a theme’s background on the chat canvas.">
       <Each of={app.themes()}>
         {(theme) => (
-          <Setting name={theme().name} hint={theme().base + " · " + theme().canvas}>
+          <Setting literal name={theme().name} hint={t(theme().base) + " · " + theme().canvas}>
             <Pill
               label="Remove"
               onPress={() => {
                 const item = theme(),
                   key = item.base + " theme";
-                if (app.pref(key) === item.name) app.save(key, "Holt " + item.base);
+                if (app.pref(key) === item.name) app.save(key, defaultTheme(item.base));
                 app.themes.update((list) => list.filter((t) => t !== item));
               }}
             />
@@ -439,6 +470,7 @@ function ThemeLibrary(p: Props) {
           label="Add theme"
           icon="plus"
           onPress={() => {
+            base.set(colorScheme() === "dark" ? "Dark" : "Light");
             source.set("");
             error.set("");
             name.set("");
@@ -463,10 +495,13 @@ function ThemeLibrary(p: Props) {
           </Setting>
           <Input
             class={field}
-            placeholder="Name"
+            placeholder={t("Name")}
             testID="theme-name"
             value={name()}
-            onChange={(e) => name.set(e.value)}
+            onChange={(e) => {
+              name.set(e.value);
+              error.set("");
+            }}
           />
           <Setting name="Appearance">
             <Select name="Theme type" values={["Dark", "Light"]} value={base()} set={base.set} />
@@ -481,11 +516,14 @@ function ThemeLibrary(p: Props) {
               placeholder="#121212"
               testID="theme-background"
               value={color()}
-              onChange={(e) => color.set(e.value)}
+              onChange={(e) => {
+                color.set(e.value);
+                error.set("");
+              }}
             />
           </View>
           <If when={error()}>
-            <Body color="#ed796d">{error()}</Body>
+            <Body color={tones().error}>{error()}</Body>
           </If>
           <View class="flex-row gap-2 justify-end">
             <Pill label="Cancel" onPress={() => open.set(false)} />
@@ -496,6 +534,70 @@ function ThemeLibrary(p: Props) {
     </Section>
   );
 }
+function ModePreview(p: { name: string; selected: boolean; choose: () => void }) {
+  const dark = p.name !== "Light";
+  const sideDark = p.name === "Dark";
+  const line = dark ? "#888888" : "#999999";
+  return (
+    <Button
+      accessibilityLabel={p.name}
+      selected={p.selected}
+      class="flex-1 gap-2 items-center active:opacity-75"
+      onPress={p.choose}
+    >
+      <View
+        class="w-full h-[84px] p-0.5 rounded-xl border"
+        style={{ borderColor: p.selected ? tones().ink : "transparent" }}
+      >
+        <View class="flex-1 flex-row overflow-hidden rounded-[9px] border border-[#88888844]">
+          <View
+            class="w-1/4 gap-1.5 px-1.5 py-2"
+            style={{ backgroundColor: sideDark ? "#242424" : "#eeeeee" }}
+          >
+            <View
+              class="w-full h-2 rounded-[3px]"
+              style={{ backgroundColor: sideDark ? "#484848" : "#d2d2d2" }}
+            />
+            <View class="w-2/3 h-0.5 rounded-full bg-[#88888880]" />
+            <View class="w-4/5 h-0.5 rounded-full bg-[#88888880]" />
+          </View>
+          <View
+            class="flex-1 gap-1 p-2.5"
+            style={{ backgroundColor: dark ? "#0e0e0e" : "#ffffff" }}
+          >
+            <View
+              class="self-end rounded-full w-1/2 h-2 mb-0.5"
+              style={{ backgroundColor: dark ? "#363636" : "#e4e4e4" }}
+            />
+            <View class="rounded-full w-4/5 h-0.5" style={{ backgroundColor: line }} />
+            <View class="rounded-full w-1/2 h-0.5" style={{ backgroundColor: line }} />
+            <View class="flex-1" />
+            <View
+              class="w-full h-3.5 rounded-full flex-row items-center justify-end px-1"
+              style={{ backgroundColor: dark ? "#313131" : "#eeeeee" }}
+            >
+              <View
+                class="size-2 rounded-full"
+                style={{ backgroundColor: dark ? "#eeeeee" : "#303030" }}
+              />
+            </View>
+          </View>
+        </View>
+      </View>
+      <View class="flex-row items-center gap-1">
+        <Label color={p.selected ? ink : muted} weight={p.selected ? 500 : 400}>
+          {p.name}
+        </Label>
+        <If when={p.selected}>
+          <View class="absolute -right-[17px]">
+            <Icon name="check" size={13} color={ink} />
+          </View>
+        </If>
+      </View>
+    </Button>
+  );
+}
+
 function Appearance(p: Props) {
   const app = p.app;
   return (
@@ -504,102 +606,82 @@ function Appearance(p: Props) {
         <View class="flex-row gap-3">
           <Each of={["System", "Light", "Dark"]}>
             {(name) => (
-              <Button
-                accessibilityLabel={name()}
-                class="flex-1 gap-2 items-center"
-                onPress={() => app.save("Appearance", name())}
-              >
-                <View
-                  class="w-full h-[86px] p-3 rounded-xl border"
-                  style={{
-                    borderColor:
-                      app.pref("Appearance", "Dark") === name()
-                        ? colorScheme() === "dark"
-                          ? "#ededed"
-                          : "#121212"
-                        : "#88888855",
-                    backgroundColor:
-                      name() === "Light" ? "#ccc" : name() === "Dark" ? "#1d1d1d" : "#888",
-                  }}
-                >
-                  <View
-                    class="flex-1 flex-row overflow-hidden rounded-lg"
-                    style={{ backgroundColor: name() === "Light" ? "#fff" : "#080808" }}
-                  >
-                    <View
-                      class="w-1/4"
-                      style={{ backgroundColor: name() === "Dark" ? "#303030" : "#e0e0e0" }}
-                    />
-                    <View class="flex-1 gap-1 p-3">
-                      <View class="rounded-full w-2/3 h-1 bg-[#888]" />
-                      <View class="w-1/2 h-1 bg-[#666] rounded-full" />
-                    </View>
-                  </View>
-                </View>
-                <Label color={app.pref("Appearance", "Dark") === name() ? ink : muted}>
-                  {name()}
-                </Label>
-              </Button>
+              <ModePreview
+                name={name()}
+                selected={app.pref("Appearance", "Dark") === name()}
+                choose={() => app.save("Appearance", name())}
+              />
             )}
           </Each>
         </View>
-        <Preference
-          app={app}
-          name="Light theme"
-          values={[
-            "Holt Light",
-            "Paper",
-            ...app
-              .themes()
-              .filter((t) => t.base === "Light")
-              .map((t) => t.name),
-          ]}
-        />
-        <Preference
-          app={app}
-          name="Dark theme"
-          values={[
-            "Holt Dark",
-            "Graphite",
-            ...app
-              .themes()
-              .filter((t) => t.base === "Dark")
-              .map((t) => t.name),
-          ]}
-        />
+        <Each of={["Light", "Dark"]}>
+          {(mode) => (
+            <Setting name={mode() + " theme"}>
+              <Select
+                literal
+                name={mode() + " theme"}
+                values={[
+                  defaultTheme(mode()),
+                  mode() === "Light" ? "Paper" : "Graphite",
+                  ...app
+                    .themes()
+                    .filter((theme) => theme.base === mode())
+                    .map((theme) => theme.name),
+                ]}
+                value={app.pref(mode() + " theme", defaultTheme(mode()))}
+                set={(name) => app.save(mode() + " theme", name)}
+              />
+            </Setting>
+          )}
+        </Each>
         <Setting name="Accent color">
-          <View class="flex-row gap-2">
+          <View class="flex-row gap-1">
             <Each of={Object.entries(accents)}>
               {(pair) => (
                 <Button
-                  class="size-6 p-0.5 border rounded-full"
+                  class="size-7 p-0.5 border rounded-full hover:opacity-80 active:opacity-70"
+                  selected={app.pref("accent", "#f1f1f1") === pair()[1]}
                   accessibilityLabel={pair()[0]}
                   onPress={() => app.save("accent", pair()[1])}
                   style={{
                     borderColor:
-                      app.pref("accent", "#f1f1f1") === pair()[1] ? pair()[1] : "transparent",
+                      app.pref("accent", "#f1f1f1") === pair()[1] ? tones().ink : "transparent",
                   }}
                 >
-                  <View class="flex-1 rounded-full" style={{ backgroundColor: pair()[1] }} />
+                  <View
+                    class="flex-1 rounded-full items-center justify-center border border-[#00000015]"
+                    style={{ backgroundColor: pair()[1] }}
+                  >
+                    <If when={app.pref("accent", "#f1f1f1") === pair()[1]}>
+                      <Icon name="check" size={13} color="#111111" />
+                    </If>
+                  </View>
                 </Button>
               )}
             </Each>
           </View>
         </Setting>
-        <Preference app={app} name="Glass" values={["Theme default", "Frosted", "Opaque"]} />
+        <Preference
+          app={app}
+          name="Glass"
+          hint="Preview only"
+          values={["Theme default", "Frosted", "Opaque"]}
+        />
       </Section>
       <ThemeLibrary app={app} />
       <Section title="Chat backdrop">
-        <View class="flex-row items-center gap-2">
-          <Label flex color={muted}>
-            {app.pref("backdrop", "Choose an image…")}
-          </Label>
-          <If when={app.background()}>
-            <Pill label="Remove" onPress={() => app.setBackground()} />
-          </If>
-        </View>
+        <If when={app.pref("backdrop")}>
+          <View class="flex-row items-center gap-2">
+            <Label flex color={muted}>
+              {app.pref("backdrop")}
+            </Label>
+            <If when={app.background()}>
+              <Pill label="Remove" onPress={() => app.setBackground()} />
+            </If>
+          </View>
+        </If>
         <Button
-          class="h-24 rounded-xl justify-center items-center border border-[#dedede] dark:border-[#343434] gap-1"
+          class={row + " h-16 justify-center border border-[#dedede] dark:border-[#343434] gap-2"}
           onPress={async () => {
             try {
               const [image] = await Picker.pickImages({ multiple: false });
@@ -614,18 +696,17 @@ function Appearance(p: Props) {
           }}
         >
           <Icon name="add" size={20} />
-          <Label color={muted}>Drop an image here</Label>
-          <Label color={subtle} size={12}>
-            or click to browse
-          </Label>
+          <Label color={muted}>Drop an image here or click to browse</Label>
         </Button>
         <Preference app={app} name="Intensity" values={["Subtle", "Balanced", "Bold"]} />
       </Section>
-      <Section
-        title="Interface font"
-        description="Used across the interface and conversations. Code, diffs and terminals keep their current fonts."
-      >
-        <Preference app={app} name="Font" values={["Geist", "System", "Geist Mono"]} />
+      <Section title="Interface font">
+        <Preference
+          app={app}
+          name="Font"
+          hint="Code, diffs and terminals keep their own fonts."
+          values={["Geist", "System", "Geist Mono"]}
+        />
       </Section>
     </>
   );
@@ -634,6 +715,9 @@ function Shortcuts(p: Props) {
   const app = p.app;
   const recording = signal(""),
     error = signal("");
+  function shortcutName(name: string) {
+    return name.replace(/^Jump to session (\d+)$/, t("Jump to session") + " $1");
+  }
   function record(e: KeyEvent) {
     const m = e.modifiers;
     if (["Shift", "Meta", "Control", "Alt"].includes(e.key)) return;
@@ -672,7 +756,7 @@ function Shortcuts(p: Props) {
       ([name, value]) => name !== recording() && value === combo,
     );
     if (taken) {
-      error.set("Already assigned to " + taken[0]);
+      error.set(t("Already assigned to {name}").replace("{name}", t(shortcutName(taken[0]))));
       return;
     }
     app.shortcuts.update((map) => ({ ...map, [recording()]: combo }));
@@ -711,7 +795,7 @@ function Shortcuts(p: Props) {
               </Label>
             </If>
             <Setting
-              name={name()}
+              name={shortcutName(name())}
               hint={recording() === name() ? error() || "Press Escape to cancel." : undefined}
             >
               <View class="flex-row items-center gap-2">
@@ -734,7 +818,7 @@ function Shortcuts(p: Props) {
                       testID="record-shortcut"
                       autoFocus
                       value=""
-                      placeholder="Press keys…"
+                      placeholder={t("Press keys…")}
                       onBlur={() => recording.set("")}
                     />
                   </View>
@@ -785,12 +869,10 @@ function Skills(p: Props) {
   return (
     <Section
       title="Skills"
-      description={
-        skills.filter((n) => app.pref(n) !== "Disabled").length +
-        " of " +
-        skills.length +
-        " enabled"
-      }
+      preview
+      description={t("{count} of {total} enabled")
+        .replace("{count}", String(skills.filter((n) => app.pref(n) !== "Disabled").length))
+        .replace("{total}", String(skills.length))}
     >
       <View class="bg-[#f2f2f2] dark:bg-[#141414] rounded-lg">
         <Find placeholder="Filter skills..." focus={false} value={filter()} set={filter.set} />
@@ -808,7 +890,7 @@ function Skills(p: Props) {
               >
                 <Icon name={selected() === name() ? "down" : "right"} size={12} />
                 <Label flex>{name()}</Label>
-                <Label size={12} color={subtle}>
+                <Label size={12} color={muted}>
                   personal
                 </Label>
               </Button>
@@ -821,8 +903,8 @@ function Skills(p: Props) {
             </View>
             <If when={selected() === name()}>
               <View class="bg-[#f2f2f2] dark:bg-[#141414] rounded-xl p-3 gap-2">
-                <Body>Path ~/.agents/skills/{name()}/SKILL.md</Body>
-                <Body>Mode {app.pref(name(), "Auto")}</Body>
+                <Body>{t("Path") + " ~/.agents/skills/" + name() + "/SKILL.md"}</Body>
+                <Body>{t("Mode") + " " + t(app.pref(name(), "Auto"))}</Body>
               </View>
             </If>
           </View>
@@ -918,7 +1000,7 @@ function Servers(p: Props) {
                 <Each of={list()}>
                   {(s) => (
                     <View class="gap-2">
-                      <Setting name={s().name} hint={s().url ?? s().command}>
+                      <Setting literal name={s().name} hint={s().url ?? s().command}>
                         <View class="flex-row gap-2 items-center">
                           <Toggle
                             name={"Enable " + s().name}
@@ -938,7 +1020,7 @@ function Servers(p: Props) {
                             icon="trash"
                             onPress={() =>
                               app.prompt.set({
-                                title: "Remove " + s().name + "?",
+                                title: t("Remove {name}?").replace("{name}", s().name),
                                 action: "Remove",
                                 danger: true,
                                 accept: () => set(list().filter((server) => server !== s())),
@@ -990,7 +1072,7 @@ function Servers(p: Props) {
         </Section>
       }
     >
-      <Section title={initial() ? "Edit " + initial() : "Add MCP server"}>
+      <Section title={initial() ? t("Edit") + " " + initial() : "Add MCP server"}>
         <View class="flex-row gap-2">
           <Pill label="Form" primary={!json()} onPress={() => json.set(false)} />
           <Pill label="JSON" primary={json()} onPress={() => json.set(true)} />
@@ -1005,7 +1087,7 @@ function Servers(p: Props) {
                 testID="server-name"
                 value={name()}
                 onChange={(e) => name.set(e.value)}
-                placeholder="Name"
+                placeholder={t("Name")}
               />
               <Setting name="Transport">
                 <Select
@@ -1024,7 +1106,7 @@ function Servers(p: Props) {
                 testID="server-command"
                 value={value()}
                 onChange={(e) => value.set(e.value)}
-                placeholder={remote() ? "URL" : "Command"}
+                placeholder={remote() ? "URL" : t("Command")}
               />
               <Setting name="Enabled">
                 <Toggle name="Enabled" checked={enabled()} set={enabled.set} />
@@ -1041,7 +1123,7 @@ function Servers(p: Props) {
           />
         </If>
         <If when={error()}>
-          <Body color="#ff817c">{error()}</Body>
+          <Body color={tones().error}>{error()}</Body>
         </If>
         <View class="flex-row gap-2 self-end">
           <Pill label="Cancel" onPress={() => editing.set(false)} />
@@ -1061,7 +1143,7 @@ function Archived(p: Props) {
         </View>
         <Each of={sessions()}>
           {(s) => (
-            <Setting name={s().title()} hint={s().project() + " · " + s().age()}>
+            <Setting literal name={s().title()} hint={s().project() + " · " + s().age()}>
               <View class="flex-row items-center gap-2">
                 <Pill icon="unarchive" label="Unarchive" onPress={() => s().archived.set(false)} />
                 <Action
@@ -1099,20 +1181,20 @@ export function Settings(p: Props & { width: number; height: number }) {
         style={{ width: Math.max(176, width() * 0.2) }}
       >
         <View class="px-2 pb-2">
-          <Label size={11} color="#888888" weight={500}>
+          <Label size={11} color={muted} weight={500}>
             Settings
           </Label>
         </View>
         <Each of={Object.keys(tabs) as Tab[]}>
           {(t) => (
             <Button
-              class={row + " h-[33px] px-2 gap-2"}
+              class={row + " h-[34px] px-2 gap-2"}
               selected={tab() === t()}
               selectedStyle={{ backgroundColor: selectionColor("#292929") }}
               testID={"settings-" + t()}
               onPress={() => tab.set(t())}
             >
-              <Icon name={tabs[t()]} />
+              <Icon name={tabs[t()]} color={tab() === t() ? ink : muted} />
               <Label weight={tab() === t() ? 500 : 400} color={tab() === t() ? ink : "#c0c0c0"}>
                 {t()}
               </Label>
@@ -1121,13 +1203,13 @@ export function Settings(p: Props & { width: number; height: number }) {
         </Each>
       </View>
       <View class="flex-1 min-w-0">
-        <View class="h-11 flex-row items-center justify-end px-3">
+        <View class="h-10 flex-row items-center justify-end px-2">
           <Action icon="close" glyphSize={14} label="Close settings" onPress={close} />
         </View>
         <Each of={tab() ? [tab()!] : []}>
           {(t) => (
             <Scroll class="flex-1" testID="settings-body">
-              <View class="px-8 pb-10 gap-[54px]">
+              <View class="w-full max-w-[784px] self-center px-7 pb-10 gap-8">
                 <If when={t() === "General"}>
                   <General app={app} />
                 </If>

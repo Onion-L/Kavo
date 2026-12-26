@@ -301,10 +301,11 @@ function FileRow(p: Props & { path: string; depth: number }) {
       <Button
         class="flex-1 h-full flex-row items-center gap-1.5"
         testID={"file-" + p.path}
+        tooltip={<Tooltip>{p.path}</Tooltip>}
         onPress={() => panel().open(p.path)}
       >
         <Icon name="document" size={14} color={p.path.endsWith(".ts") ? "#75a7da" : muted} />
-        <Label size={12} flex>
+        <Label size={12} flex literal>
           {name()}
         </Label>
         <If when={panel().changes().includes(p.path)}>
@@ -492,9 +493,11 @@ function FileEditor(p: Props) {
   return (
     <View class="flex-1">
       <View class="h-9 px-2 flex-row items-center gap-1 border-b border-[#dedede] dark:border-[#242424]">
-        <Label size={12} color={muted} flex>
-          {file()}
-        </Label>
+        <View class="flex-1" tooltip={<Tooltip>{file()}</Tooltip>}>
+          <Label literal size={12} color={muted}>
+            {file().slice(0, file().lastIndexOf("/") + 1)}
+          </Label>
+        </View>
         <If when={file().endsWith(".md")}>
           <Pill
             label={preview() ? "Source" : "Preview"}
@@ -859,10 +862,12 @@ export function RightPanel(p: Props & { available: number }) {
                 >
                   <Button
                     class="flex-row gap-1 h-full items-center flex-1"
+                    testID={"panel-tab-" + n()}
+                    tooltip={surfaces[n()] ? undefined : <Tooltip>{n()}</Tooltip>}
                     onPress={() => state().current.set(n())}
                   >
                     <Icon name={surfaces[n()] ?? "document"} size={13} />
-                    <Label flex size={12}>
+                    <Label flex size={12} literal={!surfaces[n()]}>
                       {n().split("/").at(-1)}
                     </Label>
                   </Button>

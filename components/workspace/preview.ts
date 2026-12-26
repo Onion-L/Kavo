@@ -412,13 +412,22 @@ export function createPreview() {
   }
   function archive(targets: Session[]) {
     const one = targets.length === 1;
+    const subject = one ? targets[0].title() : String(targets.length);
     prompt.set({
-      title: one ? "Archive session?" : "Archive " + targets.length + " sessions?",
-      body:
-        (one ? "“" + targets[0].title() + "”" : "These sessions") +
-        " will move to Settings → Archived. You can unarchive " +
-        (one ? "it" : "them") +
-        " there anytime.",
+      title: chinese()
+        ? one
+          ? "归档会话？"
+          : "归档 " + subject + " 个会话？"
+        : one
+          ? "Archive session?"
+          : "Archive " + subject + " sessions?",
+      body: chinese()
+        ? (one ? "「" + subject + "」" : "所选会话") +
+          "将移到「设置 → 已归档会话」，可随时取消归档。"
+        : (one ? "“" + subject + "”" : "These sessions") +
+          " will move to Settings → Archived sessions. You can unarchive " +
+          (one ? "it" : "them") +
+          " there anytime.",
       action: "Archive",
       accept: () => remove(targets, false),
     });
