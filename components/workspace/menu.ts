@@ -1,4 +1,4 @@
-import { effect, keymap, signal, untracked, type ScrollRef } from "nsh";
+import { cleanup, effect, keymap, signal, untracked, type ScrollRef, type ViewRef } from "nsh";
 
 // Prefixes outrank substrings. Preserve the source order within each group.
 export function ranked<T>(items: readonly T[], query: string, label: (item: T) => string = String) {
@@ -51,6 +51,30 @@ export function menuKeys(
   });
 }
 
+// Daily menus key their rows by position. Reveal only after a query or key
+// move has settled, never when a stationary pointer crosses a scrolling row.
+export function menuRows(active: () => number, legacy?: (i: number) => void) {
+  const rows = new Map<number, ViewRef>();
+  let frame = 0;
+  function bind(i: number, node: ViewRef) {
+    rows.set(i, node);
+    cleanup(() => {
+      if (rows.get(i) === node) rows.delete(i);
+    });
+  }
+  function reveal(i: number) {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(() => {
+      if (active() !== i) return;
+      const node = rows.get(i);
+      if (node) node.reveal({ vertical: "nearest", animated: false });
+      else legacy?.(i);
+    });
+  }
+  cleanup(() => cancelAnimationFrame(frame));
+  return { bind, reveal };
+}
+
 export function menuCursor(
   open: () => boolean,
   count: () => number,
@@ -61,9 +85,11 @@ export function menuCursor(
 ) {
   const active = signal(-1);
   let list: ScrollRef | undefined;
+  // Only the legacy preview passes a scroll ref instead of native row refs.
+  const rows = menuRows(active, (i) => list?.scrollTo({ y: Math.max(0, i * rowHeight - 94) }));
   function set(i: number) {
     active.set(i);
-    if (list) list.scrollTo({ y: Math.max(0, i * rowHeight - 94) });
+    rows.reveal(i);
   }
   function reset(query: string) {
     set(!count() ? -1 : query.trim() ? 0 : initial());
@@ -74,12 +100,7 @@ export function menuCursor(
   }
   effect(() => {
     if (!open()) return;
-    const index = untracked(initial);
-    active.set(index);
-    const frame = requestAnimationFrame(() => {
-      if (active() === index) set(index);
-    });
-    return () => cancelAnimationFrame(frame);
+    set(untracked(initial));
   });
   menuKeys(
     open,
@@ -90,6 +111,7 @@ export function menuCursor(
     active,
     submit,
     reset,
+    row: rows.bind,
     ref: (node: ScrollRef) => {
       list = node;
     },

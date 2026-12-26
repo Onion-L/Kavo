@@ -54,8 +54,6 @@ export function references(
     () => matches().length,
     () => 0,
     (i) => void select(matches()[i]),
-    true,
-    34,
   );
   function close() {
     generation++;
@@ -223,7 +221,6 @@ export function ReferencePicker(p: {
         <Action label="Close" icon="close" glyphSize={14} onPress={r.dismiss} />
       </View>
       <Scroll
-        ref={r.cursor.ref}
         style={{ maxHeight: Math.min(244, Math.floor(p.height * 0.31) - (attached() ? 54 : 18)) }}
       >
         <View class="px-1.5 pb-1.5">
@@ -234,9 +231,10 @@ export function ReferencePicker(p: {
               </Body>
             </View>
           </If>
-          <Each of={r.matches()}>
+          <Each of={r.matches()} key="index">
             {(entry, i) => (
               <Button
+                ref={(node) => r.cursor.row(i(), node)}
                 class={row + " h-[34px] px-2 gap-2"}
                 testID={"reference-" + pathOf(r.dir(), entry())}
                 selected={r.cursor.active() === i()}

@@ -3,7 +3,7 @@ import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, Icon, Label, muted, row, selectionColor, t, tones } from "../controls";
 import type { Daily } from "../daily";
-import { menuKeys, ranked, step } from "../menu";
+import { menuKeys, menuRows, ranked, step } from "../menu";
 import { Find, Pill } from "../overlays";
 
 export function PickerDialog(p: {
@@ -65,6 +65,7 @@ export function FolderBrowser(p: {
   const loading = signal(false);
   const error = signal("");
   let scroll: ScrollRef;
+  const rows = menuRows(active);
   let generation = 0;
   cleanup(() => {
     generation++;
@@ -96,7 +97,7 @@ export function FolderBrowser(p: {
       folders.set(result.entries);
       if (!initial) query.set("");
       active.set(0);
-      scroll?.scrollTo({ y: 0 });
+      scroll?.scrollTo({ y: 0, animated: false });
       return true;
     } catch {
       return failed();
@@ -124,7 +125,7 @@ export function FolderBrowser(p: {
     error.set("");
     active.set(0);
     query.set(value);
-    scroll.scrollTo({ y: 0 });
+    scroll.scrollTo({ y: 0, animated: false });
     if (value.endsWith("/") && value.length > 1) void go(path());
   }
   async function add() {
@@ -149,7 +150,7 @@ export function FolderBrowser(p: {
     const next = step(active(), matches().length, delta);
     if (next < 0) return;
     active.set(next);
-    scroll.scrollTo({ y: Math.max(0, next * 36 - 122) });
+    rows.reveal(next);
   }
   menuKeys(() => true, move, {
     escape: close,
@@ -203,9 +204,10 @@ export function FolderBrowser(p: {
       <Scroll ref={(node) => (scroll = node)} class="max-h-[252px]">
         <View class="px-1.5">
           <If when={!error() && !loading()}>
-            <Each of={matches()}>
+            <Each of={matches()} key="index">
               {(n, i) => (
                 <Button
+                  ref={(node) => rows.bind(i(), node)}
                   class={row + " px-3 h-9 gap-2"}
                   selected={active() === i()}
                   selectedStyle={{ backgroundColor: selectionColor("#303030") }}

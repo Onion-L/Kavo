@@ -498,8 +498,6 @@ function Projects(p: { nav: Navigation; height: number }) {
         matches().findIndex((project) => project === nav.app.chat()?.project),
       ),
     (i) => open(matches()[i]),
-    true,
-    48,
   );
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
   return (
@@ -519,9 +517,9 @@ function Projects(p: { nav: Navigation; height: number }) {
         </View>
         <Action label="Close search" icon="close" onPress={nav.close} />
       </View>
-      <Scroll class="max-h-[312px]" ref={cursor.ref}>
+      <Scroll class="max-h-[312px]">
         <View class="p-1.5">
-          <Each of={matches()}>
+          <Each of={matches()} key="index">
             {(project, i) => (
               <Item
                 id={"jump-project-" + project().path}
@@ -529,6 +527,7 @@ function Projects(p: { nav: Navigation; height: number }) {
                 literal
                 path={project().path}
                 icon="folder"
+                rowRef={(node) => cursor.row(i(), node)}
                 active={cursor.active() === i()}
                 selected={project().id === nav.app.chat()?.project.id}
                 onHover={() => cursor.active.set(i())}
@@ -572,8 +571,6 @@ function Search(p: { nav: Navigation; height: number }) {
     () => matches().length,
     () => 0,
     (i) => nav.select(matches()[i]),
-    true,
-    48,
   );
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
   return (
@@ -593,14 +590,15 @@ function Search(p: { nav: Navigation; height: number }) {
         </View>
         <Action label="Close search" icon="close" onPress={nav.close} />
       </View>
-      <Scroll class="max-h-[352px]" ref={cursor.ref}>
+      <Scroll testID="session-results" class="max-h-[352px]">
         <View class="p-1.5">
-          <Each of={matches()}>
+          <Each of={matches()} key="index">
             {(c, i) => (
               <Item
                 name={sessionTitle(c())}
                 literal
                 path={isStandalone(c().project) ? t("Standalone chats") : c().project.path}
+                rowRef={(node) => cursor.row(i(), node)}
                 active={cursor.active() === i()}
                 selected={c() === nav.app.chat()}
                 onHover={() => cursor.active.set(i())}

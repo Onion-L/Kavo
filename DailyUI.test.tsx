@@ -530,6 +530,27 @@ test("daily: the inspector reads the selected project only and distinguishes del
   ]);
 });
 
+test("daily: search arrows reveal only rows outside the viewport", async () => {
+  const app = await workspace(false).app;
+  await add(app, "/project");
+  for (let i = 0; i < 10; i++) {
+    if (i) await app.keyboard.press("mod+n");
+    await rename(app, "row-" + i);
+  }
+  await app.keyboard.press("mod+k");
+  const y = app.layout("id:session-results >> label:row-9")!.y;
+  for (let i = 0; i < 4; i++) await app.keyboard.press("down");
+  expect(app.layout("id:session-results >> label:row-9")!.y).toBe(y);
+  for (let i = 0; i < 5; i++) await app.keyboard.press("down");
+  expect(app.layout("id:session-results >> label:row-0")?.clipped).toBe(false);
+  await app.keyboard.press("down");
+  expect(app.layout("id:session-results >> label:row-9")?.clipped).toBe(false);
+  await app.type("session-search", "row-2");
+  await app.keyboard.press("enter");
+  await app.type("message", "restored");
+  expect(app.value("message")).toBe("restored");
+});
+
 test("daily: scrolling a long sidebar survives toggling and adjusting both columns", async () => {
   const setup = workspace(false);
   const app = await setup.app;

@@ -24,6 +24,7 @@ import {
   type InputRef,
   type JSX,
   type Point,
+  type ViewRef,
 } from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
@@ -128,6 +129,7 @@ export function Popup(p: {
   );
 }
 export function Item(p: {
+  rowRef?: (node: ViewRef) => void;
   name: string;
   literal?: boolean;
   path?: string;
@@ -145,6 +147,7 @@ export function Item(p: {
 }) {
   return (
     <Button
+      ref={p.rowRef}
       class={row + " px-2 gap-2"}
       style={{
         minHeight: p.path ? 48 : 33,
