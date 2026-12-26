@@ -1,5 +1,5 @@
 import { LocalStore, Projects } from "kavo-native";
-import { batch, cleanup, effect, signal } from "nsh";
+import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createCodexChat } from "./codex";
 import type { Draft, Project, Recovery, Snapshot, Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
@@ -7,6 +7,10 @@ import type { Message } from "./preview";
 
 function key() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+
+export function isStandalone(project: Project) {
+  return project.id.startsWith("solo:");
 }
 
 function conversation(project: Project) {
@@ -59,8 +63,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const ready = signal(false),
     error = signal(""),
     unsaved = signal("");
-  const projects = signal<Project[]>([]),
-    sessions = signal<Chat[]>([]);
+  // Private workspaces belong in the snapshot, never in the user's project picker.
+  const roots = signal<Project[]>([]);
+  const projects = computed(() => roots().filter((p) => !isStandalone(p)));
+  const sessions = signal<Chat[]>([]);
   const chat = signal<Chat>();
   const left = signal(true),
     right = signal(false),
@@ -71,7 +77,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const active = () => sessions().some((c) => c.busy());
   const image = (revision: number): Snapshot => ({
     revision,
-    projects: projects(),
+    projects: roots(),
     sessions: sessions().map(rowOf),
     current: chat()?.id ?? "",
     preferences: {
@@ -128,7 +134,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           hydrate(c, row);
           return c;
         });
-        projects.set(snapshot.projects);
+        roots.set(snapshot.projects);
         sessions.set(chats);
         chat.set(chats.find((c) => c.id === snapshot.current) ?? chats[0]);
       }
@@ -161,7 +167,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     command();
     favorites();
     chat();
-    projects();
+    roots();
     for (const c of sessions()) {
       c.title();
       c.updated();
@@ -201,6 +207,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   function rename(c: Chat, title: string) {
     if (title.trim()) c.title.set(title.trim());
   }
+  function defaultModel(c: Chat) {
+    const options = c.codex.options();
+    const preferred = options.find((o) => o.isDefault);
+    return isStandalone(c.project) ? preferred : (preferred ?? options[0]);
+  }
   async function loadModels(c: Chat) {
     if (c.codex.loading()) return;
     const generation = ++c.lookup;
@@ -211,11 +222,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (generation !== c.lookup) return;
       const count = await c.codex.loadModels(path, c.command || command(), identity, !!c.command);
       if (generation !== c.lookup || count === undefined) return;
-      const options = c.codex.options();
       if (!count) c.modelError.set("Codex 暂无可用模型");
-      else if (!c.codex.selected()) {
-        const option = options.find((o) => o.isDefault) ?? options[0];
-        apply(c, option.id, option.defaultEffort);
+      else if (!c.codex.selected() && !c.codex.effort()) {
+        const option = defaultModel(c);
+        if (option) apply(c, option.id, option.defaultEffort);
+        else c.modelError.set("请先选择可用的 Codex 模型");
       } else if (!valid(c, c.codex.selected(), c.codex.effort())) {
         c.modelError.set("原模型或推理强度不可用，请重新选择。");
       }
@@ -249,17 +260,45 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     for (const c of sessions()) {
       if (c.command) continue;
       ++c.lookup;
-      c.codex.resetModels();
-      c.modelError.set("");
+      const model = c.codex.selected(),
+        effort = c.codex.effort();
+      batch(() => {
+        c.codex.resetModels();
+        c.codex.selected.set(model);
+        c.codex.effort.set(effort);
+        c.modelError.set("");
+      });
     }
   }
   function start(project: Project) {
     const c = conversation(project);
     sessions.update((list) => [c, ...list]);
     select(c);
-    void loadModels(c);
+    if (!isStandalone(project)) void loadModels(c);
+  }
+  function register(project: Project) {
+    batch(() => {
+      roots.update((list) => [project, ...list]);
+      start(project);
+    });
+  }
+  async function standalone() {
+    if (!ready() || disposed) return false;
+    error.set("");
+    try {
+      const root = await Projects.standalone();
+      if (disposed) return false;
+      if (roots().some((p) => p.path === root.path))
+        throw new Error("独立对话目录已存在，请重新新建。");
+      register({ ...root, id: "solo:" + key(), name: "独立对话" });
+      return true;
+    } catch (e) {
+      error.set(reason(e));
+      return false;
+    }
   }
   async function create(project: Project) {
+    if (isStandalone(project)) return standalone();
     error.set("");
     try {
       await Projects.validate(project.path, project.identity, []);
@@ -274,17 +313,17 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     error.set("");
     try {
       const info = await Projects.inspect(path);
+      if (roots().some((p) => isStandalone(p) && p.path === info.path)) {
+        error.set("这是独立对话的工作目录，请从独立对话中打开。");
+        return false;
+      }
       const match = projects().find((p) => p.path === info.path && p.identity === info.identity);
       if (match) {
         const previous = sessions().find((c) => c.project === match);
         if (previous) select(previous);
         else start(match);
       } else {
-        const project = { ...info, name: info.path.split("/").at(-1) || "/", id: key() };
-        batch(() => {
-          projects.update((list) => [project, ...list]);
-          start(project);
-        });
+        register({ ...info, name: info.path.split("/").at(-1) || "/", id: key() });
       }
       return true;
     } catch (e) {
@@ -329,8 +368,18 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (c.cancelled || sourceChanged()) return;
       if (!thread.options().length && !thread.loading()) await loadModels(c);
       if (c.cancelled || sourceChanged()) return;
-      if (thread.loading() || c.modelError() || !valid(c, settings.model, settings.effort)) {
-        c.error.set(c.modelError() || "请先选择可用的 Codex 模型");
+      // A fresh workspace has no catalog until this click. Resolve only the
+      // missing default from the catalog, never copy later edits to this turn.
+      if (!settings.model && !settings.effort && !c.log.turns.length) {
+        const option = defaultModel(c);
+        if (option) {
+          settings.model = option.id;
+          settings.effort = option.defaultEffort;
+        }
+      }
+      if (c.modelError()) return;
+      if (thread.loading() || !valid(c, settings.model, settings.effort)) {
+        c.error.set("请先选择可用的 Codex 模型");
         return;
       }
       const executable = await thread.source(source);
@@ -487,6 +536,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     loadModels,
     select,
     rename,
+    standalone,
     create,
     add,
     attach,

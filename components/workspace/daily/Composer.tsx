@@ -2,7 +2,7 @@ import { cleanup, effect, keymap, Scroll, signal, View, type InputRef, type View
 import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "../controls";
-import type { Chat, Daily } from "../daily";
+import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor } from "../menu";
 import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
 import { ModelPicker } from "./ModelPicker";
@@ -89,6 +89,13 @@ export function Composer(p: {
 }) {
   const { app, chat } = p;
   const { codex } = chat;
+  const solo = isStandalone(chat.project);
+  const choosing = () => solo && !chat.messages().length;
+  const projectLabel = () => {
+    if (choosing()) return t("Choose project");
+    if (solo) return "独立工作区";
+    return chat.messages().length ? t("Local working copy") : chat.project.name;
+  };
   const width = signal(736);
   const content = signal(24);
   const focused = signal(false);
@@ -304,22 +311,22 @@ export function Composer(p: {
       </View>
       <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
         <Button
-          testID="composer-project"
+          testID={choosing() && !app.projects().length ? "add-project" : "composer-project"}
           onPress={p.onProject}
-          accessibilityLabel={chat.project.path}
+          accessibilityLabel={choosing() ? projectLabel() : chat.project.path}
           class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
-          tooltip={<Tooltip>{chat.project.path}</Tooltip>}
+          tooltip={<Tooltip>{choosing() ? "在本地项目中对话，保留当前草稿" : chat.project.path}</Tooltip>}
         >
           <Icon name="folder" size={14} />
           <View class="shrink">
             <Label literal middle size={12} color={muted}>
-              {chat.messages().length ? t("Local working copy") : chat.project.name}
+              {projectLabel()}
             </Label>
           </View>
           <Icon name="down" size={11} />
         </Button>
         <View class="flex-1" />
-        <If when={p.branch}>
+        <If when={!solo && p.branch}>
           <View class="flex-row gap-1 items-center max-w-[30%]">
             <Icon name="branch" size={13} />
             <View class="shrink">

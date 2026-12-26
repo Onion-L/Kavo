@@ -1,9 +1,9 @@
-import { Canvas, computed, keymap, Path2D, platform, Scroll, signal, View } from "nsh";
+import { computed, keymap, platform, Scroll, signal, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, Choices, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Project } from "../contracts";
-import type { Chat, Daily } from "../daily";
+import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
 import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
@@ -12,6 +12,9 @@ export function navigation(app: Daily, resume: () => void) {
   const modal = signal<"folders" | "projects" | "search" | "settings" | Chat | undefined>();
   const creating = signal(false);
   const collapsed = signal<string[]>([]);
+  const history = computed(() =>
+    app.sessions().filter((c) => !isStandalone(c.project) || hasContent(c)),
+  );
   const waiting = computed(() => app.sessions().filter((c) => c.codex.approvals().length));
   const pending = () => waiting().filter((c) => c !== app.chat());
   function close() {
@@ -22,68 +25,61 @@ export function navigation(app: Daily, resume: () => void) {
     collapsed.update((list) => list.filter((id) => id !== project.id));
   }
   function select(c: Chat) {
+    if (creating()) return;
     reveal(c.project);
     app.select(c);
     close();
   }
   function add() {
-    if (app.ready() && !modal()) modal.set("folders");
+    if (app.ready() && !creating() && !modal()) modal.set("folders");
   }
   function chooseProject() {
-    if (app.ready() && !modal()) modal.set("projects");
+    if (!app.projects().length) return add();
+    if (app.ready() && !creating() && !modal()) modal.set("projects");
   }
-  async function create(project = app.chat()?.project) {
-    if (creating() || !app.ready() || modal()) return;
-    if (!project) return add();
+  async function start(action: () => Promise<boolean>, fromFolders = false) {
+    if (creating() || !app.ready() || modal() !== (fromFolders ? "folders" : undefined))
+      return false;
     creating.set(true);
     try {
-      if (await app.create(project)) {
-        reveal(project);
-        resume();
+      const ok = await action();
+      const current = app.chat();
+      if (ok && current) {
+        if (!isStandalone(current.project)) reveal(current.project);
+        if (!fromFolders) resume();
       }
+      return ok;
     } finally {
       creating.set(false);
     }
   }
-  async function addFolder(path: string) {
-    const added = await app.add(path);
-    const current = app.chat();
-    if (added && current) reveal(current.project);
-    return added;
+  function standalone() {
+    return start(app.standalone);
+  }
+  function create(project = app.chat()?.project) {
+    if (!project || isStandalone(project)) return standalone();
+    return start(() => app.create(project));
+  }
+  function addFolder(path: string) {
+    return start(() => app.add(path), true);
   }
   return {
     app,
     modal,
     creating,
     collapsed,
+    history,
     pending,
     close,
     select,
     add,
     addFolder,
     chooseProject,
+    standalone,
     create,
   };
 }
 type Navigation = ReturnType<typeof navigation>;
-
-function Brand() {
-  return (
-    <View class="flex-row items-center gap-1.5">
-      <Canvas
-        class="size-[22px]"
-        draw={(ctx, size) => {
-          ctx.scale(size.width / 24, size.height / 24);
-          ctx.fillStyle = "#F5F5F5";
-          ctx.fill(new Path2D("M2 2h5v20H2zm6 10L16 2h6l-8 10 8 10h-6z"));
-        }}
-      />
-      <Label weight={600} size={17}>
-        Kavo
-      </Label>
-    </View>
-  );
-}
 
 function ProjectIcon(p: { project: Project }) {
   const colors = [
@@ -115,6 +111,10 @@ function hasDraft(c: Chat) {
   return !!(c.draft().trim() || c.files().length);
 }
 
+function hasContent(c: Chat) {
+  return c.title() !== "新建会话" || !!c.messages().length || hasDraft(c);
+}
+
 function timestamp(ms: number) {
   const date = new Date(ms);
   if (date.toDateString() !== new Date().toDateString())
@@ -137,7 +137,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
   const { nav, chat } = p;
   return (
     <Button
-      class={row + " h-[34px] pl-[33px] pr-2 gap-2"}
+      class={row + " h-[34px] pr-2 gap-2 " + (isStandalone(chat.project) ? "pl-2.5" : "pl-[33px]")}
       testID={"session-" + chat.id}
       tooltip={<Tooltip>{sessionTitle(chat)}</Tooltip>}
       accessibilityLabel={sessionTitle(chat)}
@@ -229,14 +229,17 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
 export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   const { nav } = p;
   const app = nav.app;
+  const independent = computed(() => nav.history().filter((c) => isStandalone(c.project)));
   return (
     <View class="flex-1 px-[11px] pb-3 bg-[#0A0A0A]" testID="sidebar">
       <View
-        class="h-[70px] flex-row items-center"
+        class="h-[44px] mb-4 flex-row items-center"
         desktop={{ windowDrag: true }}
         style={{ paddingLeft: platform.os === "macos" ? 80 : 9 }}
       >
-        <Brand />
+        <Label weight={600} size={15}>
+          Kavo
+        </Label>
         <View class="flex-1" />
         <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
       </View>
@@ -268,13 +271,34 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
           {keymap.label("mod+k")}
         </Label>
       </Button>
-      <View class="flex-row items-center mt-4 h-[33px] pl-2.5">
-        <Label flex size={12} color="#929292">
-          Projects
-        </Label>
-        <Action label="Add project" icon="dashed" disabled={!app.ready()} onPress={nav.add} />
-      </View>
-      <Scroll class="flex-1 mb-2.5" testID="projects">
+      <Scroll class="flex-1 mt-4 mb-2.5" testID="projects">
+        <Button
+          class={row + " h-[33px] pl-2.5 pr-1.5 gap-2"}
+          testID="new-standalone"
+          accessibilityLabel={t("New standalone chat")}
+          disabled={!app.ready() || nav.creating()}
+          onPress={nav.standalone}
+        >
+          <Label flex size={12} color="#929292">
+            Standalone chats
+          </Label>
+          <Label literal color="#929292" size={12}>
+            {keymap.label("mod+alt+n")}
+          </Label>
+          <Icon name="plus" />
+        </Button>
+        <Each of={independent()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
+        <View class="flex-row items-center mt-3 h-[33px] pl-2.5">
+          <Label flex size={12} color="#929292">
+            Projects
+          </Label>
+          <Action
+            label="Add project"
+            icon="dashed"
+            disabled={!app.ready() || nav.creating()}
+            onPress={nav.add}
+          />
+        </View>
         <Each of={app.projects()}>
           {(project) => <ProjectGroup nav={nav} project={project()} />}
         </Each>
@@ -309,12 +333,15 @@ export function Header(p: {
   const { nav } = p;
   const app = nav.app;
   const width = signal(1000);
+  const height = () => (p.short || !app.chat()?.messages().length ? 48 : 66);
+  const besideWindowControls = () => !p.left && platform.os === "macos";
   return (
     <View
       class="flex-row items-center pr-[14px] gap-1"
       style={{
-        paddingLeft: !p.left && platform.os === "macos" ? 80 : 20,
-        height: p.short ? 48 : 66,
+        paddingLeft: besideWindowControls() ? 80 : 20,
+        paddingBottom: besideWindowControls() ? height() - 28 : 0,
+        height: height(),
       }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       desktop={{ windowDrag: true }}
@@ -322,7 +349,12 @@ export function Header(p: {
       <If when={!p.left}>
         <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
         <If when={!app.chat()}>
-          <Action label="Add project" icon="dashed" disabled={!app.ready()} onPress={nav.add} />
+          <Action
+            label="Add project"
+            icon="dashed"
+            disabled={!app.ready() || nav.creating()}
+            onPress={nav.add}
+          />
           <Action
             label="Settings"
             icon="settings"
@@ -335,29 +367,39 @@ export function Header(p: {
         {(chat) => (
           <>
             <View class="flex-1 min-w-0 flex-row items-center gap-2.5">
-              <View
-                class="flex-row items-center gap-2 max-w-[42%]"
-                tooltip={<Tooltip>{chat().project.path}</Tooltip>}
+              <If when={!isStandalone(chat().project)}>
+                <View
+                  class="flex-row items-center gap-2 max-w-[42%]"
+                  tooltip={<Tooltip>{chat().project.path}</Tooltip>}
+                >
+                  <ProjectIcon project={chat().project} />
+                  <If when={width() > 580}>
+                    <View class="shrink">
+                      <Label literal middle color="#AAAAAA">
+                        {chat().project.name}
+                      </Label>
+                    </View>
+                  </If>
+                </View>
+                <Label color="#777777">/</Label>
+              </If>
+              <If
+                when={
+                  !isStandalone(chat().project) ||
+                  chat().messages().length ||
+                  chat().title() !== "新建会话"
+                }
               >
-                <ProjectIcon project={chat().project} />
-                <If when={width() > 580}>
-                  <View class="shrink">
-                    <Label literal middle color="#AAAAAA">
-                      {chat().project.name}
-                    </Label>
-                  </View>
-                </If>
-              </View>
-              <Label color="#777777">/</Label>
-              <View
-                class="shrink"
-                testID="chat-title"
-                tooltip={<Tooltip>{sessionTitle(chat())}</Tooltip>}
-              >
-                <Label literal weight={500} size={13.5}>
-                  {sessionTitle(chat())}
-                </Label>
-              </View>
+                <View
+                  class="shrink"
+                  testID="chat-title"
+                  tooltip={<Tooltip>{sessionTitle(chat())}</Tooltip>}
+                >
+                  <Label literal weight={500} size={13.5}>
+                    {sessionTitle(chat())}
+                  </Label>
+                </View>
+              </If>
             </View>
             <If when={nav.pending().length}>
               <Button
@@ -384,6 +426,9 @@ export function Header(p: {
               label="Session menu"
               class="size-7 justify-center"
               options={[
+                ...(!p.left && !isStandalone(chat().project)
+                  ? [{ title: t("New standalone chat"), icon: "compose" as const, run: nav.standalone }]
+                  : []),
                 { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
                 { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
                 { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
@@ -485,11 +530,10 @@ function Search(p: { nav: Navigation; height: number }) {
   const { nav } = p;
   const query = signal("");
   const matches = computed(() =>
-    ranked(nav.app.sessions(), query(), (c) =>
+    ranked(nav.history(), query(), (c) =>
       [
-        c.title(),
-        c.project.name,
-        c.project.path,
+        sessionTitle(c),
+        isStandalone(c.project) ? t("Standalone chats") : c.project.name + "\n" + c.project.path,
         c.draft(),
         ...c.files(),
         ...c.messages().flatMap((m) => (m.kind === "user" || m.kind === "reply" ? [m.text] : [])),
@@ -529,7 +573,7 @@ function Search(p: { nav: Navigation; height: number }) {
               <Item
                 name={sessionTitle(c())}
                 literal
-                path={c().project.path}
+                path={isStandalone(c().project) ? t("Standalone chats") : c().project.path}
                 active={cursor.active() === i()}
                 selected={c() === nav.app.chat()}
                 onHover={() => cursor.active.set(i())}
@@ -552,6 +596,7 @@ function Settings(p: { nav: Navigation }) {
   const shortcuts = [
     ["Model", "alt+m"],
     ["Start new session", "mod+n"],
+    ["New standalone chat", "mod+alt+n"],
     ["Search sessions", "mod+k"],
     ["Toggle left sidebar", "mod+b"],
     ["Toggle right sidebar", "mod+alt+b"],

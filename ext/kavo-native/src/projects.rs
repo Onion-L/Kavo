@@ -1,5 +1,8 @@
 use nsh_core::prelude::*;
-use std::{env, fs, io, path::PathBuf};
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
 
 fn resolve(cwd: &str) -> io::Result<PathBuf> {
     let path = if cwd == "~" {
@@ -126,10 +129,73 @@ fn inspect(path: &str) -> Result<ProjectInfo, String> {
     })
 }
 
+// Keep the marker in the existing opaque identity so all checks, including
+// recovery and the final dispatch check, enforce the same workspace rules.
+const SOLO: &str = "solo:";
+
+fn outside_repositories(path: &Path) -> Result<(), String> {
+    for ancestor in path.ancestors() {
+        match ancestor.join(".git").symlink_metadata() {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return Err("无法核对独立工作区的上级目录，请检查访问权限。".into()),
+            Ok(_) => {
+                return Err(
+                    "独立工作区位于 Git 仓库内，请改用本地项目或检查 Kavo 数据目录。".into(),
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn standalone(data: &Path) -> Result<ProjectInfo, String> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let fail = |e: io::Error| format!("无法创建独立工作区，请检查目录权限。{e}");
+    // The store has opened this directory already. Never follow a replacement
+    // symlink, reuse an old leaf or silently fall back to the app's cwd.
+    if !data.symlink_metadata().map_err(fail)?.is_dir() {
+        return Err("Kavo 数据目录无效，无法创建独立工作区。".into());
+    }
+    let parent = data.canonicalize().map_err(fail)?.join("Workspaces");
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    if let Err(e) = builder.create(&parent)
+        && e.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(fail(e));
+    }
+    let meta = parent.symlink_metadata().map_err(fail)?;
+    if !meta.is_dir() || parent.canonicalize().map_err(fail)? != parent {
+        return Err("独立工作区目录无效，不能使用链接。".into());
+    }
+    outside_repositories(&parent)?;
+    let time = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|e| e.to_string())?;
+    let dir = parent.join(format!("{:x}-{:x}", time.as_nanos(), std::process::id()));
+    builder.create(&dir).map_err(fail)?;
+    let mut project = inspect(dir.to_str().ok_or("无法读取工作区路径")?)?;
+    if Path::new(&project.path) != dir || fs::read_dir(&dir).map_err(fail)?.next().is_some() {
+        return Err("新工作区已被更改，请重新创建独立对话。".into());
+    }
+    project.identity.insert_str(0, SOLO);
+    Ok(project)
+}
+
 pub fn verify(path: &str, identity: &str) -> Result<PathBuf, String> {
     let project = inspect(path)?;
-    if project.path != path || project.identity != identity {
+    let solo = identity.strip_prefix(SOLO);
+    if project.path != path || project.identity != solo.unwrap_or(identity) {
         return Err("原项目目录已被替换，请核对路径或重新添加项目。".into());
+    }
+    if solo.is_some() {
+        // A repository created later inside this workspace belongs to the chat.
+        let parent = Path::new(path).parent().ok_or("无效的独立工作区路径")?;
+        outside_repositories(parent)?;
     }
     Ok(project.path.into())
 }
@@ -317,6 +383,11 @@ pub struct Projects;
 
 #[module]
 impl Projects {
+    /// Allocate the private, initially empty directory for one independent chat.
+    pub async fn standalone() -> Result<ProjectInfo, String> {
+        background(|| standalone(&crate::store::data_directory()?)).await
+    }
+
     /// Read the canonical folder and its device and inode.
     pub async fn inspect(path: String) -> Result<ProjectInfo, String> {
         background(move || inspect(&path)).await
@@ -403,6 +474,54 @@ impl Projects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_chats_have_private_roots_and_recheck_identity_and_git_ancestors() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let data = env::temp_dir().join(format!("kavo-standalone-{}", std::process::id()));
+        fs::create_dir(&data).unwrap();
+        let a = standalone(&data).unwrap();
+        let first = verify(&a.path, &a.identity).unwrap();
+        assert!(first.starts_with(data.canonicalize().unwrap().join("Workspaces")));
+        assert_eq!(
+            first.metadata().unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        fs::write(first.join("only-a"), "first").unwrap();
+        let b = standalone(&data).unwrap();
+        assert_ne!(a.path, b.path);
+        assert_ne!(a.identity, b.identity);
+        assert_eq!(fs::read_dir(&b.path).unwrap().count(), 0);
+        assert!(validate_files(&b.path, &b.identity, &["only-a".into()]).is_err());
+        assert!(validate_files(&a.path, &a.identity, &["only-a".into()]).is_ok());
+        fs::create_dir(first.join(".git")).unwrap();
+        assert!(verify(&a.path, &a.identity).is_ok());
+        let git = data.join(".git");
+        for create in [0, 1, 2] {
+            match create {
+                0 => fs::create_dir(&git).unwrap(),
+                1 => fs::write(&git, "gitdir: elsewhere").unwrap(),
+                _ => symlink("missing", &git).unwrap(),
+            }
+            assert!(standalone(&data).is_err());
+            assert!(verify(&a.path, &a.identity).is_err());
+            if git.is_dir() {
+                fs::remove_dir(&git).unwrap()
+            } else {
+                fs::remove_file(&git).unwrap()
+            }
+        }
+        fs::rename(&first, data.join("old")).unwrap();
+        assert!(verify(&a.path, &a.identity).is_err());
+        fs::create_dir(&first).unwrap();
+        assert!(verify(&a.path, &a.identity).is_err());
+        let workspaces = data.join("Workspaces");
+        fs::rename(&workspaces, data.join("moved")).unwrap();
+        symlink(data.join("moved"), &workspaces).unwrap();
+        assert!(standalone(&data).is_err());
+        assert!(verify(&b.path, &b.identity).is_err());
+        fs::remove_dir_all(data).unwrap();
+    }
 
     #[test]
     fn listing_uses_a_temporary_tree_and_preserves_error_categories() {

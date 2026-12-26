@@ -223,6 +223,10 @@ fn local_db() -> StoreResult<Connection> {
     open(&local_directory()?)
 }
 
+pub(crate) fn data_directory() -> Result<PathBuf, String> {
+    local_directory().map_err(StoreError::code)
+}
+
 // Before launch or resume, missing history must never create a replacement.
 pub(crate) fn verify_dispatch(dispatch: &Dispatch, command: &str) -> Result<PriorTurns, String> {
     local_directory()

@@ -410,8 +410,11 @@ export function ModelPicker(p: Props) {
   const { codex } = p.chat;
   const label = () =>
     modelLabel(codex.selected(), codex.options().find((o) => o.id === codex.selected())?.name) ||
-    t(p.loading ? "Loading models…" : "Model");
-  const summary = () => ["Codex", label(), effortLabel(codex.effort())].filter(Boolean).join(" · ");
+    (p.loading ? t("Loading models…") : "Codex");
+  const summary = () =>
+    [label() === "Codex" ? "" : "Codex", label(), effortLabel(codex.effort())]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <>
       <Button

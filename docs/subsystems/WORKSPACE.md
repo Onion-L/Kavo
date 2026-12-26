@@ -6,9 +6,11 @@
 
 [App](../../App.tsx) 的左栏用 ⌘B 打开，右栏用 ⌘⌥B 打开，拖分隔线可调宽。窄窗下左侧改为抽屉，打开时关闭右栏，保留至少 474 点宽的对话区。⌘, 可设置 Codex 命令和查看快捷键。
 
-[项目导航](../../components/workspace/daily/Navigation.tsx) 用项目名和目录区分同名项目。⌘N 在当前项目新建会话。未命名的空白会话以草稿前 36 个字符或引用路径作预览，已有标题保持不变。⌘K 搜项目名、路径、会话标题、正文、草稿和引用。搜索与浏览本地历史不启动 Codex 或 Git。待审批入口会切回原会话。
+第一次打开即可直接输入。主窗口激活时恢复输入焦点，弹窗、抽屉、模型选择和引用操作期间不抢焦点。点左栏「独立对话」旁的 + 或按 ⌘⌥N，随时从新的空目录开始，沿用[独立对话的发送与恢复规则](APP-SERVER.md#续聊与回放)。⌘N 在当前项目中新建会话，未选项目时新建独立对话。项目行的 + 固定在该项目中新建。左栏收起时可在项目的会话菜单中选择「新建独立对话」。
 
-新建页点击标题中的项目名或输入框下方的项目名可切到另一个项目已有的会话，原稿留在原会话。也可从选择器添加项目。开始对话后，下方「本地工作副本」打开当前项目的[右栏](../../components/workspace/daily/Inspector.tsx)。点文件或变更记录可查看项目内文件的当前内容，点「变更」才查询 Git 状态。
+[左栏与搜索](../../components/workspace/daily/Navigation.tsx) 只列出有草稿、引用、名称或消息的独立对话，自动分配的目录不出现在项目列表和搜索中。未命名的会话以草稿前 36 个字符或首个引用路径作预览。⌘K 搜项目名、项目目录、会话标题、正文、草稿和引用。搜索和浏览本地历史不启动 Codex 或 Git。待审批入口会切回原会话。
+
+发送前点输入框下方的「选择项目」或项目名，可切到另一个项目的已有会话，草稿留在原会话。尚未添加项目时直接打开文件夹选择器。首次发送后，点「独立工作区」或「本地工作副本」打开[右栏](../../components/workspace/daily/Inspector.tsx)。独立对话只预览自己的文件。普通项目还可用「变更」查看 Git 状态。验证用 `sh tests/test.sh DailyUI.test.tsx --filter "daily standalone:"`。
 
 [输入框](../../components/workspace/daily/Composer.tsx) 空白时居中，首次发送后靠底。Enter 发送，Shift+Enter 换行，输入法组词、选择候选及其确认键不发送。
 
@@ -18,7 +20,7 @@
 - 选择立即更新当前会话的下次发送配置，菜单保持打开。Esc 关闭并回到草稿，不撤销选择、不发送。在途轮次和历史配置保持原值。
 - 返回同一模型时优先沿用仍有效的上次强度，否则取目录默认值。无档位不附加强度。显示名只用于界面，执行端使用原始 ID。加载中与查询失败时禁止使用旧目录，可手动重试。
 
-[对话](../../components/workspace/Conversation.tsx) 使用 TextView 流式 Markdown，禁用 HTML 与图片自动加载。代码块可复制，文件链接交由[右栏](../../components/workspace/daily/Inspector.tsx)在原项目核对。工具按实际执行记录展示。上翻后不强制跟随，按回到底部恢复。测试见 [DailyUI](../../DailyUI.test.tsx) 和 [Daily](../../Daily.test.tsx)。
+[对话](../../components/workspace/Conversation.tsx) 使用 TextView 流式 Markdown，禁用 HTML 与图片自动加载。代码块可复制，文件链接交由[右栏](../../components/workspace/daily/Inspector.tsx)在原工作目录核对。工具按实际执行记录展示。上翻后不强制跟随，按回到底部恢复。测试见 [DailyUI](../../DailyUI.test.tsx) 和 [Daily](../../Daily.test.tsx)。
 
 ## 关闭和退出
 

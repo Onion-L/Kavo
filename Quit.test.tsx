@@ -20,6 +20,7 @@ async function workspace() {
           if (hold.fail) throw new Error("store.readOnly");
           saves.push(JSON.parse(raw));
         },
+        "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
         "Projects.folders": (path: string) => ({ path, entries: path === "~" ? ["project"] : [] }),
         "Projects.inspect": () => ({ path: "/project", identity: "3:7" }),
         "Projects.validate": () => {

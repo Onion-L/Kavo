@@ -1,7 +1,8 @@
 import { expect, open, test } from "nsh/test";
 import { mention } from "./components/workspace/daily/mention";
 
-function workspace(missing = true, models?: (path: string) => string) {
+function workspace(missing = true, models?: (path: string) => string, failFirst = false) {
+  let solo = 0;
   const calls: string[] = [];
   const commands: string[] = [];
   const references: string[][] = [];
@@ -15,6 +16,11 @@ function workspace(missing = true, models?: (path: string) => string) {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
+        "Projects.standalone": () => {
+          solo++;
+          if (failFirst && solo === 1) throw new Error("目录不可写");
+          return { path: "/isolated/" + solo, identity: "solo:3:" + solo };
+        },
         "Projects.folders": (path: string) => {
           calls.push("folders " + path);
           if (path === "/missing") return { path, entries: [], errorKind: "notFound" };
@@ -86,25 +92,39 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   const setup = workspace();
   const app = await setup.app;
   expect(app.windowIds()).toEqual(["main"]);
-  expect(app.shows("从本地项目开始")).toBe(true);
-  expect(app.shows("添加项目")).toBe(true);
+  expect(app.shows("从本地项目开始")).toBe(false);
+  expect(app.shows("今天想做什么？")).toBe(true);
+  expect(app.shows("选择项目")).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("Codex");
   expect(app.layout("sidebar")?.width).toBe(254);
   expect(app.layout("workspace")?.x).toBe(254);
   expect(app.layout("workspace")?.y).toBe(7);
+  // macOS places the 14pt traffic lights 15pt below the top edge.
+  const sidebarCenter = () => {
+    const button = app.layout("Toggle left sidebar");
+    return button && button.y + button.height / 2;
+  };
+  expect(sidebarCenter()).toBe(22);
   expect(app.shows("project-holt")).toBe(false);
   expect(app.shows("搭建 NSH 主窗口")).toBe(false);
-  expect(app.shows("message")).toBe(false);
+  expect(app.shows("message")).toBe(true);
   expect(app.shows("Scheduled")).toBe(false);
+  await app.keyboard.press("a");
+  expect(app.value("message")).toBe("a");
   await app.keyboard.press("mod+b");
   await app.setViewport(800, 600);
   expect(app.layout("workspace")?.x).toBe(7);
   expect(app.layout("add-project")?.clipped).toBe(false);
+  expect(sidebarCenter()).toBe(22);
   await app.keyboard.press("1");
+  expect(app.value("message")).toBe("a1");
+  expect(app.accessibility("send")?.disabled).toBe(false);
   expect(setup.calls).toEqual([]);
   await app.press("add-project");
   await app.waitFor("work");
   await app.keyboard.press("escape");
   expect(app.shows("folder-search")).toBe(false);
+  expect(app.value("message")).toBe("a1");
   expect(setup.calls).toEqual(["folders ~"]);
 });
 
@@ -122,7 +142,7 @@ test("daily: invalid directories stay editable without creating a project or que
   await app.press("add-folder");
   await app.waitFor("目录已移动");
   await app.keyboard.press("escape");
-  expect(app.shows("welcome")).toBe(true);
+  expect(app.shows("greeting")).toBe(true);
   expect(setup.calls).toEqual(["folders ~", "folders /missing", "folders /lost", "inspect /lost"]);
 });
 
@@ -140,7 +160,7 @@ test("daily: adding a folder loads only its Codex models and reports a missing C
   expect(app.shows("项目 A")).toBe(true);
   expect(app.shows("中构建什么？")).toBe(true);
   expect(app.shows(path)).toBe(true);
-  expect(app.shows("welcome")).toBe(false);
+  expect(app.shows("greeting")).toBe(false);
   expect(app.shows("排查模型列表返回 404 的问题")).toBe(false);
   expect(app.shows("transcript")).toBe(false);
   expect(setup.calls).toEqual([
@@ -380,6 +400,78 @@ const pro = {
 };
 const catalog = () => JSON.stringify([pro, basic]);
 
+test("daily standalone: failure permits retry or an explicit project, never a fallback folder", async () => {
+  const setup = workspace(false, undefined, true);
+  const app = await setup.app;
+  await app.waitFor("workspace-failed");
+  expect(app.shows("目录不可写")).toBe(true);
+  expect(app.shows("message")).toBe(false);
+  await app.press("add-project");
+  await app.waitFor("work");
+  await app.keyboard.press("escape");
+  await app.press("retry-workspace");
+  await app.waitFor("message");
+  expect(app.shows("workspace-failed")).toBe(false);
+  expect(setup.calls).toEqual(["folders ~"]);
+});
+
+test("daily standalone: each shortcut opens an empty chat, the picker and inspector use its own root", async () => {
+  const setup = workspace(false, catalog);
+  const app = await setup.app;
+  await app.type("message", "第一稿");
+  await app.keyboard.press("alt+m");
+  await app.waitFor("effort-high");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
+  await app.keyboard.press("mod+n");
+  expect(app.value("message")).toBe("");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex");
+  await app.keyboard.press("mod+alt+b");
+  await app.waitFor("inspector-content");
+  expect(app.shows("变更")).toBe(false);
+  await app.keyboard.press("mod+alt+b");
+  await app.press("new-standalone");
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "新建会话");
+  await app.submit("session-search");
+  expect(app.shows("没有匹配的会话")).toBe(true);
+  await app.clear("session-search");
+  await app.type("session-search", "第一稿");
+  await app.submit("session-search");
+  expect(app.value("message")).toBe("第一稿");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
+  expect(setup.calls).toEqual(["validate /isolated/1", "models /isolated/1", "entries /isolated/2/"]);
+});
+
+test("daily standalone: a project is optional and changing context preserves both drafts", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await app.type("message", "独立草稿");
+  await app.press("add-project");
+  await app.waitFor("work");
+  await app.paste("folder-search", { text: "/project" });
+  await app.press("add-folder");
+  await app.waitFor("choose-project");
+  expect(app.value("message")).toBe("");
+  await app.type("message", "项目草稿");
+  await app.keyboard.press("mod+alt+n");
+  expect(app.shows("greeting")).toBe(true);
+  expect(app.value("message")).toBe("");
+  await app.press("composer-project");
+  await app.press("jump-project-/project");
+  expect(app.value("message")).toBe("项目草稿");
+  await app.keyboard.press("mod+b");
+  await app.press("Session menu");
+  await app.press("新建独立对话");
+  expect(app.shows("greeting")).toBe(true);
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("mod+b");
+  await app.press("独立草稿");
+  expect(app.value("message")).toBe("独立草稿");
+  expect(setup.commands).toEqual(["codex"]);
+});
+
 test("daily models: browsing and favorites only move the preview, choices commit immediately", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
@@ -582,10 +674,11 @@ async function localProject() {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
+        "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
       },
     },
   });
-  await app.waitFor("add-project");
+  await app.waitFor("Settings");
   await app.press("Settings");
   await app.clear("codex-command");
   await app.paste("codex-command", { text: root + "tests/app-server.sh" });

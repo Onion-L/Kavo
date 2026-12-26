@@ -13,6 +13,114 @@ async function setup() {
   await app.waitFor("only-here/low");
   return app;
 }
+
+async function standalone(list?: (cwd: string, command: string) => string) {
+  const app = await open("./tests/DailyFlow.tsx", {
+    platform: "macos",
+    width: 920,
+    height: 820,
+    modules: list ? { "kavo-native": { "CodexModels.list": list } } : {},
+  });
+  await app.waitFor("ready");
+  await app.type("root", project);
+  await app.press("standalone");
+  await app.waitFor("independent");
+  return app;
+}
+
+test("daily standalone: direct sends start from separate workspaces and preserve each draft", async () => {
+  const app = await standalone();
+  expect(app.shows("unbound")).toBe(true);
+  expect(app.shows("other-folder/low")).toBe(false);
+  await app.press("direct");
+  await app.waitFor("messages=expect-low|final5");
+  await app.waitFor("idle");
+  expect(app.shows("other-folder requested low")).toBe(true);
+  expect(app.shows("policy=readOnly")).toBe(true);
+  await app.press("save-draft");
+  await app.press("B");
+  await app.waitFor("unbound");
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=")).toBe(true);
+  expect(app.shows("next=readOnly")).toBe(true);
+  await app.press("direct");
+  await app.waitFor("messages=expect-low|final5");
+  await app.waitFor("idle");
+  await app.press("check-roots");
+  await app.waitFor("separate-roots");
+  await app.press("A");
+  expect(app.shows("draft=first draft")).toBe(true);
+  await app.press("as-project");
+  await app.waitFor("这是独立对话的工作目录，请从独立对话中打开。");
+  expect(app.shows("draft=first draft")).toBe(true);
+  expect(app.shows("independent")).toBe(true);
+});
+
+test("daily standalone: the first dispatch cannot inherit later model or permission edits", async () => {
+  const app = await standalone();
+  await app.press("edit-default");
+  await app.waitFor("messages=expect-low|final5");
+  await app.waitFor("idle");
+  expect(app.shows("other-folder requested low")).toBe(true);
+  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("next=confirm")).toBe(true);
+  expect(app.shows("no-effort/")).toBe(true);
+});
+
+test("daily standalone: a removed choice is never replaced with the default", async () => {
+  const app = await standalone();
+  await app.press("removed");
+  await app.waitFor("原模型或推理强度不可用，请重新选择。");
+  expect(app.shows("removed-model/high")).toBe(true);
+  expect(app.shows("unbound")).toBe(true);
+  expect(app.shows("draft=blocked")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+});
+
+test("daily standalone: switching CLI revalidates the chosen model and effort", async () => {
+  const commands: string[] = [];
+  const app = await standalone((_, command) => {
+    commands.push(command);
+    return JSON.stringify([
+      {
+        id: command === "/previous-cli" ? "only-here" : "replacement",
+        name: "Test",
+        isDefault: true,
+        efforts: [{ id: "low" }, { id: "high" }],
+        defaultEffort: "low",
+      },
+    ]);
+  });
+  await app.press("switch-cli");
+  await app.waitFor("原模型或推理强度不可用，请重新选择。");
+  expect(commands).toEqual(["/previous-cli", project + "/app-server.sh"]);
+  expect(app.shows("only-here/high")).toBe(true);
+  expect(app.shows("draft=blocked")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("unbound")).toBe(true);
+});
+
+test("daily standalone: no default keeps the first message for explicit model selection", async () => {
+  let queries = 0;
+  const app = await standalone(() => {
+    queries++;
+    return JSON.stringify([
+      { id: "no-effort", name: "Test", isDefault: false, efforts: [], defaultEffort: "" },
+    ]);
+  });
+  await app.wait(150);
+  expect(queries).toBe(0);
+  await app.press("direct");
+  await app.waitFor("请先选择可用的 Codex 模型");
+  expect(queries).toBe(1);
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=expect-low")).toBe(true);
+  expect(app.shows("unbound")).toBe(true);
+  await app.press("default");
+  expect(app.shows("no-effort/")).toBe(true);
+  expect(app.shows("draft=expect-low")).toBe(true);
+});
+
 test("daily bridge: model and effort follow each send, not the latest selection", async () => {
   const app = await setup();
   expect(app.shows("only-here,no-effort")).toBe(true);

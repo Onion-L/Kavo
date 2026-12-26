@@ -2,7 +2,7 @@ import { cleanup, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "../controls";
-import type { Chat, Daily } from "../daily";
+import { isStandalone, type Chat, type Daily } from "../daily";
 import { Body } from "../overlays";
 
 export function Inspector(p: {
@@ -13,6 +13,7 @@ export function Inspector(p: {
   onBranch: (name: string) => void;
 }) {
   const { app, chat } = p;
+  const standalone = isStandalone(chat.project);
   const tab = signal<"Files" | "Changes">("Files");
   const dir = signal(""),
     file = signal(""),
@@ -68,7 +69,7 @@ export function Inspector(p: {
     const request = p.requested;
     untracked(() => {
       if (request) {
-        tab.set(request.changes ? "Changes" : "Files");
+        tab.set(request.changes && !standalone ? "Changes" : "Files");
         dir.set(request.path.split("/").slice(0, -1).join("/"));
         file.set(request.path);
       }
@@ -78,7 +79,7 @@ export function Inspector(p: {
   return (
     <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">
       <View class="flex-row items-center gap-1 h-[62px] px-3 border-b border-[#FFFFFF14]">
-        <Each of={["Files", "Changes"] as const}>
+        <Each of={standalone ? (["Files"] as const) : (["Files", "Changes"] as const)}>
           {(name) => (
             <Button
               class={row + " h-[30px] px-2.5"}

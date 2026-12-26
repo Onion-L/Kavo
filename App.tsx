@@ -1,9 +1,11 @@
 import {
+  Canvas,
   cleanup,
   computed,
   effect,
   keymap,
   mount,
+  Path2D,
   platform,
   setColorScheme,
   signal,
@@ -12,17 +14,17 @@ import {
   type JSX,
 } from "nsh";
 import { Button } from "nsh/base";
-import { Window } from "nsh/desktop";
+import { currentWindow, Window } from "nsh/desktop";
 import { Tooltip } from "./components/ui";
 import { appearance, Icon, Label, row, t, tones } from "./components/workspace/controls";
-import { createDaily, type Chat, type Daily } from "./components/workspace/daily";
+import { createDaily, isStandalone, type Chat, type Daily } from "./components/workspace/daily";
 import { Conversation, Decision } from "./components/workspace/Conversation";
 import { Composer } from "./components/workspace/daily/Composer";
 import { Inspector } from "./components/workspace/daily/Inspector";
 import { Dialogs, Header, navigation, Sidebar } from "./components/workspace/daily/Navigation";
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
 import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
-import { Body } from "./components/workspace/overlays";
+import { Body, Pill } from "./components/workspace/overlays";
 
 const display = {
   chinese: () => true,
@@ -44,23 +46,34 @@ function Notice(p: { text: string }) {
   );
 }
 
-function Welcome(p: { add: () => void }) {
+function Greeting(p: { short: boolean }) {
   return (
-    <View class="items-center gap-6" testID="welcome">
-      <Label size={26} weight={500} color="#E9E9E9">
-        Start with a local folder
+    <View
+      testID="greeting"
+      class="items-center"
+      style={{ gap: p.short ? 10 : 17, marginBottom: p.short ? 16 : 26 }}
+    >
+      <Canvas
+        class={p.short ? "size-8" : "size-12"}
+        draw={(ctx, size) => {
+          ctx.scale(size.width / 48, size.height / 48);
+          const silver = ctx.createLinearGradient(0, 3, 0, 45);
+          silver.addColorStop(0, "#FBFBFB");
+          silver.addColorStop(1, "#A1A1A1");
+          ctx.fillStyle = silver;
+          ctx.fill(new Path2D("M4 5 L15 5 L15 43 L4 43 Z"));
+          const fold = ctx.createLinearGradient(22, 23, 35, 43);
+          fold.addColorStop(0, "#737373");
+          fold.addColorStop(1, "#D8D8D8");
+          ctx.fillStyle = fold;
+          ctx.fill(new Path2D("M15 24 L29 24 L45 43 L31 43 Z"));
+          ctx.fillStyle = silver;
+          ctx.fill(new Path2D("M15 24 L31 5 L45 5 L29 24 Z"));
+        }}
+      />
+      <Label size={p.short ? 22 : 26} weight={450} color="#EAEAEA">
+        今天想做什么？
       </Label>
-      <Button
-        class="h-10 flex-row items-center gap-2 px-5 rounded-[10px] bg-[#E9E9E9] hover:bg-[#FFFFFF] active:bg-[#CCCCCC]"
-        testID="add-project"
-        accessibilityLabel={t("Add project")}
-        onPress={p.add}
-      >
-        <Icon name="dashed" color="#161616" />
-        <Label color="#161616" weight={500} size={14}>
-          Add project
-        </Label>
-      </Button>
     </View>
   );
 }
@@ -150,7 +163,10 @@ function Session(
               paddingBottom: empty() && p.height >= 680 ? p.height * 0.09 : p.height < 680 ? 6 : 10,
             }}
           >
-            <If when={empty()}>
+            <If when={empty() && isStandalone(chat.project)}>
+              <Greeting short={p.height < 680} />
+            </If>
+            <If when={empty() && !isStandalone(chat.project)}>
               <View
                 class="items-center justify-center flex-row"
                 style={{ marginBottom: p.height < 680 ? 12 : 22 }}
@@ -250,6 +266,14 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   }
   cleanup(() => cancelAnimationFrame(frame));
   const nav = navigation(app, resume);
+  // A background launch can lose the initial autoFocus when macOS activates the window.
+  currentWindow().on("focusChange", ({ focused }) => {
+    if (focused && app.chat() && !nav.modal() && !overlay() && !captured() && !quit.pending())
+      editor?.focus();
+  });
+  void app.initialized.then(() => {
+    if (app.ready() && !app.chat() && !quit.pending()) void nav.standalone();
+  });
   function toggleLeft() {
     if (!compact()) return app.left.update((open) => !open);
     if (drawer()) return resume();
@@ -268,7 +292,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       "mod+alt+b": toggleRight,
       "mod+k": () => nav.modal.set("search"),
       "mod+,": () => nav.modal.set("settings"),
-      "mod+n": () => nav.create(),
+      "mod+n": () => void nav.create(),
+      "mod+alt+n": () => void nav.standalone(),
     });
   });
   effect(() => {
@@ -300,15 +325,14 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
               height={height()}
             >
               <View class="flex-1 items-center justify-center pb-[44px] px-6" testID="conversation">
-                <If
-                  when={app.ready()}
-                  else={
-                    <If when={!app.error()}>
-                      <Label>Loading…</Label>
-                    </If>
-                  }
-                >
-                  <Welcome add={nav.add} />
+                <If when={app.ready() && app.error() && !nav.creating()}>
+                  <View class="items-center gap-5" testID="workspace-failed">
+                    <Label size={18} weight={500}>无法创建独立工作区</Label>
+                    <View class="flex-row gap-2">
+                      <Pill id="add-project" label={t("Add project")} onPress={nav.add} />
+                      <Pill id="retry-workspace" label="重试" primary onPress={nav.standalone} />
+                    </View>
+                  </View>
                 </If>
               </View>
             </Main>
@@ -382,7 +406,7 @@ function App() {
       minSize={{ width: 780, height: 520 }}
       titleBar={
         platform.os === "macos"
-          ? { style: "hidden", height: 42, controlsOffset: { x: 14, y: 14 } }
+          ? { style: "hidden", height: 42, controlsOffset: { x: 14, y: 15 } }
           : {}
       }
     >

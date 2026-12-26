@@ -4,7 +4,8 @@ import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { restoreTools, trackTools } from "../components/workspace/codex";
 import { Decision } from "../components/workspace/Conversation";
-import { createDaily } from "../components/workspace/daily";
+import { createDaily, isStandalone } from "../components/workspace/daily";
+import type { Recovery } from "../components/workspace/contracts";
 
 // Exercise the real NSH / Rust bridge without relying on screen coordinates.
 function Flow() {
@@ -43,7 +44,64 @@ function Flow() {
           fresh.set(true);
         });
       })}
+      {command("standalone", async () => {
+        app.setCommand(path() + "/app-server.sh");
+        if (await app.standalone()) {
+          count = app.sessions().length;
+          fresh.set(true);
+        }
+      })}
       <If when={fresh() && app.chat()}>
+        <If when={isStandalone(c().project)}>
+          <Text>{app.projects().some(isStandalone) ? "leaked" : "independent"}</Text>
+          <Text>{c().codex.threadId() ? "bound" : "unbound"}</Text>
+          <Text>{"next=" + c().codex.mode()}</Text>
+          <View class="flex-row gap-2">
+            {command("direct", () => send("expect-low"))}
+            {command("edit-default", () => {
+              send("expect-low");
+              // Simulate a choice made after dispatch was requested but before the catalog settles.
+              c().codex.selected.set("no-effort");
+              c().codex.mode.set("confirm");
+            })}
+            {command("removed", () => {
+              c().codex.selected.set("removed-model");
+              c().codex.effort.set("high");
+              send("blocked");
+            })}
+            {command("switch-cli", async () => {
+              app.setCommand("/previous-cli");
+              await app.loadModels(c());
+              app.apply(c(), "only-here", "high");
+              app.setCommand(path() + "/app-server.sh");
+              send("blocked");
+            })}
+            {command("save-draft", () => c().draft.set("first draft"))}
+            {command("as-project", () => void app.add(c().project.path))}
+            {command("check-roots", async () => {
+              await app.flush();
+              const { snapshot }: Recovery = JSON.parse(await LocalStore.load());
+              if (!snapshot) return;
+              const [b, a] = snapshot.sessions;
+              const first = snapshot.projects.find((p) => p.id === a.projectId);
+              const second = snapshot.projects.find((p) => p.id === b.projectId);
+              if (
+                first &&
+                second &&
+                isStandalone(first) &&
+                isStandalone(second) &&
+                first.path !== second.path &&
+                first.identity !== second.identity &&
+                a.draft.id !== b.draft.id &&
+                a.draft.text === "first draft" &&
+                a.binding &&
+                b.binding &&
+                a.binding.id !== b.binding.id
+              )
+                disk.set("separate-roots");
+            })}
+          </View>
+        </If>
         <Text>{c().error() || c().modelError()}</Text>
         <Text>{c().codex.selected() + "/" + c().codex.effort()}</Text>
         <Text>
