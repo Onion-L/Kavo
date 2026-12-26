@@ -3,7 +3,6 @@ use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
 
 const BAD: &str = "OpenCode 模型列表格式无效，请检查 CLI 版本。";
-#[cfg(test)]
 pub(super) const STALE: &str = "OpenCode 模型或推理强度已变更，请刷新列表并重新选择。";
 
 pub(crate) async fn list_models(
@@ -85,7 +84,6 @@ fn parse(mut rest: &str) -> Result<Vec<Value>> {
     Ok(out)
 }
 
-#[cfg(test)]
 fn selected<'a>(config: &'a Value, id: &str, value: &str, current: bool) -> Result<&'a Value> {
     let mut matches = config["configOptions"]
         .as_array()
@@ -105,7 +103,6 @@ fn selected<'a>(config: &'a Value, id: &str, value: &str, current: bool) -> Resu
     Ok(opt)
 }
 
-#[cfg(test)]
 impl Connection {
     pub(super) async fn configure(
         &mut self,

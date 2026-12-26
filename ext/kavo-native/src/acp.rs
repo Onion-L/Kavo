@@ -14,7 +14,9 @@ use tokio::{
 };
 
 mod models;
+mod turn;
 pub(crate) use models::list_models;
+pub(crate) use turn::spawn;
 
 type Result<T> = std::result::Result<T, String>;
 const FRAME: usize = 1 << 20;
@@ -228,7 +230,6 @@ impl Connection {
         Ok(conn)
     }
 
-    #[cfg(test)]
     async fn session(&mut self, cwd: &str, original: &str) -> Result<(String, Value)> {
         let mut params = json!({"cwd":cwd,"mcpServers":[]});
         let method = if original.is_empty() {
@@ -312,7 +313,6 @@ impl Connection {
         }
     }
 
-    #[cfg(test)]
     async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         self.rpc(method, params, STARTUP).await
     }

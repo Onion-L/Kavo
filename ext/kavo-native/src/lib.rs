@@ -262,6 +262,7 @@ pub struct CodexSession {
     command: String,
     needs_review: bool,
     worker: Option<mpsc::Sender<codex::Request>>,
+    harness: Option<Harness>,
     cancel: Option<mpsc::Sender<()>>,
     answers: Option<mpsc::Sender<codex::Answer>>,
 }
@@ -289,10 +290,8 @@ impl CodexSession {
         } else {
             Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
         };
-        if dispatch
-            .as_ref()
-            .is_some_and(|d| d.harness != Harness::Codex)
-        {
+        let source = dispatch.as_ref().map_or(Harness::Codex, |d| d.harness);
+        if source == Harness::Gemini || self.harness.is_some_and(|h| h != source) {
             return Err("Unsupported harness".into());
         }
         if dispatch.is_none() && confirm && !isolation::active() {
@@ -303,9 +302,16 @@ impl CodexSession {
         }
         let worker = match &self.worker {
             Some(worker) => worker,
-            None => self
-                .worker
-                .insert(codex::spawn(self.cwd.clone(), self.command.clone())?),
+            None => {
+                let spawn = if source == Harness::Opencode {
+                    acp::spawn
+                } else {
+                    codex::spawn
+                };
+                let worker = spawn(self.cwd.clone(), self.command.clone())?;
+                self.harness = Some(source);
+                self.worker.insert(worker)
+            }
         };
         let (events, rx) = mpsc::channel(codex::EVENTS);
         let (cancel, cancelled) = mpsc::channel(1);
@@ -324,7 +330,7 @@ impl CodexSession {
         };
         worker
             .try_send(request)
-            .map_err(|_| "Codex worker stopped. Start a new chat.")?;
+            .map_err(|_| "Local worker stopped. Start a new chat.")?;
         self.cancel = Some(cancel);
         self.answers = Some(tx);
         Ok(rx)
@@ -340,6 +346,7 @@ impl CodexSession {
             command,
             needs_review: false,
             worker: None,
+            harness: None,
             cancel: None,
             answers: None,
         }
@@ -375,7 +382,7 @@ impl CodexSession {
                 None => {
                     break TurnOutcome {
                         status: "unknown".into(),
-                        error: "Codex worker disconnected".into(),
+                        error: "Local worker disconnected".into(),
                     };
                 }
             }

@@ -62,7 +62,7 @@ pub struct Request {
 }
 
 impl Request {
-    fn cancellation_pending(&self) -> bool {
+    pub(crate) fn cancellation_pending(&self) -> bool {
         self.cancelled.is_closed() || !self.cancelled.is_empty() || self.events.is_closed()
     }
 
@@ -75,7 +75,7 @@ impl Request {
         }
     }
 
-    fn verify_binding(
+    pub(crate) fn verify_binding(
         &self,
         cwd: &str,
         command: &str,
@@ -91,7 +91,7 @@ impl Request {
         dispatch.verify(cwd, original)?;
         let prior_turns = crate::store::verify_dispatch(dispatch, command)?;
         if Path::new(command).canonicalize().ok().as_deref() != Some(Path::new(command)) {
-            return Err("原 Codex 路径不可用或已变更。".into());
+            return Err("原 CLI 路径不可用或已变更。".into());
         }
         // Pin a recovered binding before opening the CLI. Failed resumes must
         // keep that id and can never fall back to thread/start.
@@ -101,7 +101,7 @@ impl Request {
         Ok(prior_turns)
     }
 
-    fn delta(&mut self, id: &str, text: &str) -> Result<()> {
+    pub(crate) fn delta(&mut self, id: &str, text: &str) -> Result<()> {
         if self
             .pending_text
             .as_ref()
@@ -123,14 +123,14 @@ impl Request {
         Ok(())
     }
 
-    fn flush_text(&mut self) -> Result<()> {
+    pub(crate) fn flush_text(&mut self) -> Result<()> {
         if let Some((id, text)) = self.pending_text.take() {
             self.emit("delta", &id, &text)?;
         }
         Ok(())
     }
 
-    fn end(mut self, result: Result<String>) {
+    pub(crate) fn end(mut self, result: Result<String>) {
         let result = self.flush_text().and(result);
         let outcome = match result {
             Ok(status) => TurnOutcome {
@@ -150,10 +150,10 @@ impl Request {
         let _ = self.events.try_send(Update::End(outcome));
     }
 
-    fn emit(&self, kind: &str, id: &str, text: &str) -> Result<()> {
+    pub(crate) fn emit(&self, kind: &str, id: &str, text: &str) -> Result<()> {
         self.send(kind, id, text, None, None)
     }
-    fn send(
+    pub(crate) fn send(
         &self,
         kind: &str,
         id: &str,

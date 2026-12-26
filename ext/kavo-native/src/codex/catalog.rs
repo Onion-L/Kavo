@@ -88,7 +88,7 @@ impl Catalog {
         tx.commit().map_err(|_| UNAVAILABLE.into())
     }
 
-    pub(super) fn check(&self, model: &str, effort: &str) -> Result<()> {
+    pub(crate) fn check(&self, model: &str, effort: &str) -> Result<()> {
         let (_, options) = self.entry().ok_or(RELOAD)?;
         if !options.iter().any(|item| item["id"] == model) {
             return Err(RELOAD.into());

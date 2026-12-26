@@ -32,10 +32,25 @@ function Flow() {
     c().draft.set(value);
     void app.send(c());
   }
+  async function openCode(standalone: boolean) {
+    app.setCommand(path() + "/acp.py", "opencode");
+    app.setCommand("/missing-test-codex");
+    const project = app.projects().find((p) => p.path === path());
+    const created = await (standalone ? app.standalone() : project ? app.create(project) : app.add(path()));
+    if (!created) return;
+    count = app.sessions().length;
+    fresh.set(true);
+    await app.loadProvider(c(), "opencode");
+    app.apply(c(), "local/basic", "", "opencode");
+  }
   return (
     <View class="flex-1">
       <Input testID="root" class="h-8" value={path()} onChange={(e) => path.set(e.value)} />
       <Text>{app.error() || app.unsaved() || (app.ready() ? "ready" : "loading")}</Text>
+      <View class="flex-row gap-2">
+        {command("acp-project", () => void openCode(false))}
+        {command("acp-standalone", () => void openCode(true))}
+      </View>
       {command("add", () => {
         app.setCommand(path() + "/app-server.sh");
         const project = app.projects().find((p) => p.path === path());
@@ -52,6 +67,33 @@ function Flow() {
         }
       })}
       <If when={fresh() && app.chat()}>
+        <If when={c().codex.harness() === "opencode"}>
+          <View class="flex-row gap-2">
+            {command("acp-first", () => send("你好"))}
+            {command("acp-next", () => {
+              app.apply(c(), "local/smart", "high");
+              send("第二轮");
+            })}
+            {command("acp-reference", async () => {
+              if (await app.attach(c(), "acp.py")) send("读取\n文件");
+            })}
+            {command("acp-stale", () => {
+              app.apply(c(), "local/stale", "");
+              send("保留原文");
+            })}
+            {command("acp-inspect", async () => {
+              await app.flush();
+              const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.load());
+              const row = snapshot!.sessions.find((s) => s.id === c().id)!;
+              const binding = row.bindings[0];
+              if (receipts.some((r) => r.sessionId === row.id)) return;
+              if (!binding) return disk.set("acp-unbound");
+              if (binding.id !== row.activeBindingId || row.turns.some((t) => t.bindingId !== binding.id)) return;
+              if (row.turns.at(-1)?.status === "notSent") return disk.set("disk=notSent/" + row.draft.text);
+              disk.set("acp=" + [binding.harness, binding.threadId, ...row.turns.map((t) => t.status)].join("|"));
+            })}
+          </View>
+        </If>
         <If when={isStandalone(c().project)}>
           <Text>{app.projects().some(isStandalone) ? "leaked" : "independent"}</Text>
           <Text>{c().codex.threadId() ? "bound" : "unbound"}</Text>

@@ -222,7 +222,9 @@ export function Conversation(p: Props) {
                               ? "已停止"
                               : item().message.text === "Codex finished without a text reply."
                                 ? "Codex 已结束本轮，没有文字回复。"
-                                : item().message.text}
+                                : item().message.text === "OpenCode finished without a text reply."
+                                  ? "OpenCode 已结束本轮，没有文字回复。"
+                                  : item().message.text}
                           </Text>
                         </If>
                       </View>

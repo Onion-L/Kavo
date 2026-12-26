@@ -72,3 +72,9 @@
 [模型发现](../../ext/kavo-native/src/acp/models.rs) 先握手，再执行 `models --pure --verbose`。只允许通过权限试验的 OpenCode 1.19.6。读取模型不创建对话。登录由原 CLI 管理，列出模型不能证明密钥或余额可用。Kavo 使用独立配置与线程库，忽略项目和全局自定义代理、插件与模型覆盖。
 
 缓存按 OpenCode、规范命令路径、CLI 数据目录及项目身份分开，独立对话复用同一份。容量沿用上面的限制，同一来源的并发刷新只执行一次。首选模型需用户明确指定。档位按模型重新计算，无档位时省略，明确选择默认时传 `default`。原始提供商配置和认证信息不进入缓存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp` 核对配置、握手、缓存和协议异常。
+
+## OpenCode 发送
+
+[ACP 发送](../../ext/kavo-native/src/acp/turn.rs) 只接受当前会话的持久化派发记录。先检查目录、文件引用、模型和授权来源，再建连并应用配置。每轮一条独立管道，释放后由下次主动发送恢复。原生线程写入 bound 后，发送前提交 possible。没有原生轮次编号时只用本地轮次键。界面可立即显示正文，最后一次增量与终态共同持久化。无回执的断线须人工核对，不自动重发。
+
+运行 `sh tests/test.sh Daily.test.tsx --filter 'daily OpenCode:'` 检查跨层问答、文件引用、配置失效和延迟终态。协议替身不会启动模型服务。

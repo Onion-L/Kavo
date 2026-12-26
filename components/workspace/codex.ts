@@ -219,6 +219,8 @@ export function createHarnessChat(initial: Harness = "codex") {
   ): Promise<Turn["status"]> {
     if (busy() || needsReview()) return "notSent";
     const sent = settings ?? { model: models().selected(), effort: models().effort(), mode: mode() };
+    const source = harness();
+    const provider = source === "opencode" ? "OpenCode" : "Codex";
     let outcome: Turn["status"] = "notSent";
     const items = new Map<string, number>();
     const tools = trackTools(target);
@@ -226,8 +228,10 @@ export function createHarnessChat(initial: Harness = "codex") {
     status.set("connecting");
     turnId.set("");
     try {
-      if (harness() !== "codex" || (dispatch && dispatch.harness !== harness()))
+      if (dispatch ? dispatch.harness !== source : source !== "codex")
         throw new Error("当前执行端不可用或已变更");
+      if (source === "opencode" && sent.mode !== "readOnly")
+        throw new Error("OpenCode 当前仅支持只读模式。");
       if (!client) executable = command;
       report("connecting");
       client ??= new CodexSession(cwd, executable);
@@ -283,7 +287,7 @@ export function createHarnessChat(initial: Harness = "codex") {
                     ? before?.kind === "reply"
                       ? (before.partial ?? previous)
                       : ""
-                    : undefined,
+                    : source === "opencode" ? previous : undefined,
                 text: event.kind === "delta" ? previous + event.text : event.text,
               };
               return next;
@@ -304,11 +308,11 @@ export function createHarnessChat(initial: Harness = "codex") {
         if (!settings && !target.draft()) target.draft.set(text);
       }
       if (result.status !== "completed" && result.status !== "interrupted")
-        throw new Error(result.error || "Codex did not confirm completion.");
+        throw new Error(result.error || provider + " did not confirm completion.");
       tools.finish(result.status === "interrupted" ? "stopped" : "unknown");
       if (result.status === "interrupted") append({ kind: "status", text: "Stopped" });
       else if (!items.size)
-        append({ kind: "status", text: "Codex finished without a text reply." });
+        append({ kind: "status", text: provider + " finished without a text reply." });
     } catch (error) {
       report(connection()?.state === "connected" ? "disconnected" : "failed");
       tools.finish("unknown");

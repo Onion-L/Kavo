@@ -315,6 +315,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         return false;
       }
       c.error.set("");
+      if (h === "opencode") c.codex.mode.set("readOnly");
       c.codex.harness.set(h);
     }
     lastHarness.set(h);
@@ -438,8 +439,12 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const files = [...c.files()];
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
     if (!ready() || !text || c.busy() || thread.needsReview()) return;
-    if (harness !== "codex") {
-      c.error.set("OpenCode 暂不可发送，已保留草稿。");
+    if (harness === "opencode" && settings.mode !== "readOnly") {
+      c.error.set("OpenCode 当前仅支持只读模式。");
+      return;
+    }
+    if (harness === "opencode" && !settings.model) {
+      c.error.set("请先选择可用的 OpenCode 模型");
       return;
     }
     c.error.set("");
@@ -464,13 +469,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.error.set(
           settings.model && !thread.loading()
             ? "原模型或推理强度不可用，请重新选择。"
-            : "请先选择可用的 Codex 模型",
+            : harness === "opencode" ? "请先选择可用的 OpenCode 模型" : "请先选择可用的 Codex 模型",
         );
         return;
       }
       const executable = await thread.source(source);
       if (c.command && executable !== c.command) {
-        c.error.set("原 Codex 路径不可用或已变更。");
+        c.error.set(harness === "opencode" ? "原 OpenCode 路径不可用或已变更。" : "原 Codex 路径不可用或已变更。");
         return;
       }
       if (c.cancelled || sourceChanged()) return;
@@ -638,7 +643,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     stopAll,
     answer,
     acknowledge,
-    canConfirm: () => true,
+    canConfirm: () => chat()?.codex.harness() === "codex",
     folders: (path: string) => Projects.folders(path),
     entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
     references: (c: Chat) => Projects.references(c.project.path, c.project.identity),

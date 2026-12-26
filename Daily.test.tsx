@@ -456,3 +456,70 @@ test("daily bridge: truncating a long tool result keeps complete Unicode charact
   await app.press("long-output");
   await app.waitFor("output=65535/true");
 });
+
+async function openCodeBridge(kind: "standalone" | "project") {
+  const app = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 1000, height: 900 });
+  await app.waitFor("ready");
+  await app.type("root", project);
+  await app.press("acp-" + kind);
+  await app.waitFor("local/basic/");
+  return app;
+}
+
+test("daily OpenCode: two read-only turns keep the original binding and apply a new effort", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-first");
+  await app.waitFor("messages=你好|echo:你好");
+  await app.waitFor("idle");
+  expect(app.shows("policy=readOnly")).toBe(true);
+  await app.press("acp-next");
+  await app.waitFor("messages=你好|echo:你好|第二轮|echo:第二轮");
+  await app.waitFor("idle");
+  expect(app.shows("local/smart requested high")).toBe(true);
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|a|completed|completed");
+});
+
+test("daily OpenCode: the last delta reaches disk only with its terminal result", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("hold");
+  await app.waitFor("messages=hold-terminal|echo:hold-terminal");
+  await app.press("inspect");
+  await app.waitFor("disk=pending/echo:");
+  await app.waitFor("idle");
+  await app.press("inspect");
+  await app.waitFor("disk=completed/echo:hold-terminal");
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|a|completed");
+});
+
+test("daily OpenCode: rejected configuration restores the unsubmitted draft", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-stale");
+  await app.waitFor("OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
+  await app.waitFor("idle");
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=保留原文")).toBe(true);
+  expect(app.shows("local/stale/")).toBe(true);
+  await app.press("acp-inspect");
+  await app.waitFor("disk=notSent/保留原文");
+});
+
+test("daily OpenCode: reject escaped references before creating a binding", async () => {
+  const app = await openCodeBridge("project");
+  await app.press("lost");
+  await app.waitFor("请输入项目内的相对路径");
+  await app.press("acp-inspect");
+  await app.waitFor("acp-unbound");
+  expect(app.shows("draft=blocked")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+});
+
+test("daily OpenCode: project references and multiline text commit with the streamed reply", async () => {
+  const app = await openCodeBridge("project");
+  await app.press("acp-reference");
+  await app.waitFor("messages=@acp.py\n读取\n文件|echo:@acp.py\n读取\n文件");
+  await app.waitFor("idle");
+  await app.press("inspect");
+  await app.waitFor("disk=completed/echo:@acp.py\n读取\n文件");
+});
