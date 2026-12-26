@@ -6,79 +6,77 @@ import "../../assets/fonts/Geist-Medium.ttf";
 import regular from "../../assets/fonts/Geist.ttf";
 import mono from "../../assets/fonts/GeistMono.ttf";
 import plus from "../../assets/icons/plus.svg";
-import down from "../../assets/icons/alt-arrow-down.svg";
-import left from "../../assets/icons/alt-arrow-left.svg";
-import right from "../../assets/icons/alt-arrow-right.svg";
+import down from "../../assets/icons/chevron-down.svg";
+import left from "../../assets/icons/chevron-left.svg";
+import right from "../../assets/icons/chevron-right.svg";
 import back from "../../assets/icons/arrow-left.svg";
 import forward from "../../assets/icons/arrow-right.svg";
 import up from "../../assets/icons/arrow-up.svg";
 import bottom from "../../assets/icons/arrow-down.svg";
 import folder from "../../assets/icons/folder.svg";
-import dashed from "../../assets/icons/folder-dashed.svg";
-import sort from "../../assets/icons/sort.svg";
-import settings from "../../assets/icons/settings-minimalistic.svg";
-import grid from "../../assets/icons/widget.svg";
-import dots from "../../assets/icons/menu-dots.svg";
-import tuning from "../../assets/icons/tuning.svg";
-import terminal from "../../assets/icons/terminal.svg";
+import dashed from "../../assets/icons/folder-plus.svg";
+import sort from "../../assets/icons/arrow-down-wide-narrow.svg";
+import settings from "../../assets/icons/settings.svg";
+import grid from "../../assets/icons/layout-grid.svg";
+import dots from "../../assets/icons/ellipsis.svg";
+import tuning from "../../assets/icons/sliders-horizontal.svg";
+import terminal from "../../assets/icons/square-terminal.svg";
 import branch from "../../assets/icons/git-branch.svg";
 import lock from "../../assets/icons/lock-open.svg";
 import shield from "../../assets/icons/shield.svg";
 import clip from "../../assets/icons/paperclip.svg";
-import caret from "../../assets/icons/caret-right.svg";
-import expanded from "../../assets/icons/caret-down.svg";
-import stop from "../../assets/icons/stop.svg";
+import stop from "../../assets/icons/square.svg";
 import check from "../../assets/icons/check.svg";
-import close from "../../assets/icons/close.svg";
-import document from "../../assets/icons/document.svg";
+import close from "../../assets/icons/x.svg";
+import document from "../../assets/icons/file-text.svg";
 import copy from "../../assets/icons/copy.svg";
-import compose from "../../assets/icons/pen-new-square.svg";
-import kimi from "../../assets/icons/kimi-coding.svg";
-import codex from "../../assets/icons/openai.svg";
-import zed from "../../assets/icons/zed-dark.png";
+import compose from "../../assets/icons/square-pen.svg";
+import kimi from "../../assets/icons/moon.svg";
+import codex from "../../assets/icons/square-code.svg";
+import zed from "../../assets/icons/zap.svg";
 
-import archive from "../../assets/icons/archive-minimalistic.svg";
-import unarchive from "../../assets/icons/archive-up-minimalistic.svg";
+import archive from "../../assets/icons/archive.svg";
+import unarchive from "../../assets/icons/archive-restore.svg";
 import keyboard from "../../assets/icons/keyboard.svg";
-import key from "../../assets/icons/key-minimalistic.svg";
-import cube from "../../assets/icons/cube.svg";
-import pen from "../../assets/icons/pen.svg";
+import key from "../../assets/icons/key-round.svg";
+import cube from "../../assets/icons/box.svg";
+import pen from "../../assets/icons/pencil.svg";
 import pin from "../../assets/icons/pin.svg";
-import trash from "../../assets/icons/trash-bin-minimalistic.svg";
-import search from "../../assets/icons/magnifer.svg";
-import refresh from "../../assets/icons/refresh.svg";
+import trash from "../../assets/icons/trash-2.svg";
+import search from "../../assets/icons/search.svg";
+import refresh from "../../assets/icons/refresh-cw.svg";
 import play from "../../assets/icons/play.svg";
 import pause from "../../assets/icons/pause.svg";
-import expand from "../../assets/icons/expand-arrows.svg";
-import collapse from "../../assets/icons/collapse-arrows.svg";
-import undo from "../../assets/icons/undo-left-round.svg";
-import clock from "../../assets/icons/clock-circle.svg";
+import expand from "../../assets/icons/maximize-2.svg";
+import collapse from "../../assets/icons/minimize-2.svg";
+import undo from "../../assets/icons/undo-2.svg";
+import clock from "../../assets/icons/clock.svg";
 import inbox from "../../assets/icons/inbox.svg";
 import calendar from "../../assets/icons/calendar.svg";
+import usage from "../../assets/icons/chart-pie.svg";
 import chart from "../../assets/icons/chart-column.svg";
-import chat from "../../assets/icons/chat-round-line.svg";
-import home from "../../assets/icons/home.svg";
+import chat from "../../assets/icons/message-circle.svg";
+import home from "../../assets/icons/house.svg";
 import drive from "../../assets/icons/hard-drive.svg";
 import eye from "../../assets/icons/eye.svg";
 import list from "../../assets/icons/list.svg";
-import tree from "../../assets/icons/tree-sidebar.svg";
-import split from "../../assets/icons/split-columns.svg";
+import tree from "../../assets/icons/panel-left.svg";
+import split from "../../assets/icons/columns-2.svg";
 import minus from "../../assets/icons/minus.svg";
-import info from "../../assets/icons/info-circle.svg";
+import info from "../../assets/icons/info.svg";
 import cloud from "../../assets/icons/cloud.svg";
-import add from "../../assets/icons/document-add.svg";
+import add from "../../assets/icons/file-plus.svg";
 import bot from "../../assets/icons/bot.svg";
 import tag from "../../assets/icons/tag.svg";
-import prompt from "../../assets/icons/system-prompt.svg";
+import prompt from "../../assets/icons/scroll-text.svg";
 import external from "../../assets/icons/arrow-up-right.svg";
-import drag from "../../assets/icons/drag-handle.svg";
-import finder from "../../assets/icons/finder.png";
-import ghostty from "../../assets/icons/ghostty.png";
-import cursor from "../../assets/icons/cursor-dark.png";
-import vscode from "../../assets/icons/vscode.png";
-import pycharm from "../../assets/icons/pycharm.png";
-import shell from "../../assets/icons/terminal.png";
-const nativeIcons = ["zed", "finder", "ghostty", "cursor", "vscode", "pycharm", "shell"];
+import drag from "../../assets/icons/grip-vertical.svg";
+import finder from "../../assets/icons/folder-open.svg";
+import ghostty from "../../assets/icons/ghost.svg";
+import cursor from "../../assets/icons/mouse-pointer-2.svg";
+import vscode from "../../assets/icons/code-xml.svg";
+import pycharm from "../../assets/icons/file-code.svg";
+import shell from "../../assets/icons/terminal.svg";
 const icons = {
   archive,
   unarchive,
@@ -98,6 +96,7 @@ const icons = {
   clock,
   calendar,
   inbox,
+  usage,
   chart,
   chat,
   home,
@@ -141,8 +140,8 @@ const icons = {
   lock,
   shield,
   clip,
-  caret,
-  expanded,
+  caret: right,
+  expanded: down,
   stop,
   check,
   close,
@@ -238,7 +237,7 @@ export function Icon(p: { name: Glyph; size?: number; color?: string }) {
         width: p.size ?? 16,
         height: p.size ?? 16,
         flexShrink: 0,
-        tintColor: nativeIcons.includes(p.name) ? undefined : foreground(p.color ?? muted),
+        tintColor: foreground(p.color ?? muted),
       }}
     />
   );

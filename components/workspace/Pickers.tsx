@@ -1,5 +1,5 @@
 import { menuCursor, ranked, rankedProjects } from "./menu";
-import { computed, Image, Scroll, signal, View } from "nsh";
+import { computed, Scroll, signal, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import {
   Action,
@@ -27,7 +27,6 @@ import {
   returnToComposer,
 } from "./overlays";
 import { codexModel, models, type Preview, type ChatModel } from "./preview";
-import usage from "../../assets/icons/usage.svg";
 
 const modes = [
   ["Confirm changes", "Show a sample approval before replying."],
@@ -302,7 +301,7 @@ function ContextUsage(p: { app: Preview; compact: boolean }) {
       open={open()}
       change={open.set}
       class="p-2"
-      trigger={p.compact ? <Icon name="dots" size={14} /> : <Image src={usage} class="size-3" />}
+      trigger={p.compact ? <Icon name="dots" size={14} /> : <Icon name="usage" size={12} />}
     >
       <View class="p-2 gap-2">
         <If when={p.compact && chat().project() !== "No project"}>
