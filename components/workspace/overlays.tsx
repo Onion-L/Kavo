@@ -13,8 +13,20 @@ import {
   t,
   type Glyph,
 } from "./controls";
-import { context, effect, keymap, Scroll, signal, Text, View, type JSX, type Point } from "nsh";
+import {
+  context,
+  effect,
+  keymap,
+  Scroll,
+  signal,
+  Text,
+  View,
+  type InputRef,
+  type JSX,
+  type Point,
+} from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
+import { Tooltip } from "../ui";
 import type { Prompt } from "./preview";
 
 export const field =
@@ -117,6 +129,9 @@ export function Popup(p: {
 }
 export function Item(p: {
   name: string;
+  literal?: boolean;
+  path?: string;
+  meta?: string;
   icon?: Glyph;
   detail?: string;
   tint?: string;
@@ -132,12 +147,17 @@ export function Item(p: {
     <Button
       class={row + " px-2 gap-2"}
       style={{
-        minHeight: 33,
+        minHeight: p.path ? 48 : 33,
         paddingVertical: p.detail ? 6 : 4,
         alignItems: p.detail ? "flex-start" : "center",
-        backgroundColor: p.active || p.selected ? selectionColor("#ffffff16") : undefined,
+        backgroundColor: (p.active ?? p.selected) ? selectionColor("#ffffff16") : undefined,
       }}
       testID={p.id}
+      tooltip={
+        p.path || (p.literal && p.name.length > 18) ? (
+          <Tooltip>{p.path || p.name}</Tooltip>
+        ) : undefined
+      }
       onMouseEnter={p.onHover}
       accessibilityLabel={p.name}
       onPress={p.onPress}
@@ -154,15 +174,34 @@ export function Item(p: {
         )}
       </If>
       <View class="flex-1 gap-0.5">
-        <Label color={p.danger ? "#ff817c" : (p.tint ?? ink)} weight={p.selected ? 500 : 400}>
+        <Label
+          literal={p.literal}
+          middle={p.literal}
+          color={p.danger ? "#ff817c" : (p.tint ?? ink)}
+          weight={p.selected ? 500 : 400}
+        >
           {p.name}
         </Label>
+        <If when={p.path}>
+          <Label literal middle color={muted} size={12}>
+            {p.path}
+          </Label>
+        </If>
         <If when={p.detail}>
           <Body>{p.detail}</Body>
         </If>
       </View>
-      <If when={p.selected && !p.hideCheck}>
-        <Icon name="check" color={ink} size={14} />
+      <If when={p.meta}>
+        <Label color={muted} size={12}>
+          {p.meta}
+        </Label>
+      </If>
+      <If when={!p.hideCheck && (p.selected || p.meta)}>
+        <View class="size-[14px]">
+          <If when={p.selected}>
+            <Icon name="check" color={ink} size={14} />
+          </If>
+        </View>
       </If>
     </Button>
   );
@@ -176,6 +215,16 @@ export function Caption(p: { children: JSX.Element }) {
     </View>
   );
 }
+export function NoResults(p: { children: string }) {
+  return (
+    <View class="h-[60px] flex-row gap-2 items-center justify-center">
+      <Icon name="search" size={15} />
+      <Label size={12} color={muted}>
+        {p.children}
+      </Label>
+    </View>
+  );
+}
 export function Find(p: {
   placeholder: string;
   value: string;
@@ -184,26 +233,31 @@ export function Find(p: {
   compact?: boolean;
   focus?: boolean;
   id?: string;
+  back?: () => void;
+  label?: string;
 }) {
+  let input: InputRef;
   return (
     <View
       class={
-        "flex-row items-center px-2.5 gap-2 h-[35px] " +
+        "flex-row items-center pl-2.5 pr-1 gap-2 h-[35px] " +
         (p.compact ? "rounded-[8px] bg-[#0000000a] dark:bg-[#ffffff0a] mb-0.5" : "")
       }
     >
-      <If when={!p.compact}>
-        <Icon name="search" size={15} color={subtle} />
-      </If>
+      <Icon name="search" size={15} />
       <Input
+        ref={(node) => (input = node)}
         autoFocus={p.focus ?? true}
         submitBehavior="submit"
         testID={p.id}
-        accessibilityLabel={p.placeholder}
-        class="flex-1 h-8 text-[13px] text-[#171717] dark:text-[#ededed] placeholder:text-[#888888]"
+        accessibilityLabel={p.label ?? p.placeholder}
+        class="flex-1 h-8 text-[13px] text-[#171717] dark:text-[#ededed] placeholder:text-[#666666] dark:placeholder:text-[#a1a1a1]"
         placeholder={t(p.placeholder)}
         value={p.value}
         onChange={(e) => p.set(e.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Backspace" && !p.value) p.back?.();
+        }}
         onSubmit={p.submit}
       />
       <If when={p.value}>
@@ -211,8 +265,10 @@ export function Find(p: {
           label="Clear search"
           icon="close"
           glyphSize={12}
-          size={20}
-          onPress={() => p.set("")}
+          onPress={() => {
+            p.set("");
+            input.focus();
+          }}
         />
       </If>
     </View>

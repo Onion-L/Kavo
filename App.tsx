@@ -388,10 +388,10 @@ function App() {
           <Action label="New session" size={24} icon="plus" onPress={chooseProject} />
         </View>
         <If when={picker() === "projects"}>
-          <ProjectPicker app={app} close={() => picker.set(null)} />
+          <ProjectPicker app={app} height={height()} close={() => picker.set(null)} />
         </If>
         <If when={picker() === "folders"}>
-          <FolderPicker app={app} />
+          <FolderPicker app={app} height={height()} />
         </If>
         <If when={settings()}>
           <Settings app={app} width={width()} height={height()} />

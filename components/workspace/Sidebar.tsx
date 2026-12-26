@@ -1,33 +1,21 @@
 import { Projects } from "kavo-native";
-import { menuCursor, menuKeys, step, ranked } from "./menu";
-import {
-  Action,
-  Icon,
-  Label,
-  ink,
-  muted,
-  row,
-  selectionColor,
-  subtle,
-  t,
-  font,
-  tones,
-} from "./controls";
+import { menuCursor, menuKeys, step, ranked, rankedProjects } from "./menu";
+import { Action, Icon, Label, ink, muted, row, selectionColor, subtle, t, tones } from "./controls";
 import {
   AnimatedValue,
   cleanup,
   computed,
   keymap,
-  Text,
+  type JSX,
   Scroll,
   signal,
   View,
   type Point,
   type ScrollRef,
 } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
+import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../ui";
-import { Caption, divider, Find, Item, Popup, Pill } from "./overlays";
+import { Body, Caption, divider, Find, Item, NoResults, Popup, Pill } from "./overlays";
 import type { Preview, Session } from "./preview";
 
 function ApprovalLabel(p: { count?: number }) {
@@ -425,15 +413,16 @@ function Filter(p: { app: Preview; width: number }) {
     query = signal("");
   const matches = computed(() => [
     ...(!query().trim() ? ["All projects"] : []),
-    ...ranked(app.projects(), query(), (n) => (n === "No project" ? t(n) : n)),
-    ...ranked(
+    ...rankedProjects(app.projects(), query(), app.path, t("No project")),
+    ...rankedProjects(
       app.hidden().map((entry) => entry.name),
       query(),
+      app.path,
     ),
   ]);
   const cursor = menuCursor(
     open,
-    () => matches().length + 1,
+    () => matches().length + (query().trim() ? 0 : 1),
     () => Math.max(0, matches().indexOf(app.filter())),
     (i) => choose(matches()[i]),
   );
@@ -461,7 +450,11 @@ function Filter(p: { app: Preview; width: number }) {
       trigger={
         <>
           <Icon name="grid" />
-          <Label color={muted} flex>
+          <Label
+            literal={app.filter() !== "All projects" && app.filter() !== "No project"}
+            color={muted}
+            flex
+          >
             {app.filter()}
           </Label>
           <Icon name="down" size={12} color="#555555" />
@@ -470,11 +463,12 @@ function Filter(p: { app: Preview; width: number }) {
     >
       <Find
         compact
-        placeholder="Search projects…"
+        label="Search projects…"
+        placeholder="Project name or path…"
         value={query()}
         set={(v) => {
           query.set(v);
-          cursor.reset();
+          cursor.reset(v);
         }}
         submit={cursor.submit}
       />
@@ -484,12 +478,12 @@ function Filter(p: { app: Preview; width: number }) {
             {(n, i) => (
               <Item
                 name={n()}
+                literal={n() !== "All projects" && n() !== "No project"}
                 id={app.isHidden(n()) ? "restore-" + n() : undefined}
                 detail={app.isHidden(n()) ? "Hidden · Restore project" : undefined}
                 icon={n() === "All projects" ? "grid" : n() === "No project" ? "dashed" : "folder"}
                 active={cursor.active() === i()}
                 onHover={() => cursor.active.set(i())}
-                hideCheck
                 selected={n() === app.filter()}
                 onPress={() => choose(n())}
               />
@@ -497,11 +491,17 @@ function Filter(p: { app: Preview; width: number }) {
           </Each>
         </View>
       </Scroll>
+      <If when={!matches().length}>
+        <NoResults>No projects match.</NoResults>
+      </If>
+      <View class={divider} />
       <Item
         name="New project…"
         icon="plus"
-        active={cursor.active() === matches().length}
-        onHover={() => cursor.active.set(matches().length)}
+        active={!query().trim() && cursor.active() === matches().length}
+        onHover={() => {
+          if (!query().trim()) cursor.active.set(matches().length);
+        }}
         onPress={() => choose()}
       />
     </Popup>
@@ -657,13 +657,56 @@ export function Sidebar(p: { app: Preview; chooseProject: () => void }) {
   );
 }
 
-export function ProjectPicker(p: { app: Preview; close: () => void }) {
+function PickerDialog(p: {
+  title: string;
+  height: number;
+  close: () => void;
+  children: JSX.Element;
+}) {
+  return (
+    <Dialog
+      open
+      accessibilityLabel={t(p.title)}
+      animation="none"
+      onOpenChange={(e) => {
+        if (!e.open) p.close();
+      }}
+      backdropClass="bg-black/35"
+      class="mx-auto mb-auto w-[600px] max-w-[90%] bg-[#ffffff] dark:bg-[#181818] rounded-[14px] overflow-hidden border border-[#dedede] dark:border-[#303030] shadow-xl"
+      style={{ marginTop: Math.max(12, (p.height - 436) / 2) }}
+    >
+      {p.children}
+    </Dialog>
+  );
+}
+
+function KeyHint(p: { keys: string; action: string }) {
+  return (
+    <View class="flex-row gap-1 items-center">
+      <View class="px-1.5 h-[21px] rounded bg-[#0000000b] dark:bg-[#ffffff12] justify-center">
+        <Label literal size={12} color={muted}>
+          {p.keys}
+        </Label>
+      </View>
+      <Label size={12} color={muted}>
+        {p.action}
+      </Label>
+    </View>
+  );
+}
+
+const pickerHeader =
+  "h-[50px] flex-row items-center px-2 gap-1 border-b border-[#e7e7e7] dark:border-[#303030]";
+const pickerFooter =
+  "px-3 flex-row gap-3 items-center bg-[#fafafa] dark:bg-[#1c1c1c] border-t border-[#e7e7e7] dark:border-[#303030]";
+
+export function ProjectPicker(p: { app: Preview; height: number; close: () => void }) {
   const query = signal("");
   const active = signal(0);
   const preferred = p.app.filter() === "All projects" ? p.app.chat().project() : p.app.filter();
   const projects = p.app.projects().filter((n) => n !== "No project");
   const matches = computed(() => {
-    const rows = ranked(projects, query());
+    const rows = rankedProjects(projects, query(), p.app.path);
     const current = rows.indexOf(preferred);
     if (!query().trim() && current > 0) rows.unshift(...rows.splice(current, 1));
     if (ranked(["No project"], query(), t).length)
@@ -691,7 +734,7 @@ export function ProjectPicker(p: { app: Preview; close: () => void }) {
     const count = matches().length;
     if (!count) return;
     active.update((i) => (i + step + count) % count);
-    list.scrollTo({ y: Math.max(0, active() * 52 - 155) });
+    list.scrollTo({ y: Math.max(0, active() * 48 - 130) });
   }
 
   menuKeys(() => true, move, { escape: p.close });
@@ -702,69 +745,73 @@ export function ProjectPicker(p: { app: Preview; close: () => void }) {
     );
   }
   return (
-    <Dialog
-      open
-      accessibilityLabel="New chat"
-      animation="fade"
-      onOpenChange={(e) => {
-        if (!e.open) p.close();
-      }}
-      backdropClass="bg-black/35"
-      class="m-auto w-[640px] max-w-[90%] bg-[#ffffff] dark:bg-[#181818] rounded-[14px] overflow-hidden border border-[#dedede] dark:border-[#303030] shadow-xl"
-    >
-      <View class="h-[46px] flex-row items-center pl-[10px] pr-3 gap-2 bg-[#f7f7f7] dark:bg-[#1c1c1c] border-b border-[#dedede] dark:border-[#292929]">
-        <View class="size-[26px]" />
-        <Input
-          autoFocus
-          class="flex-1 h-8 text-[14px] text-[#171717] dark:text-[#ededed] placeholder:text-[#888888]"
-          testID="search"
-          submitBehavior="submit"
-          accessibilityLabel="Search projects"
-          placeholder={t("Search…")}
-          value={query()}
-          onChange={(e) => {
-            query.set(e.value);
-            active.set(0);
-            list.scrollTo({ y: 0 });
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Backspace" && !query()) p.close();
-          }}
-          onSubmit={() => choose(matches()[active()])}
-        />
+    <PickerDialog height={p.height} title="New chat" close={p.close}>
+      <View class={pickerHeader}>
+        <View class="flex-1">
+          <Find
+            id="search"
+            label="Search projects"
+            placeholder="Project name or path…"
+            value={query()}
+            back={p.close}
+            set={(value) => {
+              query.set(value);
+              active.set(0);
+              list.scrollTo({ y: 0 });
+            }}
+            submit={() => choose(matches()[active()])}
+          />
+        </View>
+        <View class="pr-2">
+          <Label size={12} color={muted}>
+            New chat
+          </Label>
+        </View>
       </View>
-      <Scroll ref={(node) => (list = node)} class="max-h-[340px]">
-        <View class="gap-0.5 px-1.5 pb-1.5">
-          <View class="px-2 pt-1 pb-[5px]">
-            <Label size={11} color={subtle}>
-              {matches().length ? "Projects" : "No projects match."}
-            </Label>
-          </View>
+      <Scroll ref={(node) => (list = node)} class="max-h-[338px]">
+        <View class="gap-0.5 p-1.5">
+          <If when={!matches().length}>
+            <View class="items-center justify-center h-[116px] gap-1.5">
+              <Icon name="folder" size={20} />
+              <Label weight={500}>No projects match.</Label>
+              <Body>Try a different name or add a local folder.</Body>
+            </View>
+          </If>
           <Each of={matches()}>
             {(name, i) => (
               <Button
                 testID={"choose-" + name()}
-                class={row + " px-2 border border-transparent"}
-                style={{ height: name() === "No project" ? 38 : 52 }}
+                class={row + " px-3 gap-3"}
+                style={{ height: name() === "No project" ? 38 : 46 }}
                 selected={active() === i()}
-                selectedStyle={{
-                  backgroundColor: selectionColor("#303030"),
-                  borderColor: selectionColor("#ffffff14"),
-                }}
+                selectedStyle={{ backgroundColor: selectionColor("#303030") }}
                 onMouseEnter={() => active.set(i())}
                 onPress={() => choose(name())}
+                tooltip={
+                  name() === "No project" ? undefined : <Tooltip>{p.app.path(name())}</Tooltip>
+                }
               >
-                <View class="flex-1 gap-px">
-                  <Label size={13.5} weight={500}>
-                    {name()}
-                  </Label>
+                <Icon name={name() === "No project" ? "dashed" : "folder"} size={17} />
+                <View class="flex-1 gap-0.5">
+                  <View class="flex-row items-center gap-2">
+                    <View class="max-w-[78%]">
+                      <Label middle literal={name() !== "No project"} weight={500}>
+                        {name()}
+                      </Label>
+                    </View>
+                    <If when={name() !== "No project" && name() === p.app.chat().project()}>
+                      <Label size={11} color={muted}>
+                        Current project
+                      </Label>
+                    </If>
+                  </View>
                   <If when={name() !== "No project"}>
-                    <Label size={11.5} color={muted}>
-                      Local · {p.app.path(name())}
+                    <Label literal middle size={12} color={muted}>
+                      {p.app.path(name())}
                     </Label>
                   </If>
                 </View>
-                <Label size={11} color={subtle}>
+                <Label literal size={12} color={muted}>
                   {badge(name())}
                 </Label>
               </Button>
@@ -772,34 +819,25 @@ export function ProjectPicker(p: { app: Preview; close: () => void }) {
           </Each>
         </View>
       </Scroll>
-      <View class="h-[37px] px-3 flex-row gap-3 items-center bg-[#f7f7f7] dark:bg-[#181818] border-t border-[#dedede] dark:border-[#292929]">
-        <Each
-          of={[
-            ["↑ │ ↓", "Move"],
-            ["enter", "Select"],
-            ["backspace", "Back"],
-            ["esc", "Close"],
-          ]}
-        >
-          {(hint) => (
-            <View class="flex-row gap-1.5 items-center">
-              <View class="px-1.5 h-[22px] rounded bg-[#0000000a] dark:bg-[#ffffff0d] justify-center">
-                <Text style={{ fontFamily: font.mono, fontSize: 11, color: "#888888" }}>
-                  {hint()[0]}
-                </Text>
-              </View>
-              <Label size={11} color={subtle}>
-                {hint()[1]}
-              </Label>
-            </View>
-          )}
-        </Each>
+      <View class={pickerFooter + " h-[44px]"}>
+        <If when={matches().length}>
+          <KeyHint keys="↑ ↓" action="Move" />
+          <KeyHint keys="↵" action="Select" />
+        </If>
+        <KeyHint keys="Esc" action="Close" />
+        <View class="flex-1" />
+        <Button class={row + " h-8 px-2 gap-1.5"} onPress={() => p.app.picker.set("folders")}>
+          <Icon name="plus" size={14} />
+          <Label size={12} weight={500}>
+            New project…
+          </Label>
+        </Button>
       </View>
-    </Dialog>
+    </PickerDialog>
   );
 }
 
-export function FolderPicker(p: { app: Preview }) {
+export function FolderPicker(p: { app: Preview; height: number }) {
   const app = p.app;
   const query = signal(""),
     folder = signal("~/workbench"),
@@ -813,24 +851,32 @@ export function FolderPicker(p: { app: Preview }) {
     generation++;
   });
   const matches = computed(() => ranked(folders(), query()));
-  async function go(path: string, initial = false) {
+  async function go(path: string, initial = false): Promise<boolean> {
     const id = ++generation;
-    scroll?.scrollTo({ y: 0 });
+    const input = query();
+    const stale = () => id !== generation || (!initial && input !== query());
     loading.set(true);
     error.set("");
-    folder.set(path);
-    query.set("");
-    active.set(0);
-    folders.set([]);
     try {
       const result = await Projects.folders(path);
-      if (id !== generation) return;
+      if (stale()) return false;
       folder.set(result.path);
       folders.set(result.entries);
+      if (!initial) query.set("");
+      active.set(0);
+      scroll?.scrollTo({ y: 0 });
+      return true;
     } catch (e) {
-      if (id !== generation) return;
-      if (initial) return void go("~");
-      error.set(e instanceof Error ? e.message : String(e));
+      if (stale()) return false;
+      if (initial && path !== "~") return go("~", true);
+      if (!query() && !initial) query.set(path);
+      const message = e instanceof Error ? e.message : String(e);
+      error.set(
+        message.includes("Project folder not found:")
+          ? "Folder not found. Check the path."
+          : "Cannot open this folder. Check access and try again.",
+      );
+      return false;
     } finally {
       if (id === generation) loading.set(false);
     }
@@ -841,16 +887,25 @@ export function FolderPicker(p: { app: Preview }) {
   }
   function path() {
     const q = query().trim();
+    if (!q) return folder();
     if (/^(~$|~\/|\/|[a-z]:[\\/])/i.test(q)) return q;
     return (folder() === "/" ? "" : folder()) + "/" + (matches()[active()] ?? q);
   }
   function enter() {
-    if (matches()[active()] || query().trim()) void go(path());
+    const child = matches()[active()];
+    if (query().trim()) void go(path());
+    else if (child) void go((folder() === "/" ? "" : folder()) + "/" + child);
+  }
+  function edit(value: string) {
+    error.set("");
+    active.set(0);
+    query.set(value);
+    scroll.scrollTo({ y: 0 });
+    if (value.endsWith("/") && value.length > 1) void go(path());
   }
   async function add() {
     if (query().trim()) {
-      await go(path());
-      if (app.picker() !== "folders") return;
+      if (!(await go(path())) || app.picker() !== "folders") return;
     }
     if (loading() || error()) return;
     const full = folder();
@@ -872,104 +927,115 @@ export function FolderPicker(p: { app: Preview }) {
     "mod+enter": add,
     tab: () => {
       const n = matches()[active()];
-      if (n) {
-        query.set(n);
-        active.set(0);
-        scroll.scrollTo({ y: 0 });
-      }
+      if (n) edit(n);
     },
   });
   return (
-    <Dialog
-      open
-      animation="fade"
-      backdropClass="bg-black/40"
-      accessibilityLabel="New project"
-      class="m-auto w-[640px] max-w-[90%] bg-[#ffffff] dark:bg-[#181818] rounded-[14px] overflow-hidden border border-[#dedede] dark:border-[#303030] shadow-xl"
-      onOpenChange={(e) => {
-        if (!e.open) app.picker.set(null);
-      }}
-    >
-      <View class="h-[46px] flex-row items-center px-3 gap-2 bg-[#f7f7f7] dark:bg-[#1c1c1c] border-b border-[#dedede] dark:border-[#292929]">
-        <Action label="Up" icon="left" size={24} onPress={up} />
-        <View class="max-w-[54%]">
-          <Label literal color={muted}>
-            {folder() === "/" ? "/" : folder() + "/"}
+    <PickerDialog title="New project" height={p.height} close={() => app.picker.set(null)}>
+      <View class={pickerHeader}>
+        <View class="flex-1">
+          <Find
+            id="folder-search"
+            placeholder="Folder name or path…"
+            value={query()}
+            set={edit}
+            submit={enter}
+            back={up}
+          />
+        </View>
+        <View class="pr-2">
+          <Label size={12} color={muted}>
+            New project
           </Label>
         </View>
-        <Input
-          autoFocus
-          testID="folder-search"
-          submitBehavior="submit"
-          placeholder={t("Search folders…")}
-          class="flex-1 text-[14px] h-8 text-[#171717] dark:text-[#ededed] placeholder:text-[#888888]"
-          value={query()}
-          onKeyDown={(e) => {
-            if (e.key === "Backspace" && !query()) up();
-          }}
-          onChange={(e) => {
-            const q = e.value;
-            if (q.endsWith("/") && q.length > 1) {
-              query.set(q.slice(0, -1));
-              enter();
-            } else query.set(q);
-            active.set(0);
-            scroll.scrollTo({ y: 0 });
-          }}
-          onSubmit={enter}
-        />
+      </View>
+      <View class="px-3 h-10 gap-1 flex-row items-center">
+        <Action label="Up" icon="left" size={28} onPress={up} disabled={folder() === "/"} />
+        <View class="flex-1" tooltip={<Tooltip>{folder()}</Tooltip>}>
+          <Label literal middle weight={500}>
+            {folder()}
+          </Label>
+        </View>
+        <Button class={row + " px-2 h-7 gap-1.5"} onPress={() => go("~")}>
+          <Icon name="home" size={14} />
+          <Label size={12} color={muted}>
+            Home
+          </Label>
+        </Button>
+        <Button class={row + " px-2 h-7 gap-1.5"} onPress={() => go("/")}>
+          <Icon name="drive" size={14} />
+          <Label size={12} color={muted}>
+            Locations
+          </Label>
+        </Button>
+      </View>
+      <Scroll ref={(node) => (scroll = node)} class="max-h-[252px]">
+        <View class="px-1.5">
+          <If when={!error() && !loading()}>
+            <Each of={matches()}>
+              {(n, i) => (
+                <Button
+                  class={row + " px-3 h-9 gap-2"}
+                  selected={active() === i()}
+                  selectedStyle={{ backgroundColor: selectionColor("#303030") }}
+                  onMouseEnter={() => active.set(i())}
+                  onPress={() => {
+                    active.set(i());
+                    enter();
+                  }}
+                >
+                  <Icon name="folder" />
+                  <Label literal middle flex>
+                    {n()}
+                  </Label>
+                  <Icon name="right" size={13} />
+                </Button>
+              )}
+            </Each>
+          </If>
+          <If when={loading() || error() || !matches().length}>
+            <View class="items-center justify-center h-[88px] gap-1.5">
+              <Icon
+                name={error() ? "info" : "folder"}
+                color={error() ? tones().error : muted}
+                size={18}
+              />
+              <Label weight={500} color={error() ? tones().error : muted}>
+                {loading()
+                  ? "Loading…"
+                  : error() ||
+                    (query().trim() ? "Press Enter to open this path." : "No folders here")}
+              </Label>
+            </View>
+          </If>
+        </View>
+      </Scroll>
+      <View class="h-10 px-4 flex-row gap-3 items-center">
+        <KeyHint keys="↑ ↓" action="Move" />
+        <KeyHint keys="←" action="Up" />
+        <KeyHint keys="↵" action="Open" />
+        <KeyHint keys="Tab" action="Complete" />
+        <KeyHint keys="Esc" action="Close" />
+      </View>
+      <View class={pickerFooter + " h-[60px]"}>
+        <View class="flex-1 gap-0.5" tooltip={<Tooltip>{path()}</Tooltip>}>
+          <Label size={12} color={muted}>
+            Folder to add
+          </Label>
+          <Label literal middle weight={500}>
+            {path()}
+          </Label>
+        </View>
+        <Label size={12} color={muted} literal>
+          {keymap.label("mod+enter")}
+        </Label>
         <Pill
           primary
           label="Add project"
-          disabled={
-            loading() || (!query().trim() && (!!error() || folder() === "~" || folder() === "/"))
-          }
+          disabled={loading() || !!error() || path() === "~" || path() === "/"}
           onPress={add}
         />
       </View>
-      <View class="p-1.5 gap-0.5">
-        <View class="flex-row gap-2">
-          <Button class={row + " p-2 gap-1.5"} onPress={() => go("~")}>
-            <Icon name="home" />
-            <Label color={muted}>Home</Label>
-          </Button>
-          <Button class={row + " p-2 gap-1.5"} onPress={() => go("/")}>
-            <Icon name="drive" />
-            <Label color={muted}>Locations</Label>
-          </Button>
-        </View>
-        <Scroll ref={(node) => (scroll = node)} class="max-h-[280px]">
-          <Each of={matches()}>
-            {(n, i) => (
-              <Button
-                class={row + " px-2 h-9 gap-2"}
-                selected={active() === i()}
-                selectedStyle={{ backgroundColor: selectionColor("#303030") }}
-                onMouseEnter={() => active.set(i())}
-                onPress={() => {
-                  active.set(i());
-                  enter();
-                }}
-              >
-                <Icon name="folder" />
-                <Label flex>{n()}</Label>
-                <Icon name="right" size={13} />
-              </Button>
-            )}
-          </Each>
-        </Scroll>
-        <If when={!matches().length}>
-          <Caption>
-            {loading() ? "Loading…" : error() || (query() ? "No folders match" : "No folders here")}
-          </Caption>
-        </If>
-      </View>
-      <View class="bg-[#f7f7f7] dark:bg-[#1c1c1c] border-t border-[#dedede] dark:border-[#292929] p-2">
-        <Label color={muted} size={11}>
-          ↑ ↓ Navigate　　 ← Up　　 → / Enter Open　　 Tab Complete　　 {keymap.label("mod+enter")}{" "}
-          Add project　　 Esc Close
-        </Label>
-      </View>
-    </Dialog>
+    </PickerDialog>
   );
 }

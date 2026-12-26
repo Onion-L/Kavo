@@ -306,6 +306,197 @@ test("the project picker starts a chat from keyboard search", async () => {
   expect(app.texts().some((text) => text.includes("模拟回复"))).toBe(true);
 });
 
+test("pickers: new chat keeps search in place, clears misses and opens a project by path", async () => {
+  const app = await workspace();
+  await app.setViewport(800, 600);
+  await app.type("message", "keep this draft");
+  await app.keyboard.press("mod+n");
+  const top = app.layout("search")!.y;
+  await app.type("search", "kavx");
+  expect(app.shows("No projects match.")).toBe(true);
+  expect(app.layout("search")!.y).toBe(top);
+  await app.submit("search");
+  expect(app.value("search")).toBe("kavx");
+  await app.press("Clear search");
+  expect(app.value("search")).toBe("");
+  expect(app.shows("choose-holt")).toBe(true);
+  await app.type("search", "workbench/kav");
+  expect(app.layout("search")!.y).toBe(top);
+  expect(app.shows("choose-holt")).toBe(false);
+  expect(app.shows("choose-Kavo")).toBe(true);
+  await app.submit("search");
+  expect(app.shows("Project")).toBe(true);
+  expect(app.shows("~/workbench/Kavo")).toBe(true);
+  await app.press("Back");
+  expect(app.value("message")).toBe("keep this draft");
+});
+
+test("pickers: a filter miss never opens the folder picker on Return", async () => {
+  const app = await workspace();
+  await app.type("message", "preserve");
+  await app.press("Filter projects");
+  await app.type("Search projects…", "kavx");
+  await app.submit("Search projects…");
+  expect(app.shows("folder-search")).toBe(false);
+  expect(app.shows("No projects match.")).toBe(true);
+  expect(app.value("Search projects…")).toBe("kavx");
+  await app.press("Clear search");
+  await app.type("Search projects…", "/api");
+  await app.submit("Search projects…");
+  expect(app.shows("project-api")).toBe(true);
+  expect(app.shows("project-holt")).toBe(false);
+  expect(app.value("message")).toBe("preserve");
+});
+
+test("pickers: the draft project can be inspected and switched without losing text", async () => {
+  const app = await workspace();
+  await app.press("new-chat");
+  await app.press("choose-holt");
+  await app.type("message", "unsent");
+  await app.press("Project");
+  await app.type("Search projects…", "kavx");
+  expect(app.shows("No projects match.")).toBe(true);
+  await app.submit("Search projects…");
+  expect(app.shows("Search projects…")).toBe(true);
+  await app.press("Clear search");
+  await app.type("Search projects…", "/kav");
+  expect(app.shows("~/workbench/Kavo")).toBe(true);
+  await app.submit("Search projects…");
+  expect(app.shows("Search projects…")).toBe(false);
+  expect(app.shows("~/workbench/Kavo")).toBe(true);
+  expect(app.value("message")).toBe("unsent");
+});
+
+test("pickers: a folder prefix previews the exact add target and follows the cursor", async () => {
+  const app = await workspace();
+  await app.press("Filter projects");
+  await app.press("New project…");
+  await app.type("folder-search", "/usr");
+  await app.submit("folder-search");
+  await app.waitFor("bin");
+  const top = app.layout("folder-search")!.y;
+  await app.type("folder-search", "bi");
+  expect(app.shows("/usr/bin")).toBe(true);
+  await app.keyboard.press("down");
+  expect(app.shows("/usr/sbin")).toBe(true);
+  expect(app.layout("folder-search")!.y).toBe(top);
+  await app.press("Clear search");
+  expect(app.shows("/usr/sbin")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.shows("project-usr")).toBe(false);
+});
+
+test("pickers: failed folder navigation keeps the query editable in the last valid directory", async () => {
+  const app = await chineseWorkspace();
+  await app.press("Filter projects");
+  await app.press("新建项目…");
+  await app.type("folder-search", "/usr");
+  await app.submit("folder-search");
+  await app.waitFor("bin");
+  await app.type("folder-search", "kavo-missing");
+  await app.submit("folder-search");
+  await app.waitFor("找不到此文件夹，请检查路径。");
+  expect(app.value("folder-search")).toBe("kavo-missing");
+  expect(app.shows("project-kavo-missing")).toBe(false);
+  await app.press("Clear search");
+  expect(app.shows("找不到此文件夹，请检查路径。")).toBe(false);
+  expect(app.shows("bin")).toBe(true);
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("project-usr");
+});
+
+test("pickers: model search keeps the compact choices and the draft separate", async () => {
+  const app = await workspace();
+  await app.setViewport(800, 600);
+  await app.press("new-chat");
+  await app.press("choose-Kavo");
+  await app.press("Model");
+  await app.press("Kimi K3.2 Flash");
+  expect(app.layout("Max")!.y + app.layout("Max")!.height).toBeLessThanOrEqual(
+    app.layout("Model")!.y,
+  );
+  await app.press("Medium");
+  await app.type("Search models…", "kavx");
+  expect(app.shows("No models found")).toBe(true);
+  expect(app.shows("Reasoning")).toBe(false);
+  await app.submit("Search models…");
+  expect(app.shows("Load Codex models")).toBe(false);
+  await app.press("Clear search");
+  expect(app.shows("Reasoning")).toBe(true);
+  await app.submit("Search models…");
+  expect(app.shows("Load Codex models")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.shows("Medium")).toBe(true);
+  expect(app.value("message")).toBe("");
+});
+
+test("pickers: renamed projects remain searchable by path and keep their literal names", async () => {
+  const app = await workspace();
+  await app.rightClick("project-Kavo");
+  await app.press("Rename…");
+  await app.clear("dialog-input");
+  await app.type("dialog-input", "Home");
+  await app.press("confirm");
+  await app.press("Settings");
+  await app.press("Interface language");
+  await app.press("简体中文");
+  await app.press("Close settings");
+  await app.press("new-chat");
+  await app.type("search", "/Kavo");
+  expect(app.shows("choose-Home")).toBe(true);
+  expect(app.shows("主目录")).toBe(false);
+  await app.submit("search");
+  expect(app.shows("~/workbench/Kavo")).toBe(true);
+  await app.press("Project");
+  await app.type("Search projects…", "home");
+  expect(app.shows("主目录")).toBe(false);
+  expect(app.shows("Home")).toBe(true);
+});
+
+test("pickers: reselecting the same project keeps its branch and checkout", async () => {
+  const app = await workspace();
+  await app.press("new-chat");
+  await app.press("choose-Kavo");
+  await app.press("Model");
+  await app.press("Kimi K3.2 Flash");
+  await app.keyboard.press("escape");
+  await app.press("Checkout");
+  await app.press("New worktree");
+  await app.press("Branch");
+  await app.press("develop");
+  await app.press("Project");
+  await app.submit("Search projects…");
+  expect(app.shows("develop")).toBe(true);
+  expect(app.shows("New worktree")).toBe(true);
+  await app.press("Project");
+  await app.type("Search projects…", "/holt");
+  await app.submit("Search projects…");
+  expect(app.shows("main")).toBe(true);
+  expect(app.shows("Current checkout")).toBe(true);
+});
+
+test("pickers: preview branch creation shows the source, rejects duplicates and keeps the draft", async () => {
+  const app = await chineseWorkspace();
+  await app.type("message", "先不要发送");
+  await app.press("Branch");
+  await app.type("Search refs…", "feature/kavo");
+  expect(app.shows("没有匹配的分支或标签。")).toBe(true);
+  await app.submit("Search refs…");
+  expect(app.shows("branch-name")).toBe(false);
+  await app.press("新建分支…");
+  expect(app.shows("基于分支")).toBe(true);
+  expect(app.shows("仅预览")).toBe(true);
+  expect(app.value("branch-name")).toBe("feature/kavo");
+  await app.clear("branch-name");
+  await app.type("branch-name", "main");
+  await app.submit("branch-name");
+  expect(app.shows("请输入有效且未使用的分支名。")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.value("Search refs…")).toBe("feature/kavo");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("先不要发送");
+});
+
 test("long drafts grow the composer and shrink again when cleared", async () => {
   const app = await workspace();
   await app.type("message", "检查这个项目的文件结构和现有测试。".repeat(4));

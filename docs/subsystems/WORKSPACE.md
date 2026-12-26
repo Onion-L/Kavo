@@ -5,6 +5,7 @@
 | 症状 | 先查 | [用例片段](../../App.test.tsx) |
 | --- | --- | --- |
 | 菜单回车误发、Esc 关多层 | [menuKeys](../../components/workspace/menu.ts) 绑定与释放 → [Popup](../../components/workspace/overlays.tsx) → [Composer](../../components/workspace/Composer.tsx) 焦点 | `without leaking Enter`、`only the topmost` |
+| 清空搜索后选错项目、模型或分支 | [menuCursor](../../components/workspace/menu.ts) 有查询时定位第一条匹配，清空后回到当前项。无匹配时回车不执行菜单操作。[分支创建](../../components/workspace/Pickers.tsx)只影响预览，Esc 返回原查询 | `pickers:`、`branch creation` |
 | 输入框挤压正文、窄窗错位 | [Transcript](../../components/workspace/Transcript.tsx) 和 `Composer` 的主列边界 | `compact composer`、`long drafts` |
 | 待审批提醒消失、说明串到其他会话 | [Sidebar](../../components/workspace/Sidebar.tsx) 的状态与菜单、[会话](../../components/workspace/preview.ts) 的 `denialNote` | `pending sessions`、`filtered and folded`、`denial notes` |
 | 分栏宽度和终端高度未恢复 | [App](../../App.tsx) 按可用空间计算显示尺寸，[Panels](../../components/workspace/Panels.tsx) 从可见分隔线开始拖动 | `narrow split`、`a small split`、`visible divider` |

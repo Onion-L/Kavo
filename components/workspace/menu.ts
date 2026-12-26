@@ -20,6 +20,17 @@ export function step(current: number, count: number, delta: number) {
   return (current + delta + count) % count;
 }
 
+export function rankedProjects(
+  names: string[],
+  query: string,
+  path: (name: string) => string,
+  noProject = "No project",
+) {
+  return ranked(names, query, (name) =>
+    name === "No project" ? noProject : name + "\n" + path(name),
+  );
+}
+
 // Bind only while the popup is visible so arrows and Return never leak into the composer.
 export function menuKeys(
   open: () => boolean,
@@ -48,15 +59,16 @@ export function menuCursor(
   initial: () => number,
   select: (i: number) => void,
   searchable = true,
+  rowHeight = 33,
 ) {
   const active = signal(-1);
   let list: ScrollRef | undefined;
   function set(i: number) {
     active.set(i);
-    if (list) list.scrollTo({ y: Math.max(0, i * 33 - 94) });
+    if (list) list.scrollTo({ y: Math.max(0, i * rowHeight - 94) });
   }
-  function reset() {
-    set(count() ? 0 : -1);
+  function reset(query: string) {
+    set(!count() ? -1 : query.trim() ? 0 : initial());
   }
   function submit() {
     const i = active();

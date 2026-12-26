@@ -1,14 +1,27 @@
-import { menuCursor, ranked } from "./menu";
+import { menuCursor, ranked, rankedProjects } from "./menu";
 import { computed, Image, Scroll, signal, View } from "nsh";
-import { Input } from "nsh/base";
-import { Action, Choices, Icon, Label, muted, subtle } from "./controls";
+import { Button, Input } from "nsh/base";
+import {
+  Action,
+  Choices,
+  Icon,
+  Label,
+  ink,
+  muted,
+  row,
+  selectionColor,
+  subtle,
+  t,
+  tones,
+} from "./controls";
+import { Tooltip } from "../ui";
 import {
   Body,
-  Caption,
   divider,
   field,
   Find,
   Item,
+  NoResults,
   Pill,
   Popup,
   returnToComposer,
@@ -188,7 +201,7 @@ function Branch(p: { app: Preview; compact: boolean }) {
               value={query()}
               set={(v) => {
                 query.set(v);
-                cursor.reset();
+                cursor.reset(v);
               }}
               submit={cursor.submit}
             />
@@ -200,6 +213,7 @@ function Branch(p: { app: Preview; compact: boolean }) {
                     active={cursor.active() === i()}
                     onHover={() => cursor.active.set(i())}
                     icon={r().startsWith("v") ? "tag" : "branch"}
+                    literal
                     name={r()}
                     selected={chat().branch() === r()}
                     onPress={() => choose(r())}
@@ -207,7 +221,7 @@ function Branch(p: { app: Preview; compact: boolean }) {
                 )}
               </Each>
               <If when={!refs().length}>
-                <Caption>No refs found.</Caption>
+                <NoResults>No refs found.</NoResults>
               </If>
             </Scroll>
             <View class={divider} />
@@ -222,24 +236,42 @@ function Branch(p: { app: Preview; compact: boolean }) {
           </>
         }
       >
-        <View class="p-2 gap-3">
-          <View class="flex-row items-center gap-1">
-            <Action label="Select ref" icon="left" size={20} onPress={cancelCreate} />
-            <Label>From {chat().branch()}</Label>
+        <View class="p-2 gap-2">
+          <View class="flex-row items-center gap-1.5">
+            <Action label="Select ref" icon="left" onPress={cancelCreate} />
+            <Label weight={500}>Create branch</Label>
+            <View class="flex-1" />
+            <Label size={12} color={muted}>
+              Preview only
+            </Label>
           </View>
           <Input
             class={field}
             autoFocus
             testID="branch-name"
-            placeholder="New branch name…"
+            placeholder={t("New branch name…")}
             value={newName()}
             onChange={(e) => newName.set(e.value)}
             onSubmit={() => choose(newName().trim())}
           />
           <If when={invalid() && newName()}>
-            <Body color="#ff817c">Enter a valid, unused branch name.</Body>
+            <Body color={tones().error}>Enter a valid, unused branch name.</Body>
           </If>
-          <View class="self-end">
+          <View class="flex-row items-center gap-1.5">
+            <Label size={12} color={muted}>
+              From branch
+            </Label>
+            <View
+              class="flex-1 flex-row items-center gap-1"
+              tooltip={
+                chat().branch().length > 14 ? <Tooltip>{chat().branch()}</Tooltip> : undefined
+              }
+            >
+              <Icon name="branch" size={13} />
+              <Label literal middle flex size={12}>
+                {chat().branch()}
+              </Label>
+            </View>
             <Pill
               primary
               label="Create"
@@ -405,6 +437,11 @@ export function Footer(p: { app: Preview; width: number }) {
     </View>
   );
 }
+const effortRows = [
+  ["Default", "Minimal", "Low", "Medium"],
+  ["High", "X-High", "Max"],
+];
+
 export function ModelPicker(p: { app: Preview }) {
   const { chat } = p.app;
   const open = signal(false),
@@ -466,7 +503,7 @@ export function ModelPicker(p: { app: Preview }) {
       end
       label="Model"
       class="h-8 px-[10px] gap-[6px]"
-      width={304}
+      width={332}
       open={open()}
       change={(v) => {
         query.set("");
@@ -475,7 +512,7 @@ export function ModelPicker(p: { app: Preview }) {
       trigger={
         <>
           <Icon name={chat().model().agent} color={muted} />
-          <Label size={12} weight={500} color="#d6d6d6">
+          <Label literal size={12} weight={500} color="#d6d6d6">
             {chat().live()
               ? pending()
                 ? codex().selected() || "Codex"
@@ -501,7 +538,7 @@ export function ModelPicker(p: { app: Preview }) {
             value={query()}
             set={(v) => {
               query.set(v);
-              cursor.reset();
+              cursor.reset(v);
             }}
             submit={cursor.submit}
           />
@@ -517,15 +554,16 @@ export function ModelPicker(p: { app: Preview }) {
         />
       </View>
       <View class={divider} />
-      <Scroll ref={cursor.ref} class="max-h-[216px]">
+      <Scroll ref={cursor.ref} class="max-h-[165px]">
         <Each of={choices()}>
           {(m, i) => (
             <Item
               active={cursor.active() === i()}
               onHover={() => cursor.active.set(i())}
               name={m().name}
+              literal
               icon={m().agent}
-              detail={
+              meta={
                 m() === codexModel ? "CLI default model" : "cli" in m() ? "Codex" : "Preview only"
               }
               selected={selected(m())}
@@ -534,7 +572,7 @@ export function ModelPicker(p: { app: Preview }) {
           )}
         </Each>
         <If when={!choices().length}>
-          <Caption>No models found</Caption>
+          <NoResults>No models found</NoResults>
         </If>
       </Scroll>
       <If when={chat().live()}>
@@ -551,18 +589,35 @@ export function ModelPicker(p: { app: Preview }) {
           onPress={loadModels}
         />
       </If>
-      <If when={!chat().live()}>
+      <If when={!chat().live() && choices().length}>
         <View class={divider} />
-        <Caption>Reasoning</Caption>
-        <Each of={["Default", "Minimal", "Low", "Medium", "High", "X-High", "Max"]}>
-          {(n) => (
-            <Item
-              name={n()}
-              selected={chat().effort() === n()}
-              onPress={() => {
-                chat().effort.set(n());
-              }}
-            />
+        <View class="px-2 py-1">
+          <Label size={12} color={muted} weight={500}>
+            Reasoning
+          </Label>
+        </View>
+        <Each of={effortRows}>
+          {(levels) => (
+            <View class="flex-row gap-0.5">
+              <Each of={levels()}>
+                {(level) => (
+                  <Button
+                    accessibilityLabel={t(level())}
+                    class={row + " flex-1 h-[30px] gap-1 justify-center"}
+                    selected={chat().effort() === level()}
+                    selectedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
+                    onPress={() => chat().effort.set(level())}
+                  >
+                    <If when={chat().effort() === level()}>
+                      <Icon name="check" size={12} color={ink} />
+                    </If>
+                    <Label size={12} weight={chat().effort() === level() ? 500 : 400}>
+                      {level()}
+                    </Label>
+                  </Button>
+                )}
+              </Each>
+            </View>
           )}
         </Each>
       </If>
@@ -575,9 +630,10 @@ export function ProjectSelect(p: { app: Preview }) {
     query = signal("");
   const focus = returnToComposer();
   const projects = computed(() =>
-    ranked(
+    rankedProjects(
       p.app.projects().filter((n) => n !== "No project"),
       query(),
+      p.app.path,
     ),
   );
   const cursor = menuCursor(
@@ -585,12 +641,16 @@ export function ProjectSelect(p: { app: Preview }) {
     () => projects().length,
     () => projects().indexOf(chat().project()),
     (i) => select(projects()[i]),
+    true,
+    48,
   );
   function select(n?: string) {
     if (!n) return;
-    chat().project.set(n);
-    chat().branch.set("main");
-    chat().checkout.set("Local checkout");
+    if (n !== chat().project()) {
+      chat().project.set(n);
+      chat().branch.set("main");
+      chat().checkout.set("Local checkout");
+    }
     open.set(false);
     focus();
   }
@@ -602,29 +662,45 @@ export function ProjectSelect(p: { app: Preview }) {
         query.set("");
         open.set(v);
       }}
-      width={288}
-      class="h-5 px-2 ml-[10px] mb-2 self-start gap-[6px]"
+      width={328}
+      class="h-7 px-2 ml-[10px] mb-1 self-start max-w-[90%] gap-[6px]"
       trigger={
         <>
           <Icon name="folder" size={12} color={subtle} />
-          <Label size={12} color={subtle} weight={500}>
-            {chat().project()}
-          </Label>
+          <View
+            class="max-w-[90%]"
+            tooltip={
+              !open() && p.app.path(chat().project()) ? (
+                <Tooltip>{p.app.path(chat().project())}</Tooltip>
+              ) : undefined
+            }
+          >
+            <Label
+              literal={chat().project() !== "No project"}
+              middle
+              size={12}
+              color={muted}
+              weight={500}
+            >
+              {chat().project()}
+            </Label>
+          </View>
           <Icon name="down" size={12} color={subtle} />
         </>
       }
     >
       <Find
-        placeholder="Search projects…"
+        label="Search projects…"
+        placeholder="Project name or path…"
         value={query()}
         set={(v) => {
           query.set(v);
-          cursor.reset();
+          cursor.reset(v);
         }}
         submit={cursor.submit}
       />
       <View class={divider} />
-      <Scroll ref={cursor.ref} class="max-h-[210px]">
+      <Scroll ref={cursor.ref} class="max-h-[192px]">
         <Each of={projects()}>
           {(n, i) => (
             <Item
@@ -632,12 +708,17 @@ export function ProjectSelect(p: { app: Preview }) {
               onHover={() => cursor.active.set(i())}
               name={n()}
               icon="folder"
+              literal
+              path={p.app.path(n())}
               selected={n() === chat().project()}
               onPress={() => select(n())}
             />
           )}
         </Each>
       </Scroll>
+      <If when={!projects().length}>
+        <NoResults>No projects match.</NoResults>
+      </If>
       <View class={divider} />
       <Item
         name="No project"

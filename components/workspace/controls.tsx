@@ -251,6 +251,7 @@ export function Label(p: {
   weight?: number;
   flex?: boolean;
   literal?: boolean;
+  middle?: boolean;
 }) {
   return (
     <Text
@@ -260,7 +261,7 @@ export function Label(p: {
         fontWeight: p.weight ?? 400,
         color: foreground(p.color ?? ink),
         numberOfLines: 1,
-        textOverflow: "ellipsis",
+        textOverflow: p.middle ? "ellipsis-middle" : "ellipsis",
         flex: p.flex ? 1 : undefined,
       }}
     >
