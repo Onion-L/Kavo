@@ -13,6 +13,7 @@ import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Chat, Daily } from "../daily";
+import { popupMotion } from "../motion";
 import { menuCursor, ranked } from "../menu";
 import { Body, Find } from "../overlays";
 import { mention } from "./mention";
@@ -187,6 +188,7 @@ export function ReferencePicker(p: {
 }) {
   const r = p.picker;
   const attached = () => r.trigger() === "attachment";
+  const popup = popupMotion("left", attached());
   return (
     <Overlay
       anchor={p.anchor}
@@ -195,6 +197,8 @@ export function ReferencePicker(p: {
       offset={8}
       margin={10}
       testID="file-suggestions"
+      onPosition={popup.position}
+      style={[popup.style(), popup.start()]}
       onPressOutside={r.close}
       onCancel={r.dismiss}
       class="w-[368px] rounded-xl border border-[#FFFFFF1A] bg-[#202020] shadow-xl overflow-hidden"

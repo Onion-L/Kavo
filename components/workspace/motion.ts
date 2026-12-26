@@ -1,3 +1,5 @@
+import { reduceMotion, signal, type OverlayPosition } from "nsh";
+
 // Native layout APIs accept tuples, style transitions accept the CSS spelling.
 type Bezier = [number, number, number, number];
 const outBezier: Bezier = [0.23, 1, 0.32, 1];
@@ -18,3 +20,26 @@ export const motion = {
   move: curve(moveBezier),
   drawer: curve(drawerBezier),
 } as const;
+
+export const popupStart = () => ({
+  opacity: 0,
+  transform: reduceMotion() ? "none" : "scale(0.97)",
+});
+
+// A popup may flip below the composer when the draft grows. Its anchored
+// corner follows the resolved side, independent of later content updates.
+export function popupMotion(edge: "left" | "right", animate = true) {
+  const placement = signal<OverlayPosition["placement"]>();
+  return {
+    position: (e: Pick<OverlayPosition, "placement">) => placement.set(e.placement),
+    style: () => animate && {
+      transitionProperty: reduceMotion() ? "opacity" : "opacity, transform",
+      transitionDuration: motion.popup,
+      transitionTimingFunction: motion.out,
+      transformOrigin: (placement() === "bottom" ? "top " : "bottom ") + edge,
+      opacity: 1,
+      transform: "none",
+    },
+    start: () => animate && !placement() && popupStart(),
+  };
+}

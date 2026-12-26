@@ -6,7 +6,7 @@ function workspace(
   models?: (path: string, refresh: boolean) => string,
   failFirst = false,
   saved = "",
-  { entry = "./App.tsx" } = {},
+  { entry = "./App.tsx", reducedMotion = false } = {},
 ) {
   let solo = 0;
   const calls: string[] = [];
@@ -17,6 +17,7 @@ function workspace(
     platform: "macos",
     width: 1512,
     height: 949,
+    reducedMotion,
     clock: {},
     modules: {
       "kavo-native": {
@@ -871,6 +872,32 @@ test("daily models: editing the query and selecting effort for an uncommitted mo
   expect(app.shows("model-search")).toBe(false);
   expect(app.value("message")).toBe("回到输入框");
   expect(setup.commands.length).toBe(1);
+});
+
+test("daily motion: pointer and keyboard popups preserve focus with either motion preference", async () => {
+  for (const reduce of [false, true]) {
+    const app = await workspace(false, catalog, false, "", { reducedMotion: reduce }).app;
+    await add(app, "/work");
+    await app.setViewport(800, 600);
+    await app.type("message", "draft");
+    await app.press("model-picker");
+    expect(app.viewStyle("model-catalog")?.opacity).toBe(1);
+    await app.type("model-search", "pro");
+    await app.press("effort-high");
+    await app.keyboard.press("escape");
+    await app.keyboard.press("alt+m");
+    await app.keyboard.press("down");
+    await app.keyboard.press("escape");
+    await app.press("permissions");
+    await app.press("mode-readOnly");
+    await app.press("attachment");
+    await app.waitFor("reference-docs");
+    expect(app.viewStyle("file-suggestions")?.opacity).toBe(1);
+    await app.keyboard.press("escape");
+    await app.keyboard.press("z");
+    expect(app.value("message")).toBe("draftz");
+    expect(app.shows("transcript")).toBe(false);
+  }
 });
 
 test("daily models: a long compact catalog scrolls the ninth choice into view", async () => {

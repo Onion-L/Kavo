@@ -4,6 +4,7 @@ import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, ModelOption } from "../contracts";
 import type { Chat, Daily } from "../daily";
+import { popupMotion } from "../motion";
 import { menuKeys, step } from "../menu";
 import { Body, Pill } from "../overlays";
 import { effortLabel, modelLabel } from "./modelLabels";
@@ -14,6 +15,7 @@ type Props = {
   anchor: ViewRef;
   compact: boolean;
   active: boolean;
+  animate: boolean;
   loading: boolean;
   change: (open: boolean) => void;
   focus: () => void;
@@ -83,6 +85,7 @@ function Catalog(p: Props) {
     }
   }
   let input!: InputRef;
+  const popup = popupMotion("right", p.animate);
   const height = signal(382);
   const condensed = () => height() < 330;
   const search = signal("");
@@ -213,9 +216,12 @@ function Catalog(p: Props) {
       margin={10}
       onPressOutside={() => p.change(false)}
       onCancel={close}
-      onPosition={(e) => height.set(Math.min(382, Math.floor(e.available.height)))}
+      onPosition={(e) => {
+        height.set(Math.min(382, Math.floor(e.available.height)));
+        popup.position(e);
+      }}
       testID="model-catalog"
-      style={{ width: p.compact ? 436 : 572, height: height() }}
+      style={[{ width: p.compact ? 436 : 572, height: height() }, popup.style(), popup.start()]}
       class="flex-row rounded-[14px] border border-[#FFFFFF24] shadow-xl overflow-hidden bg-[#202020]"
     >
       <Scroll class="w-[52px] border-r border-[#FFFFFF14] bg-[#1B1B1B]">

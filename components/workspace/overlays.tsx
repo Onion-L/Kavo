@@ -28,6 +28,7 @@ import {
 } from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
+import { popupMotion, popupStart } from "./motion";
 import type { Prompt } from "./preview";
 
 export const field =
@@ -49,6 +50,7 @@ export function Body(p: { children: JSX.Element; color?: string; size?: number }
 }
 export const returnToComposer = context<() => void>(() => {});
 export function Popup(p: {
+  animate?: boolean;
   label: string;
   class?: string;
   above?: boolean;
@@ -66,6 +68,7 @@ export function Popup(p: {
   change: (value: boolean) => void;
 }) {
   const refocus = returnToComposer();
+  const popup = popupMotion(p.end ? "right" : "left", !!p.animate);
   effect(() => {
     if (!p.open || p.side) return;
     return keymap.bind(
@@ -100,7 +103,9 @@ export function Popup(p: {
       align={p.end ? "end" : "start"}
       offset={p.point ? 0 : (p.offset ?? (p.side ? 0 : 6))}
       popupClass="gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
-      popupStyle={{ width: p.width ?? 224 }}
+      popupStyle={[{ width: p.width ?? 224 }, popup.style()]}
+      popupStartingStyle={p.animate && popupStart()}
+      onPosition={p.animate ? popup.position : undefined}
       trigger={
         <View
           testID={p.label}

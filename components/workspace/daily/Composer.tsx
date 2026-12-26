@@ -36,6 +36,7 @@ function Permissions(p: {
   const title = (mode: string) => (mode === "confirm" ? "Confirm each request" : "Read only");
   return (
     <Popup
+      animate
       label="permissions"
       above
       end
@@ -110,6 +111,7 @@ export function Composer(p: {
   const refreshing = signal<Harness>();
   const loading = () => refreshing() === codex.harness() || codex.loading();
   const menu = signal<"model" | "permissions">();
+  const modelByButton = signal(false);
   const composing = signal(false);
   let committed = -Infinity;
   let input: InputRef;
@@ -130,9 +132,10 @@ export function Composer(p: {
     cancelAnimationFrame(frame);
     p.capture(false);
   });
-  function setMenu(name: "model" | "permissions", open: boolean) {
+  function setMenu(name: "model" | "permissions", open: boolean, byButton = false) {
     if (open) {
       files.close();
+      modelByButton.set(byButton);
       menu.set(name);
       if (name === "model" && !codex.options().length && !chat.modelError()) void discover(false);
     } else if (menu() === name) menu.set(undefined);
@@ -302,11 +305,12 @@ export function Composer(p: {
           <ModelPicker
             app={app}
             chat={chat}
+            animate={modelByButton()}
             active={menu() === "model"}
             compact={width() < 548}
             anchor={composer}
             loading={loading()}
-            change={(v) => setMenu("model", v)}
+            change={(v) => setMenu("model", v, true)}
             focus={focus}
             configure={p.configure}
           />
