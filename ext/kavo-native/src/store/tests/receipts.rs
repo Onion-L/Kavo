@@ -699,3 +699,85 @@ fn opencode_receipt_requires_its_own_harness_even_for_identical_commands_and_ids
         Err(StoreError::Incompatible)
     );
 }
+
+#[test]
+fn reservations_follow_the_workspace_and_survive_reopening_until_reviewed() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = pending(dir, "");
+    data["sessions"][0]["turns"][0]["request"]["mode"] = json!("confirm");
+    let mut next = data["sessions"][0].clone();
+    next["id"] = json!("s2");
+    next["draft"]["id"] = json!("draft-s2");
+    next["bindings"][0]["id"] = json!("binding-s2");
+    next["activeBindingId"] = json!("binding-s2");
+    next["turns"][0]["bindingId"] = json!("binding-s2");
+    next["turns"][0]["consumed"]["id"] = json!("draft-s2");
+    next["bindings"][0]["harness"] = json!("opencode");
+    next["draft"]["harness"] = json!("opencode");
+    next["turns"][0]["consumed"]["harness"] = json!("opencode");
+    data["sessions"][1] = next;
+    let mut both = data.clone();
+    assert!(matches!(commit(dir, &both), Err(StoreError::WriterBusy(_))));
+    both["sessions"][1]["turns"][0]["request"]["mode"] = json!("readOnly");
+    assert!(
+        Snapshot::parse(&both.to_string())
+            .unwrap()
+            .reserve_writers(None)
+            .is_ok()
+    );
+    let path = data["projects"][0]["path"].as_str().unwrap();
+    let mut others = data.clone();
+    others["sessions"][1]["projectId"] = json!("p2");
+    others["sessions"][1]["identity"] = json!("1:6");
+    for (suffix, blocked) in [("/sub", true), ("", true), ("-other", false)] {
+        others["projects"][1]["path"] = json!(format!("{path}{suffix}"));
+        let state = Snapshot::parse(&others.to_string()).unwrap();
+        assert_eq!(state.reserve_writers(None).is_err(), blocked);
+    }
+    others["sessions"][1]["identity"] = json!("1:5");
+    others["projects"][1]["identity"] = json!("1:5");
+    assert!(
+        Snapshot::parse(&others.to_string())
+            .unwrap()
+            .reserve_writers(None)
+            .is_err()
+    );
+
+    let second = data["sessions"].as_array_mut().unwrap().pop().unwrap();
+    commit(dir, &data).unwrap();
+    let mut req = dispatch(&data["sessions"][0]);
+    assert!(verify(&mut open(dir).unwrap(), &req, "codex").is_err());
+    req.confirm = true;
+    let mut db = open(dir).unwrap();
+    record(&mut db, &req, "codex", "first", Phase::Bound).unwrap();
+    record(&mut db, &req, "codex", "first", Phase::Possible).unwrap();
+    drop(db);
+    data["revision"] = json!(2);
+    data["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .push(second.clone());
+    assert_eq!(commit(dir, &data), Err(StoreError::WriterBusy("s1".into())));
+    data["sessions"].as_array_mut().unwrap().pop();
+    data["sessions"][0]["needsReview"] = json!(true);
+    data["sessions"][0]["turns"][0]["status"] = json!("unknown");
+    commit(dir, &data).unwrap();
+    let mut recovered = read(dir).unwrap();
+    recovered["revision"] = json!(3);
+    recovered["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .push(second.clone());
+    assert_eq!(
+        commit(dir, &recovered),
+        Err(StoreError::WriterBusy("s1".into()))
+    );
+    recovered["sessions"].as_array_mut().unwrap().pop();
+    recovered["sessions"][0]["needsReview"] = json!(false);
+    commit(dir, &recovered).unwrap();
+    recovered["revision"] = json!(4);
+    recovered["sessions"].as_array_mut().unwrap().push(second);
+    commit(dir, &recovered).unwrap();
+    assert!(persisted(dir)["receipts"].as_array().unwrap().is_empty());
+}

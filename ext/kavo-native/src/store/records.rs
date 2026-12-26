@@ -259,6 +259,55 @@ impl Snapshot {
             && (self.current.is_empty() || sessions.contains(&self.current))
     }
 
+    // The current snapshot is the reservation. A failed commit must keep the
+    // previous writer, including an interrupted turn awaiting manual review.
+    pub(super) fn reserve_writers(&self, previous: Option<&Self>) -> StoreResult<()> {
+        let roots: HashMap<_, _> = self.projects.iter().map(|p| (&p.id, p)).collect();
+        for candidate in &self.sessions {
+            let Some(turn) = candidate.turns.last() else {
+                continue;
+            };
+            if turn.status != Status::Pending || turn.request.mode != Mode::Confirm {
+                continue;
+            }
+            if let Some(old) = previous {
+                if old.sessions.iter().any(|s| {
+                    s.id == candidate.id && s.turns.last().is_some_and(|t| t.key == turn.key)
+                }) {
+                    continue;
+                }
+                old.check_writer(roots[&candidate.project_id], &candidate.id)?;
+            }
+            self.check_writer(roots[&candidate.project_id], &candidate.id)?;
+        }
+        Ok(())
+    }
+
+    fn check_writer(&self, project: &Project, id: &str) -> StoreResult<()> {
+        for session in &self.sessions {
+            if session.id == id
+                || !session.turns.last().is_some_and(|t| {
+                    t.request.mode == Mode::Confirm
+                        && (t.status == Status::Pending || session.needs_review)
+                })
+            {
+                continue;
+            }
+            let owner = self
+                .projects
+                .iter()
+                .find(|p| p.id == session.project_id)
+                .ok_or(StoreError::Invalid)?;
+            let a = Path::new(&owner.path);
+            let b = Path::new(&project.path);
+            let identity = |p: &Project| p.identity.trim_start_matches("solo:").to_owned();
+            if identity(owner) == identity(project) || a.starts_with(b) || b.starts_with(a) {
+                return Err(StoreError::WriterBusy(session.id.clone()));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn check_update(&self, previous: Option<&Self>) -> StoreResult<()> {
         if self.revision != previous.map_or(0, |old| old.revision) + 1 {
             return Err(StoreError::StaleRevision);

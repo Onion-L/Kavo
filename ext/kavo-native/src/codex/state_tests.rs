@@ -272,6 +272,7 @@ fn daily_grants_are_limited_to_single_actions_and_bound_to_the_original_request(
     req.confirm = true;
     req.dispatch = Some(crate::projects::Dispatch {
         harness: crate::Harness::Codex,
+        confirm: false,
         session_id: "s".into(),
         binding_id: "b".into(),
         turn_key: "k".into(),

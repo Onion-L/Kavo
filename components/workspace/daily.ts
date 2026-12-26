@@ -108,7 +108,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (message.includes("unavailable")) return "无法写入本地历史，请检查存储空间和权限。";
     return message;
   }
-  async function flush(edit?: Parameters<typeof commit>[0]) {
+  async function flush(edit?: Parameters<typeof commit>[0], sender?: Chat) {
     if (!ready() || disposed) return false;
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -117,6 +117,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       unsaved.set("");
       return true;
     } catch (e) {
+      const conflict = reason(e).split("store.writerBusy:")[1];
+      if (conflict && sender) {
+        const owner = sessions().find((s) => s.id === conflict);
+        sender.error.set("工作区正在被「" + (owner?.title() || "另一条会话") + "」使用，请等待完成或核对结果。");
+        await flush();
+        return false;
+      }
       unsaved.set("未保存 · " + failure(e));
       return false;
     }
@@ -470,7 +477,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             }
             accepted = true;
           });
-      });
+      }, c);
       if (!saved || !accepted) return;
       const turn = c.log.turns.at(-1)!;
       const result =

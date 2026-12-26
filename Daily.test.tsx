@@ -165,6 +165,27 @@ test("daily bridge: editing the CLI during preflight cannot redirect an in-fligh
   expect(app.shows("messages=")).toBe(true);
 });
 
+test("daily bridge: a second writer keeps the draft and never queues behind a pending approval", async () => {
+  const app = await setup();
+  await app.press("ask");
+  await app.waitFor("decide-deny");
+  await app.press("B");
+  await app.waitFor("only-here/low");
+  await app.press("ask");
+  await app.waitFor("工作区正在被「ask-before-completing」使用，请等待完成或核对结果。");
+  expect(app.shows("draft=ask-before-completing")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("pending=1")).toBe(true);
+  await app.press("A");
+  await app.press("decide-deny");
+  await app.waitFor("idle");
+  await app.press("B");
+  await app.wait(250);
+  expect(app.shows("pending=0")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=ask-before-completing")).toBe(true);
+});
+
 test("daily bridge: a pending approval and an interrupt stay in the sending chat", async () => {
   const app = await setup();
   await app.press("ask");

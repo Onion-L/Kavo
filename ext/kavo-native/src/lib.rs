@@ -206,7 +206,7 @@ impl CodexSession {
         if text.trim().is_empty() {
             return Err("Empty message".into());
         }
-        let dispatch: Option<projects::Dispatch> = if dispatch.is_empty() {
+        let mut dispatch: Option<projects::Dispatch> = if dispatch.is_empty() {
             None
         } else {
             Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
@@ -216,6 +216,12 @@ impl CodexSession {
             .is_some_and(|d| d.harness != Harness::Codex)
         {
             return Err("Unsupported harness".into());
+        }
+        if dispatch.is_none() && confirm && !isolation::active() {
+            return Err("修改项目需要可核对的本地会话绑定。".into());
+        }
+        if let Some(d) = &mut dispatch {
+            d.confirm = confirm;
         }
         let worker = match &self.worker {
             Some(worker) => worker,

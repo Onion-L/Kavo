@@ -72,6 +72,8 @@ fn list(path: &str) -> io::Result<(String, Vec<String>)> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Dispatch {
     pub(crate) harness: crate::Harness,
+    #[serde(skip)]
+    pub(crate) confirm: bool,
     pub session_id: String,
     pub binding_id: String,
     pub turn_key: String,

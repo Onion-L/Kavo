@@ -32,6 +32,7 @@ enum StoreError {
     Invalid,
     StaleRevision,
     StaleDraft,
+    WriterBusy(String),
 }
 
 impl StoreError {
@@ -44,6 +45,7 @@ impl StoreError {
             Self::ReadOnly => "store.readOnly",
             Self::Invalid => "store.invalid",
             Self::StaleRevision => "store.staleRevision",
+            Self::WriterBusy(id) => return format!("store.writerBusy:{id}"),
             Self::StaleDraft => "store.staleDraft",
         }
         .to_owned()
@@ -223,6 +225,7 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let old = previous(&tx)?;
     incoming.check_update(old.as_ref())?;
+    incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
     let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
     write_snapshot(&tx, &updated)?;
