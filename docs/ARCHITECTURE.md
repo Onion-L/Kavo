@@ -37,7 +37,7 @@ flowchart LR
 
 | 接口目标 | 谁提供、谁使用 | 约束与验证 |
 | --- | --- | --- |
-| 模型目录 | [Rust list_models](../ext/kavo-native/src/codex.rs) → [桥接](../ext/kavo-native/src/lib.rs) → [会话状态](../components/workspace/codex.ts) → [选择器](../components/workspace/Pickers.tsx) | 把字符串列表升级为模型标识、显示名、默认值、受支持档位及说明。按目录、CLI 来源和查询代次丢弃旧响应。不得用预览模型填空 |
+| 模型目录 | [Codex 本地列表](../ext/kavo-native/src/codex/catalog.rs) → [桥接](../ext/kavo-native/src/lib.rs) → [会话状态](../components/workspace/codex.ts) → [选择器](../components/workspace/daily/ModelPicker.tsx) | 保存模型标识、显示名、默认值、受支持档位及说明。按目录、CLI 来源和查询代次丢弃旧响应。不得用预览模型填空 |
 | 本轮配置 | 输入框 → 会话 → Rust 请求 → App Server | 发送时冻结项目、绑定、模型、可选推理强度、权限与相对路径。按本机 0.180.0 协议取 `supportedReasoningEfforts` 和 `defaultReasoningEffort`，发送 `turn/start.effort`。无档位则省略。用替身断言实际帧，原生连接核对模型。缺少逐轮强度回执时标「已请求」，不拿线程默认值冒充本轮确认 |
 | 会话读写 | Rust 本地库 → 原生快照和增量 → NSH | 列表、草稿、当前会话和未决状态可独立读取。UI 操作带本地 ID，工具与分片按绑定、轮次、条目和连接代次定位。应用只接受匹配回调，禁止按当前选中行派发 |
 | 项目引用 | NSH 只提交候选和相对路径，Rust 核对 | 选择及派发时都按原目录解析，拒绝越界、符号链接逃逸、失效路径与目录替换。首轮只传相对路径文本。粘贴文本可用，图片、任意附件上传延后 |
@@ -46,7 +46,7 @@ flowchart LR
 
 ## 存储与恢复
 
-SQLite 只存 Kavo 创建的会话与可见记录，原生上下文归 Harness。恢复上次页面和浏览历史只读本地库，禁止启动 CLI。查询时机见[主 Agent 与模型](../DESIGN.md#主-agent-与模型)。首版 [Rust 存储模块](../ext/kavo-native/src/store.rs) 使用 rusqlite 0.44（MIT），在 macOS 动态链接系统 SQLite，不随应用编译另一份数据库。首次建库和备份见 [T01](DAILY-INTERFACES.md#边界与样例)。封装 SQL，保留可替换驱动的边界。首个版本使用版本化建表事务和独立的应用私有数据目录。写入前固定应用标识与库路径，避免沿用示例标识导致升级失联。首次启动从空库开始，禁止导入原型或预置会话。
+会话库只存 Kavo 创建的会话与可见记录，[模型列表](subsystems/APP-SERVER.md#模型来源)独立保存，原生上下文归 Harness。恢复上次页面和浏览历史只读本地库，禁止启动 CLI。查询时机见[主 Agent 与模型](../DESIGN.md#主-agent-与模型)。首版 [Rust 存储模块](../ext/kavo-native/src/store.rs) 使用 rusqlite 0.44（MIT），在 macOS 动态链接系统 SQLite，不随应用编译另一份数据库。首次建库和备份见 [T01](DAILY-INTERFACES.md#边界与样例)。封装 SQL，保留可替换驱动的边界。首个版本使用版本化建表事务和独立的应用私有数据目录。写入前固定应用标识与库路径，避免沿用示例标识导致升级失联。首次启动从空库开始，禁止导入原型或预置会话。
 
 | 实体 | 关键字段 |
 | --- | --- |

@@ -126,7 +126,7 @@ export function Composer(p: {
     if (open) {
       files.close();
       menu.set(name);
-      if (name === "model" && !codex.options().length && !chat.modelError()) void retry();
+      if (name === "model" && !codex.options().length && !chat.modelError()) void discover(false);
     } else if (menu() === name) menu.set(undefined);
   }
   effect(() => {
@@ -165,12 +165,13 @@ export function Composer(p: {
     if (files.active()) return files.cursor.submit();
     send();
   }
-  async function retry() {
+  const retry = () => discover(true);
+  async function discover(refresh: boolean) {
     if (loading()) return;
     // The directory check runs before the native catalog starts loading.
     refreshing.set(true);
     try {
-      await app.loadModels(chat);
+      await app.loadModels(chat, refresh);
     } finally {
       refreshing.set(false);
     }

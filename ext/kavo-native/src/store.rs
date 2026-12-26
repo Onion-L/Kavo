@@ -91,7 +91,7 @@ fn open(dir: &Path) -> StoreResult<Connection> {
     connect(dir, false)
 }
 
-fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
+fn database(dir: &Path, name: &str, read_only: bool) -> StoreResult<Connection> {
     if !read_only {
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -102,7 +102,7 @@ fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     if !parent.is_dir() {
         return Err(StoreError::Unavailable);
     }
-    let path = dir.canonicalize()?.join(DATABASE);
+    let path = dir.canonicalize()?.join(name);
     if !read_only {
         let mut file = fs::OpenOptions::new();
         #[cfg(unix)]
@@ -123,7 +123,18 @@ fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
         } else {
             OpenFlags::SQLITE_OPEN_READ_WRITE
         };
-    let mut db = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+    Ok(Connection::open_with_flags(
+        path,
+        access | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?)
+}
+
+pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, String> {
+    database(dir, "codex-models-v1.sqlite3", read_only).map_err(StoreError::code)
+}
+
+fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
+    let mut db = database(dir, DATABASE, read_only)?;
     let tx = db.transaction()?;
     initialize(&tx)?;
     tx.commit()?;

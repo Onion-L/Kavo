@@ -1,4 +1,5 @@
 mod approvals;
+mod catalog;
 mod events;
 mod models;
 mod tools;
@@ -6,6 +7,7 @@ mod turn;
 
 use crate::store::PriorTurns;
 pub use approvals::Answer;
+pub(super) use catalog::Catalog;
 pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
 pub use models::list_models;
 use serde_json::{Value, json};
@@ -329,17 +331,23 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             request.end(Err(e));
             continue;
         }
-        let validation = tokio::select! {
-            biased;
-            _ = request.cancelled.recv() => {
-                // A cancelled catalog RPC can leave a partial frame on this connection.
-                connected.terminate().await;
-                server = None;
-                let status = request.cancelled_before_send();
-                request.end(status);
-                continue;
+        let validation = if let Some(dispatch) = &request.dispatch {
+            // Daily uses the same provider catalog as the picker, including after a manual refresh.
+            Catalog::new(&cwd, &command, &dispatch.identity)
+                .and_then(|catalog| catalog.check(&request.model, &request.effort))
+        } else {
+            tokio::select! {
+                biased;
+                _ = request.cancelled.recv() => {
+                    // A cancelled catalog RPC can leave a partial frame on this connection.
+                    connected.terminate().await;
+                    server = None;
+                    let status = request.cancelled_before_send();
+                    request.end(status);
+                    continue;
+                }
+                result = connected.check_effort(&request.effort) => result,
             }
-            result = connected.check_effort(&request.effort) => result,
         };
         let result = match validation.and_then(|()| directory.verify()) {
             Ok(()) => {

@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 const project = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "") + "tests";
 
+// With the catalog on disk the first and second turns are RPCs 3 and 4.
 async function setup() {
   const app = await open("./tests/DailyFlow.tsx", {
     platform: "macos",
@@ -19,7 +20,7 @@ async function standalone(list?: (cwd: string, command: string) => string) {
     platform: "macos",
     width: 920,
     height: 820,
-    modules: list ? { "kavo-native": { "CodexModels.list": list } } : {},
+    modules: list ? { "kavo-native": { "CodexModels.cached": () => "", "CodexModels.list": list } } : {},
   });
   await app.waitFor("ready");
   await app.type("root", project);
@@ -33,7 +34,7 @@ test("daily standalone: direct sends start from separate workspaces and preserve
   expect(app.shows("unbound")).toBe(true);
   expect(app.shows("other-folder/low")).toBe(false);
   await app.press("direct");
-  await app.waitFor("messages=expect-low|final5");
+  await app.waitFor("messages=expect-low|final3");
   await app.waitFor("idle");
   expect(app.shows("other-folder requested low")).toBe(true);
   expect(app.shows("policy=readOnly")).toBe(true);
@@ -44,7 +45,7 @@ test("daily standalone: direct sends start from separate workspaces and preserve
   expect(app.shows("draft=")).toBe(true);
   expect(app.shows("next=readOnly")).toBe(true);
   await app.press("direct");
-  await app.waitFor("messages=expect-low|final5");
+  await app.waitFor("messages=expect-low|final3");
   await app.waitFor("idle");
   await app.press("check-roots");
   await app.waitFor("separate-roots");
@@ -59,7 +60,7 @@ test("daily standalone: direct sends start from separate workspaces and preserve
 test("daily standalone: the first dispatch cannot inherit later model or permission edits", async () => {
   const app = await standalone();
   await app.press("edit-default");
-  await app.waitFor("messages=expect-low|final5");
+  await app.waitFor("messages=expect-low|final3");
   await app.waitFor("idle");
   expect(app.shows("other-folder requested low")).toBe(true);
   expect(app.shows("policy=readOnly")).toBe(true);
@@ -128,12 +129,12 @@ test("daily bridge: model and effort follow each send, not the latest selection"
   expect(app.shows("only-here/low")).toBe(true);
   await app.press("high");
   await app.press("change-during-send");
-  await app.waitFor("messages=expect-high|final5");
+  await app.waitFor("messages=expect-high|final3");
   expect(app.shows("only-here requested high")).toBe(true);
   expect(app.shows("policy=readOnly")).toBe(true);
   expect(app.shows("no-effort/")).toBe(true);
   await app.press("again");
-  await app.waitFor("messages=expect-high|final5|expect-default|final3");
+  await app.waitFor("messages=expect-high|final3|expect-default|final3");
   expect(app.shows("no-effort/")).toBe(true);
 });
 test("daily bridge: an escaped reference keeps the draft and prevents sending", async () => {
@@ -173,7 +174,7 @@ test("daily bridge: a pending approval and an interrupt stay in the sending chat
   expect(app.shows("approval-bar")).toBe(false);
   expect(app.shows("pending=1")).toBe(true);
   await app.press("slow");
-  await app.waitFor("messages=slow-reply|final5");
+  await app.waitFor("messages=slow-reply|final3");
   expect(app.shows("pending=1")).toBe(true);
   await app.press("A");
   await app.press("decide-deny");
@@ -192,7 +193,7 @@ test("daily bridge: a pending approval and an interrupt stay in the sending chat
   expect(app.shows("Stopped")).toBe(true);
   await app.press("B");
   expect(app.shows("running")).toBe(true);
-  await app.waitFor("messages=slow-reply|final5|slow-reply|final8");
+  await app.waitFor("messages=slow-reply|final3|slow-reply|final4");
   expect(app.shows("pending=0")).toBe(true);
 });
 
@@ -283,13 +284,13 @@ test("daily references: late validation cannot modify the new draft", async () =
 test("daily bridge: the final item commits with the terminal status", async () => {
   const app = await setup();
   await app.press("hold");
-  await app.waitFor("final5");
+  await app.waitFor("final3");
   await app.wait(200);
   await app.press("inspect");
   await app.waitFor("disk=pending/partial");
   await app.waitFor("idle");
   await app.press("inspect");
-  await app.waitFor("disk=completed/final5");
+  await app.waitFor("disk=completed/final3");
 });
 
 test("daily bridge: switching the CLI while saving cancels first dispatch", async () => {
@@ -307,11 +308,11 @@ test("daily bridge: switching the CLI while saving cancels first dispatch", asyn
 test("daily bridge: a first message can end the generated title with an emoji", async () => {
   const app = await setup();
   await app.press("unicode");
-  await app.waitFor("final5");
+  await app.waitFor("final3");
   await app.waitFor("idle");
   await app.press("read-title");
   await app.waitFor("title=" + "文".repeat(47) + "😀");
-  expect(app.shows("messages=" + "文".repeat(47) + "😀后续正文|final5")).toBe(true);
+  expect(app.shows("messages=" + "文".repeat(47) + "😀后续正文|final3")).toBe(true);
 });
 
 test("daily bridge: truncating a long tool result keeps complete Unicode characters", async () => {

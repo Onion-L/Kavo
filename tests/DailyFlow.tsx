@@ -60,8 +60,9 @@ function Flow() {
             {command("direct", () => send("expect-low"))}
             {command("edit-default", () => {
               send("expect-low");
-              // Simulate a choice made after dispatch was requested but before the catalog settles.
+              // Simulate a later choice with no reasoning levels, even on a warm start.
               c().codex.selected.set("no-effort");
+              c().codex.effort.set("");
               c().codex.mode.set("confirm");
             })}
             {command("removed", () => {

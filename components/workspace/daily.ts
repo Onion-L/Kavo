@@ -151,6 +151,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           unsaved.set("未保存 · " + failure(e));
         }
       }
+      const current = chat();
+      if (current) void restoreModels(current);
       ready.set(true);
     } catch (e) {
       error.set("无法载入本地记录 · " + failure(e));
@@ -198,9 +200,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       timer = setTimeout(() => void flush(), 120);
     }
   });
-  function select(c: Chat) {
+  function select(c: Chat, discoverIfMissing = false) {
     if (chat() !== c && sessions().includes(c)) {
       chat.set(c);
+      void restoreModels(c, discoverIfMissing);
       void flush();
     }
   }
@@ -212,7 +215,35 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const preferred = options.find((o) => o.isDefault);
     return isStandalone(c.project) ? preferred : (preferred ?? options[0]);
   }
-  async function loadModels(c: Chat) {
+  function reconcileModels(c: Chat) {
+    const count = c.codex.options().length;
+    if (!count) c.modelError.set("Codex 暂无可用模型");
+    else if (!c.codex.selected() && !c.codex.effort()) {
+      const option = defaultModel(c);
+      if (option) apply(c, option.id, option.defaultEffort);
+      else c.modelError.set("请先选择可用的 Codex 模型");
+    } else if (!valid(c, c.codex.selected(), c.codex.effort())) {
+      c.modelError.set("原模型或推理强度不可用，请重新选择。");
+    }
+  }
+  // Only a newly created project chat may discover a missing catalog on open.
+  // A late cache read cannot supersede a refresh or a change of CLI.
+  async function restoreModels(c: Chat, discoverIfMissing = false) {
+    if (c.codex.loading() || c.modelError()) return;
+    const generation = c.lookup;
+    const { path, identity } = c.project;
+    const options = await c.codex.cachedModels(path, c.command || command(), identity).catch(() => undefined);
+    if (disposed || generation !== c.lookup || c.codex.loading()) return;
+    if (!options) {
+      if (discoverIfMissing) await loadModels(c);
+      return;
+    }
+    batch(() => {
+      c.codex.setModels(options);
+      reconcileModels(c);
+    });
+  }
+  async function loadModels(c: Chat, refresh = false) {
     if (c.codex.loading()) return;
     const generation = ++c.lookup;
     c.modelError.set("");
@@ -220,16 +251,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const { path, identity } = c.project;
       await Projects.validate(path, identity, []);
       if (generation !== c.lookup) return;
-      const count = await c.codex.loadModels(path, c.command || command(), identity, !!c.command);
+      const count = await c.codex.loadModels(path, c.command || command(), identity, !!c.command, refresh);
       if (generation !== c.lookup || count === undefined) return;
-      if (!count) c.modelError.set("Codex 暂无可用模型");
-      else if (!c.codex.selected() && !c.codex.effort()) {
-        const option = defaultModel(c);
-        if (option) apply(c, option.id, option.defaultEffort);
-        else c.modelError.set("请先选择可用的 Codex 模型");
-      } else if (!valid(c, c.codex.selected(), c.codex.effort())) {
-        c.modelError.set("原模型或推理强度不可用，请重新选择。");
-      }
+      reconcileModels(c);
     } catch (e) {
       if (generation === c.lookup)
         batch(() => {
@@ -269,12 +293,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.modelError.set("");
       });
     }
+    const current = chat();
+    if (current && !current.command) void restoreModels(current);
   }
   function start(project: Project) {
     const c = conversation(project);
     sessions.update((list) => [c, ...list]);
-    select(c);
-    if (!isStandalone(project)) void loadModels(c);
+    select(c, !isStandalone(project));
   }
   function register(project: Project) {
     batch(() => {
@@ -368,8 +393,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (c.cancelled || sourceChanged()) return;
       if (!thread.options().length && !thread.loading()) await loadModels(c);
       if (c.cancelled || sourceChanged()) return;
-      // A fresh workspace has no catalog until this click. Resolve only the
-      // missing default from the catalog, never copy later edits to this turn.
+      // Resolve a missing default without copying later edits to this turn.
       if (!settings.model && !settings.effort && !c.log.turns.length) {
         const option = defaultModel(c);
         if (option) {
@@ -379,7 +403,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }
       if (c.modelError()) return;
       if (thread.loading() || !valid(c, settings.model, settings.effort)) {
-        c.error.set("请先选择可用的 Codex 模型");
+        c.error.set(
+          settings.model && !thread.loading()
+            ? "原模型或推理强度不可用，请重新选择。"
+            : "请先选择可用的 Codex 模型",
+        );
         return;
       }
       const executable = await thread.source(source);

@@ -920,8 +920,14 @@ async fn restored_model_catalog_refuses_a_redirected_cli_before_launch() {
     std::fs::create_dir(&dir).unwrap();
     let alias = dir.canonicalize().unwrap().join("codex");
     std::os::unix::fs::symlink(peer, &alias).unwrap();
-    let result =
-        crate::CodexModels::list(folder, alias.display().to_string(), String::new(), true).await;
+    let result = crate::CodexModels::list(
+        folder,
+        alias.display().to_string(),
+        String::new(),
+        true,
+        false,
+    )
+    .await;
     std::fs::remove_file(alias).unwrap();
     std::fs::remove_dir(dir).unwrap();
     assert_eq!(result.unwrap_err(), "原 Codex 路径不可用或已变更。");

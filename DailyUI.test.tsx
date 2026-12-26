@@ -1,7 +1,12 @@
 import { expect, open, test } from "nsh/test";
 import { mention } from "./components/workspace/daily/mention";
 
-function workspace(missing = true, models?: (path: string) => string, failFirst = false) {
+function workspace(
+  missing = true,
+  models?: (path: string, refresh: boolean) => string,
+  failFirst = false,
+  saved = "",
+) {
   let solo = 0;
   const calls: string[] = [];
   const commands: string[] = [];
@@ -65,10 +70,15 @@ function workspace(missing = true, models?: (path: string) => string, failFirst 
             files: [" M docs/说明.md", "?? 新目录/foo.txt", " D removed.txt"],
           };
         },
-        "CodexModels.list": (path: string, command: string) => {
+        "CodexModels.cached": () => saved,
+        "CodexModels.list": (path: string, command: string, _id: string, _pinned: boolean, refresh: boolean) => {
           calls.push("models " + path);
           commands.push(command);
-          if (models) return models(path);
+          if (models) {
+            const result = models(path, refresh);
+            if (saved && refresh && result !== "[]") saved = result;
+            return result;
+          }
           if (missing) throw new Error("Codex CLI 未安装");
           return JSON.stringify([
             { id: "test", name: "Test", isDefault: true, efforts: [], defaultEffort: "" },
@@ -275,6 +285,7 @@ test("daily: setting a CLI is explicit and never launches it on apply or cancel"
   await app.press("Settings");
   await app.clear("codex-command");
   await app.type("codex-command", "/path with space/codex");
+  expect(app.accessibility("provider-refresh")?.disabled).toBe(true);
   await app.press("Cancel");
   await app.keyboard.press("mod+,");
   expect(app.value("codex-command")).toBe("codex");
@@ -403,6 +414,43 @@ const pro = {
   defaultEffort: "low",
 };
 const catalog = () => JSON.stringify([pro, basic]);
+
+test("daily models: use saved options until an explicit provider refresh, including in new chats", async () => {
+  const requests: boolean[] = [];
+  const setup = workspace(false, (_, refresh) => {
+    requests.push(refresh);
+    return JSON.stringify([pro]);
+  }, false, catalog());
+  const app = await setup.app;
+  await app.waitFor("Pro");
+  await app.press("model-picker");
+  expect(app.shows("model-basic")).toBe(true);
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.type("message", "保留草稿");
+  await app.press("Settings");
+  expect(app.shows("提供商")).toBe(true);
+  expect(app.shows("2 个模型")).toBe(true);
+  expect(setup.commands).toEqual([]);
+  await app.press("provider-refresh");
+  await app.waitFor("已更新 · 1 个模型");
+  await app.press("Cancel");
+  expect(app.value("message")).toBe("保留草稿");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitFor("Pro");
+  await app.keyboard.press("alt+m");
+  expect(app.shows("model-pro")).toBe(true);
+  expect(app.shows("model-basic")).toBe(false);
+  expect(app.accessibility("effort-low")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await add(app, "/project");
+  await app.waitFor("Pro");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("Pro");
+  expect(requests).toEqual([true]);
+  expect(setup.commands).toEqual(["codex"]);
+});
 
 test("daily standalone: failure permits retry or an explicit project, never a fallback folder", async () => {
   const setup = workspace(false, undefined, true);

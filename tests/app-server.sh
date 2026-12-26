@@ -122,11 +122,11 @@ esac
 printf '{"id":2,"result":{"thread":{"id":"a"},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$model" "$(pwd -P)" "$policy"
 interrupt() {
   case "$1" in
-    *'"method":"turn/interrupt"'*'"threadId":"a","turnId":"t'"$id"'"'*) ;;
+    *'"method":"turn/interrupt"'*'"threadId":"a","turnId":"t'"$turn"'"'*) ;;
     *) exit 17 ;;
   esac
   printf '{"id":%d,"result":{}}\n' "$((id+1))"
-  printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%d","status":"interrupted"}}}\n' "$id"
+  printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"interrupted"}}}\n' "$turn"
   id=$((id+2))
 }
 id=3
@@ -148,37 +148,39 @@ while IFS= read -r msg; do
     *reject-turn*) printf '{"id":%d,"error":{"code":-32602,"message":"rejected turn"}}\n' "$id"; exit 0 ;;
     *drop-before-id*) exit 0 ;;
   esac
-  printf '{"id":%d,"result":{"turn":{"id":"t%d"}}}\n' "$id" "$id"
+  # RPC numbering restarts on reconnect. Codex turn IDs must stay unique.
+  turn="$$-$id"
+  printf '{"id":%d,"result":{"turn":{"id":"t%s"}}}\n' "$id" "$turn"
   case "$msg" in
     *ask-before-completing*)
-      printf '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t%d","itemId":"c","command":"example"}}\n' "$id"
+      printf '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t%s","itemId":"c","command":"example"}}\n' "$turn"
       IFS= read -r answer
       case "$answer" in
         '{"id":42,"result":{"decision":"decline"}}') result=declined ;;
         '{"id":42,"result":{"decision":"accept"}}') result=completed ;;
         *) interrupt "$answer"; continue ;;
       esac
-      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%d","item":{"type":"commandExecution","id":"c","command":"example","status":"%s"}}}\n' "$id" "$result" ;;
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"commandExecution","id":"c","command":"example","status":"%s"}}}\n' "$turn" "$result" ;;
     *wait-for-stop*)
-      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"waiting-for-stop"}}\n' "$id"
+      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"waiting-for-stop"}}\n' "$turn"
       IFS= read -r answer
       interrupt "$answer"
       continue ;;
     *hold-terminal*)
-      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"partial"}}\n' "$id" ;;
+      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"partial"}}\n' "$turn" ;;
     *slow-reply*)
-      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"B-start"}}\n' "$id"
+      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"B-start"}}\n' "$turn"
       sleep 1.5 ;;
     *output-flood*)
-      printf '{"method":"item/started","params":{"threadId":"a","turnId":"t%d","item":{"type":"commandExecution","id":"c","command":"test"}}}\n' "$id"
-      awk -v id="$id" 'BEGIN { d=sprintf("%070000d",0); print "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"a\",\"turnId\":\"t" id "\",\"itemId\":\"c\",\"delta\":\"" d "\"}}"}'
-      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%d","item":{"type":"commandExecution","command":"test","id":"c","status":"failed","exitCode":1}}}\n' "$id" ;;
+      printf '{"method":"item/started","params":{"threadId":"a","turnId":"t%s","item":{"type":"commandExecution","id":"c","command":"test"}}}\n' "$turn"
+      awk -v id="$turn" 'BEGIN { d=sprintf("%070000d",0); print "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"a\",\"turnId\":\"t" id "\",\"itemId\":\"c\",\"delta\":\"" d "\"}}"}'
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"commandExecution","command":"test","id":"c","status":"failed","exitCode":1}}}\n' "$turn" ;;
     *drop-after-id*) exit 0 ;;
-    *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%d","status":"failed","error":{"message":"failed normally"}}}}\n' "$id"; exit 0 ;;
+    *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"; exit 0 ;;
   esac
-  printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%d","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$id" "$id"
-  printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"tail"}}\n' "$id"
+  printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$id"
+  printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"tail"}}\n' "$turn"
   case "$msg" in *hold-terminal*) sleep 1.5 ;; esac
-  printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%d","status":"completed"}}}\n' "$id"
+  printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"completed"}}}\n' "$turn"
   id=$((id+1))
 done

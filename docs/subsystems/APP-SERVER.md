@@ -25,11 +25,15 @@
 
 ## 模型来源
 
-[模型查询](../../ext/kavo-native/src/codex/models.rs) 分页读取可见模型与推理能力。已有会话离线打开不查询。在普通项目中新建会话、主动打开选择器或发送时按需查询。更换 CLI 时清除旧模型列表、丢弃旧响应，未绑定草稿保留所选模型与强度，按新列表重新校验。选择器刷新失败时原选择仍可读，旧目录不能应用。登录或命令错误可在修复后重试。已有线程使用绑定的 CLI 绝对路径。
+[模型查询](../../ext/kavo-native/src/codex/models.rs) 分页读取 Codex 可见模型、默认值和推理档位。[本地列表](../../ext/kavo-native/src/codex/catalog.rs)按 CLI 真实路径、`CODEX_HOME` 和配置范围区分。标准 Codex 的独立对话和普通项目共享列表。项目或上级目录有独立的 `.codex/config.toml` 时按目录身份隔离。自定义启动脚本也按项目隔离，独立对话之间可共享。
 
-独立对话首次发送时，若此前没有选择模型与强度，同一次发送从 CLI 查询并采用标为 `isDefault` 的模型及其默认强度。普通项目沿用没有默认标记时取首项的规则。缺少可用默认值、已选模型或强度失效时保留草稿，等待手动选择。准备期间改动模型、强度或权限只影响下一轮。
+打开历史只读本地数据。没有本地列表时，在普通项目新建会话、打开选择器或发送时按需查询。相同来源的并发首次请求共用结果。列表不会定时更新。用户可在「设置 → 提供商 → Codex → 刷新模型」或选择器内手动刷新。更换 CLI 时丢弃旧响应，未绑定草稿保留所选模型与强度，按新列表重新校验。已有线程使用绑定的 CLI 绝对路径。
 
-向 `turn/start` 传模型和可选 effort。没有档位时省略，显式档位须在该连接的目录中有效。用替身断言帧内容，实际模型取自线程回执，未提供逐轮强度回执时只标记「已请求」。见 [Daily.test.tsx](../../Daily.test.tsx)。
+列表存放于 Kavo 数据目录下的 `codex-models-v1.sqlite3`，与会话库分开。最多保留最近写入的 32 份，每份不超过 1 MiB。只在成功取得非空列表后覆盖。失败时当前选择保留供核对，本次会话需重试，磁盘上次成功的结果仍在。缓存缺失或格式不符时按首次使用处理。
+
+独立对话未选模型时只采用标为 `isDefault` 的模型及其默认强度。普通项目在没有默认标记时取首项。缺少可用默认值、已选模型或强度失效时保留草稿，等待手动选择。准备期间改动模型、强度或权限只影响下一轮。
+
+发送时用本地列表复核模型及推理档位，不再为每轮请求 `model/list`。向 `turn/start` 传模型和可选 effort，没有档位时省略。用替身断言帧内容，实际模型取自线程回执，未提供逐轮强度回执时只标记「已请求」。见 [Daily.test.tsx](../../Daily.test.tsx)。
 
 ## 阅读与引用
 
@@ -52,6 +56,8 @@
 审批通过或整轮完成都不能证明写入成功。[trackTools](../../components/workspace/codex.ts) 保留此前已知的补丁路径和差异，方便用户核对。[工具记录](../../components/workspace/Tools.tsx)展开和折叠时都显示未知写入提示。
 
 ## 验证
+
+- `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml provider_catalog` 检查并发复用、手动更新、失败保留和配置隔离。`sh tests/test.sh DailyUI.test.tsx --filter "use saved options"` 检查刷新入口、新会话复用和草稿。
 
 - `sh tests/test.sh Daily.test.tsx --filter "daily standalone:"` 检查独立目录和草稿、首次发送、切换 CLI 和模型失效。
 - `nsh test Daily.test.tsx --filter "daily reading"` 核对跨回复工具汇总、变更定位和滚动。用 `nsh test Recovery.test.tsx --filter "quoting"` 检查离线复制、引用和继续输入。

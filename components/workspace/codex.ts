@@ -145,19 +145,25 @@ export function createCodexChat() {
     catalog.set([]);
     loading.set(false);
   }
-  async function loadModels(cwd: string, command: string, identity = "", pinned = false) {
+  function setModels(available: ModelOption[]) {
+    options.set(available);
+    catalog.set(available.map((option) => option.id));
+  }
+  async function cachedModels(cwd: string, command: string, identity: string) {
+    const raw = await CodexModels.cached(cwd, executable || command, identity);
+    return raw ? (JSON.parse(raw) as ModelOption[]) : undefined;
+  }
+  async function loadModels(cwd: string, command: string, identity = "", pinned = false, refresh = false) {
     const source = { cwd, command: executable || command };
     if (loading() && lookup?.cwd === cwd && lookup.command === source.command) return;
     lookup = source;
     loading.set(true);
     try {
-      const raw = await CodexModels.list(source.cwd, source.command, identity, pinned);
+      const raw = await CodexModels.list(source.cwd, source.command, identity, pinned, refresh);
       if (lookup !== source) return;
       const available: ModelOption[] = JSON.parse(raw);
-      const names = available.map((option) => option.id);
-      options.set(available);
-      catalog.set(names);
-      return names.length;
+      setModels(available);
+      return available.length;
     } catch (error) {
       if (lookup === source) {
         options.set([]);
@@ -335,6 +341,8 @@ export function createCodexChat() {
     applied,
     catalog,
     loadModels,
+    cachedModels,
+    setModels,
     resetModels,
     loading,
     mode,

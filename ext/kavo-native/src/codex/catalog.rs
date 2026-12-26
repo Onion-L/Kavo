@@ -1,0 +1,214 @@
+// Disposable provider data, independent of conversation history and its revision.
+use super::{MAX_FRAME, Result, executable, list_models, models};
+use rusqlite::params;
+use serde_json::Value;
+use std::{
+    env,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, Weak},
+};
+
+pub(crate) struct Catalog {
+    path: PathBuf,
+    key: String,
+    cli: String,
+}
+
+const UNAVAILABLE: &str = "无法保存 Codex 模型列表，请检查 Kavo 数据目录。";
+const RELOAD: &str = "Codex 模型列表已变更，请在设置的提供商中刷新并重新选择。";
+
+impl Catalog {
+    pub(crate) fn new(cwd: &str, command: &str, identity: &str) -> Result<Self> {
+        let cli = executable(command)?
+            .canonicalize()
+            .map_err(|e| e.to_string())?;
+        let dir = crate::store::data_directory()?;
+        let scope = scope(&cli, Path::new(cwd), identity);
+        let key = serde_json::to_string(&(&cli, env::var_os("CODEX_HOME"), scope))
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            path: dir,
+            key,
+            cli: cli.to_str().ok_or("Invalid Codex path")?.to_owned(),
+        })
+    }
+
+    pub(crate) fn read(&self) -> Option<String> {
+        self.entry().map(|(raw, _)| raw)
+    }
+
+    fn entry(&self) -> Option<(String, Vec<Value>)> {
+        let db = crate::store::model_cache(&self.path, true).ok()?;
+        let raw: String = db.query_row(
+            "SELECT options FROM catalogs WHERE provider=?1 AND length(CAST(options AS BLOB))<=?2",
+            params![self.key, MAX_FRAME as i64], |row| row.get(0),
+        ).ok()?;
+        let items: Vec<Value> = serde_json::from_str(&raw).ok()?;
+        (!items.is_empty() && items.iter().all(valid)).then_some((raw, items))
+    }
+
+    fn write(&self, raw: &str) -> Result<()> {
+        if raw.len() > MAX_FRAME {
+            return Err("model/list: catalog too large".into());
+        }
+        let mut db = crate::store::model_cache(&self.path, false).map_err(|_| UNAVAILABLE)?;
+        let tx = db.transaction().map_err(|_| UNAVAILABLE)?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS catalogs(provider TEXT PRIMARY KEY, options TEXT NOT NULL);")
+            .map_err(|_| UNAVAILABLE)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO catalogs(provider,options) VALUES(?1,?2)",
+            params![self.key, raw],
+        )
+        .map_err(|_| UNAVAILABLE)?;
+        tx.execute("DELETE FROM catalogs WHERE rowid NOT IN (SELECT rowid FROM catalogs ORDER BY rowid DESC LIMIT 32)", [])
+            .map_err(|_| UNAVAILABLE)?;
+        tx.commit().map_err(|_| UNAVAILABLE.into())
+    }
+
+    pub(super) fn check(&self, model: &str, effort: &str) -> Result<()> {
+        let (_, options) = self.entry().ok_or(RELOAD)?;
+        if !options.iter().any(|item| item["id"] == model) {
+            return Err(RELOAD.into());
+        }
+        models::validate_effort(&options, model, effort).map_err(|_| RELOAD.into())
+    }
+
+    pub(crate) async fn load(&self, cwd: &str, identity: &str, refresh: bool) -> Result<String> {
+        // Concurrent first uses share discovery. Unrelated providers never wait for it.
+        let lock = provider_lock(&self.key);
+        let _guard = lock.lock().await;
+        crate::projects::verify(cwd, identity)?;
+        if !refresh && let Some(raw) = self.read() {
+            return Ok(raw);
+        }
+        let options = list_models(cwd, &self.cli).await?;
+        crate::projects::verify(cwd, identity)?;
+        let raw = serde_json::to_string(&options).map_err(|e| e.to_string())?;
+        if !options.is_empty() {
+            self.write(&raw)?;
+        }
+        Ok(raw)
+    }
+}
+
+// A wrapper can choose a different provider per cwd. Standard Codex shares the
+// user catalog unless a project has its own configuration.
+fn scope<'a>(cli: &Path, cwd: &Path, identity: &'a str) -> &'a str {
+    let standard = matches!(
+        cli.file_name().and_then(|s| s.to_str()),
+        Some("codex" | "codex.exe" | "codex.js")
+    );
+    if cwd
+        .ancestors()
+        .any(|d| d.join(".codex/config.toml").is_file() && Some(d) != env::home_dir().as_deref())
+    {
+        return identity;
+    }
+    if standard {
+        ""
+    } else if identity.starts_with("solo:") {
+        "solo"
+    } else {
+        identity
+    }
+}
+
+fn valid(item: &Value) -> bool {
+    item["id"].as_str().is_some_and(|s| !s.is_empty())
+        && item["name"].is_string()
+        && item["isDefault"].is_boolean()
+        && item["defaultEffort"].is_string()
+        && item["efforts"].as_array().is_some_and(|levels| {
+            levels
+                .iter()
+                .all(|e| e["id"].is_string() && e["description"].is_string())
+        })
+}
+
+fn provider_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    type Lock = tokio::sync::Mutex<()>;
+    static LOCKS: Mutex<Vec<(String, Weak<Lock>)>> = Mutex::new(Vec::new());
+    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    locks.retain(|(_, w)| w.strong_count() > 0);
+    if let Some(lock) = locks
+        .iter()
+        .find(|(k, _)| k == key)
+        .and_then(|(_, w)| w.upgrade())
+    {
+        return lock;
+    }
+    let lock = Arc::new(Lock::new(()));
+    locks.push((key.to_owned(), Arc::downgrade(&lock)));
+    lock
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
+    use std::{
+        fs,
+        os::unix::fs::{DirBuilderExt, MetadataExt},
+    };
+    let root = env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join(format!("kavo-catalog-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+    let executable = root.join("codex.js");
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/app-server.sh"),
+        &executable,
+    )
+    .unwrap();
+    let provider = |path: &str, id: &str| {
+        let mut catalog = Catalog::new(path, executable.to_str().unwrap(), id).unwrap();
+        catalog.path = root.clone();
+        catalog
+    };
+    let folder = |name: &str| {
+        let dir = root.join(name);
+        fs::create_dir(&dir).unwrap();
+        let meta = dir.metadata().unwrap();
+        (
+            dir.to_str().unwrap().to_owned(),
+            format!("{}:{}", meta.dev(), meta.ino()),
+        )
+    };
+    let (one, id) = folder("tests");
+    let first = provider(&one, &id);
+    assert!(first.read().is_none());
+    let (other, other_id) = folder("other");
+    let reopened = provider(&other, &other_id);
+    let (loaded, reused) =
+        tokio::join!(biased; first.load(&one,&id,false), reopened.load(&other,&other_id,false));
+    let saved = loaded.unwrap();
+    assert!(saved.contains("only-here"));
+    assert_eq!(reused.unwrap(), saved);
+    assert!(reopened.check("only-here", "high").is_ok());
+    assert!(reopened.check("only-here", "invalid").is_err());
+    assert!(reopened.check("hidden-model", "").is_err());
+    let updated = reopened.load(&other, &other_id, true).await.unwrap();
+    assert!(updated.contains("other-folder"));
+    assert!(first.check("only-here", "high").is_err());
+    let (empty, empty_id) = folder("no-models");
+    assert_eq!(
+        provider(&empty, &empty_id)
+            .load(&empty, &empty_id, true)
+            .await
+            .unwrap(),
+        "[]"
+    );
+    let (offline, offline_id) = folder("no-login");
+    assert!(
+        provider(&offline, &offline_id)
+            .load(&offline, &offline_id, true)
+            .await
+            .is_err()
+    );
+    assert_eq!(provider(&one, &id).read().unwrap(), updated);
+    let config = Path::new(&one).join(".codex");
+    fs::create_dir(&config).unwrap();
+    fs::write(config.join("config.toml"), "").unwrap();
+    assert!(provider(&one, &id).read().is_none());
+    fs::remove_dir_all(root).unwrap();
+}

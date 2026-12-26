@@ -593,6 +593,30 @@ function Search(p: { nav: Navigation; height: number }) {
 function Settings(p: { nav: Navigation }) {
   const { nav } = p;
   const command = signal(nav.app.command());
+  const updating = signal(false);
+  const updated = signal(false);
+  const changed = () => command().trim() !== nav.app.command();
+  const chat = nav.app.chat;
+  const loading = () => updating() || !!chat()?.codex.loading();
+  const status = () => {
+    if (changed()) return "先应用 CLI 路径";
+    if (loading()) return "正在更新…";
+    const count = chat()?.codex.options().length;
+    if (!count) return chat()?.modelError() ? "更新失败" : "尚未加载";
+    return (updated() ? "已更新 · " : "") + count + " 个模型";
+  };
+  async function refresh() {
+    const target = chat();
+    if (!target || loading() || changed() || target.busy()) return;
+    updating.set(true);
+    updated.set(false);
+    try {
+      await nav.app.loadModels(target, true);
+      updated.set(!!target.codex.options().length);
+    } finally {
+      updating.set(false);
+    }
+  }
   const shortcuts = [
     ["Model", "alt+m"],
     ["Start new session", "mod+n"],
@@ -616,12 +640,28 @@ function Settings(p: { nav: Navigation }) {
       onOpenChange={(e) => {
         if (!e.open) nav.close();
       }}
-      class="m-auto w-[456px] rounded-[14px] border border-[#FFFFFF24] bg-[#1E1E1E] p-5 gap-3"
+      class="m-auto w-[456px] max-h-[94%] rounded-[14px] border border-[#FFFFFF24] bg-[#1E1E1E] p-5 gap-2.5"
     >
       <Label size={16} weight={500}>
         Settings
       </Label>
-      <Label color={muted}>CLI path</Label>
+      <Label color={muted}>Providers</Label>
+      <View class="flex-row items-center gap-2">
+        <Icon name="codex" size={19} color="#EEEEEE" />
+        <Label size={14} weight={500}>Codex</Label>
+        <Label flex size={12} color={muted}>{status()}</Label>
+        <Pill
+          id="provider-refresh"
+          label="刷新模型"
+          icon="refresh"
+          disabled={!chat() || loading() || changed() || chat()?.busy()}
+          onPress={refresh}
+        />
+      </View>
+      <If when={chat()?.command}>
+        {(path) => <Label literal middle color={muted} size={12}>{"当前会话使用 " + path()}</Label>}
+      </If>
+      <Label color={muted} size={12}>CLI path</Label>
       <Input
         testID="codex-command"
         class={field}
@@ -640,7 +680,7 @@ function Settings(p: { nav: Navigation }) {
           </Scroll>
         )}
       </If>
-      <View class="pt-2 border-t border-[#FFFFFF14]">
+      <Scroll class="shrink pt-2 border-t border-[#FFFFFF14]">
         <Each of={shortcuts}>
           {(shortcut) => (
             <View class="flex-row items-center h-[26px]">
@@ -653,7 +693,7 @@ function Settings(p: { nav: Navigation }) {
             </View>
           )}
         </Each>
-      </View>
+      </Scroll>
       <View class="flex-row gap-2 justify-end mt-1">
         <Pill label="Cancel" onPress={nav.close} />
         <Pill id="confirm" label="Apply" primary onPress={apply} />

@@ -120,12 +120,25 @@ impl CodexModels {
         rx.await.map_err(|_| "Cannot locate Codex")?
     }
 
+    /// Local only. A cold start or switching conversations never runs a CLI.
+    pub async fn cached(cwd: String, command: String, identity: String) -> String {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let _ = codex::run_worker(async move {
+            let raw = codex::Catalog::new(&cwd, &command, &identity)
+                .ok()
+                .and_then(|catalog| catalog.read());
+            let _ = tx.send(raw);
+        });
+        rx.await.ok().flatten().unwrap_or_default()
+    }
+
     /// Query the configured provider without starting a conversation.
     pub async fn list(
         cwd: String,
         command: String,
         identity: String,
         pinned: bool,
+        refresh: bool,
     ) -> Result<String, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         codex::run_worker(async move {
@@ -138,6 +151,11 @@ impl CodexModels {
                     if path.canonicalize().ok().as_deref() != Some(path) {
                         return Err("原 Codex 路径不可用或已变更。".into());
                     }
+                }
+                if !identity.is_empty() {
+                    return codex::Catalog::new(&cwd, &command, &identity)?
+                        .load(&cwd, &identity, refresh)
+                        .await;
                 }
                 let options = codex::list_models(&cwd, &command).await?;
                 serde_json::to_string(&options).map_err(|e| e.to_string())
