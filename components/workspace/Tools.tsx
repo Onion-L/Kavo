@@ -187,8 +187,8 @@ const actionIcons: Record<string, Glyph> = {
 };
 
 function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
-  const open = p.call.expanded;
-  const tool = p.call.value;
+  const open = () => p.call.expanded();
+  const tool = () => p.call.value();
   const target = () => {
     const { target, cwd, action } = tool();
     const [first, ...others] = target.split("\n");
@@ -222,7 +222,7 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
         testID={"tool-" + p.call.id}
         onPress={() => {
           if (!open()) p.onExpand();
-          open.update((v) => !v);
+          p.call.expanded.update((v) => !v);
         }}
       >
         <View class="size-[18px] items-center justify-center">
@@ -281,7 +281,6 @@ export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[]
   // The conversation presents one summary, even if text separates the calls.
   // Keep the original records and their expansion state across stream updates.
   const groups = () => (Array.isArray(p.group) ? p.group : [p.group]);
-  const manual = groups()[0].expanded;
   const calls = computed(() => groups().flatMap((group) => group.calls()));
   const states = computed(() =>
     calls().map((call) =>
@@ -298,7 +297,7 @@ export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[]
     ),
   );
   const open = () =>
-    manual() ??
+    groups()[0].expanded() ??
     states().some((s, i) => s !== "done" && (s !== "running" || !!calls()[i].value().verdict));
   return (
     <View>
@@ -306,7 +305,7 @@ export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[]
         class="flex-row items-center min-h-[25px] gap-1.5 self-start max-w-full hover:opacity-80"
         tooltip={<Tooltip>{title()}</Tooltip>}
         expanded={open()}
-        onPress={() => manual.set(!open())}
+        onPress={() => groups()[0].expanded.set(!open())}
       >
         <Icon name={open() ? "expanded" : "caret"} size={14} color={muted} />
         <Text
@@ -327,7 +326,7 @@ export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[]
         <View class="mt-0.5 ml-[5px] border-l border-[#e6e6e6] dark:border-[#464646] pl-2">
           <Each of={calls()}>
             {(call, i) => (
-              <ToolRow call={call()} state={states()[i()]} onExpand={() => manual.set(true)} />
+              <ToolRow call={call()} state={states()[i()]} onExpand={() => groups()[0].expanded.set(true)} />
             )}
           </Each>
         </View>

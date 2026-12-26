@@ -443,6 +443,83 @@ test("daily reading: copying code and switching away preserve scroll during outp
   expect(app.shows("回到底部")).toBe(true);
 });
 
+test("daily reading: reversing a return to bottom stops following new output", async () => {
+  const app = await reader();
+  await app.press("load");
+  await app.waitFor("transcript");
+  await app.scroll("transcript", -900);
+  await app.press("回到底部");
+  await app.wait(60);
+  await app.scroll("transcript", -500);
+  const y = app.layout("message-0")!.y;
+  await app.press("more");
+  await app.wait(400);
+  expect(app.shows("回到底部")).toBe(true);
+  expect(app.layout("message-0")!.y).toBe(y);
+});
+
+test("daily reading: a recycled long history reopens at the same row and offset", async () => {
+  const settings = { model: "m", mode: "readOnly" as const, effort: "" };
+  const draft = { id: "d", text: "", files: [], revision: 1, settings };
+  const snapshot: Snapshot = {
+    revision: 1, current: "long",
+    preferences: {
+      left: true, right: false, leftWidth: 254, rightWidth: 344, command: "codex", favorites: [],
+    },
+    projects: [{ id: "p", path: "/example", name: "Example", identity: "3:7" }],
+    sessions: ["long", "short"].map((id) => ({
+      id, projectId: "p", title: id, updated: 1, identity: "3:7", draft,
+      activeBindingId: id, needsReview: false,
+      bindings: [{ id, harness: "codex", command: "codex", threadId: id, confirmedModel: "m" }],
+      turns: Array.from({ length: id === "long" ? 100 : 1 }, (_, i) => ({
+        key: id + i, bindingId: id, turnId: id + i, request: settings, confirmedModel: "m",
+        consumed: draft, status: "completed",
+        items: [
+          { id: i + "/0", nativeId: "", kind: "user", text: "question " + i },
+          { id: i + "/1", nativeId: "r", kind: "reply", text: ("answer " + i + "\n\n").repeat(i % 4 + 1) },
+        ],
+      })),
+    })),
+  };
+  snapshot.sessions[0].turns[99].items.push({
+    id: "99/2", nativeId: "", kind: "tools",
+    calls: [{
+      id: "last", action: "Run", target: "pwd", invocation: "pwd", cwd: "/example",
+      output: "/example", state: "done",
+    }],
+  });
+  const app = await open("./App.tsx", {
+    width: 1250, height: 760, platform: "macos", clock: {}, reducedMotion: true,
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
+        "LocalStore.save": () => {},
+        "CodexModels.cached": () => "",
+      },
+    },
+  });
+  expect(app.shows("message-199")).toBe(true);
+  expect(app.layout("message-0")).toBe(null);
+  await app.press("已执行 1 条命令");
+  await app.press("tool-last");
+  expect(app.shows("tool-block")).toBe(true);
+  await app.scroll("transcript", -4200);
+  await app.wait(100);
+  const visible = Array.from({ length: 100 }, (_, i) => "message-" + (i * 2))
+    .find((id) => app.layout(id)?.clipped === false)!;
+  const y = app.layout(visible)!.y;
+  await app.press("session-short");
+  expect(app.shows("message-0")).toBe(true);
+  await app.press("session-long");
+  await app.wait(100);
+  expect(app.layout(visible)?.y).toBe(y);
+  await app.press("回到底部");
+  expect(app.shows("message-199")).toBe(true);
+  expect(app.shows("回到底部")).toBe(false);
+  expect(app.shows("tool-block")).toBe(true);
+});
+
+
 test("daily references: late validation cannot modify the new draft", async () => {
   const app = await setup();
   await app.press("late-reference");

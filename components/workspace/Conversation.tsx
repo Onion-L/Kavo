@@ -1,4 +1,6 @@
-import { Clipboard, computed, effect, Scroll, signal, Text, View, type ScrollRef } from "nsh";
+import {
+  Clipboard, cleanup, computed, effect, List, reduceMotion, Scroll, signal, Text, View, type ListRef,
+} from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "./controls";
@@ -65,6 +67,11 @@ function Answer(p: { text: string; streaming: boolean; onLink: (url: string) => 
   );
 }
 
+// Native offsets depend on which rows have been measured. Save a row and its
+// intra-row offset instead of assuming the next list has identical estimates.
+const anchors = new WeakMap<Chat, { index: number; offset: number }>();
+const followDistance = 42;
+
 export function Conversation(p: Props) {
   const c = p.chat;
   const turnsOf = projectTurns();
@@ -97,163 +104,196 @@ export function Conversation(p: Props) {
     );
     p.onQuote?.();
   }
-  let scroll: ScrollRef;
+  let scroll: ListRef;
   const following = signal(c.follow);
-  let restoring = true;
+  const saved = c.follow ? undefined : anchors.get(c);
+  let restoring = !c.follow;
+  let reading = 0;
+  let returning = false;
+  cleanup(() => { reading++; });
   function end() {
+    returning = !reduceMotion();
+    reading++;
     c.follow = true;
     following.set(true);
-    scroll?.scrollToEnd({ animated: false });
+    scroll.scrollToEnd({ animated: returning });
+  }
+  function remember() {
+    const ticket = ++reading;
+    void scroll.measureScrollPosition().then((position) => {
+      if (position && ticket === reading && !c.follow) anchors.set(c, position);
+    });
   }
   return (
     <View class="flex-1 min-h-0">
-      <Scroll
+      <List
+        each={turns()}
+        keyExtractor={(turn) => String(turn.start)}
         class="flex-1"
         testID="transcript"
         ref={(v) => (scroll = v)}
+        estimatedItemSize={180}
+        initialScrollAtEnd={c.follow}
+        initialScrollIndex={saved?.index}
+        maintainVisibleContentPosition={{
+          autoscrollToBottomThreshold: followDistance,
+          animated: !reduceMotion(),
+        }}
+        contentStyle={{
+          paddingTop: compact() ? 10 : 22,
+          paddingBottom: compact() ? 15 : 28,
+        }}
+        onLayout={() => {
+          if (!restoring) return;
+          restoring = false;
+          if (saved && saved.index < turns().length) {
+            scroll.scrollToIndex({ index: saved.index, viewOffset: -saved.offset, animated: false });
+          } else scroll.scrollTo({ y: c.scrollY, animated: false });
+        }}
+        onScrollDragStart={() => { returning = false; }}
+        onScrollEnd={() => { returning = false; }}
         onScroll={({ offset, contentSize, size }) => {
           if (restoring) return;
+          if (offset.y < c.scrollY) returning = false;
           c.scrollY = offset.y;
-          c.follow = contentSize.height - offset.y - size.height < 42;
+          c.follow = returning || contentSize.height - offset.y - size.height < followDistance;
           following.set(c.follow);
+          if (!c.follow) remember();
         }}
+        footer={
+          <View
+            class="w-full self-center"
+            style={{ maxWidth: narrow() ? 784 : 814, paddingHorizontal: narrow() ? 24 : 39 }}
+          >
+            <If when={c.busy()}>
+              <Label color={muted} size={12}>
+                {c.codex.stopping()
+                  ? "正在停止…"
+                  : c.codex.approvals().length
+                    ? "等待你确认"
+                    : c.codex.status() === "working"
+                      ? (c.codex.harness() === "codex" ? "Codex 正在处理…" : "OpenCode 正在处理…")
+                      : (c.codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…")}
+              </Label>
+            </If>
+          </View>
+        }
       >
-        <View
-          class="w-full self-center"
-          style={{
-            maxWidth: narrow() ? 784 : 814,
-            paddingHorizontal: narrow() ? 24 : 39,
-            paddingTop: compact() ? 10 : 22,
-            paddingBottom: compact() ? 15 : 28,
-          }}
-          onLayout={() => {
-            if (c.follow) end();
-            else if (restoring) scroll?.scrollTo({ y: c.scrollY, animated: false });
-            restoring = false;
-          }}
-        >
-          <Each of={turns()} key="index">
-            {(turn, i) => (
-              <View style={{ marginTop: i() ? (compact() ? 14 : 29) : 0 }}>
-                <If when={turn().user}>
-                  {(user) => (
-                    <View
-                      testID={"message-" + turn().start}
-                      class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
-                      style={{
-                        paddingHorizontal: compact() ? 16 : 17,
-                        paddingVertical: compact() ? 10 : 11,
-                        marginBottom: compact() ? 12 : 24,
-                      }}
-                      selectable
+        {(turn, i) => (
+          <View
+            class="w-full self-center"
+            style={{
+              maxWidth: narrow() ? 784 : 814,
+              paddingHorizontal: narrow() ? 24 : 39,
+              paddingTop: i() ? (compact() ? 14 : 29) : 0,
+            }}
+          >
+            <If when={turn().user}>
+              {(user) => (
+                <View
+                  testID={"message-" + turn().start}
+                  class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
+                  style={{
+                    paddingHorizontal: compact() ? 16 : 17,
+                    paddingVertical: compact() ? 10 : 11,
+                    marginBottom: compact() ? 12 : 24,
+                  }}
+                  selectable
+                >
+                  <Text
+                    style={{
+                      fontFamily: font.regular,
+                      color: "#F3F3F3",
+                      fontSize: 15,
+                      lineHeight: 25,
+                    }}
+                  >
+                    {user().text}
+                  </Text>
+                </View>
+              )}
+            </If>
+            <View
+              class={compact() ? "gap-[7px]" : "gap-[11px]"}
+              onMouseEnter={() => hovered.set(turn().start)}
+              onMouseLeave={() => {
+                if (hovered() === turn().start) hovered.set(undefined);
+              }}
+            >
+              <If when={turn().tools.length}>
+                <Tools group={turn().tools} approvals={c.codex.approvals()} />
+              </If>
+              <Each of={turn().body} key="index">
+                {(item) => (
+                  <View testID={"message-" + item().index}>
+                    <If when={item().message.kind === "reply"}>
+                      <Answer
+                        text={item().message.text}
+                        streaming={c.codex.busy() && item().index === c.messages().length - 1}
+                        onLink={(url) => link(p, url)}
+                      />
+                    </If>
+                    <If
+                      when={item().message.kind === "error" || item().message.kind === "status"}
                     >
                       <Text
                         style={{
                           fontFamily: font.regular,
-                          color: "#F3F3F3",
-                          fontSize: 15,
-                          lineHeight: 25,
+                          fontSize: 13,
+                          lineHeight: 21,
+                          color:
+                            item().message.kind === "error" ? tones().error : tones().muted,
                         }}
                       >
-                        {user().text}
+                        {item().message.text === "Stopped"
+                          ? "已停止"
+                          : item().message.text === "Codex finished without a text reply."
+                            ? "Codex 已结束本轮，没有文字回复。"
+                            : item().message.text === "OpenCode finished without a text reply."
+                              ? "OpenCode 已结束本轮，没有文字回复。"
+                              : item().message.text}
                       </Text>
-                    </View>
-                  )}
-                </If>
-                <View
-                  class={compact() ? "gap-[7px]" : "gap-[11px]"}
-                  onMouseEnter={() => hovered.set(turn().start)}
-                  onMouseLeave={() => {
-                    if (hovered() === turn().start) hovered.set(undefined);
-                  }}
-                >
-                  <If when={turn().tools.length}>
-                    <Tools group={turn().tools} approvals={c.codex.approvals()} />
-                  </If>
-                  <Each of={turn().body} key="index">
-                    {(item) => (
-                      <View testID={"message-" + item().index}>
-                        <If when={item().message.kind === "reply"}>
-                          <Answer
-                            text={item().message.text}
-                            streaming={c.codex.busy() && item().index === c.messages().length - 1}
-                            onLink={(url) => link(p, url)}
-                          />
-                        </If>
-                        <If
-                          when={item().message.kind === "error" || item().message.kind === "status"}
-                        >
-                          <Text
-                            style={{
-                              fontFamily: font.regular,
-                              fontSize: 13,
-                              lineHeight: 21,
-                              color:
-                                item().message.kind === "error" ? tones().error : tones().muted,
-                            }}
-                          >
-                            {item().message.text === "Stopped"
-                              ? "已停止"
-                              : item().message.text === "Codex finished without a text reply."
-                                ? "Codex 已结束本轮，没有文字回复。"
-                                : item().message.text === "OpenCode finished without a text reply."
-                                  ? "OpenCode 已结束本轮，没有文字回复。"
-                                  : item().message.text}
-                          </Text>
-                        </If>
-                      </View>
-                    )}
-                  </Each>
-                  <If when={turn().tools.length && p.onFile}>
-                    <ChangedFiles
-                      groups={turn().tools}
-                      root={c.project.path}
-                      compact={compact()}
-                      onFile={p.onFile!}
+                    </If>
+                  </View>
+                )}
+              </Each>
+              <If when={turn().tools.length && p.onFile}>
+                <ChangedFiles
+                  groups={turn().tools}
+                  root={c.project.path}
+                  compact={compact()}
+                  onFile={p.onFile!}
+                />
+              </If>
+              <If when={turn().answer && !(c.codex.busy() && i() === turns().length - 1)}>
+                <View class="h-[26px] flex-row gap-px items-center" style={{ marginLeft: -5 }}>
+                  <If when={hovered() === turn().start}>
+                    <Action
+                      label="复制回复"
+                      size={26}
+                      glyphSize={14}
+                      icon="copy"
+                      onPress={() => void copy(turn())}
                     />
-                  </If>
-                  <If when={turn().answer && !(c.codex.busy() && i() === turns().length - 1)}>
-                    <View class="h-[26px] flex-row gap-px items-center" style={{ marginLeft: -5 }}>
-                      <If when={hovered() === turn().start}>
-                        <Action
-                          label="复制回复"
-                          size={26}
-                          glyphSize={14}
-                          icon="copy"
-                          onPress={() => void copy(turn())}
-                        />
-                        <Action
-                          label="引用到输入框"
-                          size={26}
-                          glyphSize={14}
-                          icon="chat"
-                          onPress={() => quote(turn().answer)}
-                        />
-                        <If when={copied()?.start === turn().start}>
-                          <Label size={11.5} color="#929292">
-                            {copied()?.text}
-                          </Label>
-                        </If>
-                      </If>
-                    </View>
+                    <Action
+                      label="引用到输入框"
+                      size={26}
+                      glyphSize={14}
+                      icon="chat"
+                      onPress={() => quote(turn().answer)}
+                    />
+                    <If when={copied()?.start === turn().start}>
+                      <Label size={11.5} color="#929292">
+                        {copied()?.text}
+                      </Label>
+                    </If>
                   </If>
                 </View>
-              </View>
-            )}
-          </Each>
-          <If when={c.busy()}>
-            <Label color={muted} size={12}>
-              {c.codex.stopping()
-                ? "正在停止…"
-                : c.codex.approvals().length
-                  ? "等待你确认"
-                  : c.codex.status() === "working"
-                    ? (c.codex.harness() === "codex" ? "Codex 正在处理…" : "OpenCode 正在处理…")
-                    : (c.codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…")}
-            </Label>
-          </If>
-        </View>
-      </Scroll>
+              </If>
+            </View>
+          </View>
+        )}
+      </List>
       <If when={!following()}>
         <Button
           class="absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-[#272727] border border-[#444444] shadow-lg"
