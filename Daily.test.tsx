@@ -227,12 +227,13 @@ function reader() {
   });
 }
 
-test("daily reading: one identity and one expandable summary span interleaved replies", async () => {
+test("daily reading: interleaved replies share one tool summary without a model header", async () => {
   const app = await reader();
   await app.press("tools");
   await app.waitFor("patch-src/test.ts");
-  expect(app.texts().filter((t) => t === "Codex").length).toBe(1);
-  expect(app.shows("GPT-5.4 mini（已请求） · Extra High（已请求） · 逐次确认")).toBe(true);
+  expect(app.texts().some((t) => t === "Codex" || t.includes("已请求"))).toBe(false);
+  expect(app.shows("检查中")).toBe(true);
+  expect(app.shows("已完成")).toBe(true);
   expect(app.shows("tool-before")).toBe(false);
   expect(app.shows("tool-after")).toBe(false);
   await app.press("已执行 2 条命令 · 已修改 1 个文件");

@@ -2,7 +2,6 @@ import { Clipboard, computed, effect, Scroll, signal, Text, View, type ScrollRef
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "./controls";
-import { effortLabel, modelLabel } from "./daily/modelLabels";
 import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
 import type { Approval, ToolGroup } from "./codex";
@@ -41,18 +40,6 @@ function turnsOf(messages: Message[]) {
     }
   }
   return turns;
-}
-
-function requestLabel(message: Message) {
-  if (message.kind !== "user" || !message.requested) return "";
-  const { model, effort, mode } = message.requested;
-  return [
-    message.confirmed ? modelLabel(message.confirmed) : modelLabel(model) + "（已请求）",
-    effort ? effortLabel(effort) + "（已请求）" : "",
-    mode === "confirm" ? "逐次确认" : "只读",
-  ]
-    .filter(Boolean)
-    .join(" · ");
 }
 
 function link(p: Props, url: string) {
@@ -175,42 +162,26 @@ export function Conversation(p: Props) {
               <View style={{ marginTop: i() ? (compact() ? 14 : 29) : 0 }}>
                 <If when={turn().user}>
                   {(user) => (
-                    <View testID={"message-" + turn().start}>
-                      <View
-                        class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
+                    <View
+                      testID={"message-" + turn().start}
+                      class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
+                      style={{
+                        paddingHorizontal: compact() ? 16 : 17,
+                        paddingVertical: compact() ? 10 : 11,
+                        marginBottom: compact() ? 12 : 24,
+                      }}
+                      selectable
+                    >
+                      <Text
                         style={{
-                          paddingHorizontal: compact() ? 16 : 17,
-                          paddingVertical: compact() ? 10 : 11,
+                          fontFamily: font.regular,
+                          color: "#F3F3F3",
+                          fontSize: 15,
+                          lineHeight: 25,
                         }}
-                        selectable
                       >
-                        <Text
-                          style={{
-                            fontFamily: font.regular,
-                            color: "#F3F3F3",
-                            fontSize: 15,
-                            lineHeight: 25,
-                          }}
-                        >
-                          {user().text}
-                        </Text>
-                      </View>
-                      <View
-                        class="flex-row items-center gap-2 h-5"
-                        style={{
-                          marginTop: compact() ? 12 : 24,
-                          marginBottom: compact() ? 6 : 11,
-                        }}
-                        tooltip={<Tooltip>{requestLabel(user())}</Tooltip>}
-                      >
-                        <Icon name="codex" size={17} color="#E6E6E6" />
-                        <Label color="#EFEFEF" size={14} weight={500}>
-                          Codex
-                        </Label>
-                        <Label literal flex middle color="#929292" size={12.5}>
-                          {requestLabel(user())}
-                        </Label>
-                      </View>
+                        {user().text}
+                      </Text>
                     </View>
                   )}
                 </If>

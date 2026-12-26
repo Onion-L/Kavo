@@ -193,7 +193,11 @@ test("recovery: quoting an offline answer appends to the draft and returns the c
   const answer = "第一行\n\n**第二行**";
   session.turns[0].items[1] = { id: "k/1", nativeId: "answer", kind: "reply", text: answer };
   const { app, lookups, saves } = await boot(history);
-  expect(app.shows("saved · High（已请求） · 只读")).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · saved · High");
+  expect(app.texts().some((t) => t.includes("已请求"))).toBe(false);
+  const user = app.layout("message-0")!;
+  const gap = app.layout("message-1")!.y - user.y - user.height;
+  expect(gap >= 10 && gap <= 24).toBe(true);
   await app.press("复制回复");
   expect(app.clipboard()).toBe(answer);
   await app.press("引用到输入框");

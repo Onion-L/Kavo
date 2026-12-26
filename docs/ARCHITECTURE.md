@@ -38,7 +38,7 @@ flowchart LR
 | 接口目标 | 谁提供、谁使用 | 约束与验证 |
 | --- | --- | --- |
 | 模型目录 | [Codex 本地列表](../ext/kavo-native/src/codex/catalog.rs) → [桥接](../ext/kavo-native/src/lib.rs) → [会话状态](../components/workspace/codex.ts) → [选择器](../components/workspace/daily/ModelPicker.tsx) | 保存模型标识、显示名、默认值、受支持档位及说明。按目录、CLI 来源和查询代次丢弃旧响应。不得用预览模型填空 |
-| 本轮配置 | 输入框 → 会话 → Rust 请求 → App Server | 发送时冻结项目、绑定、模型、可选推理强度、权限与相对路径。按本机 0.180.0 协议取 `supportedReasoningEfforts` 和 `defaultReasoningEffort`，发送 `turn/start.effort`。无档位则省略。用替身断言实际帧，原生连接核对模型。缺少逐轮强度回执时标「已请求」，不拿线程默认值冒充本轮确认 |
+| 本轮配置 | 输入框 → 会话 → Rust 请求 → App Server | 发送时冻结项目、绑定、模型、可选推理强度、权限与相对路径。按本机 0.180.0 协议取 `supportedReasoningEfforts` 和 `defaultReasoningEffort`，发送 `turn/start.effort`。无档位则省略。用替身断言实际帧，原生连接核对模型。缺少逐轮强度回执时只记录请求值，不用线程默认值推断本轮强度 |
 | 会话读写 | Rust 本地库 → 原生快照和增量 → NSH | 列表、草稿、当前会话和未决状态可独立读取。UI 操作带本地 ID，工具与分片按绑定、轮次、条目和连接代次定位。应用只接受匹配回调，禁止按当前选中行派发 |
 | 项目引用 | NSH 只提交候选和相对路径，Rust 核对 | 选择及派发时都按原目录解析，拒绝越界、符号链接逃逸、失效路径与目录替换。首轮只传相对路径文本。粘贴文本可用，图片、任意附件上传延后 |
 
