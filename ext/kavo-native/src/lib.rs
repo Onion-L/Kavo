@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod acp;
 mod codex;
 mod isolation;
 mod projects;
