@@ -1,0 +1,89 @@
+// Wire format for the local workspace. Empty strings mean "not confirmed" for
+// native ids and options. Live callbacks and approval tokens never cross it.
+export type ModelOption = {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  efforts: { id: string; description: string }[];
+  defaultEffort: string;
+};
+export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" };
+export type Project = { id: string; path: string; name: string; identity: string };
+export type Draft = {
+  id: string;
+  revision: number;
+  text: string;
+  files: string[];
+  settings: Settings;
+};
+export type Binding = {
+  id: string;
+  harness: "codex" | "gemini";
+  command: string;
+  threadId: string;
+  confirmedModel: string;
+};
+export type Dispatch = {
+  sessionId: string;
+  bindingId: string;
+  turnKey: string;
+  identity: string;
+  files: string[];
+  threadId: string;
+};
+export type Receipt = Omit<Dispatch, "files"> & {
+  phase: "bound" | "possible";
+  command: string;
+};
+export type StoredTool = {
+  id: string;
+  action: string;
+  target: string;
+  invocation: string;
+  cwd: string;
+  output: string;
+  state: string;
+  exitCode?: number | null;
+  verdict?: string;
+  truncated?: boolean;
+};
+export type Item = { id: string; nativeId: string } & (
+  | { kind: "user" | "reply" | "error" | "status"; text: string }
+  | { kind: "tools"; calls: StoredTool[] }
+);
+export type Turn = {
+  key: string;
+  bindingId: string;
+  turnId: string;
+  request: Settings;
+  confirmedModel: string;
+  consumed: Draft;
+  status: "pending" | "completed" | "interrupted" | "notSent" | "failed" | "unknown";
+  items: Item[];
+};
+export type RecordRow = {
+  id: string;
+  projectId: string;
+  identity: string;
+  title: string;
+  updated: number;
+  draft: Draft;
+  binding: Binding | null;
+  turns: Turn[];
+  needsReview: boolean;
+};
+export type Snapshot = {
+  revision: number;
+  projects: Project[];
+  sessions: RecordRow[];
+  current: string;
+  preferences: {
+    left: boolean;
+    right: boolean;
+    leftWidth: number;
+    rightWidth: number;
+    command: string;
+    favorites: string[];
+  };
+};
+export type Recovery = { snapshot: Snapshot | null; receipts: Receipt[] };

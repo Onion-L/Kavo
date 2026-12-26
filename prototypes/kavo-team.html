@@ -1,0 +1,1457 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kavo · 团队工作台</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--ink:#20212a;--dim:#717481;--soft:#90939e;--line:#e8e8ed;--wash:#f5f5f8;--purple:#6557d9;--pale:#eeecfc;--green:#239473;--amber:#b37218;--blue:#4878d8;--nav:clamp(209px,17.3vw,265px);--chat:clamp(340px,28.2vw,465px);--pad:clamp(24px,2.75vw,53px)}
+body{margin:0;color:var(--ink);background:white;font:14px/1.55 "Geist","Helvetica Neue","PingFang SC","Microsoft Yahei",sans-serif;-webkit-font-smoothing:antialiased}
+button,input,textarea,select{font:inherit;color:inherit}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;cursor:pointer;padding:0;background:none;border:none;border-radius:7px;transition:background .14s,color .14s,box-shadow .14s;line-height:1.4;white-space:nowrap}
+button:hover{background:#1719210c}button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.48;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+textarea,input,select{outline:none;resize:none}
+svg{display:block;flex:none}
+.ico{stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+h1,h2,h3,h4,p{margin:0}h1,h2,h3,h4,strong,b{font-weight:600}h1{font-size:26px;letter-spacing:-.75px;line-height:1.35}h2{font-size:18px;letter-spacing:-.3px}h3{font-size:15px}h4{font-size:14px}
+.row,.between{display:flex;align-items:center;gap:8px}.between{justify-content:space-between}.fill{flex:1;min-width:0}.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.muted{color:var(--dim)}.small{font-size:12px;color:var(--dim)}.purple{color:var(--purple)}.mono{font:12px "SF Mono",Menlo,monospace}
+.line{height:1px;background:var(--line);margin:19px 0}.icon{width:29px;height:29px;color:var(--dim);flex:none}
+.btn,.primary,.black{font-weight:500;min-height:32px;padding:6px 12px;font-size:13px;border-radius:8px}
+.btn{border:1px solid #dedfe5;background:white;box-shadow:0 1px 2px #19192909}.btn:hover{background:#f6f6f8}
+.primary{background:var(--purple);color:white;box-shadow:0 1px 2px #4931a121}.primary:hover{background:#5144c2}
+.black{background:#24252c;color:white}.black:hover{background:#41434d}.link{font-size:13px;color:var(--dim);gap:4px;padding:4px 6px}
+.tag{font-size:12px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-weight:500;border-radius:6px;padding:3px 8px;background:var(--wash);color:var(--dim)}
+.tag.live{background:#e9f8ef;color:#24815d}.tag.wait{background:#fff3df;color:#ac6612}.tag.go{background:var(--pale);color:var(--purple)}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+::-webkit-scrollbar{width:5px;height:5px}::-webkit-scrollbar-thumb{background:#caced65c;border-radius:6px}
+#shell{height:100dvh;display:flex;overflow:hidden}
+#side,#main,#chat{display:flex;flex-direction:column;min-height:0;min-width:0}
+#side{width:var(--nav);background:#f7f7f9;border-right:1px solid var(--line);flex:none}
+#main{flex:1}
+#chat{width:var(--chat);border-left:1px solid var(--line);flex:none}
+.head{height:60px;padding:0 21px;display:flex;align-items:center;gap:7px;flex:none;border-bottom:1px solid var(--line)}
+#side .head{border:none;padding:0 17px 0 21px;gap:9px}
+.word{font-size:21px;letter-spacing:-.8px;font-weight:680}
+.navscroll{overflow:auto;flex:1;padding:9px 13px}
+.navbtn{width:100%;justify-content:flex-start;text-align:left;gap:11px;padding:0 11px;height:37px;font-size:13.5px;color:#41434e;margin:1px 0}
+.navbtn>.ico{color:#656876}.navbtn.sel{color:#584ac7;background:#eae8f9;font-weight:550}.navbtn.sel .ico{color:inherit}
+.navtitle{margin:27px 6px 7px 11px;font-size:12px;font-weight:500;color:#838694}
+.navtitle .icon{width:21px;height:21px}
+kbd{font:11px "Helvetica Neue",sans-serif;color:#838590;border:1px solid #e0e0e5;border-radius:4px;line-height:17px;padding:0 4px}
+.badge{background:#e7e7eb;color:#656674;font-size:11px;line-height:18px;min-width:18px;border-radius:5px;text-align:center}
+.navbtn .badge{background:#e9e5fc;color:var(--purple);font-weight:600}
+.navbtn.sub{padding-left:37px;font-size:13px;height:34px}
+.sub .ico{width:15px}
+.navbtn.person{height:40px;gap:10px}
+.person .small{font-size:11.5px;color:#888a95}
+.ava{display:inline-block;position:relative;flex:none;vertical-align:middle;border-radius:29%;background:var(--bg);box-shadow:inset 0 0 0 1px #00000006}
+.ava svg{width:100%;height:100%;image-rendering:pixelated}
+.ava i{width:9px;height:9px;border-radius:100%;background:var(--status);position:absolute;right:-2px;bottom:-1px;border:1.8px solid white}
+#side .ava i{border-color:#f7f7f9}
+.foot{padding:9px 13px 15px}.foot .navbtn{color:#656876}
+.foot .demo{margin-top:6px;border-top:1px solid #e6e6eb;padding:12px 5px 0 10px;color:var(--dim);font-size:12px}
+.crumb{min-width:0;gap:10px;font-size:13px;color:var(--dim)}.crumb strong{font-weight:500;color:var(--ink)}.slash{color:#c1c1cb}
+.mainbody{overflow:auto;flex:1;padding:30px var(--pad) 36px}
+.inner{max-width:930px;margin:auto}
+.title h1{overflow-wrap:anywhere}.title{gap:12px;flex-wrap:wrap}.intro{margin-top:8px;color:var(--dim);font-size:13.5px;line-height:1.7;overflow-wrap:anywhere}
+.tabs{gap:25px;display:flex;align-items:stretch;border-bottom:1px solid var(--line);margin:14px 0 22px;overflow:auto}
+.tabs button{color:var(--dim);height:45px;position:relative;border-radius:0;font-size:13.5px;font-weight:500}
+.tabs button:hover,.tabs button.active{background:none;color:#252631}
+.tabs button.active:after{content:"";height:2px;position:absolute;background:var(--ink);bottom:0;width:100%;border-radius:2px}
+.tabs .badge{background:var(--wash);color:var(--dim);padding:0 5px}
+.graph{position:relative;border:1px solid #e3e3eb;border-radius:14px;background:radial-gradient(#e0e0ec .75px,transparent 1px) 0 0 / 16px 16px,#fcfcfe;overflow:hidden;container-type:inline-size}
+.graphhead{padding:13px 15px 0 18px;height:44px;gap:8px}
+.graphhead h3{font-size:14px}.graphhead .small{font-size:12px}
+.canvas{height:clamp(201px,25vh,288px);min-height:192px;position:relative;margin:0 4px 7px}
+.wires{width:100%;height:100%;position:absolute;overflow:visible}
+.node{position:absolute;transform:translate(-50%,-50%);width:clamp(124px,24%,170px);height:68px;background:white;border:1px solid #dedfe7;box-shadow:0 2px 4px #26264006,0 4px 12px #26264005;border-radius:12px;gap:10px;text-align:left;padding:0 11px}
+.node:hover{background:#fff;border-color:#a59bea;box-shadow:0 4px 16px #5948b91a}
+.node:active:not(:disabled){transform:translate(-50%,-48%)}
+.node b{font-size:14px;letter-spacing:-.2px}
+.node small{display:block;color:var(--dim);font-size:11.5px;margin-top:3px}
+.node.lead{border-color:#aa9fec;box-shadow:0 0 0 3px #ece9ff,0 4px 10px #5042b013}
+.node .ava{width:36px;height:36px}.node .dot{width:5px;height:5px}
+.node .role{color:var(--dim);font-size:11px}
+.nodepin{position:absolute;width:7px;height:7px;border:1.6px solid #aba7cb;border-radius:50%;background:white;top:calc(50% - 3px)}
+@container(max-width:545px){.node{width:110px;height:62px;gap:7px;padding:0 7px}.node .ava{width:30px;height:30px}.node small{font-size:11px}}
+@container(max-width:405px){.node{width:87px;flex-direction:column;gap:1px;height:88px;padding:4px}.node b{font-size:12px}.node small{font-size:10px;margin:0}.node .ava{width:29px;height:29px}.node>span{text-align:center}.canvas{height:218px}.graphhead .small{display:none}}
+.section{margin-top:26px}.progress{display:flex;gap:4px;height:7px;margin:15px 0 12px}
+.progress button{height:100%;flex:1;border-radius:3px;background:var(--c)}.progress button:hover{outline:2px solid var(--c);outline-offset:2px}
+.legend{gap:17px;flex-wrap:wrap;color:var(--dim);font-size:12px}.legend button{gap:6px}.legend .dot{width:7px;height:7px}
+.task{justify-content:flex-start;width:100%;gap:12px;min-height:54px;padding:8px 3px;text-align:left;border-bottom:1px solid #efeff3;border-radius:0}
+.task:hover{background:#f8f8fb}.task .label{font-size:13.5px;font-weight:500;white-space:normal}
+.task .mono{width:44px;color:#858894;font-size:11.5px}
+.task .tag{font-size:11.5px;justify-content:center;min-width:60px}
+.task .personname{width:66px;font-size:12px;gap:6px}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--c)}
+#chat .head h3{font-size:14px}
+.chatlog{overflow-y:auto;padding:20px clamp(15px,1.45vw,25px) 5px;flex:1;scroll-behavior:smooth}
+.day{display:flex;align-items:center;gap:11px;color:#9597a1;font-size:11.5px;margin:0 0 19px}.day:before,.day:after{content:"";flex:1;height:1px;background:#eeeef2}
+.msg{display:flex;gap:10px;margin-bottom:23px;align-items:flex-start;font-size:13.5px;line-height:1.7;overflow-wrap:anywhere}
+.msg .by{height:22px;gap:7px;margin:0 0 4px}.by b{font-size:13.5px}.by time{font-size:11px;color:var(--soft)}
+.by .role{background:var(--bg);color:var(--fg);border-radius:4px;padding:0 5px;line-height:18px;font-size:10.5px}
+.msg p{white-space:pre-wrap;color:#353742}
+.mine{margin:0 0 23px auto;max-width:88%;width:fit-content;background:#f1f0fb;border-radius:13px 13px 3px 13px;padding:10px 14px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:13.5px}
+.attachment{margin-top:9px;color:#515461;font-size:12px;border:1px solid #e5e5ec;padding:6px 9px;border-radius:7px;max-width:100%}
+.decision{padding:14px;background:#fffbf2;border:1px solid #f0dfbc;border-radius:11px;margin-top:11px}
+.decision h4{color:#9f6415;font-size:13px}.decision p{margin:6px 0 11px;line-height:1.6;color:#554c40;font-size:13px}
+.decision .btn,.decision .black{min-height:29px;font-size:12px;padding:5px 10px}
+.composearea{padding:10px 16px 16px;background:white;position:relative}
+.compose{padding:12px;box-shadow:0 2px 6px #26213f0a,0 1px 2px #26213f04;border:1px solid #dcdde5;border-radius:14px;background:white}
+.compose:focus-within{border-color:#b4abea;box-shadow:0 0 0 3px #f6f4ff}
+.compose textarea{width:100%;display:block;border:0;font-size:13.5px;line-height:1.6;height:54px;max-height:130px;padding:0 2px;background:none}
+textarea::placeholder,input::placeholder{color:#9a9da8}
+.send{background:var(--purple);color:white;width:29px;height:29px;border-radius:9px}.send:hover{background:#5440c6}
+.chips{display:flex;gap:5px;margin-bottom:10px;flex-wrap:wrap}
+.chips button{font-size:11.5px;color:#6b6c79;border:1px solid var(--line);border-radius:8px;padding:5px 9px}
+.chips button:hover{color:var(--purple);background:#f8f7ff}
+</style>
+<style>
+dialog{border:1px solid #dbdce5;outline:none;border-radius:16px;padding:0;width:510px;max-width:94vw;max-height:90dvh;box-shadow:0 20px 90px #17163429;color:inherit}
+dialog::backdrop{background:#1b1d313b;backdrop-filter:blur(3px)}
+dialog[open]{animation:appear .16s ease-out}
+@keyframes appear{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.dialogtop{padding:16px 21px;border-bottom:1px solid var(--line);position:sticky;top:0;background:white;z-index:3}
+.body{padding:20px 23px 23px;line-height:1.75;overflow-wrap:anywhere}
+.body p{font-size:13.5px;margin:9px 0;color:#575965;white-space:pre-line}
+.body h4{margin-top:18px;margin-bottom:7px}
+.actions{display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:9px;margin-top:22px}
+.box{border:1px solid var(--line);border-radius:10px;padding:13px 15px;margin:12px 0;background:#fafafc;font-size:13px}
+.box p{margin:4px 0;font-size:13px}.box code{white-space:pre-wrap;font-size:12px}
+.field{width:100%;border:1px solid #dddde5;background:white;padding:9px 11px;border-radius:8px;margin-top:6px;text-align:left;line-height:1.55;font-size:13.5px}
+.field:focus{border-color:#9c8eec}
+label{display:block;font-size:13px;margin-top:13px}
+input[type=checkbox],input[type=radio]{accent-color:var(--purple)}
+.option{display:flex;align-items:center;gap:8px;margin:5px 0;cursor:pointer}
+.event{padding:16px 0;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;gap:13px;font-size:13.5px}
+.event time{color:var(--soft);font-size:12px}.event p{white-space:pre-wrap;overflow-wrap:anywhere}
+#toast{position:fixed;bottom:26px;left:50%;max-width:85vw;transform:translateX(-50%);background:#282932;color:white;padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:0 3px 12px #17173019;opacity:0;pointer-events:none;transition:opacity .18s;z-index:12}
+#toast.show{opacity:1}
+#chatToggle,#sideToggle,.mobile,.hideSide #side,.hideChat #chat{display:none}
+.hideSide #sideToggle,.hideChat #chatToggle{display:inline-flex}
+@media(min-width:1550px){.mainbody{padding-top:40px}.section{margin-top:32px}.task{min-height:59px}.chatlog{padding-top:29px}.msg,.mine{font-size:14.5px;margin-bottom:28px}}
+@media(max-height:845px){.head{height:52px}.mainbody{padding-top:22px}.tabs{margin:10px 0 16px}.section{margin-top:20px}.task{min-height:47px}.canvas{height:193px}.chatlog{padding-top:13px}.msg,.mine{margin-bottom:17px}.day{margin-bottom:13px}.navtitle{margin-top:16px}.navbtn{height:34px}.navbtn.person{height:36px}}
+@media(max-width:1220px){:root{--nav:195px;--chat:328px;--pad:21px}.head{padding:0 15px}.personname span:not(.ava){display:none}.task .personname{width:22px}.navscroll,.foot{padding-left:9px;padding-right:9px}.task{gap:9px}.tabs{gap:19px}.msg{gap:8px}.composearea{padding:9px 12px 13px}.graphhead{padding:10px 12px 0}.chatlog{padding-left:14px;padding-right:14px}}
+@media(max-width:1050px){#side{display:none}#sideToggle{display:inline-flex}.openSide #side{display:flex;position:fixed;z-index:9;left:0;top:0;height:100dvh;width:239px;box-shadow:0 0 0 100vw #11132240}.openSide #shade{position:fixed;inset:0;z-index:8}}
+@media(max-width:829px){#chat{display:none}#chatToggle{display:inline-flex}.openChat #chat{display:flex;position:fixed;right:0;top:0;width:min(100vw,405px);height:100dvh;z-index:7;background:white;box-shadow:0 0 0 100vw #11132240}.openChat #shade{position:fixed;inset:0;z-index:6}.mobile{display:inline-flex}.mainbody{padding-bottom:86px}.mobile.floating{position:fixed;bottom:19px;right:21px;padding:10px 15px;border-radius:24px;box-shadow:0 4px 18px #30237236}}
+@media(max-width:560px){:root{--pad:15px}.crumb .part,.crumb .slash,.task .personname,.task .arrow,.task .mono,.optional{display:none}.mainbody{padding-top:20px}.title{gap:8px}h1{font-size:21px}.head{padding:0 10px}.tabs{gap:16px;margin-bottom:14px}.tabs button{font-size:13px}.legend{gap:10px}.mainbody .task{min-height:51px}.node .nodepin{display:none}.dialogtop,.body{padding:15px}.canvas{margin:0}.graphhead{font-size:12px}.btn{padding:6px 8px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}.pulse{display:none}}
+</style>
+<body>
+<!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+---
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute"><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+<symbol id="i-panel-left" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></symbol>
+<symbol id="i-panel-right" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/></symbol>
+<symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+<symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+<symbol id="i-messages-square" viewBox="0 0 24 24"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="i-folder-closed" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M2 10h20"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+<symbol id="i-message-square-plus" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 8v6"/><path d="M9 11h6"/></symbol>
+<symbol id="i-message-square" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-maximize-2" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-circle-dashed" viewBox="0 0 24 24"><path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/></symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+<symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></symbol>
+<symbol id="i-arrow-up-down" viewBox="0 0 24 24"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="i-user-round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+<symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+<symbol id="i-users-round" viewBox="0 0 24 24"><path d="M18 21a8 8 0 0 0-16 0"/><circle cx="10" cy="8" r="5"/><path d="M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"/></symbol>
+<symbol id="i-at-sign" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+<symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+<symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+<symbol id="i-clock-3" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6h4"/></symbol>
+<symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+<symbol id="i-git-branch" viewBox="0 0 24 24"><path d="M15 6a9 9 0 0 0-9 9V3"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/></symbol>
+<symbol id="i-git-pull-request" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+<symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></symbol>
+<symbol id="i-list-filter" viewBox="0 0 24 24"><path d="M2 5h20"/><path d="M6 12h12"/><path d="M9 19h6"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+<symbol id="i-corner-up-right" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></symbol>
+<symbol id="i-square-pen" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></symbol>
+<symbol id="i-clipboard-list" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+<symbol id="i-shield-alert" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></symbol>
+<symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+<symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></symbol>
+<symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol></svg>
+<div id="shell"><div id="shade" data-act="shade"></div>
+<aside id="side"></aside><main id="main"></main><aside id="chat"></aside></div>
+<dialog id="modal"></dialog><div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s), esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const icon=(name,n=16)=>'<svg aria-hidden="true" class="ico" width="'+n+'" height="'+n+'" viewBox="0 0 24 24"><use href="#i-'+name+'"/></svg>'
+const btn=(act,t,cls='btn',title='')=>'<button class="'+cls+'" data-act="'+act+'" '+(title?'aria-label="'+title+'" title="'+title+'"':'')+'>'+t+'</button>'
+const ib=(a,i,t,n=16)=>btn(a,icon(i,n),'icon',t)
+const line='<div class="line"></div>', fill='<span class="fill"></span>'
+const people=[
+ ['Atlas','负责人','项目统筹','Codex','#ede9ff','#7858d5','#53379b','#b299ff'],
+ ['Nova','协议工程','双端恢复','Codex','#e3f0ff','#518ae3','#2551a0','#8cc3ff'],
+ ['Mochi','界面工程','窗口验证','Kimi Code','#def5eb','#48b486','#19694f','#8be2ac'],
+ ['Pico','质量复核','交付复核','Codex','#ffebdf','#ee8546','#a44a27','#ffc082']
+]
+// Hand-drawn pixel sprites. Each character represents one pixel.
+const sprites=[
+['       dd       ','       hh       ','       d        ','    dddddddd    ','   dhhhhhhhhd   ','  dhbbbbbbbbbd  ',' dd bbbbbbbb dd ',' dbdkkkkkkkkdbd ',' dbdkwwkkwwkdbd ',' dbdkwwkkwwkdbd ',' ddkkkkkkkkkkdd ','   dbbbbbbbbd   ','    dddddddd    ','     d    d     '],
+['    dddddddd    ','   dhhhhhhhhd   ','  dhbbbbbbbbbd  ',' dbbbbbbbbbbbbd ',' dbddddddddddbd ','dddkwwwwwwwwkddd','dhbkwwkwwkwwkbhd','dwbkwwkwwkwwkbwd','dbbkwwwwwwwwkbbd',' dddkkkkkkkkddd ','   dbbbbbbbbd d ','    dddddddd dd ','        kkkkk   ','                '],
+['   ddd    ddd   ','  dhhhd  dhhhd  ','  dwkwddddwkwd  ','  dwkwbbbbwkwd  ',' dbbbbbbbbbbbbd ',' dhbbbbbbbbbbbd ',' dhbbbkbbkbbbbd ',' dbppbbkkbbppbd ',' dbbbbbbbbbbbbd ','  dbbwwwwwwbbd  ','  dbwwwwwwwwbd  ','  ddbbbbbbbbdd  ','    dddddddd    ','                '],
+['  dd        dd  ','  dhd      dhd  ','  dpbd    dbpd  ','  dbbbddddbbbd  ','  dhbbbbbbbbbd  ',' dhbbbbbbbbbbbd ',' dbbkbbbbbbkbbd ',' dbbkbbwwbbkbbd ','kkbbbwkkkkwbbbkk',' dppwwkwwkwwppd ','kkbbwwwwwwwwbbkk','  dbbbwwwwbbbd  ','   dddddddddd   ','                ']]
+function ava(id,size=26,status=''){
+ const [, , , ,bg,b,d,h]=people[id],palette={d,b,h,w:'#fffdf6',k:'#232337',p:'#ffaf9e'}
+ let shape=''
+ sprites[id].forEach((r,y)=>[...r].forEach((c,x)=>{if(palette[c]) shape+='<rect x="'+(x+2)+'" y="'+(y+3)+'" width="1" height="1" fill="'+palette[c]+'"/>'}))
+ return '<span class="ava" style="--bg:'+bg+';'+(size?'width:'+size+'px;height:'+size+'px':'')+'"><svg viewBox="0 0 20 20" shape-rendering="crispEdges" aria-hidden="true">'+shape+'</svg>'+(status?'<i style="--status:'+status+'"></i>':'')+'</span>'
+}
+const checks=[
+ ['01','本地项目与路径','非 Git 目录可添加，重复目录去重，重新添加后恢复原记录。',2,'projects.rs'],
+ ['02','CLI 检测与重连','一端缺失时另一端可用，安装后可重新检测。',1,'codex.rs'],
+ ['03','会话与草稿隔离','会话切换不串草稿。删除会话不会误删工作目录。',2,'App.test.tsx'],
+ ['04','输入与流式输出','中文输入不误发，文件引用不越界，流式输出保持阅读位置。',2,'Composer.tsx'],
+ ['05','双端并发执行','同目录双端并发时，工具和输出回到正确的会话。',1,'codex.ts'],
+ ['06','审批请求隔离','审批只回到原请求。旧按钮不能批准下一条同号请求。',3,'approvals.rs'],
+ ['07','停止与取消','停止一侧的长任务，另一侧继续。按真实终态显示结果。',1,'tests.rs'],
+ ['08','双端会话恢复','分别告诉两个会话不同短语，彻底退出再打开。在不提供短语的情况下，核对回复、原生线程身份和历史条数。',1,'storage.rs'],
+ ['09','异常退出与重连','分别模拟子进程退出、历史丢失和崩溃。旧记录可读，未知结果不重发，旧授权失效。',1,'runtime.rs'],
+ ['10','安装包环境验证','从桌面启动，核对 CLI 路径、带空格目录和并发写入提示。',3,'release-macos.log'],
+ ['11','窗口生命周期','关闭最后一个窗口，重新打开确认任务仍在。完全退出时分别验证返回和停止并退出。',2,'App.tsx']
+]
+const order=[7,10,8,9,0,1,2,3,4,5,6]
+const data=[
+ ['已通过','#269c77','circle-check'],['核验中','#7463d9','circle-dashed'],['待决定','#c18423','circle-alert'],['待开始','#989ca7','circle'],['待复验','#cb6856','rotate-ccw']
+]
+const defaults=()=>({title:'Kavo v0.1 首版交付',summary:'验证 Codex 与 Kimi 双端协作，确保会话可恢复、审批不串线。',lead:0,paused:false,accepted:false,grant:false,focus:7,states:[0,0,0,0,0,0,0,2,1,3,1],owner:checks.map(c=>c[3]),history:[
+ ['10:42',0,'请求双端实机联调许可，等待你的决定。'],['10:36',2,'从产品页末尾发现遗漏的窗口生命周期要求，已补充到验收清单。'],['10:25',1,'Codex 已恢复原线程，Kimi 缺少实机记录。'],['10:14',3,'完成第一轮复核，7 项通过。'],['10:00',0,'接手 Kavo 首版交付，开始检查产品要求和测试记录。']
+],channels:[[
+ [-1,'检查首版能否交付，优先看双端恢复。','10:00'],
+ [0,'已拆分任务。Nova 负责双端协议，Mochi 检查窗口行为，Pico 独立复核。','10:03'],
+ [2,'发现一项遗漏的关窗检查，已补入清单。','10:36','check:10','PRODUCT.md · 窗口另验'],
+ [1,'Codex 能恢复原线程。Kimi 还缺实机记录。','10:39','check:7','AC-08 · 恢复记录'],
+ [0,'首版还不能发布，双端恢复必须实测。','10:42','decision']
+],[],[],[],[]],budget:16,used:5,refs:[],review:[],scope:'只读调查'})
+let s=defaults(),tab=0,filter=-1,channel=0,drafts=['','','','',''],attached=[[],[],[],[],[]],projectOpen=true
+const done=()=>s.states.filter(x=>!x).length
+const started=Date.now()
+const now=()=>new Date((643+Math.floor((Date.now()-started)/60000))*60000).toISOString().slice(11,16)
+const say=(who,t,a,label,ch=0)=>s.channels[ch].push([who,t,now(),a,label])
+function log(id,t){s.history.unshift([now(),id,t])}
+const state=i=>s.states[i], ac=i=>i===10?'补充项':'AC-'+checks[i][0], name=id=>people[id][0]
+const pending=()=>order.filter(i=>state(i)===2)
+const workOrder=()=>[s.focus,...order.filter(i=>i!==s.focus)]
+const status=idx=>statusLabel(state(idx))
+const statusLabel=i=>'<span class="st" style="--c:'+data[i][1]+'">'+icon(data[i][2],15)+data[i][0]+'</span>'
+const flag=()=>s.accepted?'已验收':done()===11?'待验收':s.paused?'已暂停':'进行中'
+const working=id=>workOrder().filter(i=>s.owner[i]===id&&state(i))
+const logo='<svg width="26" height="26" viewBox="0 0 28 28"><rect width="28" height="28" rx="8" fill="#272732"/><path d="M7 6h4.3v7l6.1-7h5.3l-7 7.8L23 22h-5.7l-6-7.1V22H7Z" fill="white"/><path d="M16.5 13l5.8-6.8v6.9Z" fill="#a89afa"/></svg>'
+function side(){
+ if(preparing())return intakeSide()
+ $('#side').innerHTML='<div class="head">'+logo+'<div class="word">Kavo</div>'+fill+ib('side','panel-left','收起侧栏',17)+'</div><div class="navscroll">'+
+ btn('search',icon('search',17)+'搜索'+fill+'<kbd>⌘ K</kbd>','navbtn')+
+ btn('inbox',icon('inbox',17)+'待我处理'+fill+(pending().length||done()===11&&!s.accepted?'<span class="badge">1</span>':''),'navbtn')+
+ '<div class="between navtitle">项目'+ib('new','plus','新建委托')+'</div>'+
+ btn('project',icon('folder',17)+'<b>Kavo</b>'+fill+icon(projectOpen?'chevron-down':'chevron-right',14),'navbtn')+
+ (projectOpen?btn('tab:0',icon('target')+'<span class="cut">'+(s.title==='Kavo v0.1 首版交付'?'首版交付':esc(s.title))+'</span>','navbtn sub sel')+btn('context',icon('layers')+'项目上下文','navbtn sub')+btn('settings',icon('shield-check')+'团队与规则','navbtn sub'):'')+
+ '<div class="between navtitle">Agent 团队'+ib('team','sliders-horizontal','管理团队',14)+'</div>'+
+ people.map((p,i)=>btn('person:'+i,ava(i,25,light(i))+p[0]+fill+'<span class="small">'+(i===s.lead?'负责人':i===0?'协调':p[1].slice(0,2))+'</span>','navbtn person')).join('')+
+ '<div class="between navtitle">会话'+ib('talk:0','message-square-plus','打开团队对话',15)+'</div>'+
+ [['团队对话',0],['双端协议调查',s.owner[7]+1],['窗口生命周期',s.owner[10]+1]].map(([t,id])=>btn('talk:'+id,icon(id?'message-square':'messages-square')+t,'navbtn')).join('')+'</div>'+
+ '<div class="foot">'+btn('edit',icon('settings',17)+'委托设置','navbtn')+'<div class="between demo"><span class="row"><i class="dot purple"></i>本地演示</span>'+ib('reset','rotate-ccw','重置演示',15)+'</div></div>'
+}
+function light(id){
+ if(s.paused||s.accepted)return '#b1b3c2'
+ if(pending().some(i=>s.owner[i]===id))return '#e6a139'
+ return working(id).length||s.lead===id?'#32b887':'#b1b3c2'
+}
+function graph(big=false){
+ const flow=(path,c,delay)=>'<path d="'+path+'" stroke="'+c+'" stroke-width="1.6" vector-effect="non-scaling-stroke" fill="none"/>'+(!s.paused&&done()<11?'<ellipse class="pulse" rx="4" ry="3" fill="'+c+'"><animateMotion path="'+path+'" dur="4.5s" begin="'+delay+'s" repeatCount="indefinite"/></ellipse>':'')
+ const ids=[s.lead,...[1,2,3,0].filter(i=>i!==s.lead)]
+ return '<div class="graph"><div class="graphhead row"><h3>团队协作</h3><span class="small">4 位成员</span>'+fill+(big?'':ib('graph','maximize-2','展开协作图',15))+'</div><div class="canvas">'+
+ '<svg class="wires" viewBox="0 0 1000 240" preserveAspectRatio="none">'+
+ [62,178].map((y,i)=>flow('M180 120 H310 Q335 120 335 '+(i?145:95)+' V'+(i?153:87)+' Q335 '+y+' 360 '+y+' H500',i?'#a3cbbf':'#aaa1ef',-i*2)+flow('M500 '+y+' H640 Q665 '+y+' 665 '+(i?153:87)+' V'+(i?145:95)+' Q665 120 690 120 H820',i?'#a3cbbf':'#aaa1ef',-i*2-1.7)).join('')+'</svg>'+
+ ids.map((id,i)=>'<button class="node '+(i===0?'lead':'')+'" style="left:'+([18,50,50,82][i])+'%;top:'+([50,26,74,50][i])+'%" data-act="person:'+id+'">'+(i?'<i class="nodepin" style="left:-4px"></i>':'')+ava(id,0,light(id))+'<span><b>'+name(id)+'</b><small>'+(i===0?'项目负责人':intake?(working(id).length?working(id).length+' 项待验':'暂无待验'):id===0?'交付协调':people[id][2])+'</small></span>'+(i!==3?'<i class="nodepin" style="right:-4px"></i>':'')+'</button>').join('')+'</div></div>'
+}
+
+function task(i,work=false){
+ const id=s.owner[i]
+ return btn('check:'+i,'<span style="color:'+data[state(i)][1]+'">'+icon(data[state(i)][2],17)+'</span>'+
+ '<span class="mono">'+ac(i)+'</span><span class="fill label">'+(work?['核对项目路径','测试执行端检测','验证草稿隔离','检查输入与流式输出','检查并发路由','验证旧请求失效','复测停止与取消','记录双端冷恢复结果','模拟崩溃与续聊','检查安装包启动环境','复测关窗和完全退出'][i]:checks[i][1])+'</span>'+
+ '<span class="row personname">'+ava(id,21)+'<span>'+name(id)+'</span></span><span class="tag '+(['live','go','wait','','wait'][state(i)])+'">'+data[state(i)][0]+'</span><span class="arrow muted">'+icon('chevron-right',14)+'</span>','task')
+}
+function progress(){
+ return '<div class="between"><div class="row"><h3>验收进度</h3><span class="small">'+done()+' / 11 通过</span></div>'+btn('tab:1','全部验收项'+icon('chevron-right',14),'link')+'</div>'+
+ '<div class="progress">'+checks.map((_,i)=>btn('check:'+i,'','',checks[i][1]+' · '+data[state(i)][0]).replace('<button','<button style="--c:'+['#47b795','#9084ea','#ebba60','#e3e4eb','#db8162'][state(i)]+'"')).join('')+'</div><div class="row legend">'+[0,1,2,3,4].map(j=>{const n=s.states.filter(x=>x===j).length;return n?btn('filter:'+j,'<i class="dot" style="color:'+data[j][1]+'"></i>'+data[j][0]+' '+n,''):''}).join('')+'</div>'
+}
+function content(){
+ const left=workOrder().filter(i=>state(i))
+ if(tab===0)return (intake?'<div class="between flowbar" style="margin-bottom:14px">'+icon('git-branch',15)+'第 7 步 · 模拟候选版 rc1'+fill+btn('record','回看接手记录'+icon('history',14),'link')+'</div>':'')+graph()+'<div class="section">'+progress()+'</div><div class="section"><div class="between" style="margin-bottom:6px"><h3>'+(left.length?'待完成事项':'交付结论')+'</h3>'+(left.length?btn('priority',icon('arrow-up-down',14)+'调整优先级','link'):'')+'</div>'+
+ (left.length?left.map(i=>task(i)).join(''):'<div class="box">11 项模拟验收均已通过。'+btn('report',s.accepted?'查看已接受的报告':'查看交付报告','link purple')+'</div>')+'</div>'
+ if(tab===2){
+  const groups=[['优先处理',left.slice(0,1)],['接下来',left.slice(1)],['已完成',workOrder().filter(i=>!state(i))]]
+  return '<div class="between"><h3>团队工作队列</h3>'+ (left.length?btn('priority',icon('arrow-up-down',14)+'调整顺序','link'):'')+'</div><p class="intro">按当前优先级排列。点击任务，可查看依据、调整分工。</p>'+groups.map(([t,ids])=>ids.length?'<div class="section"><h4 class="row">'+t+' <span class="badge">'+ids.length+'</span></h4>'+ids.map(i=>task(i,true)).join('')+'</div>':'').join('')
+ }
+ if(tab===1)return '<div class="between"><h3>'+(tab===1?'交付验收':'工作队列')+'</h3><div class="row">'+(tab===2?btn('priority','调整顺序','link'):'')+'<select id="filter" class="btn" aria-label="按状态筛选">'+['全部状态',...data.map(t=>t[0])].map((t,j)=>'<option value="'+(j-1)+'" '+(j-1===filter?'selected':'')+'>'+t+'</option>').join('')+'</select></div></div><div style="margin-top:12px">'+((tab===1?checks.map((_,i)=>i):workOrder()).filter(i=>filter<0||filter===state(i)).map(i=>task(i,tab===2)).join('')||'<p class="intro">没有符合条件的记录</p>')+'</div>'
+ return '<h3>今天</h3>'+s.history.map(([t,id,text])=>'<div class="event">'+(id<0?icon('user-round',23):ava(id,26))+'<div class="fill"><div class="between"><b>'+(id<0?'你':name(id))+'</b><time>'+t+'</time></div><p>'+esc(text)+'</p></div></div>').join('')
+}
+function main(){
+ if(preparing())return intakeMain()
+ $('#main').innerHTML='<header class="head"><span id="sideToggle">'+ib('side','panel-left','显示侧栏')+'</span><div class="row crumb">'+icon('folder-closed',16)+'<span class="part">Kavo</span><span class="slash">/</span><strong class="cut">'+(s.title==='Kavo v0.1 首版交付'?'首版交付':esc(s.title))+'</strong></div>'+fill+
+ (s.accepted?btn('report','交付报告'):btn('pause',icon(s.paused?'play':'pause',14)+(s.paused?'继续':'暂停'),'btn'))+
+ ib('edit','sliders-horizontal','修改委托')+ib('more','ellipsis','更多选项',18)+'<span id="chatToggle">'+ib('talk:0','panel-right','显示对话',18)+'</span></header>'+
+ '<div class="mainbody"><div class="inner"><div class="row title"><h1>'+esc(s.title)+'</h1><span class="tag '+(s.paused?'':done()===11?'go':'live')+'"><i class="dot"></i>'+flag()+'</span></div><p class="intro">'+esc(s.summary)+'</p>'+
+ '<div class="tabs">'+['概览','验收项 <span class="badge">11</span>','任务','活动记录'].map((t,i)=>btn('tab:'+i,t,i===tab?'active':'')).join('')+'</div>'+content()+'</div></div>'+btn('talk:0',icon('messages-square')+'团队对话','primary mobile floating')
+}
+function msg([id,t,time,act,label]){
+ if(id<0)return '<div class="mine">'+esc(t)+'</div>'
+ const p=people[id]
+ return '<div class="msg">'+btn('person:'+id,ava(id,31),'','查看 '+p[0])+'<div class="fill"><div class="row by"><b>'+p[0]+'</b><span class="role" style="--bg:'+p[4]+';--fg:'+p[6]+'">'+(inDev()?devRole(id):id===s.lead?'负责人':id===0?'协调':p[1])+'</span><time>'+time+'</time></div><p>'+esc(t)+'</p>'+
+ (act==='decision'?(pending().length?'<div class="decision"><h4 class="row">'+icon('circle-alert',15)+'需要你决定</h4><p>是否允许在测试目录进行双端实机联调？</p><div class="row">'+btn('plan','查看方案','black')+btn('later','稍后处理','btn')+'</div></div>':'<div class="small" style="margin-top:6px">该决定已处理</div>'):act?btn(act,icon('file-text',14)+'<span class="cut">'+esc(label)+'</span>'+icon('arrow-up-right',13),'attachment'):'')+'</div></div>'
+}
+function chat(bottom=false){
+ if(preparing())return intakeChat()
+ const m=channel-1
+ const messages=s.channels[channel].length?s.channels[channel]:[[m,agentBrief(m),now(),'person:'+m,'查看分工与上下文']]
+ $('#chat').innerHTML='<header class="head">'+(channel?ib('talk:0','chevron-left','返回群组')+ava(m,24):icon('messages-square',18))+'<h3>'+(channel?name(m)+' · 单独对话':'团队对话')+'</h3>'+(!channel?'<span class="badge">4</span>':'')+fill+ib('members','users-round','切换接收方',17)+ib('hideChat','panel-right','收起对话',17)+'</header>'+
+ '<div class="chatlog" aria-live="polite"><div class="day">今天</div>'+messages.map(msg).join('')+'</div><div class="composearea"><div class="chips">'+btn('quick:0',done()===11?'查看交付报告':'为什么还不能发布？','')+btn('quick:1',(state(10)?'先查窗口问题':'当前进度'),'')+(channel?'':btn('quick:2','全员汇报',''))+'</div>'+
+ '<div class="compose">'+attached[channel].map(i=>btn('unref:'+i,icon('paperclip',13)+ac(i)+icon('x',13),'tag')).join('')+'<textarea id="text" aria-label="发送消息" placeholder="给'+(channel?name(m):'团队')+'发消息'+(channel?'…':'，@ 提及成员…')+'"></textarea><div class="row">'+ib('attach','plus','引用验收项',18)+(channel?'':ib('mention','at-sign','提及成员'))+btn('context',icon('layers',14)+'上下文','link')+fill+btn('send',icon('arrow-up',18),'send','发送消息')+'</div></div></div>'
+ $('#text').value=drafts[channel]
+ if(bottom||$('.chatlog').scrollHeight>$('.chatlog').clientHeight){$('.chatlog').scrollTo({top:999999,behavior:'instant'})}
+}
+function render(bottom=false,top=false){
+ if(inDev())return drawDev(top)
+ let y=$('.mainbody')?.scrollTop||0
+ side();main();chat(bottom)
+ if(!top)$('.mainbody').scrollTop=y
+}
+</script>
+<style>
+@media(max-height:770px){
+ .navbtn,.navbtn.sub{height:31px}.navbtn.person{height:32px}.navtitle{margin-top:12px;margin-bottom:4px}.navscroll{padding-top:4px}.foot{padding:5px 10px 8px}.foot .demo{padding-top:5px}
+ .mainbody{padding-top:16px}.tabs{margin:5px 0 13px}.canvas{height:164px;min-height:164px}.node{height:58px}.graphhead{height:35px}.section{margin-top:15px}.task{min-height:42px}.progress{margin:11px 0 8px}
+}
+@media(max-width:560px){.node{height:84px}.canvas{min-height:215px}.mobile.floating{bottom:10px;padding:7px 12px}.mainbody{padding-bottom:65px}.intro{font-size:13px}}
+@media(max-width:1260px){.chips button{padding:5px 6px;font-size:11px}.chips{gap:4px}}
+@media(max-height:815px){.chatlog .msg,.chatlog .mine{margin-bottom:13px;font-size:13px;line-height:1.55}.decision{padding:10px}.compose textarea{height:42px}.composearea{padding-top:5px}.day{margin-bottom:8px}.attachment{margin-top:6px;padding:4px 8px}}</style>
+<script>
+const modal=$('#modal')
+function show(title,body,wide=false){
+ modal.style.width=wide?'790px':'485px'
+ modal.innerHTML='<header class="dialogtop between"><h2 id="modalTitle">'+title+'</h2>'+ib('close','x','关闭',19)+'</header><section class="body">'+body+'</section>'
+ modal.setAttribute('aria-labelledby','modalTitle')
+ if(!modal.open)modal.showModal()
+ modal.scrollTop=0
+}
+let toastTimer
+function toast(t){
+ $('#toast').textContent=t;$('#toast').className='show';clearTimeout(toastTimer)
+ toastTimer=setTimeout(()=>$('#toast').className='',2500)
+}
+function actions(primary,title,secondary='close',second='取消'){
+ return '<div class="actions">'+(secondary?btn(secondary,second):'')+btn(primary,title,'primary')+'</div>'
+}
+const choices=(id,selected)=>'<select class="field" id="'+id+'">'+people.map((p,j)=>'<option value="'+j+'" '+(j===selected?'selected':'')+'>'+p[0]+' · '+p[3]+'</option>').join('')+'</select>'
+const leftItems=()=>workOrder().filter(i=>state(i))
+function agentBrief(i){
+ const own=working(i).map(j=>checks[j][1]).join('、')
+ if(i===s.lead)return done()===11?'验收项已齐备，我已汇总交付报告。':'我负责统筹首版交付。当前优先跟进「'+checks[leftItems()[0]][1]+'」，还有 '+leftItems().length+' 项需要确认。'
+ return own?'我在跟进'+own+'。'+(i===1&&!s.grant?'还需要 Kimi 实机记录。':'查看任务可以核对当前依据。'):'我负责的检查都已完成，可以接手复核。'
+}
+function person(id){
+ let p=people[id],tasks=working(id)
+ show('成员详情','<div class="row">'+ava(id,48,light(id))+'<div class="fill"><h2>'+p[0]+'</h2><div class="small">'+(id===s.lead?'项目负责人':p[1])+' · '+p[3]+'</div></div>'+btn('talk:'+(id+1),'单独对话')+'</div><p>'+agentBrief(id)+'</p><h4>当前分工</h4>'+
+ (tasks.map(i=>task(i)).join('')||(id===s.lead?'<p>统筹计划、响应阻塞、确认验收依据。</p>':'<p>暂无待办</p>'))+'<h4>本轮收到的内容</h4><div class="box">'+esc(s.summary)+'<p>'+(id===s.lead?'全体验收项、成员进度、修订记录与剩余预算':(tasks.map(i=>ac(i)+' · '+checks[i][1]).join('，')||'仅项目规则与当前目标'))+'</p>仅接收工作相关引用，不继承私聊和审批。</div>'+(intake?btn('packet:'+id,'查看本轮上下文 v'+intake.revision,'link purple'):'')+
+ actions('mention:'+id,'在群里提问',id===s.lead?'team':'lead:'+id,id===s.lead?'管理团队':'设为负责人'))
+}
+const proof=[
+ '在非 Git 目录复测添加、隐藏与重新添加，历史和项目文件保留。','仅装 Codex 时可用，补装 Kimi 并刷新后可识别。','切换两条会话，草稿相互独立。删除一条后另一条仍可继续。','输入法选词未发送草稿，外部路径被拒绝，流式阅读位置稳定。','两端同时执行，同目录输出和工具 ID 均未串线。','拒绝一次、允许一次。同号旧按钮无法用于新请求。','停止 Codex 后另一端保持运行，已收到 interrupted 终态。','两端重启后均能返回各自短语，原生会话标识一致，无重复条目。','中断连接后旧审批失效，没有发现二次发送。','从安装包启动，手动路径和含空格目录均解析正常。','最后一个窗口关闭后任务仍在。完全退出时两个选项均符合预期。']
+function evidence(i){
+ if(s.review.includes(i))return '先前记录已保留，当前要求有变化，需重新验证。'
+ if(!state(i))return proof[i]
+ if(intake&&i===7)return '双端原生会话需要在模拟候选版独立验证，不能沿用仓库分析结果。'
+ if(intake&&state(i)===3)return '等待本轮检查，暂无候选版证据。'
+ if(i===7)return 'Codex 已通过原线程恢复检查。Kimi 目前只有本地历史，尚未确认能恢复原生会话。'
+ return ({8:'已覆盖中断连接。还需检查崩溃后的旧请求是否失效。',9:'等待安装包环境检查，暂无本轮记录。',10:'预览中切换会话不会停止任务。尚需核对关闭最后一个原生窗口。'})[i]||'需要对照新版要求再次检查。'
+}
+function detail(i){
+ let id=s.owner[i]
+ show(ac(i)+' · '+checks[i][1],
+ '<div class="between">'+status(i)+btn('person:'+id,ava(id,22)+name(id)+icon('chevron-right',13),'link')+'</div><h4>通过条件</h4><p>'+esc(s.rules?.[i]||checks[i][2])+'</p>'+
+ '<div class="row">'+btn('rule:'+i,icon('square-pen',14)+'修改要求','link')+btn('assign:'+i,icon('users-round',14)+'调整分工','link')+'</div>'+
+ '<h4>当前证据</h4><div class="box">'+evidence(i)+'<p class="small">模拟记录 · macOS · v0.1-rc1</p>'+btn('source:'+i,icon('file-text',14)+'查看原始记录','link purple')+'</div>'+
+ (i===10?'<p>由 Mochi 从产品页「窗口另验」补充，不在原来的十项表格中。</p>':'')+
+ actions(state(i)===2?'plan':state(i)?'verify:'+i:'redo:'+i,state(i)===2?'查看联调方案':state(i)?'模拟完成核验':'安排复验','ask:'+i,'在群里追问'))
+}
+function source(i){
+ show('原始记录 · '+ac(i),'<span class="tag">模拟证据</span><h4>'+checks[i][1]+'</h4><p>来源 · docs/PRODUCT.md / '+(i===10?'窗口另验':ac(i))+'</p><div class="box"><code>'+esc(checks[i][2])+'</code></div><div class="box mono"><code>v0.1-rc1   macOS   '+name(s.owner[i])+'\n'+
+ (i===7?'Codex · thread/resume   '+(intake&&state(i)?'UNVERIFIED':'PASS')+'\nKimi · session/resume   '+(state(i)?'UNVERIFIED':'PASS')+'\n':'')+
+ '结果 · '+data[state(i)][0]+'\n'+evidence(i)+'</code></div>'+actions('check:'+i,'返回验收项','ask:'+i,'引用到对话'))
+}
+function plan(){
+ if(!pending().length)return detail(7)
+ show('双端实机联调','<div class="row">'+ava(s.lead,26)+'<b>'+name(s.lead)+' 的建议</b><span class="tag wait">待你决定</span></div><p>仅有本地聊天记录，无法证明 Kimi 接回了原线程。建议在临时目录各运行一轮，重启后核对两个随机短语。</p>'+
+ '<div class="box"><b>本次许可范围</b><p>执行者　'+name(s.owner[7])+' · '+ac(7)+'<br>环境　　一次性目录，隔离项目文件<br>执行端　Codex 与 Kimi Code<br>预算　　仅本次联调，计入 2 轮</p></div>'+
+ '<p>若暂缓，团队可以继续检查窗口行为和异常恢复，但首版会保留待验证状态。</p><p class="small">本地模拟，不登录账号、不写文件、不产生实际费用。</p>'+
+ actions('grant','仅允许本次模拟','later','先做其他检查'))
+}
+function report(){
+ let missing=leftItems()
+ show('首版交付报告','<div class="row"><span class="tag '+(missing.length?'wait':'live')+'">'+done()+' / 11 通过</span><b>'+(missing.length?'尚不能确认交付':s.accepted?'已接受模拟交付':'可提交验收')+'</b></div><p>'+esc(s.summary)+'</p>'+
+ (missing.length?'<h4>还缺哪些依据</h4>'+missing.map(i=>task(i)).join(''):'<div class="box">所有硬条件均在模拟版本 v0.1-rc1 上核对完毕。含额外发现的窗口生命周期检查。</div>')+
+ '<p>接受只记录本次演示的决定，不会实际合并代码或发布。</p>'+
+ (missing.length?actions('check:'+missing[0],'查看首要问题','tab:1','全部验收项'):s.accepted?actions('tab:3','回看活动','reset','重新体验'):actions('accept','接受模拟交付','tab:1','查看证据')))
+}
+function editor(fresh){
+ show(fresh?'新建 Kavo 委托':'修改当前委托',
+ '<p>'+(fresh?'用 Kavo 首版的 11 条验收条件演练新委托。确认后会替换当前演示进度。':'更新团队目标与预算。范围变化会标出需要重新核对的依据。')+'</p>'+
+ '<label>委托标题<input id="title" maxlength="46" class="field" value="'+esc(fresh?'Kavo v0.1 交付检查':s.title)+'"></label>'+
+ '<label>目标和限制<textarea class="field" id="summary" rows="3" maxlength="280">'+esc(fresh?'检查首版交付条件，优先确认关窗后任务仍可继续。':s.summary)+'</textarea></label>'+
+ '<label>先处理<select id="focus" class="field">'+order.map(i=>'<option value="'+i+'" '+((fresh?10:s.focus)===i?'selected':'')+'>'+ac(i)+' · '+checks[i][1]+'</option>').join('')+'</select></label>'+
+ '<label>模拟执行预算 · 轮数<input class="field" type="number" id="budget" min="8" max="80" value="'+s.budget+'"></label><div class="box">只读调查 · 本地模拟 · 不会连接实际 CLI<br>分析范围　产品文档、会话绑定和测试摘要</div>'+
+ actions(fresh?'preview':'update',fresh?'预览团队计划':'保存委托'))
+}
+function roster(action){
+ return people.map((p,i)=>btn(action+':'+i,ava(i,28)+'<b>'+p[0]+'</b><span class="muted">'+(i===s.lead?'负责人':i===0?'协调':p[1])+'</span>'+fill+'<span class="small">'+p[3]+'</span>'+icon('chevron-right',14),'task')).join('')
+}
+function context(){
+ show('项目上下文','<p>团队共用已确认的目标与规则。成员按职责接收必要材料。</p><div class="box"><b>'+esc(s.title)+'</b><p>'+esc(s.summary)+'</p>只读 · 原审批不可转交 · 按需复核</div><h4>共享来源</h4>'+
+ btn('tab:1',icon('file-text')+'docs/PRODUCT.md'+fill+'11 项条件'+icon('chevron-right',14),'task')+
+ btn('source:7',icon('layers')+'会话恢复验证记录'+fill+icon('chevron-right',14),'task')+
+ btn('tab:3',icon('history')+'项目决定与变更'+fill+icon('chevron-right',14),'task')+(intake?btn('record',icon('history')+'项目接手记录 · v'+intake.revision+fill+icon('chevron-right',14),'task'):'')+'<h4>查看每位成员实际收到的材料</h4>'+roster('person'))
+}
+
+let proposal=null,autoTimer
+function schedule(){
+ clearTimeout(autoTimer)
+ if(!s.auto||s.paused||s.accepted)return
+ const next=leftItems().find(j=>[1,3].includes(state(j)))
+ if(next==null){
+   s.auto=false
+   if(pending().length){say(s.lead,'已完成许可范围内的检查。还剩双端恢复，需要你做决定。','plan','查看联调方案');if(!channel)chat(true)}
+   return
+ }
+ if(s.used>=s.budget){
+   s.auto=false;say(s.lead,'轮数已用完，暂停自动核验。','edit','调整预算');if(!channel)chat(true);return
+ }
+ autoTimer=setTimeout(()=>{
+   if(modal.open || document.hidden || $('#text')===document.activeElement&&drafts[channel]){schedule();return}
+   const j=leftItems().find(x=>[1,3].includes(state(x)))
+   if(j==null){schedule();return}
+   verify(j,false,true)
+ },3200)
+}
+const close=()=>modal.close()
+function hideMobile(){document.body.classList.remove('openSide','openChat')}
+function toChat(id=0){channel=id;document.body.classList.remove('hideChat','openSide');document.body.classList.toggle('openChat',innerWidth<=829);chat(true)}
+function sync(message,withChat=false){
+ close();render(true)
+ if(withChat)toChat(0)
+ if(message)toast(message)
+}
+function reset(){
+ clearTimeout(devTimer);dev=null
+ intake=null;clearTimeout(readingTimer)
+ clearTimeout(autoTimer)
+ s=defaults();drafts.fill('');attached=[[],[],[],[],[]];channel=tab=0;filter=-1
+ document.body.className='';projectOpen=true;close();render(false,true)
+}
+function consume(n=1){
+ if(s.paused){show('团队已暂停','<p>继续委托后才能发起新一轮检查。</p>'+actions('pause','继续委托'));return false}
+ if(s.used+n>s.budget){show('本次预算不足','<p>已使用 '+s.used+' / '+s.budget+' 轮。请调整演示预算，再手动发起检查。</p>'+actions('edit','调整预算'));return false}
+ s.used+=n;return true
+}
+function verify(i,allowed=false,auto=false){
+ if(!state(i)||state(i)===2&&!allowed)return
+ if(!consume(allowed?2:1))return
+ if(allowed){s.grant=true;log(-1,'仅允许本轮双端模拟联调。')}
+ s.states[i]=0;s.review=s.review.filter(x=>x!==i)
+ log(s.owner[i],ac(i)+' '+checks[i][1]+'检查通过。')
+ say(s.owner[i],proof[i],'source:'+i,ac(i)+' · 查看检查记录')
+ if(done()===11)say(s.lead,'11 项条件已有依据。请你查看整合报告，决定是否接受。','report','查看交付报告')
+ else if(!auto) say(s.lead,'已更新进度。我会继续安排剩余的已授权检查，完成后提交报告。','report','查看交付进度')
+ if(auto){
+  const list=$('.mainbody'),y=list.scrollTop
+  side();main();$('.mainbody').scrollTop=y
+  if(!channel)chat(true)
+ }
+ else sync('已完成模拟核验 · '+done()+' / 11',true)
+ s.auto=true;schedule()
+}
+function prioritize(i){
+ s.focus=i;tab=0;filter=-1;log(-1,'优先处理「'+checks[i][1]+'」。')
+ if(state(i)===3&&!s.paused)s.states[i]=1
+ say(s.lead, '已将「'+checks[i][1]+'」排在最前，由 '+name(s.owner[i])+' 跟进。'+(s.paused?'团队暂停期间不会派发。':'其他验收条件保持不变。'),'check:'+i,'查看工作')
+ sync('优先级已更新',true);s.auto=true;schedule()
+}
+function ask(text){
+ let query=(text??drafts[channel]).trim(),refs=attached[channel]
+ if(!query&&!refs.length)return
+ if(!query)query='请核对这些验收项的依据。'
+ let key=channel, found=people.findIndex(p=>query.toLowerCase().includes('@'+p[0].toLowerCase())),who=channel?channel-1:found>=0?found:s.lead
+ say(-1,query+(refs.length?'\n'+refs.map(ac).join('、'):''),null,null,key)
+ let i=refs[0]??(query.match(/AC-?0?(10|[1-9])/i)?.[1]-1)
+ let reply=(t,a,l)=>say(who,t,a,l,key)
+ const mentioned=people.flatMap((p,j)=>query.toLowerCase().includes('@'+p[0].toLowerCase())?[j]:[])
+ if(!channel&&(/大家|每个人|全员|各自|汇报|同步进度/.test(query)||mentioned.length>1)){
+   const ids=mentioned.length>1?mentioned:people.map((_,j)=>j)
+   ids.filter(id=>id!==s.lead).forEach(id=>{const first=working(id)[0];say(id,first===undefined?agentBrief(id):checks[first][1]+' · '+evidence(first),first===undefined?'person:'+id:'check:'+first,first===undefined?'查看分工':ac(first)+' · 详情')})
+   say(s.lead,agentBrief(s.lead),'report','汇总报告')
+ }
+ else if(/先查窗口|优先.*窗|先.*关窗/.test(query)&&state(10))reply('可以先由 '+name(s.owner[10])+' 验证窗口生命周期。双端联调仍需你单独许可。','prior:10','确认优先检查窗口')
+ else if(i>=0&&i<11)reply(ac(i)+' '+checks[i][1]+' · '+evidence(i),'check:'+i,'核对依据与分工')
+ else if(/暂停|继续执行|恢复任务/.test(query))reply(s.paused?'委托已暂停，需要恢复吗？':'暂停后会保留在途工作与结果。','pause',s.paused?'继续委托':'暂停新任务')
+ else if(/发布|交付|阻塞|进度|风险|验收|报告|还差/.test(query))reply(done()===11?(s.accepted?'你已接受这次模拟交付。':'全部检查通过，等待你验收。'):'11 项中有 '+(11-done())+' 项尚未通过。'+(pending().length?'Kimi 目前只能证明本地历史可读，还缺原线程恢复记录。':'当前优先检查「'+checks[leftItems()[0]][1]+'」。'),'report','查看交付报告')
+ else if(/授权|审批|联调|实机|同意|允许/.test(query)&&pending().length)reply('本轮需要模拟使用两个执行端。请在方案中确认许可范围。','plan','查看方案')
+ else if(/窗口|关窗/.test(query))reply(evidence(10),'check:10','窗口生命周期')
+ else if(/Kimi|Codex|恢复|协议/i.test(query))reply(evidence(7),'check:7','双端恢复')
+ else if(/上下文|材料|资料/.test(query))reply('使用产品页、当前委托和已获准的验证记录。私人对话没有共享。','context','查看上下文')
+ else if(/换人|负责人|分工|成员/.test(query))reply('当前负责人是 '+name(s.lead)+'。可以调换成员，已完成的依据和未处理的决定会继续保留。','team','查看团队')
+ else if(/任务|负责|你在|情况|状态|^@/.test(query))reply(agentBrief(who),'person:'+who,'查看成员详情')
+ else reply('这里是本地演示。可以问我「还差哪些验收」「窗口检查怎么样」，或把这条消息作为项目要求交给团队。','draft:'+key,'预填委托草稿')
+ drafts[key]='';attached[key]=[];chat(true);$('#text').focus()
+}
+function searchResults(q){
+ let text=q.toLowerCase()
+ return checks.map((c,i)=>[ac(i),...c].join(' ').toLowerCase().includes(text)?task(i):'').join('')+people.map((p,i)=>p.join(' ').toLowerCase().includes(text)?btn('person:'+i,ava(i,22)+p[0]+' · '+p[1],'task'):'').join('')||'<p>没有匹配的成员或验收项。</p>'
+}
+function go(action){
+ let [a,v]=action.split(':'),i=Number(v),n=people[i]?.[0],item=checks[i],left=leftItems()
+ if(routeDev(a,v,i)||routeIntake(a,v,i))return
+ switch(a){
+ case 'shade':hideMobile();break
+ case 'side':document.body.classList.toggle(innerWidth<=1050?'openSide':'hideSide');break
+ case 'hideChat':hideMobile();document.body.classList.add('hideChat');break
+ case 'project':projectOpen=!projectOpen;side();break
+ case 'tab':case 'filter':
+  tab=a==='filter'?1:i;filter=a==='filter'?i:-1;close();hideMobile();main();break
+ case 'close':close();break
+ case 'talk':close();toChat(i);break
+ case 'search':
+  show('搜索项目','<input id="search" placeholder="输入验收项、成员或文件名" class="field" autocomplete="off"><div id="results">'+searchResults('')+'</div>')
+  $('#search').focus();break
+ case 'graph':show('团队协作',graph(true)+'<p>选择成员查看任务、上下文和对话。负责人协调调查，右侧成员负责最终复核。</p>','wide');break
+ case 'inbox':
+  show('待我处理',pending().length?'<h3>是否允许双端实机联调？</h3><p>影响 AC-08 的验收。只有你可以决定是否扩大本次执行范围。</p>'+actions('plan','查看方案','check:7','查看依据'):!left.length&&!s.accepted?'<p>首版交付报告待验收。</p>'+actions('report','查看报告'):'<p>当前没有待决定事项。</p>'+actions('tab:0','返回概览',''));break
+ case 'new':show('新建 Kavo 委托','<p>从选择资料开始重新体验，或使用已有 7 项通过记录的预置场景。新委托将替换当前演示。</p>'+actions('restart','从零开始','preset','使用预置场景'));break
+ case 'preset':editor(true);break
+ case 'draft':editor(false);$('#summary').value=s.channels[i].filter(m=>m[0]===-1).at(-1)?.[1].slice(0,280)||s.summary;break
+ case 'edit':editor(false);break
+ case 'preview':case 'update':{
+  let title=$('#title').value.trim(),summary=$('#summary').value.trim(),budget=+$('#budget').value,focus=+$('#focus').value
+  if(!title||!summary||!Number.isInteger(budget)||budget<8||budget>80||a==='update'&&budget<s.used){
+    let invalid=!title?'title':!summary?'summary':'budget';$('#'+invalid).setCustomValidity(invalid==='budget'?'请输入 '+(a==='preview'?8:Math.max(8,s.used))+' 到 80 的整数':'请填写此项');$('#'+invalid).reportValidity();return
+  }
+  proposal={title,summary,budget,focus}
+  if(a==='preview')show('确认团队计划','<h3>'+esc(title)+'</h3><p>'+esc(summary)+'</p><div class="box">Atlas 整理 10 条产品要求，排查表外遗漏。<br>Nova 与 Mochi 分别核对协议和界面。<br>Pico 对照证据独立复核。</div><p>优先检查「'+checks[focus][1]+'」。只读模拟，最多 '+budget+' 轮。沿用演示快照中已通过的检查。</p>'+actions('start','确认并交给团队','back','返回编辑'))
+  else if(summary!==s.summary)show('确认目标变更','<p>'+esc(summary)+'</p><div class="box">项目要求已修改。原先通过的 '+done()+' 项将转为待复验，旧记录保留。只想调换顺序时可单独设置优先级。</div>'+actions('save','确认变更','backEdit','返回编辑'))
+  else go('save')
+  break}
+ case 'back':case 'backEdit':editor(a==='back');for(let k in proposal)$('#'+k).value=proposal[k];break
+ case 'start':
+  reset();Object.assign(s,proposal)
+  s.channels[0][0][1]=s.summary
+  s.channels[0][1][1]='已收到委托。Nova 查协议，Mochi 查窗口，Pico 按原要求复核。'
+  log(-1,'确认委托「'+s.title+'」')
+  say(0,'我接下了新委托。已对照 10 条要求，并从表外补充了窗口检查。优先核对「'+checks[s.focus][1]+'」。','report','查看交付缺口')
+  sync('已加载本轮模拟调查',true);break
+ case 'save':
+  if(s.summary!==proposal.summary){
+   s.states.forEach((x,j)=>{if(!x){s.states[j]=4;s.review.push(j)}});s.accepted=false
+   say(s.lead,'目标已修订。原先通过的检查保留记录，等待对照新要求复验。','tab:1','查看影响范围')
+  }
+  Object.assign(s,proposal);log(-1,'已更新委托，优先检查'+checks[s.focus][1]+'。');sync('委托已更新');break
+ case 'context':context();break
+ case 'settings':case 'team':
+  show('团队与规则',roster('person')+'<h4>本轮约束</h4><div class="box">只读调查 · 最多两路并行 · 已用 '+s.used+' / '+s.budget+' 轮<p>成员独立维护会话。仅共享获准的目标、任务和证据。涉及双端联调需单独确认。</p></div>'+actions('pickLead','更换负责人','edit','委托设置'));break
+ case 'pickLead':show('选择新负责人',roster('lead'));break
+ case 'lead':
+  if(i===s.lead){close();toast('已经是当前负责人');break}
+  show('交接给 '+n,'<p>原负责人 '+name(s.lead)+' 保留已有会话，'+n+' 将负责统筹后续工作。执行端为 '+people[i][3]+'。</p><div class="box"><b>交接预览</b><p>'+esc(s.summary)+'</p>待跟进　'+(left.map(ac).join('、')||'全部通过')+'<br>剩余预算　'+(s.budget-s.used)+' 轮<br>排除　私人历史、旧审批与凭据</div>'+actions('handoff:'+i,'确认交接'));break
+ case 'handoff':
+  log(-1,name(s.lead)+' 将负责人职责交给 '+n+'。');s.lead=i
+  say(i,'已接手项目。'+agentBrief(i),'report','查看交付报告');sync('负责人已切换至 '+n,true);break
+ case 'person':person(i);break
+ case 'members':show('切换对话',btn('talk:0',icon('messages-square')+'团队对话','task')+roster('direct'));break
+ case 'direct':go('talk:'+(i+1));break
+ case 'mention':
+  if(!v){show('提及一位成员',roster('mention'));break}
+  close();drafts[0]=drafts[0].replace(/@$/,'')+'@'+n+' ';toChat();$('#text').focus();break
+ case 'attach':show('引用验收项',checks.map((c,j)=>btn('ref:'+j,ac(j)+' · '+c[1]+fill+(attached[channel].includes(j)?icon('check'):icon('plus')),'task')).join(''));break
+ case 'ask':channel=0;drafts[0]='请核对这条验收的依据。'
+ case 'ref':case 'unref':
+  if(a==='unref'||a==='ref'&&attached[channel].includes(i))attached[channel]=attached[channel].filter(x=>x!==i)
+  else if(!attached[channel].includes(i))attached[channel].push(i)
+  close();toChat(channel);$('#text').focus();break
+ case 'quick':ask(i===2?'请大家汇报各自进度。':i?(state(10)?'先查窗口问题':'当前进度'):done()===11?'查看交付报告':'为什么还不能发布？');break
+ case 'send':ask();break
+ case 'source':source(i);break
+ case 'check':detail(i);break
+ case 'report':report();break
+ case 'plan':plan();break
+ case 'grant':verify(7,true);break
+ case 'verify':verify(i);break
+ case 'later':
+  s.focus=state(10)?10:(left.find(j=>j!==7)??7);log(-1,'暂缓双端联调，保留待决定状态。')
+  say(s.lead,'联调许可已暂缓，不会启动双端检查。'+(state(10)?'先跟进窗口生命周期。':'可以随时从「待我处理」继续。'),'inbox','待我处理')
+  sync('已暂缓联调',true);s.auto=true;schedule();break
+ case 'priority':show('优先处理哪一项？','<p>只改变团队处理顺序，保留已有结论。</p>'+left.map(j=>btn('prior:'+j,ava(s.owner[j],24)+checks[j][1]+fill+status(j),'task')).join(''));break
+ case 'prior':prioritize(i);break
+ case 'assign':show('调整分工','<h3>'+item[1]+'</h3><p>发送当前要求与证据，不转发旧成员的对话或审批。</p>'+choices('owner',s.owner[i])+actions('owner:'+i,'确认分工'));break
+ case 'owner':
+  s.owner[i]=+$('#owner').value;log(-1,item[1]+' 的主责人设为 '+name(s.owner[i]))
+  say(s.lead,'「'+item[1]+'」已交给 '+name(s.owner[i])+'，原有证据保留。','check:'+i,ac(i));sync('分工已更新',true);break
+ case 'rule':show('修改验收要求','<h3>'+item[1]+'</h3><textarea class="field" rows="4" maxlength="300" id="rule">'+esc(s.rules?.[i]||item[2])+'</textarea><p>仅标记本项待复验。其余 10 项保持原状。旧依据仍可回看。</p>'+actions('change:'+i,'确认修改'));break
+ case 'change':{
+  const value=$('#rule').value.trim()
+  if(!value||value===(s.rules?.[i]||item[2]))return detail(i)
+  s.rules??={};s.rules[i]=value;log(-1,'修订 '+ac(i)+' · '+value)
+ }
+ case 'redo':
+  if(i===7){s.states[i]=2;s.grant=false}else s.states[i]=4
+  s.accepted=false;s.review.push(i);s.focus=i
+  s.auto=false;clearTimeout(autoTimer);log(-1,'已要求复验 '+ac(i));say(s.lead,'已将「'+item[1]+'」列入复验。其他验收项不变。','check:'+i,'查看变更');sync('已安排复验',true);break
+ case 'pause':
+  s.paused=!s.paused
+  log(-1,s.paused?'暂停新派发，保留在途任务。':'恢复本轮委托。')
+  say(s.lead,s.paused?'已暂停新任务。已有调查保留现场，未发出新的调用。':'已恢复委托，将按当前优先级处理。')
+  sync(s.paused?'已暂停新任务':'已恢复委托');schedule();break
+ case 'accept':
+  if(done()!==11)break
+  s.accepted=true;s.paused=false;log(-1,'已接受本轮模拟交付，未执行实际发布。')
+  say(s.lead,'本轮交付已验收。所有记录可回看，不会自动发布或续订。','report','查看报告');sync('已接受模拟交付',true);break
+ case 'more':show('交付操作',btn('report',icon('clipboard-list')+'查看交付报告','task')+btn('new',icon('plus')+'新建 Kavo 委托','task')+btn('reset',icon('rotate-ccw')+'重置演示','task'));break
+ case 'reset':show('重新体验','<p>清除本次模拟进度和对话，回到首次委托 Kavo 的页面。</p>'+actions('restart','重置演示'));break
+ case 'restart':beginIntake();break
+ }
+}
+document.addEventListener('click',e=>{
+ let target=e.target.closest('[data-act]')
+ if(target){
+  const row=target.closest('.chatlog > .msg')
+  if(row&&preparing())eventMessage=s.channels[0][Array.from(row.parentElement.children).indexOf(row)-2]
+  if(target.closest('#side')&&!['project','side'].includes(target.dataset.act))document.body.classList.remove('openSide');go(target.dataset.act)}
+ if(e.target===modal){let r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}
+})
+document.addEventListener('input',e=>{
+ const el=e.target
+ if(el.id==='text'){drafts[channel]=el.value;el.style.height='54px';el.style.height=el.scrollHeight+'px';if(!preparing()&&!channel&&el.value.endsWith('@')&&!e.isComposing)go('mention')}
+ if(el.id==='search')$('#results').innerHTML=searchResults(el.value.trim())
+ if(el.setCustomValidity)el.setCustomValidity('')
+})
+document.addEventListener('change',e=>{if(e.target.id==='filter'){filter=Number(e.target.value);main()}})
+document.addEventListener('keydown',e=>{
+ if(e.isComposing||e.keyCode===229)return
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();go('search')}
+ if(e.key==='Escape'&&!modal.open)hideMobile()
+ if(e.target.id==='text'&&e.key==='Enter'&&!e.shiftKey){e.preventDefault();inDev()?devAsk():preparing()?intakeAsk():ask()}
+})
+</script>
+
+<style>
+.brief{max-width:760px;margin:auto;overflow-wrap:anywhere}
+.brief h1{font-size:25px;letter-spacing:-.55px}
+.brief .intro{margin-bottom:21px}
+.brief h3{margin:18px 0 9px}
+.brief .field{font-size:14px}
+.brief textarea{display:block}
+.brief .subtle{font-size:12.5px;color:var(--dim);line-height:1.65}
+.brief .task{font-size:13px;min-height:44px;white-space:normal;gap:10px}
+.trail{padding:0 0 12px;display:flex;align-items:center;gap:7px;color:var(--purple);font-size:12px;font-weight:550}
+.rail{width:100%;justify-content:flex-start;gap:11px;font-size:13px;color:#727581;padding:8px 10px;text-align:left;position:relative}
+.rail:disabled{opacity:.7}
+.rail.sel{background:#eae8f9;color:#594ac6;font-weight:550}
+.rail b{border:1px solid #d8d8e1;border-radius:50%;width:20px;height:20px;display:grid;place-items:center;font-size:11px;font-weight:500}
+.rail.sel b{background:var(--purple);color:white;border-color:transparent}
+.rail.past b{background:#e1f4eb;color:#29815f;border-color:transparent}
+.banner{display:flex;justify-content:space-evenly;align-items:center;padding:16px 8px 13px;margin:22px 0;background-color:#fafafd}
+.banner button{flex-direction:column;gap:6px;padding:5px;z-index:1;min-width:66px;font-size:12px}
+.banner .ava{box-shadow:0 0 0 4px white,0 4px 10px #37365e26;border-radius:13px}
+.banner button:hover{background:transparent;color:var(--purple)}
+.banner button:hover .ava{transform:translateY(-2px)}
+.banner small{display:block;color:var(--dim);font-size:11px}
+.banner:before{content:"";height:1px;width:76%;position:absolute;background:linear-gradient(90deg,#c4baf6,#a8c5eb,#96d7b6,#f1b997);top:calc(50% - 19px)}
+.brief .material{border-bottom:1px solid var(--line);padding:10px 0;gap:12px;font-size:13px}
+.material label{margin:0;cursor:pointer;min-width:0}
+.material input{flex:none;width:15px;height:15px}
+.material .link{font-size:12px}
+.material .mono{line-height:1.45;word-break:break-word}
+.brief .notice{border-left:3px solid #edbb6d;margin-top:18px;padding:10px 14px;background:#fffbf2;font-size:13px;line-height:1.65;color:#785322;border-radius:0 7px 7px 0}
+.notice b{display:block;margin-bottom:3px}
+.brief .call{display:flex;gap:12px;align-items:center;padding:12px 0;justify-content:space-between;margin-top:16px}
+.call .primary{padding:9px 16px}
+.call .row,.wrap{flex-wrap:wrap}
+.disc{display:flex;gap:14px;padding:15px 2px;width:100%;justify-content:flex-start;text-align:left;white-space:normal;border-bottom:1px solid var(--line);border-radius:0;line-height:1.65;font-size:13.5px}
+.disc .subtle,.disc b{display:block}
+.disc .subtle{margin-top:3px}
+.disc.tbd{color:var(--soft)}
+.spin{animation:spinning 2s linear infinite;display:inline-block;color:var(--purple)}
+@keyframes spinning{to{transform:rotate(360deg)}}
+.mini{font-size:12.5px;line-height:1.5;padding:6px 9px;border:1px solid #dedfe6;border-radius:7px;background:white;max-width:100%;min-width:0}
+.bundle{padding:15px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.bundle p{color:#61646e;margin:7px 0;font-size:13px}
+.bundle .tag{font-size:11.5px;background:#f4f4f7}
+.bundle .mini{font-weight:500}
+.brief .box{line-height:1.7}
+.brief .box b{font-size:13.5px}
+.brief .box p{white-space:pre-line}
+.flowbar{padding:9px 14px;background:#f8f7fd;border-radius:9px;color:#5b5482;font-size:13px;flex-wrap:wrap;gap:6px}
+.flowbar button{font-weight:500;color:#594ac6}
+.note{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-height:820px){.banner{margin:13px 0;padding:9px 4px 6px}.brief .intro{margin-bottom:12px}.brief h3{margin:12px 0 4px}.brief .material{padding:8px 0}.brief .call{margin-top:9px}.disc{padding:11px 1px}.bundle{padding:11px 0}}
+@media(max-width:560px){.brief h1{font-size:22px}.brief .call{align-items:stretch;flex-direction:column}.call .row{justify-content:flex-end}.brief .material{gap:6px}.material .mono{font-size:11px}.banner{padding:13px 0 9px;margin:15px 0}.banner button{min-width:0;padding:4px}.banner .ava{width:38px!important;height:38px!important}.banner small{font-size:10px}.brief .disc{gap:8px}.brief .disc .ava{width:28px!important;height:28px!important}.brief .mini{font-size:12px}.brief .flowbar{font-size:12px}.brief .bundle .between{gap:4px}.brief .bundle .row{gap:5px}.brief .tag{white-space:normal}.brief .bundle b{font-size:13px}}
+</style>
+<script>
+// The handoff runs on a fixed repository snapshot. Nothing here reads local files or executes a CLI.
+const stages=['委托项目','理解项目','整理上下文','拆解与分工','检查结果','自主开发','候选版验收']
+const sources=[
+ ['项目约定与验收标准','AGENTS.md · docs/PRODUCT.md','基础资料','Kavo 是 NSH + Rust 桌面客户端。首版让 Codex 和 Kimi Code 在同一个项目中独立工作，重启后各自续聊。审批只回原请求，结果未知时不能自动重发。'],
+ ['开发状态与执行分支','DEVELOPMENT.md · preview.ts','确认实际接入','docs/DEVELOPMENT.md · 当前状态\nCodex 已接入 App Server。Kimi Code 的 ACP 尚未接入，聊天走预览。会话与设置仅在内存中。\n\ncomponents/workspace/preview.ts\nconst live = () => model() === codexModel;\n\n调用路径 · preview.ts 选择执行分支，codex.ts 连接原生桥，Rust 的 codex.rs 管理 App Server。界面显示的执行端名称不能证明调用走了这条路径。'],
+ ['测试索引与覆盖范围','App.test.tsx · codex/tests.rs','区分测试和实机','App.test.tsx 覆盖切换聊天、草稿与审批归属。ext/kavo-native/src/codex/tests.rs 使用模拟服务端。它们不能证明原生关窗、完全退出或两个真实执行端都能恢复。']
+]
+const lanes=[
+ ['会话与双端协议',[7,4,8,1,6],'沿会话绑定检查并发、停止和恢复，三处共用同一组原生线程证据。','先核对 Kimi ACP 与会话持久化的接入进度，补齐后验证双端并发、重启和断线。'],
+ ['界面与窗口',[10,0,2,3],'核对目录、会话和输入，再单独检查最后一个窗口关闭时的任务。','在原生窗口分别复测关闭、重开和完全退出，记录任务和审批归属。'],
+ ['权限与安装环境',[5,9],'核对安装与审批的验证要求，再复查前两组提供的依据。','在独立测试目录复测拒绝、同号旧请求、手动路径和带空格目录。']
+]
+const initialGoal='检查 Kavo 首版能否发布，找出遗漏的验收条件，给我一份有依据的结论。'
+let intake,readingTimer
+const preparing=()=>intake&&intake.step<5
+const hasSource=i=>intake.enabled[i]
+const groups=()=>intake.first===10?[1,0,2]:[0,1,2]
+const groupOwner=g=>s.owner[lanes[g][1][0]]
+const laneFor=i=>lanes.findIndex(l=>l[1].includes(i))
+const infoNote=(id)=>intake.note&&(intake.recipient===-1||intake.recipient===id)?'<p class="note">你的补充 · '+esc(intake.note)+'</p>':''
+const selectPerson=(act,id,shared=false)=>'<select aria-label="'+(shared?'补充说明可见范围':lanes[Number(act.slice(-1))][0]+'负责人')+'" class="mini" data-select="'+act+'">'+(shared?'<option value="-1">团队共享</option>':'')+people.map(([t],j)=>'<option value="'+j+'" '+(j===id?'selected':'')+'>'+(shared?'仅 ':'')+t+'</option>').join('')+'</select>'
+function beginIntake(){
+ clearTimeout(devTimer);dev=null
+ clearTimeout(autoTimer);clearTimeout(readingTimer);close();document.body.className=''
+ intake={step:0,goal:initialGoal,enabled:[true,true,true],read:0,paused:false,first:7,blurb:'',note:'',recipient:-1,parallel:true,revision:0,posted:0,round:0,versions:[]}
+ s=defaults();s.states.fill(3);s.used=0;s.history=[];s.channels=[[],[],[],[],[]];drafts.fill('');attached=[[],[],[],[],[]];channel=tab=0;filter=-1;projectOpen=true
+ say(0,'我是 Atlas，负责协调这次检查。请先告诉我目标，以及哪些项目资料可以给团队看。')
+ say(0,'我会先核对产品要求和实际进度，再把判断依据、任务和分工交给你确认。阅读和检查都可以暂停。')
+ render(false,true)
+}
+function intakeSide(){
+ const k=intake.step
+ $('#side').innerHTML='<div class="head">'+logo+'<div class="word">Kavo</div>'+fill+ib('side','panel-left','收起侧栏',17)+'</div><div class="navscroll">'+
+ '<div class="navtitle">当前项目</div>'+btn('repo',icon('folder',17)+'<b>Kavo</b>'+fill+icon('chevron-down',14),'navbtn')+
+ '<div class="navtitle">首版交付检查</div>'+stages.map((t,i)=>'<button class="rail '+(i===k?'sel':i<k?'past':'')+'" '+(i<k?'data-act="to:'+i+'"':i===k?'aria-current="step"':'disabled')+'><b>'+(i<k?icon('check',13):i+1)+'</b>'+t+'</button>').join('')+
+ '<div class="navtitle">Agent 团队</div>'+people.map((p,i)=>btn('packet:'+i,ava(i,25)+p[0]+fill+'<span class="small">'+p[1]+'</span>','navbtn person')).join('')+
+ '</div><div class="foot">'+(!k?btn('sampleDev',icon('git-branch',15)+'体验自主开发','navbtn'):'')+btn('skip',icon('play',15)+'跳到交付演练','navbtn')+'<div class="between demo"><span class="row"><i class="dot purple"></i>本地演示</span>'+ib('reset','rotate-ccw','重置演示',15)+'</div></div>'
+}
+function kickoff(){
+ return '<div class="graph banner">'+people.map((p,i)=>btn('packet:'+i,ava(i,46)+'<span><b>'+p[0]+'</b><small>'+p[1]+'</small></span>','')).join('')+'</div>'+
+ '<label for="goal"><h3>你希望团队完成什么？</h3></label><textarea class="field" id="goal" maxlength="280" rows="3" placeholder="输入这次首版检查的目标">'+esc(intake.goal)+'</textarea>'+
+ '<div class="between" style="margin-top:12px"><h3>允许团队查看的资料</h3><span class="small">只读 · 预置快照</span></div>'+
+ sources.map(([t,f],i)=>'<div class="row material"><label class="row fill"><input type="checkbox" data-source="'+i+'" '+(hasSource(i)?'checked':'')+(i?'':' disabled')+'><span><b>'+t+'</b><br><span class="mono muted">'+f+'</span></span></label>'+btn('file:'+i,icon('eye',14)+'预览','link')+'</div>').join('')+
+ '<div class="row small" style="margin-top:14px">'+icon('shield-check',15)+'排除私聊、凭据与未发送草稿。不会连接真实 CLI 或更改文件。</div>'+
+ call('scan','交给团队','Atlas 先带队阅读资料，分工前等你确认。')
+}
+const call=(a,t,h,back='')=>'<div class="call"><span class="subtle">'+h+'</span><div class="row">'+back+btn(a,t+icon('arrow-right',15),'primary')+'</div></div>'
+const canParallel=()=>intake.parallel&&groupOwner(0)!==groupOwner(1)
+function discoveries(){
+ return [
+ [0,0,'确认项目目标','同一个桌面项目要能并行使用两种执行端，切换和重启都要保留正确的会话。'],
+ [2,0,'补出第 11 项验收','表格只有 AC-01 到 AC-10。表后还要求检查关闭最后一个窗口、重新打开和完全退出。'],
+ [1,1,'对照实际执行分支','只有 Codex 走真实调用。Kimi 仍走预览，会话也只存在内存里。无法据此通过双端恢复。'],
+ [3,2,'划清测试覆盖范围','草稿切换和模拟服务端有测试。关窗、重启与双端实机行为仍缺独立证据。']
+ ].filter(([,i])=>hasSource(i))
+}
+function examining(){
+ const lines=discoveries(),ready=intake.read===lines.length
+ return '<div class="between"><h3>阅读记录</h3><span class="small">'+intake.read+' / '+lines.length+' 条发现</span></div>'+
+ lines.map(([id,src,t,d],j)=>j<intake.read?btn('file:'+src,ava(id,34)+'<span class="fill"><b>'+t+'</b>'+d+'<span class="subtle">'+name(id)+' · '+sources[src][1]+'</span></span>'+icon('chevron-right',14),'disc'):'<div class="disc tbd">'+ava(id,34)+'<div class="fill">'+name(id)+' · '+(j===intake.read&&!intake.paused?'正在核对':'等待阅读')+'<span class="subtle">'+sources[src][1]+'</span></div>'+(j===intake.read&&!intake.paused?'<span class="spin">'+icon('refresh-cw')+'</span>':icon('clock-3'))+'</div>').join('')+
+ (ready?'<div class="notice"><b>'+(!hasSource(1)?'实际接入情况未知':'首版要求与当前实现有差距')+'</b>'+(!hasSource(1)?'未提供开发状态与执行分支，不能推断双端已接入。':'能看到聊天历史，不能证明重启后恢复的是同一个原生会话。')+(!hasSource(2)?' 未提供测试索引，覆盖范围未知。':'')+'</div>'+
+ call('composeContext','整理为项目上下文','保留来源与未知项，不把推断当作通过记录。',btn('to:0','调整资料')):
+ call('advance','读下一条','可暂停并逐条查看来源。',btn('hold',intake.paused?'继续阅读':'暂停阅读')))
+}
+function knowledge(){
+ return (intake.versions.length?'<div class="between flowbar">'+icon('history',15)+'正在修订 v'+intake.revision+fill+btn('record','查看旧版','link')+'</div>':'')+'<h3>项目共识 <span class="small">· 团队共享，可纠正</span></h3><textarea aria-label="项目共识" class="field" id="blurb" maxlength="400" rows="3">'+esc(intake.blurb)+'</textarea>'+
+ '<div class="row wrap" style="margin-top:7px">'+sources.map((src,i)=>hasSource(i)?btn('file:'+i,icon('file-text',13)+src[0],'link'):'').join('')+'</div>'+
+ '<div class="box"><b>项目规则</b><p>审批只回原请求。结果未知时保留现场，不重发、不换线程。</p><b>本次委托</b><p>'+esc(intake.goal)+'</p><p>macOS · 10 条表内要求 + 窗口另验 · 只读</p></div>'+
+ '<div class="row between wrap"><b>补充说明</b>'+selectPerson('recipient',intake.recipient,true)+'</div><textarea class="field" rows="2" id="note" maxlength="240" aria-label="补充说明" placeholder="例如，检查关窗时，特别留意后台审批的归属。">'+esc(intake.note)+'</textarea>'+
+ '<div class="between material"><b>优先调查</b><select class="mini" aria-label="优先调查" data-select="first"><option value="7">双端会话恢复</option><option value="10" '+(intake.first===10?'selected':'')+'>窗口生命周期</option></select></div>'+
+ call('buildPlan','确认上下文并拆解','只发送对应资料。下一步可预览每个人的输入。',btn('to:1','回看依据'))
+}
+function packetBody(id){
+ const k=intake.step
+ if(k===0)return '<p>'+['我会整理项目要求、协调成员，最后说明哪些条件尚未满足。','我会核对协议、会话身份和重启恢复。','我会核对界面、输入和原生窗口行为。','我会区分已有测试与待实测项，检查结论的依据。'][id]+'</p><div class="box">尚未委托，未收到任何项目资料。</div>'
+ const tasks=checks.map((c,i)=>i).filter(i=>s.owner[i]===id)
+ const scope=id===0?'协调进度、合并重复任务、整理缺口。':tasks.includes(5)?'核对审批与安装环境，并交叉检查前两组的依据。':'只查看分配给我的要求与对应资料。'
+ let srcs=[0]
+ if(k<3){if(id===1||!id)srcs.push(1);if(id===3||!id)srcs.push(2)}
+ else{
+  if(!id||tasks.some(i=>laneFor(i)===0||laneFor(i)===2))srcs.push(1)
+  if(!id||tasks.some(i=>laneFor(i)!==0))srcs.push(2)
+ }
+ return '<div class="box"><b>委托目标</b><p>'+esc(s.summary)+'</p>只读 · 审批不转交 · 未知结果不重发</div>'+
+ (k>=3?'<h4>仓库共识 · v'+intake.revision+'</h4>'+(k===5?'<p>当前为模拟候选版。下方保留原仓库背景，实际验收请看本轮记录。</p>':'')+'<p>'+esc(intake.blurb)+'</p>'+infoNote(id)+'<h4>本轮职责</h4><p>'+scope+'</p>'+tasks.map(i=>'<div class="small">'+ac(i)+' · '+checks[i][1]+' — '+esc(s.rules?.[i]||checks[i][2])+'</div>').join(''):'<p>当前仅分配阅读工作。共识和工作计划还没有发给团队。</p>')+
+ '<h4>可引用的资料</h4>'+srcs.filter(hasSource).map(i=>btn('file:'+i,icon('file-text')+'<span class="fill cut">'+sources[i][1]+'</span>'+icon('chevron-right'),'task')).join('')+
+ '<p class="small">不含其他成员的私聊、未提交草稿、账号凭据或审批许可。</p>'
+}
+function planning(){
+ return '<div class="between flowbar">'+icon('layers')+'上下文 v'+intake.revision+' · 11 项验收'+fill+btn('record','版本记录','link')+btn('to:2','修改上下文'+icon('square-pen',14),'link')+'</div>'+
+ groups().map((g,ix)=>{
+  const [t,ids,why]=lanes[g],id=groupOwner(g)
+  return '<div class="bundle"><div class="between"><div class="row"><span class="mono purple">0'+(ix+1)+'</span><b>'+t+'</b></div><div class="row">'+ava(id,24)+selectPerson('group:'+g,id)+'</div></div><p>'+why+'</p><div class="row wrap">'+ids.map(i=>btn('criteria:'+i,ac(i),'tag',checks[i][1])).join('')+fill+btn('packet:'+id,'预览输入'+icon('arrow-up-right',13),'link')+'</div></div>'
+ }).join('')+'<div class="between wrap" style="margin-top:14px"><b>派发顺序</b><select class="mini" data-select="parallel" aria-label="派发顺序" '+(groupOwner(0)===groupOwner(1)?'disabled':'')+'><option value="1" '+(canParallel()?'selected':'')+'>前两组并行</option><option value="0" '+(!canParallel()?'selected':'')+'>按优先级逐组检查</option></select></div>'+
+ '<div class="row" style="margin-top:12px">'+ava(0,30)+'<div class="subtle">Atlas 先派发「'+lanes[groups()[0]][0]+'」。'+(groupOwner(0)===groupOwner(1)?'前两组同一人负责，按顺序执行。':intake.parallel?'前两组并行。':'等第一组返回后再派发第二组。')+'收到两组记录后，'+name(groupOwner(2))+' 核对权限与环境，Atlas 汇总结论。</div></div>'+
+ call('dispatch','确认分工，开始检查','本轮仅检查资料，不运行测试。',btn('to:2','上一步'))
+}
+function finding(g){
+ const conclusions=[
+ hasSource(1)?'Kimi ACP 与持久化尚未接入。双端并发、退出续聊和崩溃恢复仍受阻。':'没有获准读取执行分支。无法判断双端接入和持久化是否完成。',
+ hasSource(2)?'切换聊天的测试覆盖草稿隔离。关闭最后一个原生窗口后任务是否存活，仍要实测。':'缺少测试索引。不能确认会话切换和关窗行为，建议补充测试资料。',
+ hasSource(2)?'协议替身只能覆盖部分请求归属。双端真实审批与安装包路径还没有足够依据。':'未提供协议测试范围。需要核对原请求是否失效，并单独验证安装包环境。']
+ return conclusions[g]
+}
+function diagnosis(){
+ const ready=intake.posted===3
+ return '<div class="between flowbar">'+icon('list-checks',16)+'已返回 '+intake.posted+' / 3 组记录'+fill+btn('record','本轮上下文'+icon('arrow-up-right',14),'link')+'</div>'+
+ groups().map((g,j)=>{
+ const id=groupOwner(g),finished=j<intake.posted,active=j===intake.posted||j===1&&intake.posted===0&&canParallel()
+ return '<div class="bundle"><div class="row">'+ava(id,26)+'<b>'+name(id)+' · '+lanes[g][0]+'</b>'+fill+'<span class="tag '+(finished?'wait':active?'go':'')+'">'+(finished?g===0&&hasSource(1)?'受阻':'缺证据':active?intake.paused?'已暂停':'核对中':'等待前序')+'</span></div>'+(finished?'<p>'+finding(g)+'</p><div class="row wrap">'+btn('packet:'+id,'收到的上下文'+icon('arrow-up-right',13),'link')+btn('result:'+g,'查看依据与建议'+icon('chevron-right',14),'link')+'</div>':'<p>'+lanes[g][2]+'</p>')+'</div>'
+ }).join('')+
+ (ready?'<div class="notice"><b>Atlas · 当前不能确认发布</b>本轮检查没有执行测试，11 项均保留原要求。'+(!hasSource(1)||!hasSource(2)?'可退回补充资料后重新分析。':'本轮优先调查了「'+checks[intake.first][1]+'」。')+'</div>'+
+ (hasSource(1)?call('develop',dev?(dev.accepted?'查看已验收补丁':'回到自主开发'):'查看 Kimi 开发方案',dev?.accepted?'模拟补丁已接受。真实接入和持久化仍待验证。':'Atlas 已提出下一步，先接通 Kimi 的文本会话。',btn('to:3','调整分工')):call('to:0','补充资料','选择开发状态与执行分支后，再判断如何接入 Kimi。'))+
+ '<div class="row wrap">'+(!hasSource(2)&&hasSource(1)?btn('to:0','补充测试资料','link'):'')+fill+btn('future',dev?.accepted?'进入候选版演练':'跳过开发，进入候选版演练','link')+'</div>':
+ call('advance','查看下一份结果','变更分工后需要重新检查。',btn('hold',intake.paused?'继续检查':'暂停检查')))
+}
+function intakeMain(){
+ const k=intake.step
+ const titles=['把 Kavo 交给团队','团队如何理解 Kavo','确认团队共享的上下文','审核任务与分工','首版交付检查']
+ const desc=['从一次首版交付检查开始。你定目标和范围，团队负责调查、拆解和复核。','对照需求、实现和测试。点开已完成的记录，可以查看对应资料。','Atlas 整理了以下草稿。你可以修正理解、限制信息的接收人，或指定先查哪一项。','按共用证据归为三组。点击编号查看通过条件，切换负责人会同步调整资料分配。','基于当前仓库快照的只读分析。缺少依据的条件会留在报告中。']
+ $('#main').innerHTML='<header class="head"><span id="sideToggle">'+ib('side','panel-left','显示侧栏')+'</span><div class="row crumb">'+icon('folder-closed')+'Kavo <span class="slash">/</span><strong>'+stages[k]+'</strong></div>'+fill+(k?ib('to:'+(k-1),'chevron-left','返回上一步'):'')+ib('repo','book-open','项目资料')+'<span id="chatToggle">'+btn('talk:0',icon('messages-square',16)+'对话','link')+'</span></header>'+
+ '<div class="mainbody"><div class="brief"><div class="trail">'+icon('git-branch',14)+'Kavo v0.1 <span class="slash">/</span> 第 '+(k+1)+' 步，共 7 步</div><h1>'+titles[k]+'</h1><p class="intro">'+desc[k]+'</p>'+[kickoff,examining,knowledge,planning,diagnosis][k]()+'</div></div>'
+}
+function intakeChat(){
+ const suggestions=[['怎么分工？','哪些资料会共享？'],['为什么查源码？','窗口要求在哪？'],['谁能看到补充？','先查窗口问题'],['查看分工','先查窗口问题'],['为什么不能发布？','查看分工']][intake.step]
+ $('#chat').innerHTML='<header class="head">'+icon('messages-square',18)+'<h3>团队对话</h3><span class="badge">4</span>'+fill+ib('hideChat','panel-right','收起对话',17)+'</header>'+
+ '<div class="chatlog" aria-live="polite"><div class="day">接手 Kavo · 本地模拟</div>'+s.channels[0].map(msg).join('')+'</div><div class="composearea"><div class="chips">'+suggestions.map(q=>btn('prompt:'+q,q,'')).join('')+'</div><div class="compose"><textarea id="text" aria-label="发送消息" placeholder="问团队，或补充要求…"></textarea><div class="row">'+btn('repo',icon('file-text',14)+'资料范围','link')+fill+btn('send',icon('arrow-up',18),'send','发送消息')+'</div></div></div>'
+ $('#text').value=drafts[0];$('.chatlog').scrollTo({top:999999,behavior:'instant'})
+}
+function intakeAsk(q){
+ q=(q||drafts[0]).trim()
+ if(!q)return
+ const k=intake.step
+ say(-1,q)
+ if(/先.*窗|优先.*窗/.test(q))say(0,'可以把窗口组排到前面。11 项要求保持不变，需在上下文里确认。','suggest','将窗口设为首要调查')
+ else if(/分工|谁负责|派给/.test(q))say(0,k>=3?groups().map(g=>lanes[g][0]+'交给 '+name(groupOwner(g))).join('，')+'。我来汇总。':'Nova 读执行分支，Mochi 找界面条件，Pico 核对测试范围。我会先给你看计划，再派发工作。','packets','查看成员输入')
+ else if(/资料|共享|谁能|上下文/.test(q))say(0,'项目目标和规则会共享。可在整理上下文时将补充说明限定给一人。团队对话里的消息对全员可见，私聊不会加入。','repo','核对资料范围')
+ else if(/暂停|先停|继续阅读|继续检查/.test(q)&&ticking())say(0,intake.paused?'已经暂停，可从上次的位置继续。':'可以暂停后逐条查看。','holdPrompt',intake.paused?'查看暂停状态':'查看暂停选项')
+ else if(/窗口要求/.test(q)&&k>0)say(2,'在发布检查表下方的「窗口另验」。关闭最后一个窗口和完全退出要分开测。','file:0','查看产品要求')
+ else if(/发布|源码|接入|Kimi|窗口/.test(q)&&k>0)say(0,k===4&&intake.posted===3?'检查未取得双端恢复与关窗实测依据。'+finding(0):'产品页描述目标，不能证明代码已经支持。我会把表格后面的文字也算进去，再对照你允许查看的资料。','file:0','查看产品要求')
+ else if(k===0)say(0,'可以用这条消息替换检查目标。演示仍按 Kavo 首版的条件拆解。','useGoal','设为本次目标')
+ else say(0,'我可以把这条消息带到上下文草稿中，请你确认可见范围。演示不会自动执行文字指令。','useNote','补入上下文草稿')
+ drafts[0]='';intakeChat();$('#text').focus()
+}
+function stepTo(k){
+ clearTimeout(readingTimer);hideMobile();close();intake.step=k;intake.paused=false
+ render(true,true);tickIntake()
+}
+function ticking(){
+ return intake.step===1&&intake.read<discoveries().length||intake.step===4&&intake.posted<3
+}
+function tickIntake(){
+ clearTimeout(readingTimer)
+ if(!ticking()||intake.paused)return
+ readingTimer=setTimeout(()=>{
+  if(modal.open||document.hidden)return tickIntake()
+  nextReading()
+ },intake.step===1?1900:2700)
+}
+function nextReading(){
+ if(!ticking())return
+ const prev=s.channels[0].length
+ if(intake.step===1){
+  const [id,src,t,d]=discoveries()[intake.read++]
+  say(id,d,'file:'+src,sources[src][0]);log(id,t+' · '+d)
+  if(!ticking())say(0,'阅读结束。我把要求、实现情况和未确认项分开记录了。请你检查上下文，再决定分工。')
+ }else{
+  const g=groups()[intake.posted++],id=groupOwner(g)
+  say(id,finding(g),'record','第 '+intake.round+' 轮 · 检查记录');log(id,finding(g))
+  intake.versions.at(-1).results.push(name(id)+' · '+finding(g))
+  if(!ticking()){
+   if(hasSource(1))say(0,'当前不能发布。我已拟好 Kimi 接入方案，等你决定是否从只读检查转入模拟开发。','develop','查看 Kimi 开发方案')
+   else say(0,'未提供接入现状，请先补充资料。')
+  }
+ }
+ const root=$('.mainbody'),y=root.scrollTop,logEl=$('.chatlog'),atEnd=logEl.scrollHeight-logEl.clientHeight-logEl.scrollTop<50
+ intakeMain();$('.mainbody').scrollTop=y
+ logEl.insertAdjacentHTML('beforeend',s.channels[0].slice(prev).map(msg).join(''))
+ if(atEnd)logEl.scrollTo({top:999999,behavior:'instant'})
+ tickIntake()
+}
+function openFile(i){
+ const [t,path,,body]=sources[i]
+ show(t,'<div class="row wrap"><span class="tag">'+(hasSource(i)?'已选资料':'仅你可见')+'</span><span class="mono">'+path+'</span></div><p>仓库快照摘录与摘要</p><div class="box note">'+esc(body)+'</div>'+
+ (i===0?'<h4>docs/PRODUCT.md · 发布检查</h4>'+checks.map((c,j)=>'<p><b>'+(j===10?'表后 · 窗口另验':ac(j))+'</b>　'+c[1]+'<br>'+c[2]+'</p>').join(''):'')+actions('close','关闭',''))
+}
+function intakeRecord(){
+ show('接手记录与上下文','<p>以下来自当前仓库的只读分析。候选版的验收记录另行保存。</p>'+
+ intake.versions.slice().reverse().map(v=>'<div class="box"><b>v'+v.id+' · 优先'+checks[v.first][1]+'</b>'+(v.changes?'<p class="purple">变更 · '+v.changes+'</p>':'')+'<p>'+esc(v.goal)+'</p><p>'+esc(v.blurb)+'</p><p class="small">'+v.sources.map(i=>sources[i][1]).join('、')+'</p>'+(v.note?'<p>补充给'+(v.recipient===-1?'全员':name(v.recipient))+' · '+esc(v.note)+'</p>':'')+v.results.map(r=>'<p>'+esc(r)+'</p>').join('')+'</div>').join('')+
+ (dev?btn('dvArchive',icon('git-branch')+'Kimi 开发记录 · v'+dev.version+fill+icon('chevron-right'),'task'):'')+'<h4>当前分工与材料</h4>'+roster('packet')+actions('close','关闭',''))
+}
+function commitContext(){
+ const {first,goal,blurb,note,recipient}=intake
+ if(!blurb.trim()){ $('#blurb').focus();return toast('请先填写项目共识') }
+ const old=intake.versions.at(-1)
+ const changes=[]
+ if(old){
+  if(old.goal!==goal)changes.push('目标')
+  if(old.first!==first)changes.push('优先顺序')
+  if(old.blurb!==blurb)changes.push('项目共识')
+  if(old.note!==note||old.recipient!==recipient)changes.push('补充说明与接收人')
+  if(old.sources.join()!==[0,1,2].filter(hasSource).join())changes.push('资料范围')
+  if(!changes.length)return stepTo(3)
+ }
+ intake.revision++;s.focus=first
+ intake.versions.push({id:intake.revision,first,goal,blurb,note,recipient,sources:[0,1,2].filter(hasSource),changes:changes.join('、'),results:[]})
+ log(-1,'确认上下文 v'+intake.revision+'，优先'+checks[first][1]+'。')
+ say(0,'已按你确认的上下文 v'+intake.revision+' 拆成三组。先查「'+checks[first][1]+'」，共用的证据只查一次。','packets','查看每个人的输入')
+ stepTo(3)
+}
+function launchRC(){
+ if(intake.step!==4||intake.posted!==3)return
+ clearTimeout(devTimer);if(dev)dev.active=false;clearTimeout(readingTimer);intake.step=5;s.states.fill(3);s.states[7]=2;s.states[10]=1;s.used=0;s.focus=intake.first
+ s.title='Kavo v0.1 首版交付';s.auto=true;s.channels[0]=s.channels[0].filter(m=>!['suggest','useGoal','useNote','holdPrompt','develop'].includes(m[3]))
+ log(-1,'切换至假设的 v0.1-rc1。原仓库缺口保留，候选版从零验收。')
+ say(0,'现在模拟已补齐 ACP 和持久化的候选版。沿用分工与上下文，旧结论不计入通过项。','record','回看仓库检查')
+ say(s.owner[7],'两个执行端的原生会话恢复需要单独联调。暂缓时我会保留这项缺口。','decision')
+ close();hideMobile();render(true,true);schedule()
+}
+function routeIntake(a,v,i){
+ const k=intake?.step
+ switch(a){
+ case 'file':openFile(i);return true
+ case 'record':intakeRecord();return true
+ case 'packet':show(name(i)+' · '+(k===0?'团队角色':k<4?'输入预览':'本轮上下文'),'<div class="row">'+ava(i,36)+'<b>'+name(i)+' · '+people[i][1]+'</b><span class="tag">'+people[i][3]+' · 模拟</span></div>'+packetBody(i)+actions('close','关闭','packets','其他成员'));return true
+ case 'packets':show('团队成员与输入',roster('packet'));return true
+ case 'repo':show('Kavo · 项目资料','<p>仅模拟读取所选的内置快照，不会访问你的工作目录。取消勾选后，团队会把缺少的依据标为未知。</p>'+sources.map(([t],j)=>btn('file:'+j,icon('file-text')+t+fill+'<span class="small">'+(hasSource(j)?'已选择':'未共享')+'</span>','task')).join('')+(k>0&&k<5?actions('to:0','重新选择资料'):actions('close','关闭','')));return true
+ case 'result':show(lanes[i][0]+' · 检查记录','<p>'+finding(i)+'</p><h4>建议下一步</h4><div class="box">'+lanes[i][3]+'</div>'+[0,i?2:1].filter(hasSource).map(j=>btn('file:'+j,icon('file-text')+sources[j][0]+fill+icon('chevron-right',14),'task')).join('')+actions('close','关闭',''));return true
+ }
+ if(!preparing())return false
+ switch(a){
+ case 'person':go('packet:'+i);break
+ case 'talk':close();hideMobile();document.body.classList.remove('hideChat');document.body.classList.toggle('openChat',innerWidth<=829);break
+ case 'scan':
+  if(!intake.goal.trim()){ $('#goal').focus();toast('请先填写本次目标');break }
+  s.summary=intake.goal.trim();intake.blurb='';intake.read=0;intake.posted=0
+  if(/先.{0,8}(窗口|关窗)|优先.{0,8}窗口/.test(s.summary))intake.first=10
+  else if(/先.{0,8}(恢复|续聊|双端)/.test(s.summary))intake.first=7
+  say(-1,s.summary);say(0,'已收到 '+intake.enabled.filter(Boolean).length+' 份资料。先查产品页和项目规则，未提供的资料不会纳入本轮判断。')
+  log(-1,'委托只读检查 · '+s.summary)
+  stepTo(1);break
+ case 'advance':nextReading();break
+ case 'holdPrompt':
+  if(!ticking()){toast('当前没有运行中的调查');break}
+  hideMobile();$('.mainbody').scrollTop=99999;break
+ case 'hold':
+  intake.paused=!intake.paused;intakeMain();tickIntake();break
+ case 'to':
+  if(i>=k)break
+  if(dev){show('返回并重新规划？','<p>已记录的开发进展归档到当前委托。继续会结束本轮模拟开发，重新检查后需要再次授权。</p>'+actions('return:'+i,'结束本轮并返回'));break}
+  if(k===4||i===0&&intake.revision)show('返回'+stages[i]+'？','<p>已记录的结论会保留。返回后暂停检查，重新确认后才会派发。'+(i===0?'重新阅读会根据所选资料重建项目共识。':'')+'</p>'+actions('return:'+i,'返回调整'))
+  else stepTo(i)
+  break
+ case 'return':
+  if(dev){
+   intake.versions.at(-1).results.push(...dev.entries.slice().reverse().map(e=>'开发 v'+e.v+' · '+e.text))
+   dev=null;s.channels[0]=s.channels[0].map(m=>m[3]?.startsWith('dv')?[...m.slice(0,3),'record','归档记录']:m)
+  }
+  if(k===4){
+   const label=(ticking()?'中止本轮派发':'已保留本轮结果')+'，回到'+stages[i]+'。'
+   log(-1,label);say(0,label+'重新派发要等你确认。')
+  }
+  stepTo(i);break
+ case 'composeContext':
+  if(!intake.blurb)intake.blurb='Kavo 是 NSH + Rust 桌面客户端。首版要求双端独立工作、重启后各自续聊。'+(hasSource(1)?'Codex 已接入，Kimi 仍为预览，会话尚未持久化。':'执行端接入和存储情况未知。')+(hasSource(2)?'切换测试不能证明原生关窗行为。':'测试覆盖未知。')
+  stepTo(2);break
+ case 'buildPlan':commitContext();break
+ case 'criteria':show(ac(i)+' · '+checks[i][1],'<p>'+checks[i][2]+'</p><div class="box">'+name(s.owner[i])+' · '+lanes[laneFor(i)][0]+'<p>'+lanes[laneFor(i)][2]+'</p></div>'+actions('packet:'+s.owner[i],'预览成员输入','file:0','查看来源'));break
+ case 'dispatch':
+  intake.posted=0
+  const planText=(canParallel()?'前两组并行。':'按优先级逐组检查。')+groups().map(g=>name(groupOwner(g))+' 负责'+lanes[g][0]).join('，')
+  intake.versions.at(-1).results.push('第 '+(++intake.round)+' 轮 · '+planText)
+  say(0,planText+'。我会在结果齐备后汇总。');log(-1,'确认分工 · '+planText)
+  stepTo(4);break
+ case 'sampleDev':
+  show('体验自主开发','<p>使用已完成项目检查的示例，从 Kimi 接入缺口开始。当前草稿将由示例替换。</p>'+actions('sampleStart','打开示例'));break
+ case 'sampleStart':beginIntake();devShortcut();break
+ case 'develop':
+  if(k===4&&hasSource(1)&&intake.posted===3)enterDevelopment()
+  else toast('请先完成包含执行分支的仓库检查')
+  break
+ case 'future':
+  show('切换到模拟候选版？','<p>假设团队已经补齐 Kimi ACP、存储和恢复实现，现在对 v0.1-rc1 重新验收。</p><div class="box">保留目标、上下文 v'+intake.revision+' 和你的分工。11 项从零开始，最多 16 轮自动模拟。双端联调仍需你单独决定。</div><p>当前仓库没有发生任何变化。你可以留在本轮报告，继续调整资料和计划。</p>'+actions('launch','开始候选版验收','close','留在检查结果'));break
+ case 'launch':launchRC();break
+ case 'skip':
+  show('直接进入交付演练？','<p>跳过接手流程，打开已完成 7 项检查的预置场景。本次草稿和检查记录会清除。</p>'+actions('fast','进入预置场景'));break
+ case 'fast':clearTimeout(readingTimer);intake=null;reset();break
+ case 'send':intakeAsk();break
+ case 'prompt':intakeAsk(v);break
+ case 'useGoal':case 'useNote':case 'suggest':{
+  const text=eventMessage?.[1]||''
+  if(dev){go('to:2');break}
+  if(a==='useGoal'&&k!==0){toast('目标已提交，请返回第一步修改');break}
+  if(a==='useGoal'&&k===0){intake.goal=text.slice(0,280);$('#goal').value=intake.goal;hideMobile();break}
+  if(a==='suggest'){intake.first=10;toast('窗口优先已加入草稿，确认计划后生效')}
+  else{
+   if(intake.note.trim()){toast('已保留原补充说明，请在草稿中编辑')}
+   else{intake.note=text.slice(0,240);intake.recipient=-1;toast('已加入共享草稿，请检查接收范围')}
+  }
+  if(k===4)log(-1,'停止当前派发，回到上下文草稿。')
+  if(k>=2)stepTo(2);else hideMobile()
+  break}
+ case 'search':go('repo');break
+ default:return false
+ }
+ return true
+}
+document.addEventListener('input',e=>{
+ const key=e.target.id
+ if(preparing()&&['goal','blurb','note'].includes(key))intake[key]=e.target.value
+})
+document.addEventListener('change',e=>{
+ if(!preparing())return
+ const el=e.target,{source,select}=el.dataset
+ if(source!=null)intake.enabled[+source]=el.checked
+ if(!select)return
+ const val=Number(el.value)
+ if(select==='first'||select==='recipient'){intake[select]=val;return}
+ if(select==='parallel'){
+  intake.parallel=Boolean(val)
+  const y=$('.mainbody').scrollTop;intakeMain();$('.mainbody').scrollTop=y;return
+ }
+ const g=Number(select.split(':')[1])
+ lanes[g][1].forEach(i=>s.owner[i]=val)
+ log(-1,'将'+lanes[g][0]+'改派给 '+name(val)+'。')
+ say(0,'已改由 '+name(val)+' 负责'+lanes[g][0]+'，相关材料随任务调整。','packet:'+val,'查看新输入')
+ const y=$('.mainbody').scrollTop;intakeMain();$('.mainbody').scrollTop=y;intakeChat()
+})
+let eventMessage
+</script>
+<style>
+.devwrap{max-width:800px;margin:auto;overflow-wrap:anywhere}
+.devwrap h1{font-size:24px}.devwrap h3{font-size:15px}.devwrap .tabs{margin:12px 0 19px;gap:21px}
+.devwrap .tabs button{font-size:13px}.devwrap .tabs button.active{color:var(--purple)}
+.devwrap .tabs button.active:after{background:var(--purple)}
+.devwrap .intro{margin:6px 0 14px;font-size:13px}.devwrap .trail{padding:0 0 9px}
+.devwrap .task{white-space:normal;min-height:49px;font-size:13px;gap:10px}
+.devwrap .task small,.deliver small{display:block;color:var(--dim);font-size:12px;font-weight:400;margin-top:4px;line-height:1.5}
+.devwrap .task .ava{flex-shrink:0}
+.devwrap .tag{font-size:11.5px}
+.devroute{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 20px}
+.devroute button{display:block;padding:13px 14px;text-align:left;white-space:normal;border:1px solid #dddde7;font-size:13.5px;line-height:1.6;border-radius:10px}
+.devroute button.active{border-color:#9e92ed;background:#f8f7ff}
+.devroute button.active .ico{color:var(--purple)}
+.devroute .small{display:block;margin-top:5px}
+.devbar{padding:12px var(--pad);border-top:1px solid var(--line);background:#fffffff5;flex:none}
+.devbar .devwrap{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+.devbar .primary{padding:8px 14px}
+.devwrap .dline{height:1px;background:var(--line);margin:16px 0}
+.devsub{display:block;font-size:12px;color:var(--dim);line-height:1.65;margin:6px 0}
+.road{display:flex;align-items:stretch;gap:4px;margin:10px 0 17px}
+.road button{flex:1;display:block;font-size:11.5px;text-align:left;color:#828390;padding:7px 0 3px}
+.road button:before{content:"";display:block;height:5px;background:#e6e7ed;border-radius:9px;margin-bottom:7px}
+.road button.current{color:var(--purple);font-weight:550}.road button.current:before{background:#8575e4}
+.road button.complete:before{background:#46b08a}
+.road button.failed:before{background:#d77b54}
+.devbox{border:1px solid #e5e5ed;border-radius:11px;overflow:hidden;margin:10px 0 14px}
+.devbox .dtop{padding:10px 13px;background:#f8f8fb;border-bottom:1px solid var(--line);font-size:12.5px}
+.devbox .dbody{padding:14px;font-size:13.5px;line-height:1.7}
+.devbox p{margin:6px 0;color:#525565}
+.devwrap .devbox .task{padding:10px 13px}.devbox .task:last-child{border-bottom:none}
+.codeview{background:#fcfcfe;padding:9px 0;line-height:1.65;overflow:auto;font:12px/1.75 'SF Mono',Menlo,monospace;tab-size:2}
+.codeview div{display:flex;align-items:baseline;white-space:pre-wrap;overflow-wrap:anywhere;padding:0 11px 0 0}
+.codeview i{font-style:normal;color:#9d9faa;text-align:right;min-width:33px;padding-right:9px;user-select:none}
+.codeview .add{background:#e4f8ed;color:#196949}.codeview .del{color:#ae4242;background:#ffebea}
+.codeview .bad{background:#fff2d7;color:#85501a}
+.devwrap .failed,.devwrap .failed .ico{color:#b6513c}
+.devwrap .pass{color:#198261}
+.issue{padding:12px 14px;background:#fff7e9;color:#875420;border-radius:8px;font-size:13px;margin:12px 0;line-height:1.7}
+.devwrap .message{background:#f5f4fd;border-radius:9px;padding:13px 15px;font-size:13px;margin:13px 0;line-height:1.7;color:#514c7a}
+.devwrap .activity{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}
+.devwrap .activity p{margin:4px 0;white-space:pre-wrap}
+.devwrap .actions{margin-top:12px}
+#main .devbody{padding-bottom:26px}
+@media(max-height:800px){.devwrap .tabs{margin:5px 0 12px}.devwrap .trail{padding-bottom:5px}.devroute{margin:8px 0 13px}.devroute button{padding:10px}.devbar{padding-block:9px}}
+@media(max-width:560px){.devwrap h1{font-size:20px}.devwrap .tabs{gap:15px}.devwrap .tabs button{font-size:12px}.devroute{gap:7px}.devroute button{padding:10px}.devroute .small{font-size:11.5px}.devbar .devwrap{justify-content:flex-end}.devbar .devwrap>.small{display:none}.devwrap .task{gap:6px}.devbox .dtop{padding:9px}.devwrap .devbox .task{padding:9px}.devwrap .intro{margin-bottom:8px}.devwrap .mini{font-size:11.5px}.devwrap .tag{font-size:11px}.devwrap .activity{gap:7px}.codeview{font-size:11px}.devbar .primary{padding:8px 10px}.devwrap .devbox .dtop .mono{max-width:100%}}
+</style>
+<script>
+// One simulated development iteration. Recorded artifacts are immutable, the active draft is separate.
+let dev=null,devTimer
+const inDev=()=>dev?.active
+const devSteps=['方案','契约','编码','联调','测试','评审','返工','复测','交付']
+const devTabs=['进展','代码变更','评审','测试','上下文']
+const devFiles=['ext/kavo-native/src/acp.rs','components/workspace/preview.ts','ext/kavo-native/src/acp/tests.rs']
+const scoped=()=>dev.extra?'基础收发 + 停止回归':'基础收发与会话隔离'
+const rework=()=>dev.n===5&&dev.patch>2
+const devTitle=()=>rework()?'按新要求返工':['审核开发方案','锁定共享接口','提交第一版适配器','连接界面与协议层','回归测试失败','评审退回','已修正会话路由','回归测试通过','等待你验收'][dev.n]
+const actors=()=>[0,dev.api,dev.ui,dev.qa]
+const devRole=id=>['负责人','协议开发','界面开发','测试复核'][actors().indexOf(id)]
+const devRev=()=>dev.n<2?'草案':dev.n<6?'r'+(dev.patch-1):'r'+dev.patch
+const devFilesReady=()=>dev.n<2?0:dev.n<3?1:3
+const svgText=(i,t)=>icon(i,15)+t
+function devEvent(id,title,text,receivers,target=4){
+ const v=++dev.version
+ dev.entries.unshift({v,id,title,text,receivers:[...new Set(receivers)],rev:devRev(),time:now()})
+ log(id,'开发 v'+v+' · '+title+' · '+text)
+ if(id!==-1)say(id,text,'dvTab:'+target,['看工作进展','看代码变更','看评审意见','看测试记录','看上下文'][target])
+}
+function enterDevelopment(){
+ if(intake.step!==4||intake.posted!==3||!hasSource(1))return
+ clearTimeout(readingTimer);close();hideMobile()
+ if(!dev){
+  const api=groupOwner(0)||1,ui=groupOwner(1)&&groupOwner(1)!==api?groupOwner(1):[2,1,3].find(i=>i!==api)
+  dev={active:true,api,ui,qa:[3,2,1].find(i=>i!==api&&i!==ui),n:0,version:intake.revision,entries:[],patch:2,auto:true,extra:false,gate:false,accepted:false,view:0,rounds:[],extraAt:99,file:0}
+  devEvent(0,'从检查转为开发提案','Kimi 仍走预览。我建议先接通一次文本往返，验证切换会话不串消息。持久化和跨重启恢复单独跟进。',actors(),0)
+  say(0,'请确认本轮范围。授权后我会安排开发、交叉评审和复测，遇到可修复的问题直接退回作者。')
+ }else{dev.active=true;dev.view=0}
+ render(true,true);scheduleDev()
+}
+function devShortcut(){
+ intake.step=4;intake.read=discoveries().length;intake.posted=3;intake.revision=1;intake.round=1
+ intake.blurb='Kavo 首版需要双端独立运行。Codex 已接入，Kimi 仍为预览，会话尚未持久化。'
+ s.summary=intake.goal;s.channels[0]=[]
+ intake.versions=[{id:1,first:7,goal:s.summary,blurb:intake.blurb,note:'',sources:[0,1,2],results:groups().map(g=>name(groupOwner(g))+' · '+finding(g))}]
+ say(-1,'检查首版交付缺口，优先解决 Kimi 接入。')
+ say(1,'从 preview.ts 的 live() 和开发记录确认，Kimi 没有接到真实执行端。','file:1','核对仓库依据')
+ enterDevelopment()
+}
+function devSide(){
+ $('#side').innerHTML='<div class="head">'+logo+'<div class="word">Kavo</div>'+fill+ib('side','panel-left','收起侧栏',17)+'</div><div class="navscroll">'+
+ '<div class="navtitle">Kavo · 首版交付</div>'+btn('dvExit',icon('chevron-left')+'返回检查结果','navbtn')+
+ btn('dvTab:0',icon('git-branch')+'接入 Kimi Code',dev.view===0?'navbtn sel':'navbtn')+
+ ['代码变更','交叉评审','测试记录','开发上下文'].map((t,i)=>btn('dvTab:'+(i+1),icon(['square-terminal','git-pull-request','list-checks','layers'][i])+t+fill+(i===3?'<span class="badge">v'+dev.version+'</span>':i===1&&dev.n===5?'<span class="tag wait">'+(rework()?'重审':'退回')+'</span>':''),'navbtn sub '+(dev.view===i+1?'sel':''))).join('')+
+ '<div class="navtitle">本轮成员 · 查看输入</div>'+actors().map(id=>btn('dvMember:'+id,ava(id,25,dev.n&&dev.n<8&&dev.auto?'#32b887':'#b9bacc')+name(id)+fill+'<span class="small">'+devRole(id)+'</span>','navbtn person')).join('')+
+ '<div class="navtitle">参考资料</div>'+btn('record',icon('book-open')+'项目接手记录','navbtn')+btn('file:1',icon('file-text')+'接入现状','navbtn')+'</div>'+
+ '<div class="foot">'+btn('dvRules',icon('sliders-horizontal')+'开发设置','navbtn')+'<div class="between demo"><span class="row"><i class="dot purple"></i>本地模拟 · 不写文件</span>'+ib('reset','rotate-ccw','重置演示',15)+'</div></div>'
+}
+function devPlan(){
+ const {api,ui,qa,extra}=dev
+ const tasks=[[api,'接入 Rust 协议适配器','建立会话、发送文本、路由增量。'+(extra?'等待取消终态。':'')],[ui,'把 Kimi 会话接到界面','依赖协议契约。只更新原会话，不影响 Codex。'],[qa,'用本地替身复现并回归','按契约准备夹具，等两份补丁齐备后运行。']]
+ return '<div class="between wrap"><h3>Atlas 的开发方案</h3>'+btn('file:1','为什么先做这个？'+icon('arrow-up-right',14),'link')+'</div>'+
+ '<p class="intro">先让 Kimi 在当前进程内完成一轮对话。复用现有会话界面，新增 ACP 适配器。SQLite 与跨重启续聊留给下一轮。</p>'+
+ '<div class="devroute">'+['基础收发','增加停止回归'].map((t,i)=>btn('dvScope:'+i,'<b class="row">'+icon(extra===!!i?'circle-check':'circle')+t+'</b><span class="small">'+(i?'再测取消后的尾部消息与真实终态。':'验证握手、文本、会话隔离与 Codex 回归。')+'</span>',extra===!!i?'active':'')).join('')+'</div>'+
+ '<div class="between"><h3>任务与依赖</h3>'+btn('dvAssign',icon('users-round',14)+'调整分工','link')+'</div>'+
+ tasks.map(([id,t,desc],j)=>btn('dvMember:'+id,ava(id,31)+'<span class="fill"><b>'+t+'</b><small>'+desc+'</small></span><span>'+name(id)+'</span>'+icon('chevron-right',14),'task')).join('')+
+ '<div class="message"><b>交叉评审</b>　'+name(ui)+' 检查 Rust 的会话路由，'+name(api)+' 复核界面绑定。'+name(qa)+' 独立运行回归，Atlas 汇总证据。'+(hasSource(2)?'':'未获准查看原测试索引，本轮只使用新建的演示夹具。')+'</div>'+
+ '<label class="option"><input type="checkbox" id="devGate" '+(dev.gate?'checked':'')+'>评审退回时先等我决定</label><span class="devsub">默认由团队自行修复并复测。演示仅包含代码节选，不调用 CLI、不合并或发布。</span>'
+}
+function devProgress(){
+ const d=dev,focus=rework()?d.entries.find(e=>e.title==='调整验收范围'):d.entries.find(e=>e.id!==-1)||d.entries[0]
+ if(!d.n)return devPlan()
+ const states=['','协议已确定','开发中','待测试','失败','需修改','待复测','已通过','待验收']
+ const next=['','生成协议层补丁','连接界面并补测试','运行回归','交给界面作者评审','修正路由并更新契约','重跑全部用例','两位作者交叉复核','']
+ return '<div class="road">'+[1,2,4,5,6,7,8].map((n,i)=>btn('dvTab:'+([4,1,3,2,1,3,0][i]),['契约','编码','测试','评审','修复','复测','交付'][i],d.n===n||d.n===3&&n===2?(d.n===4||d.n===5?'failed':'current'):d.n>n?'complete':'')).join('')+'</div>'+
+ '<div class="between wrap"><h3>'+devTitle()+'</h3><span class="tag '+(d.n===4||d.n===5?'wait':'go')+'">'+(d.accepted?'已接受':states[d.n])+'</span></div>'+
+ '<p class="intro">'+esc(focus.text)+'</p>'+
+ (d.n===8?'<div class="message"><b>本轮范围已覆盖 · '+scoped()+'</b><br>模拟补丁通过复核与本地替身回归。真实 Kimi 运行、双端实机、持久化和崩溃恢复仍未验证。AC-05、08、09 保持未通过。</div>':
+ rework()?'<div class="issue"><b>等待 r'+d.patch+' · 尚未重新验证</b><br>原来的会话串线已修复。新一轮会先更新补丁，再复测并交叉评审。旧记录保留在测试页。</div>':
+ d.n===5?'<div class="issue"><b>阻塞 · 切换会话后输出写错位置</b><br>'+name(d.ui)+' 要求 '+name(d.api)+' 修正路由，保留失败用例。'+(d.auto?'团队将自行返工。':'等待继续，可在这里追加验收条件。')+'</div>':
+ '<div class="flowbar row">'+icon(d.auto?'clock-3':'pause',15)+'下一步 · '+next[d.n]+'</div>')+
+ '<div class="devbox">'+[
+ [1,'square-terminal','代码变更',devFilesReady()+' 份文件 · '+devRev(),d.n<2?'等待协议实现':rework()?'上轮补丁保留':d.n<6?'首轮补丁':'保留首轮差异，可对照修复'],
+ [2,'git-pull-request','交叉评审',d.n<5?'待复核':rework()?'等待新版':d.n===5?'已退回':d.n<8?'待复审':'已通过',name(d.api)+' 与 '+name(d.ui)+' 互审'],
+ [3,'list-checks','测试记录',d.n<4?'待运行':rework()?'需重跑':d.n<6?'1 项失败':d.n<7?'待复测':'全部通过',name(d.qa)+' · '+(d.extra?5:4)+' 个替身用例'],
+ [4,'layers','共享上下文','v'+d.version,'查看每次更新的来源和接收人']
+ ].map(([v,ic,t,b,sub])=>btn('dvTab:'+v,icon(ic,17)+'<span class="fill"><b>'+t+'</b><small>'+sub+'</small></span><span class="tag '+(v===3&&[4,5].includes(d.n)||v===2&&d.n===5?'wait':'')+'">'+b+'</span>'+icon('chevron-right',14),'task')).join('')+'</div>'+
+ (d.n===8&&!d.accepted?btn('dvChange',icon('rotate-ccw',14)+'追加要求并退回团队','link'):btn('dvPlan','查看分工和执行范围'+icon('arrow-up-right',13),'link'))
+}
+function devDiff(file,rev){
+ const fixed=rev>1,extra=rev>=dev.extraAt
+ const rust=['+ let caps = client.initialize().await?;','+ let remote = client.new_session(cwd).await?;','+ let route = bind(local_id, remote.id, turn_id);','+ client.prompt(remote.id, text, |update| {',...(fixed?['-     emit(active_session(), update);','+     if route.matches(&update) {','+         emit(route.local_id, update);','+     }']:['+     emit(active_session(), update);']),'+ }).await?;']
+ if(extra){
+  rust[3]='+ let result = client.prompt(remote.id, text, |update| {'
+  rust.push('+ // cancel only requests a stop','+ finish_turn(route, result.stop_reason);')
+ }
+ const ui=['- if (!target.live()) return preview(text);','+ if (target.harness === "kimi") {','+   return acp.prompt(target.id, text);','+ }','  return codex.send(text);','+ onDelta(({ localId, chunk }) => {','+   chats.get(localId)?.append(chunk);','+ });']
+ const tests=['+ let a = open_kimi();','+ let b = open_codex();','+ let turn = a.prompt("hello");','+ select(b.id);','+ mock.delta(turn, "K");','+ assert_eq!(a.output(), "K");','+ assert_eq!(b.output(), "");']
+ if(extra)tests.push('+ cancel(turn);','+ mock.delta(turn, "tail");','+ assert!(a.output().ends_with("tail"));','+ assert!(!a.finished());','+ mock.complete(turn, Cancelled);','+ assert!(a.cancelled());')
+ return '<div class="codeview">'+[rust,ui,tests][file].map((l,j)=>'<div class="'+(!fixed&&!file&&j===4&&dev.n>=4?'bad':l.startsWith('+')?'add':l.startsWith('-')?'del':'')+'"><i>'+(j+1)+'</i><span>'+esc(l)+'</span></div>').join('')+'</div>'
+}
+function devCode(){
+ if(!devFilesReady())return emptyDev('接口约定后，协议作者会提交首个代码片段。')
+ const f=Math.min(dev.file,devFilesReady()-1),current=dev.n<6?dev.patch-1:dev.patch,rev=Math.min(dev.inspect||current,current)
+ return '<div class="between wrap"><h3>模拟补丁 · r'+rev+'</h3><select id="revision" aria-label="查看补丁版本" class="mini">'+Array.from({length:current},(_,j)=>'<option value="'+(j+1)+'" '+(rev===j+1?'selected':'')+'>r'+(j+1)+(j+1===current?' · 最新':' · 历史')+'</option>').join('')+'</select></div>'+
+ '<div class="row wrap" style="margin:10px 0">'+devFiles.slice(0,devFilesReady()).map((p,i)=>btn('dvFile:'+i,p.split('/').at(-1),'tag '+(i===f?'go':''))).join('')+'</div>'+
+ '<div class="devbox"><div class="dtop row wrap">'+ava([dev.api,dev.ui,dev.qa][f],23)+'<span class="mono">'+devFiles[f]+'</span></div>'+devDiff(f,rev)+'</div>'+
+ (f===0&&dev.n>=4?'<div class="'+(rev===1?'issue':'message')+'">'+(rev===1?'第 5 行读取当前选中会话。切换后，迟到的增量会被转发给 Codex。':'先核对事件归属，再投递到发送时绑定的原会话。当前选中项不再决定路由。')+'</div>':'')+
+ '<span class="devsub">模拟差异 · 仅展示设计相关片段，未写入仓库。行号为节选内编号。</span>'+btn('dvTab:2','查看评审意见'+icon('arrow-right',14),'link')
+}
+const emptyDev=t=>'<div class="box">'+t+'</div>'+btn('dvTab:0',icon('chevron-left',14)+'返回进展','link')
+function devReviews(){
+ const d=dev
+ if(d.n<5)return emptyDev('测试返回后，'+name(d.ui)+' 评审协议层，'+name(d.api)+' 评审界面。作者不能批准自己的补丁。')
+ return '<h3>交叉评审</h3>'+(rework()?'<div class="issue">首轮意见已解决。本次因调整要求重新打开评审。</div>':'')+[
+ [d.ui,'acp.rs · r1 · 第 5 行','请求修改','迟到的 session/update 不能读取当前选中项。请按发送时的绑定投递，并保留切换会话的回归用例。',0],
+ [d.api,'preview.ts · r1','通过','界面按事件里的 localId 追加消息，未读取当前聊天。问题在协议层。',1],
+ ...(d.n>=6?[[d.api,'acp.rs · r'+d.patch,'已修订','已固定路由，排除不属于本轮的更新。请用同一份失败用例复测。',0]]:[]),
+ ...(d.n===8?[[d.ui,'acp.rs · r'+d.patch,'通过','已核对新路由和复测记录，原评论已解决。'+(d.extra?'取消只发出停止请求，终态取自原轮次。':''),0],[d.qa,'tests.rs · r'+d.patch,'通过','已对照首轮失败记录复跑，没有删除断言。真实 CLI 仍需独立验证。',2]]:[])
+ ].map(([id,path,t,text,f],j)=>'<div class="devbox"><div class="dtop row wrap">'+ava(id,23)+'<b>'+name(id)+'</b><span class="mono">'+path+'</span>'+fill+'<span class="tag '+(j?'live':'wait')+'">'+t+'</span></div><div class="dbody">'+text+'<div>'+btn('dvLine:'+f+'-'+(j<2?1:d.patch),'查看代码'+icon('arrow-up-right',13),'link')+'</div></div></div>').join('')+
+ (d.n<8?'':btn('dvTab:3','核对复测记录'+icon('arrow-right',13),'link'))
+}
+function devTests(){
+ if(!dev.rounds.length)return emptyDev('等待代码和测试夹具。'+name(dev.qa)+' 将独立验证会话隔离和 Codex 回归。')
+ return '<div class="between"><h3>替身测试</h3><span class="small">本地模拟 · 无真实执行</span></div>'+
+ dev.rounds.slice().reverse().map(({rev,extra,id})=>{
+ const failed=rev===1,total=extra?5:4
+ return '<div class="devbox"><div class="dtop row">'+ava(id,24)+'<b>'+name(id)+' · r'+rev+'</b>'+fill+'<span class="'+(failed?'failed':'pass')+'">'+(total-Number(failed))+' / '+total+' 通过</span></div>'+
+ ['初始化与 session/new','文本增量按顺序追加','切到 Codex 后，Kimi 的输出仍归原会话','Codex 原路径保持可用',...(extra?['取消后接收尾部增量，等待原轮次终态']:[])].map((t,i)=>'<div class="task row"><span class="'+(failed&&i===2?'failed':'pass')+'">'+icon(failed&&i===2?'circle-alert':'circle-check')+'</span><span class="fill">'+t+'</span></div>').join('')+
+ '<div class="dbody"><div class="mono" style="line-height:1.7">Kimi A → select Codex B → delta("K")<br>expected A="K" B=""<br>actual　 '+(failed?'A="" B="K"':'A="K" B=""')+'</div>'+btn('dvLine:2-'+rev,'查看断言'+icon('arrow-up-right',14),'link')+'</div></div>'
+ }).join('')
+}
+function devContext(id=null){
+ const items=dev.entries.filter(e=>id===null||e.receivers.includes(id)||e.id===id)
+ const input=id===null?'团队对话对全员可见。下方标出每次变更会进入谁的任务上下文。':[
+ '汇总范围、依赖、阻塞与验收缺口，不能代替作者提交或批准补丁。',
+ 'acp.rs · 负责握手、会话绑定与增量路由，复核 preview.ts。',
+ 'preview.ts · 处理会话显示，复核 acp.rs 的路由归属。',
+ 'acp/tests.rs · 依据共享契约编写替身用例，保留失败记录并复测。'
+ ][actors().indexOf(id)]
+ return '<div class="between wrap"><h3>'+(id===null?'开发上下文 · v'+dev.version:name(id)+' 收到的资料')+'</h3>'+btn('record','原始委托 v'+intake.revision+icon('arrow-up-right',13),'link')+'</div>'+
+ '<div class="box"><b>'+esc(s.summary)+'</b><p>'+esc(intake.blurb)+'</p>'+(id===null?'':infoNote(id))+'<p><b>'+input+'</b></p><span class="devsub">只传任务相关摘录。原私聊、草稿、审批和凭据不进入本轮。</span></div>'+
+ (id===null?'<div class="row wrap">'+actors().map(j=>btn('dvMember:'+j,ava(j,22)+name(j),'link')).join('')+'</div>':'')+
+ items.map(e=>'<div class="activity">'+(e.id===-1?icon('user-round',25):ava(e.id,27))+'<div class="fill"><div class="row wrap"><b>v'+e.v+' · '+esc(e.title)+'</b><span class="small">'+(e.id===-1?'你':name(e.id))+' · '+e.rev+'</span></div><p>'+esc(e.text)+'</p><span class="small">同步给 '+e.receivers.map(name).join('、')+'</span></div></div>').join('')
+}
+function devMain(){
+ const d=dev,running=d.n>0&&d.n<8
+ const caption=!d.n?'拟议方案':d.accepted?'已接受':d.n===8?'待你验收':d.auto?'自主执行':'已暂停'
+ const status=!d.n?'只在隔离副本中模拟修改':d.n===8?'仍需真实联调与持久化验证':d.auto?'自动推进 · 可随时暂停':'暂停中 · 可单步查看'
+ $('#main').innerHTML='<header class="head"><span id="sideToggle">'+ib('side','panel-left','显示侧栏')+'</span>'+btn('dvExit',icon('chevron-left',15)+'检查结果','link')+'<span class="slash optional">/</span><span class="optional small">第 6 步 · 自主开发</span>'+fill+
+ (running?btn('dvToggle',svgText(d.auto?'pause':'play',d.auto?'暂停':'继续')):'')+ib('dvRules','sliders-horizontal','开发设置')+'<span id="chatToggle">'+btn('talk:0',svgText('messages-square','对话'),'link')+'</span></header>'+
+ '<div class="mainbody devbody"><div class="devwrap"><div class="trail">'+icon('git-branch',15)+'Kavo　/　feat/kimi-acp <span class="small">· 模拟分支</span></div>'+
+ '<div class="row title"><h1>接入 Kimi Code</h1><span class="tag '+(d.auto&&running||d.accepted?'live':'go')+'"><i class="dot"></i>'+caption+'</span></div>'+
+ '<div class="tabs">'+devTabs.map((t,i)=>btn('dvTab:'+i,t+(i===4?' <span class="badge">v'+d.version+'</span>':i===2&&d.n===5?'<i class="dot failed"></i>':''),i===d.view?'active':'')).join('')+'</div>'+
+ [devProgress,devCode,devReviews,devTests,devContext][d.view]()+'</div></div>'+
+ '<div class="devbar"><div class="devwrap"><span class="small">'+status+'</span><div class="row">'+
+ (d.accepted?btn('dvExit','检查结果')+btn('future','进入候选版演练','primary'):!d.n?btn('dvExit','暂不开发')+btn('dvConfirm','授权模拟开发'+icon('arrow-right',15),'primary'):
+ btn('dvChange',svgText('square-pen','调整要求'))+(d.n===8?btn('dvReport','验收补丁','primary'):btn('dvNext','单步 · '+devSteps[d.n+1]+icon('arrow-right',14),'primary')))+'</div></div></div>'
+}
+function devChat(){
+ const list=dev.n===0?['方案依据','谁负责？']:['当前进度','同步给谁？','增加停止回归']
+ $('#chat').innerHTML='<header class="head">'+icon('messages-square',18)+'<h3>开发讨论</h3><span class="badge">4</span>'+fill+ib('hideChat','panel-right','收起对话',17)+'</header>'+
+ '<div class="chatlog" aria-live="polite"><div class="day">Kimi ACP · 本地模拟</div>'+s.channels[0].map(msg).join('')+'</div><div class="composearea"><div class="chips">'+list.map(t=>btn('dvAsk:'+t,t,'')).join('')+'</div>'+
+ '<div class="compose"><textarea id="text" aria-label="发送消息" placeholder="问团队或提出修改…"></textarea><div class="row">'+btn('dvTab:4',svgText('layers','共享上下文'),'link')+fill+btn('send',icon('arrow-up',18),'send','发送消息')+'</div></div></div>'
+ $('#text').value=drafts[0];$('.chatlog').scrollTo({top:999999,behavior:'instant'})
+}
+function devAsk(text){
+ const q=(text||drafts[0]).trim()
+ if(!q)return
+ drafts[0]='';say(-1,q)
+ if(/同步|上下文|共享/.test(q))say(0,'每次只给相关成员发送变更。可点成员查看个人收到的契约、测试和评审记录。','dvTab:4','查看接收人')
+ else if(/负责|分工|依据|方案/.test(q))say(0,name(dev.api)+' 负责协议，'+name(dev.ui)+' 负责界面，两人互审。'+name(dev.qa)+' 复测。优先打通会话链路，恢复能力另验。','dvPlan','查看开发方案')
+ else if(/进度|还差|状态/.test(q))say(0,dev.accepted?'已接受模拟补丁。真实联调仍未验证。':devTitle()+'。'+dev.entries[0].text,'dvTab:0','查看工作进展')
+ else if(/测试|回归/.test(q)&&!/加|补|停止/.test(q))say(dev.qa,'所有测试记录都保留了对应的补丁版本。','dvTab:3','核对测试记录')
+ else if(/审查|评审|review/i.test(q))say(0,'阻塞意见必须修复，不能由作者自行批准。','dvTab:2','查看评审')
+ else if(/暂停|继续/.test(q))say(0,'可以在执行设置中选择自动或逐步推进。','dvRules','检查执行设置')
+ else if(dev.accepted)say(0,'这轮补丁已经验收。可返回检查结果，查看仍未验证的首版条件。','dvTab:0','本轮结果')
+ else say(0,'可以把停止回归加入范围。其他文字会成为团队备注，不会自动执行命令。','dvChange','确认范围与备注')
+ devChat();$('#text').focus()
+}
+function drawDev(top=false){
+ const y=$('.mainbody')?.scrollTop||0,old=$('.chatlog'),read=old&&old.scrollHeight-old.scrollTop-old.clientHeight>60
+ const draft=$('#text'),focused=draft===document.activeElement,atDevStart=!!$('#chat [data-act="dvAsk:方案依据"]')
+ devSide();devMain()
+ if(!top)$('.mainbody').scrollTop=y
+ if(old&&$('#chat .day')?.textContent.includes('Kimi ACP')){
+  const count=old.children.length-1
+  old.insertAdjacentHTML('beforeend',s.channels[0].slice(count).map(msg).join(''))
+  if(!read)old.scrollTo({top:999999,behavior:'instant'})
+  if(!focused&&dev.n===1&&atDevStart)devChat()
+ }else devChat()
+}
+function scheduleDev(){
+ clearTimeout(devTimer)
+ if(!inDev()||!dev.auto||dev.n===0||dev.n>=8)return
+ devTimer=setTimeout(()=>{
+  if(modal.open||document.hidden||$('#text')===document.activeElement&&drafts[0])return scheduleDev()
+  advanceDev()
+ },dev.n===5?6500:4200)
+}
+function advanceDev(){
+ const d=dev
+ if(!inDev()||d.n>=8)return
+ const {api,ui,qa}=d,all=actors()
+ d.n++
+ if(d.n===1){
+  d.extraAt=d.extra?1:99
+  log(-1,'同意在模拟副本中修改三个文件，不含实机调用。')
+  devEvent(0,'确认范围与接口',scoped()+'。先握手、创建会话，再发送 prompt。每个 update 要包含原会话标识。两位作者按这份接口并行准备，测试只读契约。',all)
+ }else if(d.n===2){
+  devEvent(api,'协议补丁 r1','已完成 initialize、session/new 和文本增量桥接。请界面侧接收 localId 与 chunk，我来复核订阅逻辑。',[ui,qa,0],1)
+ }else if(d.n===3){
+  devEvent(ui,'界面与夹具就绪','已按 localId 写入对应聊天。'+name(qa)+' 准备了切换会话的替身用例，现在可以联测。',[api,qa,0],1)
+ }else if(d.n===4){
+  d.rounds.push({rev:1,extra:d.extra,id:qa})
+  devEvent(qa,'已复现串线','Kimi A 发出请求后切到 Codex B。迟到的 “K” 出现在 B，A 仍为空。其他用例通过。已保留复现步骤。',all,3)
+ }else if(d.n===5){
+  devEvent(api,'界面复核通过','界面使用事件提供的 localId，未读取当前选中项。我把定位范围缩到 Rust 事件源。',[ui,0],2)
+  devEvent(ui,'退回协议补丁','acp.rs 第 5 行读了当前选中会话。请绑定发送时的路由，禁止根据前台窗口重新选目标。',[api,qa,0],2)
+  if(d.gate){d.auto=false;say(0,'按你的设置，已经在返工前暂停。你可以补充要求，或继续让作者修复。')}
+ }else if(d.n===6){
+  d.inspect=0;d.file=0
+  devEvent(api,'修订路由契约','r'+d.patch+' 固定本轮路由，并核对增量归属。'+(d.extra?'同时加入停止后接收尾部消息的回归。':'')+'请用首轮失败用例复测。',all,1)
+ }else if(d.n===7){
+  d.rounds.push({rev:d.patch,extra:d.extra,id:qa})
+  devEvent(qa,'复测结果已更新','r'+d.patch+' 的 '+(d.extra?5:4)+' 项模拟测试全部通过。A 收到 “K”，B 保持为空。'+(d.extra?'停止时接收到尾部消息，并等待原轮次终态。':''),all,3)
+ }else if(d.n===8){
+  d.auto=false
+  devEvent(ui,'已解决阻塞意见','我复核了 r'+d.patch+' 的路由与断言，确认修复。两份实现都由另一位作者评审。',all,2)
+  devEvent(0,'提交补丁验收','请核对 r'+d.patch+' 的差异、评审和测试。这份模拟补丁只覆盖当前进程，不能证明重启恢复或真实双端可用。',all,0)
+ }
+ drawDev();scheduleDev()
+}
+function devChange(){
+ if(dev.accepted)return toast('本轮已经验收')
+ show('调整本轮要求','<p>当前范围 · '+scoped()+'</p><label class="option"><input type="checkbox" id="extraStop" '+(dev.extra?'checked disabled':'')+'>增加停止回归</label><div class="box">停止后仍接收尾部增量，等原轮次结束才能显示已取消。'+(dev.n>=2?'加入后会产生新版补丁，旧版记录保留，测试与评审需要重跑。':'将同步给协议、界面与测试成员。')+'</div>'+
+ '<label>补充团队备注<textarea class="field" id="devNote" maxlength="240" rows="3" placeholder="例如，汇报里保留首次失败的复现步骤。"></textarea></label><p class="small">备注只同步给团队。可执行的范围变化由勾选项决定。</p>'+
+ (dev.n===8?'<label class="option"><input type="checkbox" id="again">要求重新检查并复审</label>':'')+actions('dvApply','确认变更'))
+}
+function routeDev(a,v,i){
+ if(!dev)return false
+ if(a==='dvArchive'){show('开发记录 · 模拟补丁','<div class="devwrap">'+devContext()+'</div>'+actions('close','关闭',''),true);return true}
+ if(!inDev()){
+  if(a.startsWith('dv')){if(intake.step===4){enterDevelopment();if(a==='dvTab')go('dvTab:'+i)}else go('dvArchive');return true}
+  return false
+ }
+ const d=dev
+ if(['side','hideChat','shade','talk','close','reset','restart','file','record','packet','packets','repo','result','future','launch'].includes(a))return false
+ if(a==='person')a='dvMember'
+ if(a==='develop')a='dvPlan'
+ if(a==='send'||a==='dvAsk'){devAsk(v);return true}
+ if(a==='search'){go('dvTab:4');return true}
+ const refresh=()=>{close();hideMobile();drawDev(true);scheduleDev()}
+ switch(a){
+ case 'dvExit':
+  clearTimeout(devTimer);d.active=false;if(d.n)d.auto=false
+  close();hideMobile();render(true,true);break
+ case 'dvTab':d.view=i;close();hideMobile();devMain();break
+ case 'dvMember':
+  show(name(i)+' · '+devRole(i),'<div class="devwrap">'+devContext(i)+'</div>'+actions('close','关闭','dvTab:4','全员更新'),true);break
+ case 'dvRules':
+  show('开发设置','<p>模拟分支 feat/kimi-acp · 仅三个演示文件。无真实账号、仓库写入、合并或发布。</p><label class="option"><input type="checkbox" id="waitReview" '+(d.gate?'checked':'')+(d.n>=5?' disabled':'')+'>评审退回时暂停'+(d.n>=5?'（本轮已退回）':'')+'</label><label class="option"><input type="checkbox" id="runAuto" '+(d.auto?'checked':'')+(d.n>=8?' disabled':'')+'>自主推进每个步骤</label>'+actions('dvSettings','保存设置'));break
+ case 'dvSettings':d.gate=$('#waitReview').checked;d.auto=$('#runAuto').checked;refresh();break
+ case 'dvToggle':if(d.n&&d.n<8){d.auto=!d.auto;log(-1,d.auto?'继续自主开发':'暂停自主开发');refresh()}break
+ case 'dvScope':if(!d.n){d.extra=!!i;refresh()}break
+ case 'dvAssign':
+  if(d.n)break
+  show('调整开发分工','<p>两名作者互相评审，第三位成员独立测试。选择不同的三位成员。</p>'+['协议开发','界面开发','测试复核'].map((t,j)=>'<label>'+t+'<select class="field" id="worker'+j+'">'+[1,2,3].map(id=>'<option value="'+id+'" '+(actors()[j+1]===id?'selected':'')+'>'+name(id)+'</option>').join('')+'</select></label>').join('')+'<p id="pickError" role="alert" class="failed"></p>'+actions('dvTeam','确认分工'));break
+ case 'dvTeam':{
+  const ids=[0,1,2].map(j=>+$('#worker'+j).value)
+  if(new Set(ids).size!==3){$('#pickError').textContent='作者与复核者必须是三位不同成员。';break}
+  ;[d.api,d.ui,d.qa]=ids
+  devEvent(0,'更新分工',name(d.api)+' 负责协议，'+name(d.ui)+' 负责界面，'+name(d.qa)+' 独立复测。旧私聊不转交。',actors())
+  refresh();break}
+ case 'dvPlan':
+  show('本轮开发方案','<p>'+scoped()+' · 只在模拟分支中工作</p><div class="box">'+name(d.api)+' · acp.rs → '+name(d.ui)+' 评审<br>'+name(d.ui)+' · preview.ts → '+name(d.api)+' 评审<br>'+name(d.qa)+' · tests.rs → 替身验证<br>Atlas · 汇总并交给你验收</div><p>握手与文本收发 → 切换会话回归 → 交叉评审 → 修正并复测。持久化、实机和发布不在本轮范围内。</p>'+actions('dvTab:0','查看进展','dvTab:4','查看上下文'));break
+ case 'dvConfirm':
+  if(!d.n)show('授权本轮模拟开发','<p>允许团队在隔离的演示副本中修改协议层、界面和测试。你可以随时暂停、追加要求或退回。</p><div class="box"><b>'+scoped()+'</b><p>'+devFiles.join('\n')+'</p>'+(d.auto?'团队自动推进':'由你逐步推进')+' · '+(d.gate?'评审退回时等待你':'自动处理评审退回')+'</div><p>不会改动真实项目、调用 CLI 或执行发布。</p>'+actions('dvStart','确认并开始','close','返回方案'));break
+ case 'dvStart':if(!d.n){close();hideMobile();d.view=0;advanceDev()}break
+ case 'dvNext':if(d.n>0&&d.n<8){d.auto=false;advanceDev()}break
+ case 'dvFile':d.file=i;devMain();break
+ case 'dvLine':{
+  const [file,rev]=v.split('-').map(Number)
+  d.file=file;d.inspect=rev;d.view=1;devMain();break}
+ case 'dvChange':devChange();break
+ case 'dvApply':{
+  if(d.accepted)break
+  const added=!d.extra&&$('#extraStop').checked,note=$('#devNote').value.trim(),again=$('#again')?.checked
+  if(!added&&!note&&!again){close();break}
+  if(added){d.extra=true;d.extraAt=d.n<2?1:d.n<6?d.patch:d.patch+1}
+  if(added||again){
+   if(d.n>=6){d.n=5;d.patch++;d.inspect=0;d.auto=false}
+   d.view=0
+   const reason=(added?'新增停止回归。':'要求复审。')+(d.n>=2?'保留旧结果，下一版需重新测试和评审。':'按新要求执行。')
+   say(-1,reason);devEvent(-1,'调整验收范围',reason,actors())
+   say(0,'已更新要求，'+name(d.qa)+' 将重新核验。'+(d.n&&!d.auto?'请点击继续或单步推进。':''),'dvTab:4','查看影响')
+  }
+  if(note){say(-1,note);devEvent(-1,'团队备注',note,actors())}
+  refresh();break}
+ case 'dvReport':
+  if(d.n===8&&!d.accepted)show('验收 Kimi 模拟补丁','<h3>'+scoped()+' · r'+d.patch+'</h3><p>两位作者交叉评审，串线问题已修正。'+(d.extra?'5 / 5':'4 / 4')+' 个替身用例通过。</p>'+btn('dvTab:1','查看补丁'+fill+icon('chevron-right'),'task')+btn('dvTab:2','查看评审'+fill+icon('chevron-right'),'task')+btn('dvTab:3','核对失败与复测'+fill+icon('chevron-right'),'task')+'<div class="box">接受仅记录本轮模拟成果。首版仍被持久化、真实恢复和实机验证阻塞，不会自动合并或发布。</div>'+actions('dvAccept','接受模拟补丁','dvChange','退回团队'));break
+ case 'dvAccept':
+  if(d.n!==8||d.accepted)break
+  d.accepted=true;d.view=0
+  devEvent(0,'保留未解决项','已记录你接受的 r'+d.patch+' 模拟补丁。下一轮建议实现会话持久化，再做真实双端恢复验证。',actors(),4)
+  intake.versions.at(-1).results.push('模拟开发 · 已接受 r'+d.patch+'。'+scoped()+'，真实验收仍待完成。')
+  refresh();break
+ default:toast('请使用当前开发页面的操作')
+ }
+ return true
+}
+document.addEventListener('change',e=>{
+ if(!inDev())return
+ if(e.target.id==='devGate')dev.gate=e.target.checked
+ if(e.target.id==='revision'){dev.inspect=+e.target.value;devMain()}
+})
+
+beginIntake()
+if(new URLSearchParams(location.search).get('start')==='development')devShortcut()
+</script></body></html>
