@@ -493,6 +493,16 @@ test("daily OpenCode: the last delta reaches disk only with its terminal result"
   await app.waitFor("acp=opencode|a|completed");
 });
 
+test("daily OpenCode: cancelling the initial commit sends no prompt and restores the draft", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-cancel-before-dispatch");
+  await app.waitFor("idle");
+  expect(app.shows("draft=保留原文")).toBe(true);
+  expect(app.shows("messages=")).toBe(true);
+  await app.press("acp-inspect");
+  await app.waitFor("disk=notSent/保留原文");
+});
+
 test("daily OpenCode: rejected configuration restores the unsubmitted draft", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-stale");
@@ -560,7 +570,7 @@ test("daily OpenCode approval: reused wire IDs need a new decision and only allo
   await app.press("acp-read-flag");
   await app.waitFor('flag="apple\\n"');
   await app.press("acp-inspect");
-  await app.waitFor("acp=opencode|a|completed|completed");
+  await app.waitFor("acp=opencode|w|completed|completed");
 });
 
 test("daily OpenCode approval: a permanent grant disguised as once is cancelled without a prompt", async () => {
@@ -572,4 +582,53 @@ test("daily OpenCode approval: a permanent grant disguised as once is cancelled 
   expect(app.shows("approval-bar")).toBe(false);
   await app.press("acp-read-flag");
   await app.waitFor('flag="orange\\n"');
+});
+
+// Keep all tests that use the real SQLite bridge in this file. NSH runs files concurrently.
+test("quit: OpenCode stops only the selected approval and saves both interrupted turns before exit", async () => {
+  const launch = () => open("./tests/DailyFlow.tsx", { platform: "macos", width: 1000, height: 1060 });
+  const app = await launch();
+  await app.waitFor("ready");
+  await app.setViewport(1000, 1060);
+  await app.type("root", project);
+  await app.press("acp-standalone");
+  await app.waitFor("local/basic/");
+  await app.press("quit-edit");
+  await app.waitFor("decide-allow");
+  await app.press("acp-remember");
+  await app.press("B");
+  await app.waitFor("unbound");
+  await app.press("quit-stream");
+  await app.waitFor("text:echo:quit-stream");
+  expect(app.shows("pending=1")).toBe(true);
+  expect(app.shows("approval-bar")).toBe(false);
+  await app.press("A");
+  await app.waitFor("decide-allow");
+  await app.press("stop");
+  await app.press("stop");
+  await app.press("acp-late-allow");
+  await app.waitFor("approval-tail");
+  expect(app.shows("stopping")).toBe(true);
+  expect(app.shows("pending=0")).toBe(true);
+  expect(app.shows("approval-bar")).toBe(false);
+  await app.waitFor("Stopped");
+  await app.waitFor("idle");
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="orange\\n"');
+  await app.press("B");
+  expect(app.shows("running")).toBe(true);
+  expect(app.shows("text:echo:quit-stream")).toBe(true);
+  await app.window("main").pressClose();
+  expect(app.windowIds()).toEqual([]);
+  await app.quitRequest();
+  await app.waitFor("停止并退出");
+  await app.press("quit-confirm");
+  await app.quitRequest();
+  await app.waitFor("text:echo:quit-stream-tail");
+  expect(app.quit()).toBe(false);
+  await app.waitUntil(() => app.quit());
+  const restored = await launch();
+  await restored.waitFor("ready");
+  await restored.press("acp-check-quit");
+  await restored.waitFor("saved=a/interrupted/echo:quit-stream-tail|w/interrupted/approval-tail");
 });

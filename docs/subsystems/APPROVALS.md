@@ -27,3 +27,7 @@
 [请求校验](../../ext/kavo-native/src/acp/tools.rs) 仅对已核对的 OpenCode 1.19.6 生效。只读禁止编辑，逐次确认只接受已开始的项目内单文件修改。要求路径、文件原文、差异、选项 ID 与该工具一致。文件必须存在，禁止链接及超出预览上限的修改。确认时重查目录与文件内容。拒绝和允许一次均回原请求，永久选项不显示。工具实际状态单独记录，收到允许不能推断写入已完成。禁止执行命令。此规则由 CLI 权限与客户端复核共同执行，不能隔离不可信的可执行文件。
 
 用 `sh tests/test.sh Daily.test.tsx --filter 'daily OpenCode approval'` 检查跨会话、重复编号和伪造选项。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp_approval` 验证过期文件、权限和链接。真实模型与本地替身的验证边界见 [OpenCode 实测记录](../OPENCODE-RESULTS.md)。
+
+### OpenCode 停止
+
+派发前收到停止时保留原草稿。派发后先取消待答审批，再向该连接发送一次 `session/cancel`，继续读取本轮尾部消息。只把原 prompt 的 `cancelled` 记为已停止。等待超过 8 秒仍无终态时标记结果未知，检查线程和文件后才能继续。正常流空闲上限为 180 秒，等待用户确认时暂停空闲计时。进程关闭后才上报终态，退出时等待保存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp_slow_consumer` 检查慢消费、长输出与取消超时。

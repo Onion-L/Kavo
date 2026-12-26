@@ -5,19 +5,21 @@ import { Window } from "nsh/desktop";
 import { restoreTools, trackTools } from "../components/workspace/codex";
 import { Decision } from "../components/workspace/Conversation";
 import { createDaily, isStandalone } from "../components/workspace/daily";
+import { createQuit, QuitDialog } from "../components/workspace/daily/Quit";
 import type { Recovery } from "../components/workspace/contracts";
 
 // Exercise the real NSH / Rust bridge without relying on screen coordinates.
 function Flow() {
-  let changeOnCommit = false;
+  let onCommit: (() => void) | undefined;
   const save = async (json: string): Promise<void> => {
     await LocalStore.save(json);
-    if (changeOnCommit && JSON.parse(json).sessions[0].turns.at(-1)?.status === "pending") {
-      changeOnCommit = false;
-      app.setCommand("/missing-command");
+    if (onCommit && JSON.parse(json).sessions[0].turns.at(-1)?.status === "pending") {
+      onCommit();
+      onCommit = undefined;
     }
   };
   const app = createDaily({ isolated: true, save });
+  const quit = createQuit(app);
   const fresh = signal(false);
   let count = 0;
   let previousApproval = "";
@@ -44,13 +46,24 @@ function Flow() {
     await app.loadProvider(c(), "opencode");
     app.apply(c(), "local/basic", "", "opencode");
   }
-  return (
+  const body = () => (
     <View class="flex-1">
       <Input testID="root" class="h-8" value={path()} onChange={(e) => path.set(e.value)} />
       <Text>{app.error() || app.unsaved() || (app.ready() ? "ready" : "loading")}</Text>
       <View class="flex-row gap-2">
         {command("acp-project", () => void openCode(false))}
         {command("acp-standalone", () => void openCode(true))}
+        {command("acp-check-quit", async () => {
+          const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.load());
+          const rows = snapshot!.sessions.slice(0, 2).map((row) => {
+            if (receipts.some((r) => r.sessionId === row.id) || row.needsReview || row.turns.length !== 1) return "unsettled";
+            const turn = row.turns[0];
+            const reply = turn.items.find((item) => item.kind === "reply");
+            return [row.bindings[0]?.threadId, turn.status, reply?.kind === "reply" ? reply.text : ""].join("/");
+          });
+          disk.set("saved=" + rows.join("|"));
+        })}
+        <Text>{disk()}</Text>
       </View>
       {command("add", () => {
         app.setCommand(path() + "/app-server.sh");
@@ -71,6 +84,15 @@ function Flow() {
         <If when={c().codex.harness() === "opencode"}>
           <If when={isStandalone(c().project)}>
             <View class="flex-row gap-2">
+              {command("quit-edit", () => {
+                c().codex.mode.set("confirm");
+                send("quit-edit");
+              })}
+              {command("quit-stream", async () => {
+                await app.loadProvider(c(), "opencode");
+                app.apply(c(), "local/basic", "", "opencode");
+                send("quit-stream");
+              })}
               {command("acp-edit", () => {
                 disk.set("");
                 c().codex.mode.set("confirm");
@@ -94,6 +116,11 @@ function Flow() {
           </If>
           <View class="flex-row gap-2">
             {command("acp-first", () => send("你好"))}
+            {command("acp-cancel-before-dispatch", () => {
+              const chat = c();
+              onCommit = () => app.cancel(chat);
+              send("保留原文");
+            })}
             {command("acp-next", () => {
               app.apply(c(), "local/smart", "high");
               send("第二轮");
@@ -179,7 +206,7 @@ function Flow() {
         </Text>
         <Text>{c().codex.model() + " requested " + c().codex.appliedEffort()}</Text>
         <Text>{"draft=" + c().draft()}</Text>
-        <Text>{c().busy() ? "running" : c().codex.needsReview() ? "unknown" : "idle"}</Text>
+        <Text>{c().codex.stopping() ? "stopping" : c().busy() ? "running" : c().codex.needsReview() ? "unknown" : "idle"}</Text>
         <Text>
           {"messages=" +
             c()
@@ -197,7 +224,7 @@ function Flow() {
           c().codex.mode.set("confirm");
         })}
         {command("during-commit", () => {
-          changeOnCommit = true;
+          onCommit = () => app.setCommand("/missing-command");
           send("expect-high");
         })}
         {command("change-source", () => {
@@ -234,7 +261,6 @@ function Flow() {
           })}
           {command("A", () => app.select(app.sessions()[app.sessions().length - count]))}
           {command("long", () => send("wait-for-stop"))}
-          <Text>{disk()}</Text>
           {command("long-output", () => {
             const output = "x".repeat(65535) + "😀";
             const record = restoreTools([
@@ -279,11 +305,24 @@ function Flow() {
           send("blocked");
         })}
       </If>
+      <If when={quit.pending()}>
+        <QuitDialog quit={quit} />
+      </If>
     </View>
   );
+  return (
+    <Window
+      id="main"
+      title="Local test"
+      defaultSize={{ width: 720, height: 640 }}
+      open={quit.open()}
+      closeOnPress={!quit.pending()}
+      onOpenChange={(e) => {
+        if (!e.open) void quit.closeWindow();
+      }}
+    >
+      {body}
+    </Window>
+  );
 }
-mount(() => (
-  <Window id="main" title="Local test" defaultSize={{ width: 720, height: 640 }}>
-    {Flow}
-  </Window>
-));
+mount(Flow);

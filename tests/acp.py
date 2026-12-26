@@ -5,6 +5,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from threading import Timer
 
 home = Path(os.environ['HOME'])
 if 'KAVO_LAUNCH_LOG' in os.environ:
@@ -40,7 +41,21 @@ def config():
     return dict(configOptions=choices)
 
 
-def edit_flag(forged):
+def cancel_turn(tail):
+    cancel = json.loads(sys.stdin.readline())
+    assert cancel == dict(jsonrpc='2.0', method='session/cancel', params=dict(sessionId=sid))
+    send(method='session/update', params=dict(sessionId=sid, update=dict(
+        sessionUpdate='agent_message_chunk', content=dict(type='text', text=tail))))
+    # Keep reading until the client closes the connection, including during the delayed terminal.
+    Timer(0.5, send, kwargs=dict(id=rid, result=dict(stopReason='cancelled'))).start()
+    for _ in sys.stdin:
+        with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
+            print('unexpected', file=f)
+        raise AssertionError('additional request after cancel')
+    sys.exit()
+
+
+def edit_flag(forged, stopping):
     # Only the fresh standalone workspaces allocated by tests/test.sh may be edited.
     root = Path(os.environ['KAVO_LAUNCH_LOG']).resolve().parent / 'kavo-test' / 'Workspaces'
     folder = Path.cwd()
@@ -55,7 +70,7 @@ def edit_flag(forged):
     path = str(flag)
 
     def update(event, status, **fields):
-        send(method='session/update', params=dict(sessionId='a', update=dict(
+        send(method='session/update', params=dict(sessionId=sid, update=dict(
             sessionUpdate=event, toolCallId='t1', kind='edit', status=status, **fields)))
 
     update('tool_call', 'pending', title='Edit flag.txt')
@@ -67,12 +82,14 @@ def edit_flag(forged):
                dict(kind='allow_always', optionId='always'), dict(kind='reject_once', optionId='reject')]
     # Reuse both wire IDs across turns. Only the current one may be answered.
     send(method='session/request_permission', id=208,
-         params=dict(sessionId='a', toolCall=call, options=options))
+         params=dict(sessionId=sid, toolCall=call, options=options))
     answer = json.loads(sys.stdin.readline())
     assert answer['id'] == 208
     outcome = answer['result']['outcome']
-    if forged:
+    if forged or stopping:
         assert outcome == dict(outcome='cancelled')
+        if stopping:
+            cancel_turn('approval-tail')
         decision = 'cancelled'
     else:
         decision = 'once' if resumed else 'reject'
@@ -96,12 +113,15 @@ for line in sys.stdin:
         result = dict(protocolVersion=1, agentCapabilities=dict(loadSession=True, sessionCapabilities=dict(resume={})))
     elif method in ('session/new', 'session/resume'):
         resumed = method == 'session/resume'
+        permission = json.loads(os.environ['OPENCODE_PERMISSION'])
+        sid = 'w' if permission['edit'] == 'ask' else 'a'
         if resumed and p.get('sessionId') not in ('wrong', 'invalid-id'):
-            assert p['sessionId'] == 'a'
+            assert p['sessionId'] in ('w', 'a')
+            sid = p['sessionId']
         model, effort = 'local/basic', ''
-        result = dict(sessionId=None if p.get('sessionId') == 'invalid-id' else 'a', **config())
+        result = dict(sessionId=None if p.get('sessionId') == 'invalid-id' else sid, **config())
     elif method == 'session/set_config_option':
-        assert p['sessionId'] == 'a'
+        assert p['sessionId'] == sid
         if p['configId'] == 'model':
             model = p['value']
             effort = 'low' if model == 'local/smart' else ''
@@ -110,13 +130,12 @@ for line in sys.stdin:
             effort = p['value']
         result = config()
     elif method == 'session/prompt':
-        assert p['sessionId'] == 'a'
+        assert p['sessionId'] == sid
         text = p['prompt'][0]['text']
-        permission = json.loads(os.environ['OPENCODE_PERMISSION'])
-        if text in ('edit-flag', 'forged-option'):
+        if text in ('edit-flag', 'forged-option', 'quit-edit'):
             assert permission['edit'] == 'ask'
             assert permission['bash'] == permission['external_directory'] == 'deny'
-            text = edit_flag(text == 'forged-option')
+            text = edit_flag(text == 'forged-option', text == 'quit-edit')
         else:
             assert permission['edit'] == 'deny'
         if text == '第二轮':
@@ -127,11 +146,30 @@ for line in sys.stdin:
             with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
                 print('unexpected', file=f)
         for part in ('echo:', text):
-            send(method='session/update', params=dict(sessionId='a', update=dict(
+            if text == 'quit-stream' and part == text:
+                time.sleep(0.1)
+            send(method='session/update', params=dict(sessionId=sid, update=dict(
                 sessionUpdate='agent_message_chunk', content=dict(type='text', text=part))))
+        if text == 'quit-stream':
+            assert not resumed
+            cancel_turn('-tail')
         if text == 'hold-terminal':
             time.sleep(1.5)
         result = dict(stopReason='end_turn')
+    elif method == 'fixture/flood':
+        for _ in range(400):
+            send(method='session/update', params=dict(sessionId='a', update=dict(
+                sessionUpdate='agent_message_chunk', content=dict(type='text', text='字' * 256))))
+        send(method='session/update', params=dict(sessionId='a', update=dict(
+            sessionUpdate='tool_call', toolCallId='end', kind='read', status='completed',
+            content=[dict(type='content', content=dict(type='text', text='z' * 100000))])))
+        result = dict(stopReason='end_turn')
+    elif method == 'fixture/hang':
+        cancel = json.loads(sys.stdin.readline())
+        assert cancel.get('method') == 'session/cancel' and cancel['params']['sessionId'] == 'a'
+        for line in sys.stdin:
+            raise AssertionError('more than one cancel')
+        sys.exit()
     elif method == 'permission-test':
         send(method='session/request_permission', id=208, params={})
         reply = json.loads(sys.stdin.readline())

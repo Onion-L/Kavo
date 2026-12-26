@@ -37,6 +37,9 @@ async fn run(
         .as_ref()
         .filter(|d| d.harness == Harness::Opencode)
         .ok_or(INVALID)?;
+    if req.cancellation_pending() {
+        return Err(CANCELLED.into());
+    }
     req.verify_binding(cwd, command, thread)?;
     let catalog = Catalog::opencode(command, &dispatch.identity)?;
     catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
@@ -97,7 +100,8 @@ impl Connection {
         req.delivery = Delivery::InFlight;
         self.write(prompt).await?;
         req.emit("started", &turn, "")?;
-        self.stream(req, &id, &turn, cwd).await
+        self.stream(req, &id, &turn, cwd, Duration::from_secs(8))
+            .await
     }
 
     async fn stream(
@@ -106,6 +110,7 @@ impl Connection {
         id: &str,
         turn: &str,
         cwd: &str,
+        cancel_timeout: Duration,
     ) -> Result<String> {
         let mut tools = super::tools::Tools::default();
         let mut stopping = false;
@@ -115,7 +120,7 @@ impl Connection {
                 biased;
                 _=req.cancelled.recv(),if !stopping=>{
                     stopping=true;
-                    deadline=Instant::now()+Duration::from_secs(8);
+                    deadline=Instant::now()+cancel_timeout;
                     tools.answer(self,req,cwd,None).await?;
                     self.write(json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":id}})).await?;
                     continue;
@@ -178,4 +183,74 @@ impl Connection {
             };
         }
     }
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+async fn acp_slow_consumer_preserves_tail_and_cancel_timeout_stays_unknown() {
+    use codex::Update;
+    let home = std::env::temp_dir().join(format!("kavo stream {}", std::process::id()));
+    let exe =
+        super::executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
+    for case in ["fixture/flood", "fixture/hang"] {
+        let mut conn = Connection::start(&exe, &home, home.to_str().unwrap(), false)
+            .await
+            .unwrap();
+        let (stop, cancelled) = mpsc::channel(2);
+        let (_answer, answers) = mpsc::channel(1);
+        let (events, mut rx) = mpsc::channel(codex::EVENTS);
+        let mut req = Request {
+            dispatch: None,
+            pending_text: None,
+            delivery: Delivery::InFlight,
+            text: String::new(),
+            confirm: false,
+            model: String::new(),
+            effort: String::new(),
+            answers,
+            events,
+            cancelled,
+        };
+        conn.sequence += 1;
+        conn.write(json!({"jsonrpc":"2.0","id":conn.sequence,"method":case,"params":{}}))
+            .await
+            .unwrap();
+        if case == "fixture/hang" {
+            stop.try_send(()).unwrap();
+            stop.try_send(()).unwrap();
+        }
+        let result = conn
+            .stream(
+                &mut req,
+                "a",
+                "test",
+                home.to_str().unwrap(),
+                Duration::from_millis(300),
+            )
+            .await;
+        if case == "fixture/hang" {
+            assert!(result.as_ref().unwrap_err().contains("未确认"))
+        }
+        req.end(result);
+        conn.close().await;
+        let mut len = 0;
+        let mut truncated = false;
+        let mut end = None;
+        while let Some(item) = rx.recv().await {
+            match item {
+                Update::End(outcome) => end = Some(outcome.status),
+                Update::Event(e) if e.kind == "delta" => len += e.text.chars().count(),
+                Update::Event(e) if e.kind == "truncated" => truncated = true,
+                Update::Event(e) => assert_eq!(e.tool.unwrap().output.len(), 65536),
+            }
+        }
+        if case == "fixture/hang" {
+            assert_eq!(end.unwrap(), "unknown")
+        } else {
+            assert_eq!(end.unwrap(), "completed");
+            assert_eq!(len, 400 * 256);
+            assert!(truncated)
+        }
+    }
+    std::fs::remove_dir_all(home).unwrap();
 }
