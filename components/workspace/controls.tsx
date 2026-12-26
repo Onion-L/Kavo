@@ -67,6 +67,14 @@ import home from "../../assets/icons/house.svg";
 import drive from "../../assets/icons/hard-drive.svg";
 import eye from "../../assets/icons/eye.svg";
 import list from "../../assets/icons/list.svg";
+import filter from "../../assets/icons/list-filter.svg";
+import bottomPanel from "../../assets/icons/panel-bottom.svg";
+import rightPanel from "../../assets/icons/panel-right.svg";
+import summary from "../../assets/icons/square-menu.svg";
+import laptop from "../../assets/icons/laptop.svg";
+import activity from "../../assets/icons/circle-dot.svg";
+import stats from "../../assets/icons/chart-no-axes-column.svg";
+import sync from "../../assets/icons/rotate-cw.svg";
 import tree from "../../assets/icons/panel-left.svg";
 import split from "../../assets/icons/columns-2.svg";
 import minus from "../../assets/icons/minus.svg";
@@ -111,6 +119,14 @@ const icons = {
   drive,
   eye,
   list,
+  filter,
+  bottomPanel,
+  rightPanel,
+  summary,
+  laptop,
+  activity,
+  stats,
+  sync,
   tree,
   split,
   minus,
@@ -343,6 +359,7 @@ export function Choices(p: {
   children: JSX.Element;
   above?: boolean;
   end?: boolean;
+  hint?: string;
   class?: string;
 }) {
   return (
@@ -352,7 +369,12 @@ export function Choices(p: {
       offset={5}
       popupClass="min-w-[190px] gap-0.5 rounded-xl border border-[#dedede] dark:border-[#323232] bg-[#fdfdfd] dark:bg-[#191919] p-1.5 shadow-lg"
       trigger={
-        <View testID={p.label} accessibilityLabel={p.label} class={row + " " + (p.class ?? "")}>
+        <View
+          testID={p.label}
+          accessibilityLabel={p.label}
+          tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
+          class={row + " " + (p.class ?? "")}
+        >
           {p.children}
         </View>
       }

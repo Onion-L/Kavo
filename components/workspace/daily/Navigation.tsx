@@ -5,8 +5,21 @@ import { Action, Choices, Icon, Label, muted, row, t, tones } from "../controls"
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
-import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
+import { Body, Confirm, field, Find, Item, NoResults, Pill, Popup } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
+
+const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts"] as const;
+type SessionFilter = typeof filters[number] | "Codex" | "OpenCode";
+
+function matchesFilter(c: Chat, filter: SessionFilter) {
+  switch (filter) {
+    case "All": return true;
+    case "Drafts": return hasDraft(c);
+    case "Codex": return c.codex.harness() === "codex";
+    case "OpenCode": return c.codex.harness() === "opencode";
+    default: return status(c)?.label === filter;
+  }
+}
 
 export function navigation(app: Daily, resume: () => void) {
   const modal = signal<"folders" | "projects" | "search" | "settings" | Chat | undefined>();
@@ -21,6 +34,11 @@ export function navigation(app: Daily, resume: () => void) {
   const history = computed(() =>
     app.sessions().filter((c) => !isStandalone(c.project) || hasContent(c)),
   );
+  const filter = signal<SessionFilter>("All");
+  const visible = computed(() => {
+    const selected = filter();
+    return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
+  });
   const waiting = computed(() => app.sessions().filter((c) => c.codex.approvals().length));
   const pending = () => waiting().filter((c) => c !== app.chat());
   function close() {
@@ -33,6 +51,7 @@ export function navigation(app: Daily, resume: () => void) {
   }
   function select(c: Chat) {
     if (creating()) return;
+    if (!matchesFilter(c, filter())) filter.set("All");
     reveal(c.project);
     app.select(c);
     close();
@@ -52,6 +71,7 @@ export function navigation(app: Daily, resume: () => void) {
       const ok = await action();
       const current = app.chat();
       if (ok && current) {
+        filter.set("All");
         if (!isStandalone(current.project)) reveal(current.project);
         if (!fromFolders) resume();
       }
@@ -77,6 +97,8 @@ export function navigation(app: Daily, resume: () => void) {
     configure,
     configuring,
     collapsed,
+    filter,
+    visible,
     history,
     pending,
     close,
@@ -181,7 +203,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
 function ProjectGroup(p: { nav: Navigation; project: Project }) {
   const { nav, project } = p;
   const collapsed = () => nav.collapsed().includes(project.id);
-  const chats = computed(() => nav.app.sessions().filter((c) => c.project.id === project.id));
+  const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
   const pending = () => chats().filter((c) => c.codex.approvals().length).length;
   const duplicate = () =>
     nav.app.projects().some((other) => other.id !== project.id && other.name === project.name);
@@ -235,12 +257,82 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   );
 }
 
+function SidebarTools(p: { nav: Navigation }) {
+  const { nav } = p;
+  const { app } = nav;
+  const saving = signal(false);
+  async function save() {
+    if (saving()) return;
+    saving.set(true);
+    try {
+      await app.flush();
+    } finally {
+      saving.set(false);
+    }
+  }
+  const stats = () => (["Codex", "OpenCode"] as const).map((provider) => ({
+    title: provider + " · " + nav.history().filter((c) => matchesFilter(c, provider)).length,
+    icon: provider === "Codex" ? "codex" as const : "opencode" as const,
+    selected: nav.filter() === provider,
+    run: () => nav.filter.set(nav.filter() === provider ? "All" : provider),
+  }));
+  return (
+    <View class="flex-row items-center h-8 gap-2" testID="sidebar-tools">
+      <Action
+        label="Settings"
+        icon="settings"
+        disabled={!app.ready()}
+        onPress={() => nav.modal.set("settings")}
+      />
+      <Action
+        label="切换项目"
+        icon="branch"
+        disabled={!app.ready() || nav.creating()}
+        onPress={nav.chooseProject}
+      />
+      <Action
+        label="执行中的会话"
+        icon="activity"
+        selected={nav.filter() === "Running"}
+        onPress={() => nav.filter.set(nav.filter() === "Running" ? "All" : "Running")}
+      />
+      <Choices above label="会话统计" hint="按提供商查看会话" class="size-7 justify-center" options={stats()}>
+        <Icon name="stats" />
+      </Choices>
+      <View class="flex-1" />
+      <Button
+        accessibilityLabel="保存本地记录"
+        tooltip={<Tooltip>{app.unsaved() || "保存本地记录"}</Tooltip>}
+        class="size-8 items-center justify-center rounded-full bg-[#161616] hover:bg-[#242424]"
+        disabled={!app.ready() || saving()}
+        onPress={save}
+      >
+        <Icon name="sync" color="#EDEDED" />
+        <If when={app.ready() && !saving()}>
+          <View class="absolute right-0.5 bottom-0.5 size-3 rounded-full items-center justify-center bg-[#161616]">
+            <If when={!app.unsaved()} else={<Icon name="info" size={11} color={tones().error} />}>
+              <View class="size-2.5 rounded-full items-center justify-center bg-[#EDEDED]">
+                <Icon name="check" size={8} color="#171717" />
+              </View>
+            </If>
+          </View>
+        </If>
+      </Button>
+    </View>
+  );
+}
+
 export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   const { nav } = p;
   const app = nav.app;
-  const independent = computed(() => nav.history().filter((c) => isStandalone(c.project)));
+  const independent = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
+  const projects = computed(() => {
+    if (nav.filter() === "All") return app.projects();
+    const ids = new Set(nav.visible().map((c) => c.project.id));
+    return app.projects().filter((project) => ids.has(project.id));
+  });
   return (
-    <View class="flex-1 px-[11px] pb-3 bg-[#0A0A0A]" testID="sidebar">
+    <View class="flex-1 px-[11px] pb-2 bg-[#0A0A0A]" testID="sidebar">
       <View
         class="h-[44px] mb-4 flex-row items-center"
         desktop={{ windowDrag: true }}
@@ -252,35 +344,49 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
         <View class="flex-1" />
         <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
       </View>
-      <Button
-        class={row + " h-[35px] px-2.5 gap-[11px]"}
-        accessibilityLabel="New session"
-        disabled={!app.ready() || nav.creating()}
-        onPress={() => nav.create()}
-      >
-        <Icon name="compose" />
-        <Label flex size={13.5}>
-          Start new session
-        </Label>
-        <Label literal color="#929292" size={12}>
-          {keymap.label("mod+n")}
-        </Label>
-      </Button>
-      <Button
-        class={row + " h-[35px] px-2.5 gap-[11px]"}
-        accessibilityLabel="Search sessions"
-        disabled={!app.ready()}
-        onPress={() => nav.modal.set("search")}
-      >
-        <Icon name="search" />
-        <Label flex color="#B2B2B2" size={13.5}>
-          Search sessions
-        </Label>
-        <Label literal color="#929292" size={12}>
-          {keymap.label("mod+k")}
-        </Label>
-      </Button>
-      <Scroll class="flex-1 mt-4 mb-2.5" testID="projects">
+      <View class="flex-row items-center h-8" testID="session-toolbar">
+        <Button
+          class={row + " flex-1 h-8 px-1.5 gap-2"}
+          accessibilityLabel="Search sessions"
+          tooltip={<Tooltip>{t("Search sessions") + "  " + keymap.label("mod+k")}</Tooltip>}
+          disabled={!app.ready()}
+          onPress={() => nav.modal.set("search")}
+        >
+          <Icon name="search" />
+          <Label color={muted} size={14}>Search</Label>
+        </Button>
+        <Choices
+          end
+          label="筛选会话"
+          hint="筛选会话"
+          class="size-7 justify-center"
+          options={filters.map((name) => ({
+            title: t(name),
+            selected: nav.filter() === name,
+            run: () => nav.filter.set(name),
+          }))}
+        >
+          <Icon name="filter" color={nav.filter() === "All" ? muted : "#EEEEEE"} />
+        </Choices>
+        <Action
+          label="New session"
+          icon="compose"
+          disabled={!app.ready() || nav.creating()}
+          onPress={() => nav.create()}
+        />
+      </View>
+      <If when={nav.filter() !== "All"}>
+        <Button
+          class={row + " px-2 h-7 gap-2"}
+          accessibilityLabel="清除筛选"
+          testID="clear-filter"
+          onPress={() => nav.filter.set("All")}
+        >
+          <Label flex color={muted} size={12}>{t(nav.filter()) + " · " + nav.visible().length}</Label>
+          <Icon name="close" size={13} />
+        </Button>
+      </If>
+      <Scroll class="flex-1 my-2" testID="projects">
         <Button
           class={row + " h-[33px] pl-2.5 pr-1.5 gap-2"}
           testID="new-standalone"
@@ -308,27 +414,69 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
             onPress={nav.add}
           />
         </View>
-        <Each of={app.projects()}>
+        <Each of={projects()}>
           {(project) => <ProjectGroup nav={nav} project={project()} />}
         </Each>
       </Scroll>
-      <View class="pt-2 border-t border-[#FFFFFF14]">
+      <SidebarTools nav={nav} />
+    </View>
+  );
+}
+
+function WorkspaceSummary(p: { nav: Navigation; chat: Chat; toggleRight: () => void }) {
+  const { nav } = p;
+  const open = signal(false);
+  const project = () => p.chat.project;
+  function choose(action: () => void) {
+    open.set(false);
+    action();
+  }
+  return (
+    <Popup
+      label="工作区概览"
+      end
+      width={280}
+      offset={10}
+      class="size-7 justify-center"
+      open={open()}
+      change={open.set}
+      trigger={<View tooltip={<Tooltip>工作区概览</Tooltip>}><Icon name="summary" /></View>}
+    >
+      <View testID="workspace-summary" class="p-1">
         <Button
-          class={row + " px-2.5 gap-[11px] h-[35px]"}
-          accessibilityLabel="Settings"
-          disabled={!app.ready()}
-          onPress={() => nav.modal.set("settings")}
+          class={row + " h-8 px-2.5 gap-2.5"}
+          accessibilityLabel={t("Toggle right sidebar")}
+          tooltip={<Tooltip>{project().path}</Tooltip>}
+          onPress={() => choose(p.toggleRight)}
         >
-          <Icon name="settings" />
-          <Label color="#B2B2B2" flex>
-            Settings
+          <Icon name="laptop" />
+          <Label flex middle literal color={muted}>
+            {"本机 · " + (isStandalone(project()) ? "独立工作区" : project().name)}
           </Label>
-          <Label color="#929292" literal size={12}>
-            {keymap.label("mod+,")}
-          </Label>
+          <Icon name="folder" />
+        </Button>
+        <If when={nav.app.projects().length} else={
+          <Button class={row + " h-8 px-2.5 gap-2.5"} onPress={() => choose(nav.standalone)}>
+            <Icon name="compose" />
+            <Label>New standalone chat</Label>
+          </Button>
+        }>
+          <Button class={row + " h-8 px-2.5 gap-2.5"} onPress={() => choose(nav.chooseProject)}>
+            <Icon name="finder" />
+            <Label flex>切换项目</Label>
+            <Icon name="down" size={14} />
+          </Button>
+        </If>
+        <Button
+          class={row + " h-8 px-2.5 gap-2.5"}
+          testID="summary-add-project"
+          onPress={() => choose(nav.add)}
+        >
+          <Icon name="plus" />
+          <Label>Add project</Label>
         </Button>
       </View>
-    </View>
+    </Popup>
   );
 }
 
@@ -357,6 +505,14 @@ export function Header(p: {
     >
       <If when={!p.left}>
         <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
+        <If when={app.chat()}>
+          <Action
+            label="New session"
+            icon="compose"
+            onPress={() => nav.create()}
+            disabled={nav.creating()}
+          />
+        </If>
         <If when={!app.chat()}>
           <Action
             label="Add project"
@@ -422,17 +578,11 @@ export function Header(p: {
                 </Label>
               </Button>
             </If>
-            <If when={!p.left}>
-              <Action
-                label="New session"
-                icon="compose"
-                onPress={() => nav.create()}
-                disabled={nav.creating()}
-              />
-            </If>
+            <WorkspaceSummary nav={nav} chat={chat()} toggleRight={p.toggleRight} />
             <Choices
               end
               label="Session menu"
+              hint={t("Session menu")}
               class="size-7 justify-center"
               options={[
                 ...(!p.left && !isStandalone(chat().project)
@@ -443,13 +593,14 @@ export function Header(p: {
                 { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
               ]}
             >
-              <Icon name="dots" size={18} />
+              <Icon name="bottomPanel" />
             </Choices>
-            <Action label="Toggle right sidebar" selected={app.right()} onPress={p.toggleRight}>
-              <View style={{ transform: [{ rotate: "180deg" }] }}>
-                <Icon name="tree" size={17} />
-              </View>
-            </Action>
+            <Action
+              label="Toggle right sidebar"
+              icon="rightPanel"
+              selected={app.right()}
+              onPress={p.toggleRight}
+            />
           </>
         )}
       </If>
