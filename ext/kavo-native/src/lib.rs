@@ -1,5 +1,6 @@
 mod codex;
 mod projects;
+mod store;
 
 use nsh_core::prelude::*;
 use tokio::sync::mpsc;
@@ -9,6 +10,7 @@ fn native(registry: &mut Registry) {
     registry
         .class::<CodexSession>()
         .module::<CodexModels>()
+        .module::<store::LocalStore>()
         .module::<projects::Projects>();
 }
 
@@ -102,11 +104,46 @@ pub struct CodexModels;
 
 #[module]
 impl CodexModels {
-    /// Query the configured provider without starting a conversation.
-    pub async fn list(cwd: String, command: String) -> Result<Vec<String>, String> {
+    /// Pin the executable path for the life of the local binding.
+    pub async fn source(command: String) -> Result<String, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         codex::run_worker(async move {
-            let _ = tx.send(codex::list_models(&cwd, &command).await);
+            let path = codex::executable(&command).and_then(|p| {
+                p.canonicalize()
+                    .map_err(|e| e.to_string())?
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| "Invalid CLI path".into())
+            });
+            let _ = tx.send(path);
+        })?;
+        rx.await.map_err(|_| "Cannot locate Codex")?
+    }
+
+    /// Query the configured provider without starting a conversation.
+    pub async fn list(
+        cwd: String,
+        command: String,
+        identity: String,
+        pinned: bool,
+    ) -> Result<String, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        codex::run_worker(async move {
+            let result = async {
+                if !identity.is_empty() {
+                    projects::verify(&cwd, &identity)?;
+                }
+                if pinned {
+                    let path = std::path::Path::new(&command);
+                    if path.canonicalize().ok().as_deref() != Some(path) {
+                        return Err("原 Codex 路径不可用或已变更。".into());
+                    }
+                }
+                let options = codex::list_models(&cwd, &command).await?;
+                serde_json::to_string(&options).map_err(|e| e.to_string())
+            }
+            .await;
+            let _ = tx.send(result);
         })?;
         rx.await.map_err(|_| "Could not load Codex models")?
     }
@@ -129,6 +166,8 @@ impl CodexSession {
         text: String,
         confirm: bool,
         model: String,
+        effort: String,
+        dispatch: String,
     ) -> Result<mpsc::Receiver<codex::Update>, String> {
         if self.needs_review {
             return Err("Check the previous turn and project files before continuing.".into());
@@ -149,10 +188,16 @@ impl CodexSession {
         let (cancel, cancelled) = mpsc::channel(1);
         let (tx, answers) = mpsc::channel(8);
         let request = codex::Request {
+            dispatch: if dispatch.is_empty() {
+                None
+            } else {
+                Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
+            },
             pending_text: None,
             delivery: codex::Delivery::NotSent,
             confirm,
             model,
+            effort,
             answers,
             text,
             events,
@@ -192,9 +237,11 @@ impl CodexSession {
         text: String,
         confirm: bool,
         model: String,
+        effort: String,
+        dispatch: String,
         on_event: Callback<CodexEvent>,
     ) -> Result<TurnOutcome, String> {
-        let mut events = this.with_mut(|s| s.begin(text, confirm, model))?;
+        let mut events = this.with_mut(|s| s.begin(text, confirm, model, effort, dispatch))?;
         let result = loop {
             match events.recv().await {
                 Some(codex::Update::Event(event)) => {

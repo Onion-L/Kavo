@@ -36,6 +36,10 @@ impl Approvals {
         !self.pending.is_empty()
     }
 
+    pub fn pending_id(&self, id: &Value) -> bool {
+        self.pending.iter().any(|entry| entry.id == *id)
+    }
+
     // Never reuse a server id as a UI handle: ids may repeat on reconnect,
     // and two subcommands of one item can both be awaiting approval.
     pub fn enqueue(&mut self, msg: &Value, request: &Request, cwd: &str) -> Result<bool> {
@@ -46,7 +50,6 @@ impl Approvals {
             || item.is_empty()
             || self.finished(item)
             || !(id.is_string() || id.is_i64())
-            || self.pending.iter().any(|entry| entry.id == *id)
         {
             return Ok(false);
         }
@@ -78,12 +81,14 @@ impl Approvals {
         if target.trim().is_empty() {
             return Ok(false);
         }
+        let mut extra = !p["permissions"].is_null();
         for key in [
             "networkApprovalContext",
             "additionalPermissions",
             "grantRoot",
         ] {
             if !p[key].is_null() {
+                extra = true;
                 target.push_str(&format!("\n{key} = {}", p[key]));
             }
         }
@@ -109,6 +114,14 @@ impl Approvals {
                 }
                 choices.push("cancel");
             }
+        }
+        // Daily has only verified single-action grants. Enforce the same
+        // options when consuming a reply, even if a client submits another value.
+        if request.dispatch.is_some() {
+            let single = !extra && (p["kind"].is_null() || p["kind"] == "command");
+            choices.retain(|choice| {
+                matches!(*choice, "deny" | "cancel") || (*choice == "allow" && single)
+            });
         }
         let info = ApprovalInfo {
             item_id: item.into(),

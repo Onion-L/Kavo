@@ -1,0 +1,440 @@
+use super::*;
+use serde_json::{Value, json};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "kavo-store-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn workspace(root: &Path) -> Value {
+    let project = |id: &str, identity: &str| json!({"id": id, "path": root.join(id).join("示例"), "name": "示例", "identity": identity});
+    let session = |id: &str, project: &str, identity: &str, harness: &str| {
+        json!({
+            "id": id, "projectId": project, "identity": identity,
+            "title": "你好", "updated": 42, "turns": [], "needsReview": false,
+            "draft": {
+                "id": format!("draft-{id}"), "revision": 1, "text": "你好", "files": [],
+                "settings": {"model": "model", "effort": "", "mode": "readOnly"}
+            },
+            "binding": {
+                "id": format!("binding-{id}"), "harness": harness, "command": harness,
+                "threadId": "same-native-id", "confirmedModel": ""
+            }
+        })
+    };
+    json!({
+        "revision": 1,
+        "projects": [project("p1", "1:5"), project("p2", "1:6")],
+        "sessions": [session("s1", "p1", "1:5", "codex"), session("s2", "p2", "1:6", "gemini")],
+        "current": "s1",
+        "preferences": {
+            "left": true, "right": false, "leftWidth": 200, "rightWidth": 400,
+            "command": "codex", "favorites": []
+        }
+    })
+}
+
+fn read(dir: &Path) -> Option<Value> {
+    let mut db = open(dir).unwrap();
+    let tx = db.transaction().unwrap();
+    snapshot(&tx)
+        .unwrap()
+        .map(|s| serde_json::from_str(&s).unwrap())
+}
+
+fn write(dir: &Path, value: &Value) -> StoreResult<()> {
+    let mut db = open(dir)?;
+    let tx = db.transaction()?;
+    write_snapshot(&tx, &value.to_string())?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[test]
+fn test_paths_do_not_fall_back_to_the_real_library() {
+    let home = Some(PathBuf::from("/home"));
+    let log = Some(PathBuf::from("/tmp/run/starts"));
+    assert_eq!(
+        directory(None, None, home.clone()).unwrap(),
+        Path::new("/home/Library/Application Support/Kavo")
+    );
+    assert_eq!(
+        directory(None, log.clone(), home.clone()).unwrap(),
+        Path::new("/tmp/run/kavo-test")
+    );
+    assert_eq!(
+        directory(Some("/tmp/other".into()), log, home.clone()).unwrap(),
+        Path::new("/tmp/other")
+    );
+    assert!(directory(Some("".into()), None, home.clone()).is_err());
+    assert!(directory(None, Some("starts".into()), home).is_err());
+}
+
+#[test]
+fn empty_then_reopen_and_restore_closed_copy_preserves_distinct_bindings() {
+    let root = Temp::new();
+    let dir = root.0.join("store");
+    let copy = root.0.join("copy");
+    let data = workspace(&root.0);
+    let mut files = Vec::new();
+    for project in data["projects"].as_array().unwrap() {
+        let path = Path::new(project["path"].as_str().unwrap());
+        fs::create_dir_all(path).unwrap();
+        let file = path.join("untouched");
+        fs::write(&file, "原样保留").unwrap();
+        files.push(file);
+    }
+    assert_eq!(read(&dir), None);
+    write(&dir, &data).unwrap();
+    assert_eq!(read(&dir), Some(data.clone()));
+    fs::create_dir(&copy).unwrap();
+    fs::copy(dir.join(DATABASE), copy.join(DATABASE)).unwrap();
+    let mut next = data.clone();
+    next["revision"] = json!(2);
+    next["current"] = json!("s2");
+    write(&dir, &next).unwrap();
+    assert_eq!(read(&copy), Some(data));
+    assert_eq!(read(&dir), Some(next));
+    for file in files {
+        assert_eq!(fs::read_to_string(&file).unwrap(), "原样保留");
+        assert_eq!(file.parent().unwrap().read_dir().unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn interrupted_creation_and_interrupted_update_roll_back() {
+    let dir = Temp::new();
+    let path = dir.0.join(DATABASE);
+    {
+        let mut db = Connection::open(&path).unwrap();
+        let tx = db.transaction().unwrap();
+        initialize(&tx).unwrap();
+        // Leave without committing DDL or the header fields.
+    }
+    let db = Connection::open(&path).unwrap();
+    for sql in [
+        "PRAGMA user_version",
+        "PRAGMA application_id",
+        "SELECT count(*) FROM sqlite_master",
+    ] {
+        assert_eq!(
+            db.query_one(sql, [], |row| row.get::<_, i64>(0)).unwrap(),
+            0
+        );
+    }
+    drop(db);
+    let data = workspace(&dir.0);
+    write(&dir.0, &data).unwrap();
+    {
+        let mut db = open(&dir.0).unwrap();
+        let tx = db.transaction().unwrap();
+        write_snapshot(&tx, "{}").unwrap();
+    }
+    assert_eq!(read(&dir.0), Some(data));
+}
+
+#[test]
+fn refuses_newer_and_foreign_databases_without_rewriting_them() {
+    let dir = Temp::new();
+    let path = dir.0.join(DATABASE);
+    write(&dir.0, &workspace(&dir.0)).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", VERSION + 1)
+        .unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(open(&dir.0).unwrap_err(), StoreError::NewerVersion);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+
+    let other = Temp::new();
+    let path = other.0.join(DATABASE);
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("CREATE TABLE unrelated (id INTEGER)")
+        .unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(open(&other.0).unwrap_err(), StoreError::Incompatible);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    fs::write(&path, b"not a database").unwrap();
+    assert!(open(&other.0).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"not a database");
+}
+
+#[cfg(unix)]
+#[test]
+fn private_creation_and_read_only_failure_leave_the_original_untouched() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let root = Temp::new();
+    let dir = root.0.join("private");
+    let file = dir.join(DATABASE);
+    let data = workspace(&root.0);
+    write(&dir, &data).unwrap();
+    for path in [&dir, &file] {
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    let bytes = fs::read(&file).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o400)).unwrap();
+    let mut next = data.clone();
+    next["revision"] = json!(2);
+    assert_eq!(commit(&dir, &next), Err(StoreError::ReadOnly));
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    assert_eq!(read(&dir), Some(data));
+    symlink(&file, root.0.join(DATABASE)).unwrap();
+    assert!(open(&root.0).is_err());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+}
+
+fn persisted(dir: &Path) -> Value {
+    let raw = load(&mut open(dir).unwrap()).unwrap();
+    serde_json::from_str(&raw).unwrap()
+}
+
+fn commit(dir: &Path, data: &Value) -> StoreResult<()> {
+    save(&mut open(dir)?, &data.to_string())
+}
+
+fn history(root: &Path) -> Value {
+    let mut data = workspace(root);
+    let session = &mut data["sessions"][0];
+    session["turns"] = json!([{
+        "key":"t1", "turnId":"same-native-id", "bindingId":"binding-s1",
+        "request":session["draft"]["settings"], "confirmedModel":"model",
+        "consumed":session["draft"], "status":"completed",
+        "items":[
+            {"kind":"user", "id":"t1:1", "nativeId":"", "text":"你好"},
+            {"kind":"tools", "id":"t1:2", "nativeId":"", "calls":[{
+                "id":"5","action":"Read","target":"文件","invocation":"","cwd":"/tmp/project",
+                "output":"示例","state":"done","exitCode":0,"verdict":"once","truncated":true
+            }]},
+            {"kind":"reply","id":"t1:3","nativeId":"r2","text":"已读。"}
+        ]
+    }]);
+    session["draft"]["revision"] = json!(2);
+    session["draft"]["text"] = json!("");
+    data
+}
+
+#[test]
+fn offline_alternating_drafts_reopen_with_ordered_items_and_preferences() {
+    let root = Temp::new();
+    let dir = &root.0;
+    assert_eq!(persisted(dir), json!({"snapshot":null,"receipts":[]}));
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    for (index, id, revision) in [(0, "s1", 4), (1, "s2", 3), (0, "s1", 8)] {
+        data["revision"] = json!(data["revision"].as_u64().unwrap() + 1);
+        data["current"] = json!(id);
+        let session = &mut data["sessions"][index];
+        session["draft"]["text"] = json!(format!("问题 {id} {revision}"));
+        session["draft"]["revision"] = json!(revision);
+        session["draft"]["settings"]["effort"] = json!("high");
+        session["draft"]["files"] = json!(["src/文 件.rs"]);
+        session["title"] = json!(format!("已改名 {id}"));
+        data["preferences"]["rightWidth"] = json!(345.5);
+        data["preferences"]["favorites"] = json!(["x", "model"]);
+        commit(dir, &data).unwrap();
+        assert_eq!(persisted(dir), json!({"snapshot":data, "receipts":[]}));
+    }
+    // Loading local history must work without the project or executable.
+    assert!(!Path::new(data["projects"][0]["path"].as_str().unwrap()).exists());
+}
+
+#[test]
+fn competing_writes_and_late_drafts_cannot_overwrite_the_current_text() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut first = workspace(dir);
+    first["revision"] = json!(2);
+    assert_eq!(commit(dir, &first), Err(StoreError::StaleRevision));
+    first["revision"] = json!(1);
+    commit(dir, &first).unwrap();
+    let mut next = first.clone();
+    next["revision"] = json!(2);
+    next["sessions"][0]["draft"]["revision"] = json!(8);
+    let mut other = next.clone();
+    next["sessions"][0]["draft"]["text"] = json!("甲");
+    other["sessions"][0]["draft"]["text"] = json!("乙");
+    let winner = std::thread::scope(|scope| {
+        let a = scope.spawn(|| commit(dir, &next));
+        let b = scope.spawn(|| commit(dir, &other));
+        match (a.join().unwrap(), b.join().unwrap()) {
+            (Ok(()), Err(StoreError::StaleRevision)) => &next,
+            (Err(StoreError::StaleRevision), Ok(())) => &other,
+            pair => panic!("Expected one commit: {pair:?}"),
+        }
+    });
+    assert_eq!(commit(dir, &first), Err(StoreError::StaleRevision));
+    let mut late = winner.clone();
+    late["revision"] = json!(3);
+    for (key, value) in [
+        ("revision", json!(7)),
+        ("text", json!("迟到")),
+        ("files", json!(["file.rs"])),
+        (
+            "settings",
+            json!({"mode":"confirm","model":"other","effort":""}),
+        ),
+    ] {
+        let mut attempt = late.clone();
+        attempt["sessions"][0]["draft"][key] = value;
+        assert_eq!(commit(dir, &attempt), Err(StoreError::StaleDraft));
+    }
+    assert_eq!(persisted(dir)["snapshot"], *winner);
+    late["sessions"][1]["title"] = json!("仅改标题");
+    commit(dir, &late).unwrap();
+}
+
+#[test]
+fn failed_commit_preserves_the_previous_version_and_allows_a_retry() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let first = workspace(dir);
+    commit(dir, &first).unwrap();
+    let mut next = first.clone();
+    next["revision"] = json!(2);
+    next["sessions"][1]["draft"]["text"] = json!("新文字");
+    next["sessions"][1]["draft"]["revision"] = json!(9);
+    let mut db = open(dir).unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER stop_write AFTER UPDATE ON workspace
+        BEGIN SELECT RAISE(ABORT, 'simulated save failure'); END;",
+    )
+    .unwrap();
+    let error = save(&mut db, &next.to_string()).unwrap_err();
+    assert_eq!(error.code(), "store.unavailable");
+    assert_eq!(persisted(dir)["snapshot"], first);
+    commit(dir, &next).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], next);
+}
+
+#[test]
+fn rejects_unrecognized_fields_and_changes_of_owner() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let first = history(dir);
+    commit(dir, &first).unwrap();
+    for path in [
+        "/sessions/0/turns/0/items/1/calls/0",
+        "/sessions/0/turns/0/items/0",
+        "/sessions/1/draft",
+        "/preferences",
+    ] {
+        let mut next = first.clone();
+        next["revision"] = json!(2);
+        next.pointer_mut(path).unwrap()["approvalToken"] = json!("dummy");
+        assert_eq!(commit(dir, &next), Err(StoreError::Invalid));
+    }
+    for (path, value) in [
+        ("/projects/0/path", json!("/different")),
+        ("/sessions/0/identity", json!("1:333")),
+        ("/sessions/0/binding/command", json!("other")),
+        ("/sessions/0/binding/threadId", json!("replacement")),
+        ("/sessions/0/draft/id", json!("draft-s2")),
+        ("/sessions/0/draft/files", json!(["../outside"])),
+        ("/sessions/0/turns/0/bindingId", json!("binding-s2")),
+        ("/sessions/0/turns", json!([])),
+        ("/sessions/0/turns/0/consumed/text", json!("changed")),
+        ("/sessions/0/turns/0/key", json!("changed")),
+        ("/sessions/0/turns/0/items/0/id", json!("t1:2")),
+        ("/sessions/1/id", json!("s1")),
+        ("/sessions", json!([])),
+        ("/current", json!("missing")),
+    ] {
+        let mut next = first.clone();
+        next["revision"] = json!(2);
+        *next.pointer_mut(path).unwrap() = value;
+        assert_eq!(commit(dir, &next), Err(StoreError::Invalid));
+    }
+    assert_eq!(persisted(dir)["snapshot"], first);
+}
+
+#[test]
+fn unbound_drafts_and_repairing_a_missing_command_need_no_session_restart() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = workspace(dir);
+    data["sessions"][0]["binding"] = Value::Null;
+    data["sessions"][0]["draft"]["revision"] = json!(0);
+    commit(dir, &data).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let mut attempted = history(dir);
+    attempted["revision"] = json!(2);
+    let row = &mut attempted["sessions"][0];
+    row["binding"]["threadId"] = json!("");
+    row["binding"]["command"] = json!("missing");
+    row["turns"][0]["turnId"] = json!("");
+    row["turns"][0]["status"] = json!("notSent");
+    row["turns"][0]["items"].as_array_mut().unwrap().truncate(1);
+    commit(dir, &attempted).unwrap();
+    attempted["revision"] = json!(3);
+    attempted["sessions"][0]["binding"]["command"] = json!("fixed");
+    commit(dir, &attempted).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], attempted);
+    attempted["revision"] = json!(4);
+    attempted["sessions"][0]["binding"]["threadId"] = json!("thread");
+    commit(dir, &attempted).unwrap();
+    attempted["revision"] = json!(5);
+    attempted["sessions"][0]["binding"]["command"] = json!("other");
+    assert_eq!(commit(dir, &attempted), Err(StoreError::Invalid));
+}
+
+#[test]
+fn malformed_existing_records_are_never_overwritten() {
+    let root = Temp::new();
+    let dir = &root.0;
+    write(dir, &json!({"revision":0})).unwrap();
+    assert_eq!(load(&mut open(dir).unwrap()), Err(StoreError::Incompatible));
+    assert_eq!(commit(dir, &workspace(dir)), Err(StoreError::Incompatible));
+    assert_eq!(read(dir), Some(json!({"revision":0})));
+}
+
+#[test]
+fn terminal_turns_are_immutable_even_with_a_newer_snapshot() {
+    for status in ["completed", "interrupted", "notSent", "failed", "unknown"] {
+        let root = Temp::new();
+        let dir = &root.0;
+        let mut original = history(dir);
+        original["sessions"][0]["turns"][0]["status"] = json!(status);
+        commit(dir, &original).unwrap();
+
+        let mut reordered = original["sessions"][0]["turns"][0]["items"].clone();
+        reordered.as_array_mut().unwrap().swap(1, 2);
+        for (path, value) in [
+            ("/items", json!([])),
+            ("/items", reordered),
+            ("/items/0/id", json!("renamed")),
+            ("/items/1/calls/0/id", json!("renamed")),
+            ("/items/2/text", json!("changed")),
+            ("/status", json!("pending")),
+        ] {
+            let mut next = original.clone();
+            next["revision"] = json!(2);
+            *next["sessions"][0]["turns"][0].pointer_mut(path).unwrap() = value;
+            assert_eq!(
+                commit(dir, &next),
+                Err(StoreError::Invalid),
+                "{status} {path}"
+            );
+            assert_eq!(persisted(dir)["snapshot"], original);
+        }
+    }
+}
+
+mod receipts;

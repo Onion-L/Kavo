@@ -1,0 +1,279 @@
+use super::{Body, Harness, Snapshot, Status, StoreError, StoreResult, Turn};
+use crate::{projects::Dispatch, store::previous};
+use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use serde::Serialize;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Phase {
+    Bound,
+    Possible,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::store) struct Receipt {
+    session_id: String,
+    binding_id: String,
+    turn_key: String,
+    identity: String,
+    command: String,
+    thread_id: String,
+    phase: Phase,
+}
+
+// Never let an orphan or mismatched receipt turn a possibly delivered request
+// into a request that looks safe to retry.
+pub(in crate::store) fn read(
+    tx: &Transaction<'_>,
+    snapshot: Option<&Snapshot>,
+) -> StoreResult<Vec<Receipt>> {
+    let mut stmt = tx.prepare(
+        "SELECT session_id, binding_id, turn_key, identity, command, thread_id, phase
+         FROM receipts ORDER BY session_id, binding_id, turn_key",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut receipts = Vec::new();
+    while let Some(row) = rows.next()? {
+        let receipt = Receipt {
+            session_id: row.get(0)?,
+            binding_id: row.get(1)?,
+            turn_key: row.get(2)?,
+            identity: row.get(3)?,
+            command: row.get(4)?,
+            thread_id: row.get(5)?,
+            phase: match row.get::<_, String>(6)?.as_str() {
+                "bound" => Phase::Bound,
+                "possible" => Phase::Possible,
+                _ => return Err(StoreError::Incompatible),
+            },
+        };
+        let session = snapshot
+            .and_then(|snapshot| {
+                snapshot
+                    .sessions
+                    .iter()
+                    .find(|s| s.id == receipt.session_id)
+            })
+            .ok_or(StoreError::Incompatible)?;
+        let binding = session.binding.as_ref().ok_or(StoreError::Incompatible)?;
+        let turn = session.turns.last().ok_or(StoreError::Incompatible)?;
+        if session.identity != receipt.identity
+            || binding.harness != Harness::Codex
+            || binding.id != receipt.binding_id
+            || binding.command != receipt.command
+            || receipt.thread_id.is_empty()
+            || (!binding.thread_id.is_empty() && binding.thread_id != receipt.thread_id)
+            || turn.status != Status::Pending
+            || turn.key != receipt.turn_key
+            || (receipt.phase == Phase::Bound && !turn.turn_id.is_empty())
+        {
+            return Err(StoreError::Incompatible);
+        }
+        receipts.push(receipt);
+    }
+    Ok(receipts)
+}
+
+fn pending_history<'a>(
+    snapshot: &'a Snapshot,
+    dispatch: &Dispatch,
+    command: &str,
+) -> StoreResult<(&'a str, &'a [Turn])> {
+    let session = snapshot
+        .sessions
+        .iter()
+        .find(|s| s.id == dispatch.session_id)
+        .ok_or(StoreError::Invalid)?;
+    let binding = session.binding.as_ref().ok_or(StoreError::Invalid)?;
+    let (turn, history) = session.turns.split_last().ok_or(StoreError::Invalid)?;
+    if session.needs_review
+        || session.identity != dispatch.identity
+        || binding.harness != Harness::Codex
+        || binding.id != dispatch.binding_id
+        || binding.command != command
+        || turn.key != dispatch.turn_key
+        || turn.status != Status::Pending
+        || !turn.turn_id.is_empty()
+        || turn.items.len() != 1
+        || turn.consumed.files != dispatch.files
+    {
+        return Err(StoreError::Invalid);
+    }
+    Ok((&binding.thread_id, history))
+}
+
+// Every recorded turn ID is reserved. Only unambiguous final replies can
+// also be checked against replayed items from the same native thread.
+pub(crate) type PriorTurns = HashMap<String, Option<HashMap<String, String>>>;
+
+fn final_replies(turn: &Turn) -> Option<HashMap<String, String>> {
+    if turn.status != Status::Completed {
+        return None;
+    }
+    let mut replies = HashMap::new();
+    for item in &turn.items {
+        if let Body::Reply { text } = &item.body
+            && (item.native_id.is_empty()
+                || replies
+                    .insert(item.native_id.clone(), text.clone())
+                    .is_some())
+        {
+            return None;
+        }
+    }
+    (!replies.is_empty()).then_some(replies)
+}
+
+pub(in crate::store) fn verify(
+    db: &mut Connection,
+    dispatch: &Dispatch,
+    command: &str,
+) -> StoreResult<PriorTurns> {
+    let tx = db.transaction()?;
+    let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
+    let (thread, history) = pending_history(&snapshot, dispatch, command)?;
+    if thread != dispatch.thread_id
+        || read(&tx, Some(&snapshot))?
+            .iter()
+            .any(|r| r.session_id == dispatch.session_id)
+    {
+        return Err(StoreError::Invalid);
+    }
+    tx.commit()?;
+    let mut prior = PriorTurns::new();
+    for turn in history.iter().filter(|turn| !turn.turn_id.is_empty()) {
+        prior
+            .entry(turn.turn_id.clone())
+            .and_modify(|replies| *replies = None)
+            .or_insert_with(|| final_replies(turn));
+    }
+    Ok(prior)
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::store) enum Change {
+    Record(Phase),
+    RetractPossible,
+}
+
+pub(in crate::store) fn change(
+    db: &mut Connection,
+    dispatch: &Dispatch,
+    command: &str,
+    thread: &str,
+    change: Change,
+) -> StoreResult<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
+    read(&tx, Some(&snapshot))?;
+    let (existing, _) = pending_history(&snapshot, dispatch, command)?;
+    if thread.is_empty()
+        || (!existing.is_empty() && existing != thread)
+        || (!dispatch.thread_id.is_empty() && dispatch.thread_id != thread)
+        || (matches!(change, Change::Record(Phase::Bound)) && existing != dispatch.thread_id)
+    {
+        return Err(StoreError::Invalid);
+    }
+    // Repeating a successful call must never grant a second turn/start.
+    let sql = match change {
+        Change::Record(Phase::Bound) => {
+            "INSERT INTO receipts
+            (session_id, binding_id, turn_key, identity, command, thread_id, phase)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'bound') ON CONFLICT DO NOTHING"
+        }
+        Change::Record(Phase::Possible) => {
+            "UPDATE receipts SET phase = 'possible'
+            WHERE session_id = ?1 AND binding_id = ?2 AND turn_key = ?3
+            AND identity = ?4 AND command = ?5 AND thread_id = ?6 AND phase = 'bound'"
+        }
+        Change::RetractPossible => {
+            "UPDATE receipts SET phase = 'bound'
+            WHERE session_id = ?1 AND binding_id = ?2 AND turn_key = ?3
+            AND identity = ?4 AND command = ?5 AND thread_id = ?6 AND phase = 'possible'"
+        }
+    };
+    let changed = tx.execute(
+        sql,
+        params![
+            dispatch.session_id,
+            dispatch.binding_id,
+            dispatch.turn_key,
+            dispatch.identity,
+            command,
+            thread,
+        ],
+    )?;
+    if changed != 1 {
+        return Err(StoreError::Invalid);
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+// Called after revision/ownership checks and before writing the snapshot in
+// the same transaction. A failed final write must leave the receipt intact.
+pub(in crate::store) fn settle(
+    tx: &Transaction<'_>,
+    previous: Option<&Snapshot>,
+    incoming: &mut Snapshot,
+) -> StoreResult<()> {
+    let receipts = read(tx, previous)?;
+    let Some(previous) = previous else {
+        return Ok(());
+    };
+    for old in &previous.sessions {
+        let Some(pending) = old.turns.last().filter(|t| t.status == Status::Pending) else {
+            continue;
+        };
+        let session = incoming
+            .sessions
+            .iter_mut()
+            .find(|s| s.id == old.id)
+            .ok_or(StoreError::Invalid)?;
+        let binding = session.binding.as_mut().ok_or(StoreError::Invalid)?;
+        let turn = session
+            .turns
+            .iter()
+            .find(|t| t.key == pending.key)
+            .ok_or(StoreError::Invalid)?;
+        if (turn.status == Status::Unknown && !session.needs_review)
+            || (turn.status == Status::Pending && session.turns.len() != old.turns.len())
+        {
+            return Err(StoreError::Invalid);
+        }
+        let receipt = receipts.iter().find(|r| r.session_id == old.id);
+        let Some(receipt) = receipt else {
+            if turn.status == Status::Completed
+                || !turn.turn_id.is_empty()
+                || old
+                    .binding
+                    .as_ref()
+                    .is_none_or(|b| b.thread_id != binding.thread_id)
+            {
+                return Err(StoreError::Invalid);
+            }
+            continue;
+        };
+        if (!binding.thread_id.is_empty() && binding.thread_id != receipt.thread_id)
+            || (receipt.phase == Phase::Possible && turn.status == Status::NotSent)
+            || (receipt.phase == Phase::Bound
+                && (turn.status == Status::Completed || !turn.turn_id.is_empty()))
+        {
+            return Err(StoreError::Invalid);
+        }
+        if turn.status == Status::Pending {
+            continue;
+        }
+        binding.thread_id.clone_from(&receipt.thread_id);
+        let removed = tx.execute(
+            "DELETE FROM receipts WHERE session_id = ?1 AND binding_id = ?2 AND turn_key = ?3",
+            params![session.id, binding.id, turn.key],
+        )?;
+        if removed != 1 {
+            return Err(StoreError::Invalid);
+        }
+    }
+    Ok(())
+}

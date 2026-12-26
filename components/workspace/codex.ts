@@ -1,8 +1,10 @@
 import { CodexModels, CodexSession, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
+import type { Dispatch, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import type { Message, Session } from "./preview";
 
-export type Approval = ApprovalInfo & { id: string };
+type Target = Pick<Session, "messages" | "draft">;
+export type Approval = ApprovalInfo & { id: string; call?: ToolRecord; patch?: string };
 export type ToolState = ToolInfo & { verdict?: string; truncated?: boolean };
 
 function toolRecord(id: string, initial: ToolState) {
@@ -11,18 +13,20 @@ function toolRecord(id: string, initial: ToolState) {
     const limit = 65536;
     value.set({
       ...next,
-      output: next.output.slice(0, limit),
+      // JSON persisted through Rust must never contain an unpaired surrogate.
+      output: next.output.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ""),
       truncated: next.truncated || next.output.length > limit,
     });
   }
   update(initial);
-  return { id, value, update };
+  return { id, value, update, expanded: signal(false) };
 }
 export type ToolRecord = ReturnType<typeof toolRecord>;
 function group(call: ToolRecord) {
   const calls = signal([call]);
   return {
     kind: "tools" as const,
+    expanded: signal<boolean>(),
     calls,
     get text() {
       return calls()
@@ -32,10 +36,16 @@ function group(call: ToolRecord) {
   };
 }
 export type ToolGroup = ReturnType<typeof group>;
+export function restoreTools(calls: StoredTool[]): ToolGroup {
+  const records = calls.map(({ id, ...info }) => toolRecord(id, info));
+  const restored = group(records[0]);
+  restored.calls.set(records);
+  return restored;
+}
 
 // Each turn has its own item ids. Keep records stable as output streams so
 // expanding a tool or scrolling its details survives subsequent deltas.
-export function trackTools(target: Session) {
+export function trackTools(target: Target) {
   const records = new Map<string, ToolRecord>();
   function add(id: string, info: ToolState) {
     const call = toolRecord(id, info);
@@ -69,7 +79,8 @@ export function trackTools(target: Session) {
     if (call) call.update({ ...call.value(), truncated: true });
   }
   function approval(info: ApprovalInfo) {
-    if (records.has(info.itemId)) return;
+    const existing = records.get(info.itemId);
+    if (existing) return existing;
     const permission = info.choices.includes("turn");
     add(info.itemId, {
       action: permission ? "Permission" : "Tool",
@@ -79,6 +90,7 @@ export function trackTools(target: Session) {
       output: "",
       state: "running",
     });
+    return records.get(info.itemId);
   }
   function verdict(id: string, choice: string) {
     const call = records.get(id);
@@ -107,13 +119,19 @@ export function createCodexChat() {
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
   const busy = () => status() !== "idle";
   const stopping = () => status() === "stopping";
-  const connection = signal<{ command: string; state: ConnectionState; order: number } | null>(null);
+  const connection = signal<{ command: string; state: ConnectionState; order: number } | null>(
+    null,
+  );
   function report(state: ConnectionState) {
     connection.set({ command: executable, state, order: ++connectionOrder });
   }
   const model = signal("");
   const selected = signal("");
   const applied = signal("");
+  const effort = signal("");
+  const appliedEffort = signal("");
+  const appliedMode = signal<Settings["mode"]>("readOnly");
+  const options = signal<ModelOption[]>([]);
   const catalog = signal<string[]>([]);
   const loading = signal(false);
   let executable = "";
@@ -122,21 +140,30 @@ export function createCodexChat() {
     if (client) return;
     lookup = undefined;
     selected.set("");
+    effort.set("");
+    options.set([]);
     catalog.set([]);
     loading.set(false);
   }
-  async function loadModels(cwd: string, command: string) {
+  async function loadModels(cwd: string, command: string, identity = "", pinned = false) {
     const source = { cwd, command: executable || command };
     if (loading() && lookup?.cwd === cwd && lookup.command === source.command) return;
     lookup = source;
     loading.set(true);
     try {
-      const names = await CodexModels.list(source.cwd, source.command);
+      const raw = await CodexModels.list(source.cwd, source.command, identity, pinned);
       if (lookup !== source) return;
+      const available: ModelOption[] = JSON.parse(raw);
+      const names = available.map((option) => option.id);
+      options.set(available);
       catalog.set(names);
       return names.length;
     } catch (error) {
-      if (lookup === source) throw error;
+      if (lookup === source) {
+        options.set([]);
+        catalog.set([]);
+        throw error;
+      }
     } finally {
       if (lookup === source) loading.set(false);
     }
@@ -153,8 +180,17 @@ export function createCodexChat() {
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
 
-  async function send(target: Session, cwd: string, text: string, command: string) {
-    if (busy() || needsReview()) return;
+  async function send(
+    target: Target,
+    cwd: string,
+    text: string,
+    command: string,
+    settings?: Settings,
+    dispatch?: Dispatch,
+  ): Promise<Turn["status"]> {
+    if (busy() || needsReview()) return "notSent";
+    const sent = settings ?? { model: selected(), effort: effort(), mode: mode() };
+    let outcome: Turn["status"] = "notSent";
     const items = new Map<string, number>();
     const tools = trackTools(target);
     const append = (message: Message) => target.messages.update((list) => [...list, message]);
@@ -166,24 +202,34 @@ export function createCodexChat() {
       client ??= new CodexSession(cwd, executable);
       const result = await client.sendMessage(
         text,
-        mode() === "confirm",
-        selected(),
+        sent.mode === "confirm",
+        sent.model,
+        sent.effort,
+        dispatch ? JSON.stringify(dispatch) : "",
         (event) => {
           if (event.kind === "connected") {
             report("connected");
             threadId.set(event.id);
             model.set(event.text);
-            applied.set(selected());
+            applied.set(sent.model);
           } else if (event.kind === "started") {
             report("connected");
+            appliedEffort.set(sent.effort);
+            appliedMode.set(sent.mode);
             turnId.set(event.id);
             if (!stopping()) status.set("working");
           } else if (event.tool) tools.item(event.id, event.tool);
           else if (event.kind === "output") tools.output(event.id, event.text);
           else if (event.kind === "truncated") tools.truncated(event.id);
           else if (event.approval && !stopping()) {
-            const approval = { ...event.approval, id: event.id };
-            tools.approval(approval);
+            const call = tools.approval(event.approval);
+            const detail = call?.value();
+            const approval = {
+              ...event.approval,
+              id: event.id,
+              call,
+              patch: detail?.action === "Patch" ? detail.invocation : undefined,
+            };
             approvals.update((list) => [...list, approval]);
           } else if (event.kind === "resolved") {
             const approval = approvals().find((a) => a.id === event.id);
@@ -195,9 +241,18 @@ export function createCodexChat() {
             items.set(event.id, index);
             target.messages.update((list) => {
               const next = list.slice();
-              const previous = next[index]?.text ?? "";
+              const before = next[index];
+              const previous = before?.text ?? "";
               next[index] = {
                 kind: "reply",
+                nativeId: event.id,
+                // Only the terminal transaction may persist the authoritative reply.
+                partial:
+                  event.kind === "message"
+                    ? before?.kind === "reply"
+                      ? (before.partial ?? previous)
+                      : ""
+                    : undefined,
                 text: event.kind === "delta" ? previous + event.text : event.text,
               };
               return next;
@@ -205,9 +260,17 @@ export function createCodexChat() {
           }
         },
       );
-      if (result.status === "unknown") {
+      const state = result.status;
+      outcome =
+        state === "completed" ||
+        state === "interrupted" ||
+        state === "failed" ||
+        state === "notSent"
+          ? state
+          : "unknown";
+      if (outcome === "unknown") {
         needsReview.set(true);
-        if (!target.draft()) target.draft.set(text);
+        if (!settings && !target.draft()) target.draft.set(text);
       }
       if (result.status !== "completed" && result.status !== "interrupted")
         throw new Error(result.error || "Codex did not confirm completion.");
@@ -225,9 +288,10 @@ export function createCodexChat() {
       if (connection()?.state === "connecting") connection.set(null);
       approvals.set([]);
       answering.set("");
-      if (!threadId() && !needsReview()) disconnect();
+      if (!threadId() && !needsReview() && !settings) disconnect();
       status.set("idle");
     }
+    return outcome;
   }
   function answer(id: string, choice: string) {
     const first = approvals()[0];
@@ -258,10 +322,15 @@ export function createCodexChat() {
   }
   return {
     status,
+    source: (command: string) => CodexModels.source(command),
     busy,
     stopping,
     connection,
     model,
+    options,
+    effort,
+    appliedEffort,
+    appliedMode,
     selected,
     applied,
     catalog,

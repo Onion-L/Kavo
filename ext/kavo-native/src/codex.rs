@@ -1,12 +1,16 @@
 mod approvals;
 mod events;
+mod models;
 mod tools;
 mod turn;
 
+use crate::store::PriorTurns;
 pub use approvals::Answer;
 pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
+pub use models::list_models;
 use serde_json::{Value, json};
 use std::{
+    collections::HashSet,
     env,
     path::{Path, PathBuf},
     process::Stdio,
@@ -43,17 +47,58 @@ pub enum Delivery {
 }
 
 pub struct Request {
+    pub dispatch: Option<super::projects::Dispatch>,
     pub pending_text: Option<(String, String)>,
     pub delivery: Delivery,
     pub text: String,
     pub confirm: bool,
     pub model: String,
+    pub effort: String,
     pub answers: mpsc::Receiver<Answer>,
     pub events: mpsc::Sender<Update>,
     pub cancelled: mpsc::Receiver<()>,
 }
 
 impl Request {
+    fn cancellation_pending(&self) -> bool {
+        self.cancelled.is_closed() || !self.cancelled.is_empty() || self.events.is_closed()
+    }
+
+    fn cancelled_before_send(&self) -> Result<String> {
+        if self.dispatch.is_some() {
+            // Delivery::NotSent restores the consumed Daily draft.
+            Err("已取消，本轮未发送。".into())
+        } else {
+            Ok("interrupted".into())
+        }
+    }
+
+    fn verify_binding(
+        &self,
+        cwd: &str,
+        command: &str,
+        thread: &mut Option<String>,
+    ) -> Result<PriorTurns> {
+        let Some(dispatch) = &self.dispatch else {
+            return Ok(PriorTurns::new());
+        };
+        let original = (!dispatch.thread_id.is_empty()).then_some(dispatch.thread_id.as_str());
+        if thread.is_some() && thread.as_deref() != original {
+            return Err("已连接线程与原会话不匹配。".into());
+        }
+        dispatch.verify(cwd, original)?;
+        let prior_turns = crate::store::verify_dispatch(dispatch, command)?;
+        if Path::new(command).canonicalize().ok().as_deref() != Some(Path::new(command)) {
+            return Err("原 Codex 路径不可用或已变更。".into());
+        }
+        // Pin a recovered binding before opening the CLI. Failed resumes must
+        // keep that id and can never fall back to thread/start.
+        if thread.is_none() {
+            *thread = original.map(str::to_owned);
+        }
+        Ok(prior_turns)
+    }
+
     fn delta(&mut self, id: &str, text: &str) -> Result<()> {
         if self
             .pending_text
@@ -218,6 +263,18 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             requests.recv().await
         };
         let Some(mut request) = request else { break };
+        if request.cancellation_pending() {
+            let status = request.cancelled_before_send();
+            request.end(status);
+            continue;
+        }
+        let prior_turns = match request.verify_binding(&cwd, &command, &mut thread_id) {
+            Ok(ids) => ids,
+            Err(error) => {
+                request.end(Err(error));
+                continue;
+            }
+        };
         // Reconfirm the sandbox and effective model before applying a mode change.
         if server
             .as_ref()
@@ -226,22 +283,20 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             server = None;
         }
         if server.is_none() {
+            let resume = thread_id.as_deref().map(|id| (id, &prior_turns));
             let connected = tokio::select! {
                 biased;
                 _=request.cancelled.recv()=>{
-                    request.end(Ok("interrupted".into()));
+                    let status = request.cancelled_before_send();
+                    request.end(status);
                     continue;
                 }
-                result = timeout(STARTUP, Server::open(&directory, &command, thread_id.as_deref(), request.confirm, &request.model)) => {
+                result = timeout(STARTUP, Server::open(&directory, &command, resume, request.confirm, &request.model)) => {
                     result.unwrap_or_else(|_| Err("Codex startup timed out".into()))
                 }
             };
             match connected {
                 Ok(s) => {
-                    if let Err(error) = request.emit("connected", &s.thread, &s.model) {
-                        request.end(Err(error));
-                        continue;
-                    }
                     thread_id = Some(s.thread.clone());
                     server = Some(s);
                 }
@@ -251,11 +306,47 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                 }
             }
         }
+        // Keep only the reserved ids while the new turn is running.
+        let prior_ids = prior_turns.into_keys().collect();
         let Some(connected) = server.as_mut() else {
             break;
         };
-        let result = match directory.verify() {
-            Ok(()) => connected.turn(&mut request).await,
+        if let Some(dispatch) = &request.dispatch
+            && let Err(e) = crate::store::record_dispatch(
+                dispatch,
+                &command,
+                &connected.thread,
+                crate::store::Phase::Bound,
+            )
+        {
+            connected.terminate().await;
+            server = None;
+            thread_id = (!dispatch.thread_id.is_empty()).then(|| dispatch.thread_id.clone());
+            request.end(Err(e));
+            continue;
+        }
+        if let Err(e) = request.emit("connected", &connected.thread, &connected.model) {
+            request.end(Err(e));
+            continue;
+        }
+        let validation = tokio::select! {
+            biased;
+            _ = request.cancelled.recv() => {
+                // A cancelled catalog RPC can leave a partial frame on this connection.
+                connected.terminate().await;
+                server = None;
+                let status = request.cancelled_before_send();
+                request.end(status);
+                continue;
+            }
+            result = connected.check_effort(&request.effort) => result,
+        };
+        let result = match validation.and_then(|()| directory.verify()) {
+            Ok(()) => {
+                connected
+                    .turn_with_source(&mut request, &command, &prior_ids)
+                    .await
+            }
             Err(error) => Err(error),
         };
         if result.is_err() {
@@ -275,7 +366,7 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
     }
 }
 
-fn executable(command: &str) -> Result<PathBuf> {
+pub(super) fn executable(command: &str) -> Result<PathBuf> {
     if command != "codex" {
         let path = PathBuf::from(command);
         if path.is_absolute() && path.is_file() {
@@ -317,34 +408,6 @@ fn cli(command: &str) -> Result<Command> {
     Ok(command)
 }
 
-pub async fn list_models(folder: &str, command: &str) -> Result<Vec<String>> {
-    let cwd = super::projects::directory(folder)?;
-    timeout(STARTUP, async {
-        let mut server = Server::initialize(cli(command)?, &cwd).await?;
-        let mut models = Vec::new();
-        let mut cursor = Value::Null;
-        loop {
-            let page = server
-                .rpc(
-                    "model/list",
-                    json!({"cursor":cursor,"limit":100,"includeHidden":false}),
-                )
-                .await?;
-            for item in page["data"].as_array().ok_or("Invalid Codex model list")? {
-                if item["hidden"] != true {
-                    models.push(field(item, "/model")?.to_owned());
-                }
-            }
-            if page["nextCursor"].is_null() {
-                return Ok(models);
-            }
-            cursor = page["nextCursor"].clone();
-        }
-    })
-    .await
-    .map_err(|_| "Codex model list timed out")?
-}
-
 struct Server {
     child: Child,
     stdin: ChildStdin,
@@ -369,6 +432,53 @@ fn policy(confirm: bool) -> &'static str {
     if confirm { "untrusted" } else { "never" }
 }
 
+// The local history is authoritative. Compare completed replies by native
+// turn and item id without importing old items into the current turn.
+fn verify_replay(turns: &Value, history: &PriorTurns) -> Result<()> {
+    const CONFLICT: &str =
+        "原线程的回复与本地记录不一致。已保留本地历史，本轮未发送，请核对原线程。";
+    let Some(turns) = turns.as_array() else {
+        return Ok(());
+    };
+    for turn in turns {
+        let Some(id) = turn["id"].as_str() else {
+            continue;
+        };
+        let Some(Some(replies)) = history.get(id) else {
+            continue;
+        };
+        // Older servers omit itemsView. Summaries and unloaded turns can
+        // omit or shorten messages even when the turn itself has ended.
+        if turn["status"] != "completed" || turn.get("itemsView").is_some_and(|view| view != "full")
+        {
+            continue;
+        }
+        let Some(items) = turn["items"].as_array() else {
+            continue;
+        };
+        let mut seen = HashSet::new();
+        let mut complete = true;
+        for item in items.iter().filter(|i| i["type"] == "agentMessage") {
+            let Some(item_id) = item["id"].as_str().filter(|id| !id.is_empty()) else {
+                complete = false;
+                continue;
+            };
+            let Some(text) = item["text"].as_str() else {
+                complete = false;
+                continue;
+            };
+            if replies.get(item_id).map(String::as_str) != Some(text) {
+                return Err(CONFLICT.into());
+            }
+            seen.insert(item_id);
+        }
+        if complete && !seen.is_empty() && seen.len() != replies.len() {
+            return Err(CONFLICT.into());
+        }
+    }
+    Ok(())
+}
+
 impl Server {
     async fn terminate(&mut self) {
         let _ = timeout(Duration::from_secs(1), self.child.kill()).await;
@@ -377,7 +487,7 @@ impl Server {
     async fn open(
         directory: &SessionDirectory<'_>,
         command: &str,
-        resume: Option<&str>,
+        resume: Option<(&str, &PriorTurns)>,
         confirm: bool,
         selected: &str,
     ) -> Result<Self> {
@@ -424,7 +534,7 @@ impl Server {
     async fn launch(
         command: Command,
         directory: &SessionDirectory<'_>,
-        resume: Option<&str>,
+        resume: Option<(&str, &PriorTurns)>,
         confirm: bool,
         selected: &str,
     ) -> Result<Self> {
@@ -437,7 +547,7 @@ impl Server {
         if !selected.is_empty() {
             params["model"] = json!(selected);
         }
-        let method = if let Some(id) = resume {
+        let method = if let Some((id, _)) = resume {
             params["threadId"] = json!(id);
             "thread/resume"
         } else {
@@ -452,7 +562,8 @@ impl Server {
                 server.model
             ));
         }
-        if resume.is_some_and(|id| id != server.thread) || Path::new(field(&result, "/cwd")?) != cwd
+        if resume.is_some_and(|(id, _)| id != server.thread)
+            || Path::new(field(&result, "/cwd")?) != cwd
         {
             return Err("Codex returned a different thread or working directory".into());
         }
@@ -463,6 +574,9 @@ impl Server {
             return Err(
                 "Codex did not confirm the requested read-only sandbox and approval policy".into(),
             );
+        }
+        if let Some((_, history)) = resume {
+            verify_replay(&result["thread"]["turns"], history)?;
         }
         Ok(server)
     }
@@ -549,22 +663,65 @@ impl Server {
 
     fn result(method: &str, mut msg: Value) -> Result<Value> {
         if let Some(error) = msg["error"]["message"].as_str() {
+            if method == "thread/resume"
+                && error
+                    .to_ascii_lowercase()
+                    .contains("already has an active writer")
+            {
+                return Err(
+                    "原线程正在其他 Codex 客户端中使用。请关闭占用该线程的客户端后手动重试。"
+                        .into(),
+                );
+            }
             return Err(format!("{method}: {error}"));
         }
         Ok(msg["result"].take())
     }
 
+    #[cfg(test)]
     async fn turn(&mut self, request: &mut Request) -> Result<String> {
-        let params = json!({"threadId":self.thread,"input":[{"type":"text","text":request.text,"text_elements":[]}],
+        self.turn_with_source(request, "", &HashSet::new()).await
+    }
+    async fn turn_with_source(
+        &mut self,
+        request: &mut Request,
+        command: &str,
+        prior_turns: &HashSet<String>,
+    ) -> Result<String> {
+        let mut params = json!({"threadId":self.thread,"input":[{"type":"text","text":request.text,"text_elements":[]}],
             "approvalPolicy":policy(self.confirm), "sandboxPolicy":{"type":"readOnly","networkAccess":false}});
-        let frame = self.prepare("turn/start", params)?;
-        // After dispatch the request may already have run. Wait for its ID before interrupting.
-        if request.cancelled.is_closed()
-            || !request.cancelled.is_empty()
-            || request.events.is_closed()
-        {
-            return Ok("interrupted".into());
+        if !request.model.is_empty() {
+            params["model"] = json!(request.model);
         }
+        if !request.effort.is_empty() {
+            params["effort"] = json!(request.effort);
+        }
+        let frame = self.prepare("turn/start", params)?;
+        if request.cancellation_pending() {
+            return request.cancelled_before_send();
+        }
+        if let Some(dispatch) = &request.dispatch {
+            dispatch.verify(&self.cwd, Some(&self.thread))?;
+            if request.cancellation_pending() {
+                return request.cancelled_before_send();
+            }
+            crate::store::record_dispatch(
+                dispatch,
+                command,
+                &self.thread,
+                crate::store::Phase::Possible,
+            )?;
+            if request.cancellation_pending() {
+                // No write has started. Only the worker can retract this receipt.
+                if let Err(error) = crate::store::retract_possible(dispatch, command, &self.thread)
+                {
+                    request.delivery = Delivery::InFlight;
+                    return Err(error);
+                }
+                return request.cancelled_before_send();
+            }
+        }
+        // After dispatch the request may already have run. Wait for its ID before interrupting.
         request.delivery = Delivery::InFlight;
         let mut stopping = None;
         let result = {
@@ -589,6 +746,11 @@ impl Server {
         }
         let result = Self::result("turn/start", result)?;
         let turn = field(&result, "/turn/id")?;
+        // A new request has already been sent. Never attach its output or
+        // cancellation to an old turn when the server reuses its id.
+        if prior_turns.contains(turn) {
+            return Err("Codex 返回了已记录的轮次编号，请核对原线程。".into());
+        }
         request.emit("started", turn, "")?;
         let thread = self.thread.clone();
         let cwd = self.cwd.clone();

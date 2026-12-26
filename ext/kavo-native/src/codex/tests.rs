@@ -95,7 +95,9 @@ async fn with_approvals(
     let (send, answers) = mpsc::channel(8);
     let (events, mut rx) = mpsc::channel(EVENTS);
     let mut request = Request {
+        dispatch: None,
         pending_text: None,
+        effort: String::new(),
         delivery: Delivery::NotSent,
         text: "test".into(),
         model: String::new(),
@@ -327,6 +329,35 @@ done
     );
 }
 
+fn daily_dispatch(cwd: &str, thread: &str) -> crate::projects::Dispatch {
+    use std::os::unix::fs::MetadataExt;
+    let directory = std::fs::metadata(cwd).unwrap();
+    crate::projects::Dispatch {
+        session_id: "s".into(),
+        binding_id: "b".into(),
+        turn_key: "k".into(),
+        identity: format!("{}:{}", directory.dev(), directory.ino()),
+        files: Vec::new(),
+        thread_id: thread.into(),
+    }
+}
+
+#[tokio::test]
+async fn cancelling_a_daily_request_before_launch_reports_not_sent() {
+    let (tx, requests) = mpsc::channel(1);
+    let (mut req, cancel, mut events) = request("");
+    req.dispatch = Some(daily_dispatch("/", ""));
+    cancel.try_send(()).unwrap();
+    tx.try_send(req).unwrap();
+    drop(tx);
+    serve("/".into(), "/missing-test-peer".into(), requests).await;
+    let Some(Update::End(result)) = events.recv().await else {
+        panic!()
+    };
+    assert_eq!(result.status, "notSent");
+    assert!(result.error.contains("已取消"));
+}
+
 #[tokio::test]
 async fn cancelled_or_abandoned_before_dispatch_sends_nothing() {
     let probe = r#"
@@ -347,6 +378,23 @@ async fn cancelled_or_abandoned_before_dispatch_sends_nothing() {
             .unwrap();
         assert_eq!(status, "interrupted");
         assert!(events.try_recv().is_err());
+    }
+    for abandoned in [false, true] {
+        let (mut req, cancel, mut events) = request("");
+        req.dispatch = Some(daily_dispatch("/", "a"));
+        if abandoned {
+            drop(cancel);
+        } else {
+            cancel.try_send(()).unwrap();
+        }
+        let status = server.turn(&mut req).await;
+        assert!(matches!(req.delivery, Delivery::NotSent));
+        req.end(status);
+        let Some(Update::End(result)) = events.recv().await else {
+            panic!()
+        };
+        assert_eq!(result.status, "notSent");
+        assert!(result.error.contains("已取消"));
     }
     let (mut abandoned, _cancel, events) = request("");
     drop(events);
@@ -558,4 +606,314 @@ async fn control_overload_reserves_a_visible_unknown_outcome() {
         }
     }
     assert!(approvals > 0 && ended);
+}
+
+fn catalog_peer() -> (String, String) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests")
+        .canonicalize()
+        .unwrap();
+    let executable = folder.join("app-server.sh");
+    (
+        folder.display().to_string(),
+        executable.display().to_string(),
+    )
+}
+
+#[tokio::test]
+async fn catalog_paginates_preserves_descriptions_and_excludes_hidden_models() {
+    let (folder, command) = catalog_peer();
+    let options = list_models(&folder, &command).await.unwrap();
+    assert_eq!(
+        options,
+        [
+            json!({"id":"only-here","name":"only-here","isDefault":true,
+            "efforts":[{"id":"low","description":"Quick"},{"id":"high","description":"Thorough"}],"defaultEffort":"low"}),
+            json!({"id":"no-effort","name":"No effort","isDefault":false,"efforts":[],"defaultEffort":""})
+        ]
+    );
+    assert!(models::validate_effort(&options, "hidden-model", "high").is_err());
+    assert!(models::validate_effort(&options, "no-effort", "low").is_err());
+    assert!(models::validate_effort(&options, "no-effort", "").is_ok());
+}
+
+#[tokio::test]
+async fn catalog_distinguishes_empty_login_and_malformed_or_repeated_pages() {
+    use std::fs;
+    use std::os::unix::fs::DirBuilderExt;
+    let (_, command) = catalog_peer();
+    let base = env::temp_dir().join(format!("kavo-models-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&base).unwrap();
+    for folder in ["no-login", "no-models"] {
+        let cwd = base.join(folder);
+        fs::create_dir(&cwd).unwrap();
+        let result = list_models(cwd.to_str().unwrap(), &command).await;
+        fs::remove_dir(&cwd).unwrap();
+        if folder == "no-login" {
+            assert_eq!(result.unwrap_err(), "model/list: authentication required");
+        } else {
+            assert!(result.unwrap().is_empty());
+        }
+    }
+    fs::remove_dir(base).unwrap();
+    for result in [
+        r#"{"data":["bad"]}"#,
+        r#"{"data":[{"model":"a"},{"model":"a"}]}"#,
+        r#"{"data":[{"model":"a","supportedReasoningEfforts":[{"reasoningEffort":1}]}]}"#,
+        r#"{"data":[],"nextCursor":"loop"}"#,
+    ] {
+        let script = format!(
+            r#"
+            read -r init
+            echo '{{"id":1,"result":{{"userAgent":"test"}}}}'
+            read -r ready
+            for id in 2 3; do
+                read -r request || exit 0
+                printf '{{"id":%d,"result":{result}}}\n' "$id"
+            done
+        "#
+        );
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg(script);
+        let mut server = Server::initialize(command, Path::new("/")).await.unwrap();
+        assert_eq!(
+            server.check_effort("high").await.unwrap_err(),
+            "model/list: invalid model catalog"
+        );
+    }
+}
+
+#[tokio::test]
+async fn selected_model_and_effort_are_checked_before_each_dispatch() {
+    let (folder, command) = catalog_peer();
+    let (tx, rx) = mpsc::channel(1);
+    let worker = tokio::spawn(serve(folder, command, rx));
+    for (model, effort, text, expected) in [
+        ("only-here", "high", "expect-high", "completed"),
+        ("only-here", "low", "expect-low", "completed"),
+        ("only-here", "unsupported", "do not send", "notSent"),
+        ("no-effort", "", "expect-default", "completed"),
+        ("no-effort", "low", "do not send", "notSent"),
+        ("hidden-model", "", "do not send", "notSent"),
+    ] {
+        let (mut req, _cancel, mut events) = request(model);
+        req.effort = effort.into();
+        req.text = text.into();
+        tx.try_send(req).unwrap();
+        let mut started = false;
+        loop {
+            match timeout(Duration::from_secs(3), events.recv())
+                .await
+                .unwrap()
+                .unwrap()
+            {
+                Update::Event(e) if e.kind == "connected" => assert_eq!(e.text, model),
+                Update::Event(e) if e.kind == "started" => started = true,
+                Update::Event(_) => {}
+                Update::End(result) => {
+                    assert_eq!(result.status, expected, "{model} {effort} {}", result.error);
+                    assert_eq!(started, expected == "completed");
+                    break;
+                }
+            }
+        }
+    }
+    drop(tx);
+    worker.await.unwrap();
+}
+
+#[tokio::test]
+async fn stopping_at_approval_without_a_terminal_event_keeps_the_outcome_unknown() {
+    let ready = READY.replace("never", "untrusted");
+    let script = r#"
+        echo '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"c","command":"example"}}'
+        expect '"method":"turn/interrupt"'
+        echo '{"id":4,"result":{}}'
+        echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"old","status":"completed"}}}'
+        # A duplicate stop or stale answer would make this read complete early.
+        read -r unexpected
+    "#;
+    let mut server = peer(&format!("{ready}{STARTED}{script}"), true)
+        .await
+        .unwrap();
+    let (mut req, cancel, mut rx) = request("");
+    let (tx, answers) = mpsc::channel(2);
+    req.answers = answers;
+    req.confirm = true;
+    let stop = async {
+        while let Some(Update::Event(event)) = rx.recv().await {
+            if event.approval.is_some() {
+                cancel.try_send(()).unwrap();
+                tx.try_send(Answer {
+                    id: event.id.clone(),
+                    choice: "allow".into(),
+                })
+                .unwrap();
+                return;
+            }
+        }
+        panic!("No approval");
+    };
+    let ((), result) = timeout(INTERRUPT + Duration::from_secs(2), async {
+        tokio::join!(stop, server.turn(&mut req))
+    })
+    .await
+    .unwrap();
+    assert!(matches!(&result,Err(e) if e.contains("did not confirm cancellation")));
+    req.end(result);
+    let Some(Update::End(outcome)) = rx.recv().await else {
+        panic!()
+    };
+    assert_eq!(outcome.status, "unknown");
+    server.terminate().await;
+}
+
+#[tokio::test]
+async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
+    use std::fs;
+    use std::os::unix::fs::DirBuilderExt;
+
+    let root = env::temp_dir().join(format!("kavo-resume-{}", std::process::id()));
+    fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+    let project = root.join("resume-case");
+    fs::create_dir(&project).unwrap();
+    let directory = SessionDirectory::bind(project.to_str().unwrap()).unwrap();
+    let (_, script) = catalog_peer();
+    let peer = |mode: &str| {
+        let mut command = Command::new(&script);
+        command
+            .env("KAVO_DATA_DIR", root.join("data"))
+            .env("KAVO_RESUME_CASE", mode);
+        command
+    };
+    let model = "other-folder";
+    let mut first = Server::launch(peer("normal"), &directory, None, false, model)
+        .await
+        .unwrap();
+    let original = first.thread.clone();
+    assert_eq!(original, "orig");
+    let (mut req, _cancel, mut events) = request(model);
+    assert_eq!(first.turn(&mut req).await.unwrap(), "completed");
+    let Some(Update::Event(started)) = events.recv().await else {
+        panic!()
+    };
+    assert_eq!(started.kind, "started");
+    let Some(Update::Event(reply)) = events.recv().await else {
+        panic!()
+    };
+    assert_eq!(reply.kind, "message");
+    let prior = PriorTurns::from([(started.id, Some([(reply.id, reply.text)].into()))]);
+    let known = prior.keys().cloned().collect();
+    let resume = Some((original.as_str(), &prior));
+    first.terminate().await;
+    for (mode, expected) in [
+        ("missing", "not found"),
+        ("expired", "sign in"),
+        ("active-writer", "请关闭占用该线程的客户端后手动重试"),
+        ("wrong-id", "different thread"),
+        ("wrong-model", "instead of"),
+        ("wrong-policy", "approval policy"),
+        ("conflict-id", "本地记录不一致"),
+        ("conflict-text", "本地记录不一致"),
+    ] {
+        let result = Server::launch(peer(mode), &directory, resume, false, model).await;
+        assert!(matches!(result,Err(e) if e.contains(expected)), "{mode}");
+    }
+    for mode in ["duplicate", "reuse-turn"] {
+        let mut server = Server::launch(peer(mode), &directory, resume, false, model)
+            .await
+            .unwrap();
+        let (mut req, _cancel, mut events) = request(model);
+        let result = server.turn_with_source(&mut req, &script, &known).await;
+        req.end(result);
+        let mut seen = Vec::new();
+        while let Some(event) = events.recv().await {
+            match event {
+                Update::Event(e) => seen.push((e.kind, e.id, e.text)),
+                Update::End(outcome) => assert_eq!(
+                    outcome.status,
+                    if mode == "duplicate" {
+                        "completed"
+                    } else {
+                        "unknown"
+                    }
+                ),
+            }
+        }
+        if mode == "duplicate" {
+            assert_eq!(
+                seen,
+                [
+                    ("started".into(), "turn2".into(), "".into()),
+                    ("message".into(), "m".into(), "resumed-reply".into()),
+                ]
+            );
+        } else {
+            assert!(seen.is_empty());
+        }
+        server.terminate().await;
+    }
+    let calls = fs::read_to_string(root.join("data/resume-probe/calls")).unwrap();
+    assert_eq!(
+        calls,
+        "thread/start\nturn/start\n".to_owned()
+            + &"thread/resume\n".repeat(8)
+            + &"thread/resume\nturn/start\n".repeat(2)
+    );
+    assert_eq!(fs::read_dir(project).unwrap().count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn replay_checks_only_comparable_completed_replies_in_the_same_turn() {
+    let history = PriorTurns::from([
+        (
+            "known".into(),
+            Some([("m".into(), "answer".into()), ("n".into(), "more".into())].into()),
+        ),
+        ("interrupted".into(), None),
+    ]);
+    let message = |id: &str, text: &str| json!({"type":"agentMessage","id":id,"text":text});
+    let changed = message("m", "different");
+    let a = message("m", "answer");
+    let b = message("n", "more");
+    for turns in [
+        Value::Null,
+        json!([]),
+        json!([{"id":"unknown","status":"completed","items":[changed]}]),
+        json!([{"id":"interrupted","status":"completed","items":[changed]}]),
+        json!([{"id":"known","status":"interrupted","items":[changed]}]),
+        json!([{"id":"known","status":"completed","itemsView":"summary","items":[changed]}]),
+        json!([{"id":"known","status":"completed","itemsView":"notLoaded","items":[]}]),
+        json!([{"id":"known","status":"completed","items":[]}]),
+        json!([{"id":"known","status":"completed","items":[{"type":"agentMessage","text":"without stable id"}]}]),
+        json!([{"id":"known","status":"completed","items":[b,a,b]}]),
+    ] {
+        verify_replay(&turns, &history).unwrap();
+    }
+    for items in [
+        json!([a]),
+        json!([a, b, changed]),
+        json!([message("wrong-id", "answer"), b]),
+    ] {
+        let replay = json!([{"id":"known","status":"completed","itemsView":"full","items":items}]);
+        let error = verify_replay(&replay, &history).unwrap_err();
+        assert!(error.contains("本地记录不一致"));
+        assert!(!error.contains("answer") && !error.contains("different"));
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn restored_model_catalog_refuses_a_redirected_cli_before_launch() {
+    let (folder, peer) = catalog_peer();
+    let dir = env::temp_dir().join(format!("kavo-pinned-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let alias = dir.canonicalize().unwrap().join("codex");
+    std::os::unix::fs::symlink(peer, &alias).unwrap();
+    let result =
+        crate::CodexModels::list(folder, alias.display().to_string(), String::new(), true).await;
+    std::fs::remove_file(alias).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(result.unwrap_err(), "原 Codex 路径不可用或已变更。");
 }

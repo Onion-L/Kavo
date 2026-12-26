@@ -1,6 +1,6 @@
 {
   "name": "Kavo",
-  "id": "com.example.kavo",
+  "id": "app.kavo.desktop",
   "version": "1.0.0",
   "build": 1,
   "dependencies": {

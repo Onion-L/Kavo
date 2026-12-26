@@ -18,7 +18,7 @@ export type ChatModel = PreviewModel | typeof codexModel;
 export type Message =
   | ToolGroup
   | { kind: "status" | "error"; text: string; images?: never }
-  | { kind: "user" | "reply" | "bullet"; text: string; images?: File[] }
+  | { kind: "user" | "reply" | "bullet"; text: string; images?: File[]; nativeId?: string; partial?: string; requested?: import("./contracts").Settings; confirmed?: string }
   | { kind: "route"; text: string; base: string; path: string }
   | { kind: "tool"; text: string; details: string };
 

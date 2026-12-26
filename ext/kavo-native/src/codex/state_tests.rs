@@ -4,7 +4,9 @@ pub(super) fn request(model: &str) -> (Request, mpsc::Sender<()>, mpsc::Receiver
     let (tx, cancelled) = mpsc::channel(1);
     let (events, rx) = mpsc::channel(EVENTS);
     let request = Request {
+        dispatch: None,
         pending_text: None,
+        effort: String::new(),
         delivery: Delivery::NotSent,
         text: "hello".into(),
         confirm: false,
@@ -262,4 +264,128 @@ fn disconnect_is_only_uncertain_after_dispatch_without_confirmation() {
         assert_eq!(outcome.error, "disconnected");
         assert!(rx.try_recv().is_err());
     }
+}
+
+#[test]
+fn daily_grants_are_limited_to_single_actions_and_bound_to_the_original_request() {
+    let (mut req, _cancel, mut events) = request("");
+    req.confirm = true;
+    req.dispatch = Some(crate::projects::Dispatch {
+        session_id: "s".into(),
+        binding_id: "b".into(),
+        turn_key: "k".into(),
+        identity: "3:1".into(),
+        files: vec![],
+        thread_id: "a".into(),
+    });
+    let mut state = Turn::new("a", "t", "/");
+    for (item, change) in [
+        (
+            "f",
+            json!({"path":"x","kind":{"type":"update"},"diff":"@@ -1 +1,2 @@\n a\n+b"}),
+        ),
+        ("incomplete", json!({"path":"x","kind":{"type":"update"}})),
+    ] {
+        state
+            .receive(
+                &mut req,
+                &json!({
+                    "method":"item/started","params":{"threadId":"a","turnId":"t",
+                        "item":{"type":"fileChange","id":item,"changes":[change]}}
+                }),
+                None,
+            )
+            .unwrap();
+        assert!(matches!(events.try_recv(),Ok(Update::Event(e)) if e.tool.is_some()));
+    }
+    let patch = "item/fileChange/requestApproval";
+    let command = "item/commandExecution/requestApproval";
+    let incomplete =
+        json!({"method":patch,"id":4,"params":{"threadId":"a","turnId":"t","itemId":"incomplete"}});
+    assert!(matches!(
+        state.receive(&mut req, &incomplete, None),
+        Ok(Step::Unsupported)
+    ));
+    for (method, extra, expected) in [
+        (
+            command,
+            json!({"availableDecisions":["accept","acceptForSession","cancel"]}),
+            vec!["allow", "cancel"],
+        ),
+        (
+            command,
+            json!({"additionalPermissions":{"fileSystem":{"write":["/"]}}}),
+            vec!["deny"],
+        ),
+        (command, json!({"kind":"writeStdin"}), vec!["deny"]),
+        (
+            command,
+            json!({"networkApprovalContext":{"host":"example.invalid"},"availableDecisions":["accept","cancel"]}),
+            vec!["cancel"],
+        ),
+        (
+            "item/permissions/requestApproval",
+            json!({"permissions":{"network":{"enabled":true}}}),
+            vec!["deny"],
+        ),
+        (patch, json!({"grantRoot":"/"}), vec!["deny"]),
+        (patch, json!({}), vec!["allow", "deny"]),
+    ] {
+        let mut params = json!({"threadId":"a","turnId":"t","itemId":if method==patch {"f"} else {"c"},"command":"echo test"});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let ask = json!({"id":4,"method":method,"params":params});
+        state.receive(&mut req, &ask, None).unwrap();
+        let Update::Event(event) = events.try_recv().unwrap() else {
+            panic!()
+        };
+        assert_eq!(event.approval.unwrap().choices, expected);
+        let answer = |choice: &str| Answer {
+            id: event.id.clone(),
+            choice: choice.into(),
+        };
+        for choice in ["session", "turn", "allow", "deny", "cancel"] {
+            if !expected.contains(&choice) {
+                assert!(state.approvals.reply(&answer(choice)).is_none());
+            }
+        }
+        let first = answer(expected[0]);
+        let reply = state.approvals.reply(&first).unwrap();
+        assert_eq!(reply["id"], 4);
+        if method == "item/permissions/requestApproval" {
+            assert_eq!(reply["result"], json!({"permissions":{},"scope":"turn"}));
+        } else {
+            let wire = match expected[0] {
+                "allow" => "accept",
+                "deny" => "decline",
+                _ => "cancel",
+            };
+            assert_eq!(reply["result"], json!({"decision":wire}));
+        }
+        assert!(state.approvals.reply(&first).is_none());
+    }
+}
+
+#[test]
+fn a_late_resolution_with_a_different_turn_cannot_clear_the_live_request() {
+    let (mut req, _cancel, _events) = request("");
+    req.confirm = true;
+    let mut state = Turn::new("a", "t", "/");
+    let ask = json!({"id":42,"method":"item/commandExecution/requestApproval",
+        "params":{"threadId":"a","turnId":"t","itemId":"c","command":"echo x"}});
+    state.receive(&mut req, &ask, None).unwrap();
+    let old = json!({"method":"serverRequest/resolved","params":{"threadId":"a","turnId":"old","requestId":42}});
+    assert!(matches!(
+        state.receive(&mut req, &old, None),
+        Ok(Step::Ignore)
+    ));
+    assert!(state.approvals.waiting());
+    // A second request with the same pending id is ambiguous even if its thread differs.
+    let mut other = ask;
+    other["params"]["threadId"] = json!("b");
+    assert!(
+        matches!(state.receive(&mut req,&other,None),Err(e) if e.contains("pending request id"))
+    );
 }

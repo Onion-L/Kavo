@@ -1,11 +1,13 @@
 # Codex 审批与停止
 
-[codex.rs](../../ext/kavo-native/src/codex.rs) 的 `Server::launch` 校验只读沙箱、禁用网络和审批策略。[权限选择](../../components/workspace/Pickers.tsx)只将 `readOnly` 和 `confirm` 传给真实会话，分别对应 `never` 和 `untrusted`，显示文案不参与判断。
+正式入口保持只读沙箱、禁网。只读使用 never，逐次确认使用 untrusted。Codex 自身仍连接模型服务。程序只提供经验证的单次决定，不提供会话、目录或整轮授权。带额外权限或缺少明确补丁时不得批准。拒绝写入以后，即使整轮 completed，文件也可能没有改变。以磁盘结果为准。
+
+[Decision](../../components/workspace/Conversation.tsx) 只展示当前会话的队首和本轮绑定的补丁快照。切后台、重复点击或复用工具编号均不能改换审批对象。旧 ApprovalBar 的数字快捷键仅用于预览夹具。跨会话验证见 [Daily.test.tsx](../../Daily.test.tsx)。
 
 ## 一次请求只能答一次
 
 1. [Turn::receive](../../ext/kavo-native/src/codex/turn.rs) 只接收本线程、本轮次的审批。[Approvals](../../ext/kavo-native/src/codex/approvals.rs) 给每次请求分配独立标识。协议编号可能复用。
-2. [ApprovalBar](../../components/workspace/ApprovalBar.tsx) 只显示当前会话队首。每个请求初始无选择，提交时锁定。[answer](../../components/workspace/codex.ts) 复核状态、标识和选项。
+2. [Decision](../../components/workspace/Conversation.tsx) 只显示当前会话队首。每个请求初始无选择，提交时锁定。[answer](../../components/workspace/codex.ts) 复核状态、标识和选项。
 3. `Approvals::reply` 先移除匹配记录，按原编号和类型生成答复。`Server::turn` 成功写出后才通知界面。服务端解决请求、关联工具结束、轮次结束或断线后，旧标识失效。
 4. 收到本轮 `item/completed` 后，先按条目 ID 撤销全部待答请求，再解析展示内容。即使缺少变更明细也要撤销。本轮内同一条目迟到的请求只返回协议错误，不再弹窗。仍在运行的条目可以多次请求授权。
 
@@ -16,6 +18,6 @@
 ## 验证
 
 - `nsh test App.test.tsx --filter "each Codex approval"` 用[模拟请求](../../tests/ApprovalFlow.tsx)检查未选回车、连按和下一条重置。用 `keeps the pending request` 检查中途切换语言后只回复原请求，`Codex stop stays` 检查停止按钮。预览会话隔离用 `do not cross sessions`。
-- 原生窗口缩至 780×520，打开底部终端，检查三选项审批。按数字键或方向键仅选中，Enter 提交。确认[终端](../../App.tsx)没有遮挡选项和工作目录，最后一条审批结束后恢复原高度。
+- 原生窗口缩至 780×520，核对命令、目录、差异及单次选择，停止后不能再次操作旧请求。
 - `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml stale_approval` 验证断线复用编号。[其他用例](../../ext/kavo-native/src/codex/tests.rs)用 `interrupt_is_available` 检查审批中停止，`refuses_an_unexpected_sandbox` 检查沙箱不符。
 - 同一命令用 `cancelled_or_abandoned` 和 `interrupt_targets` 区分派发前后停止，用 `incomplete_file_completion` 和 `only_active_items` 检查旧点击与迟到请求。`blocked_approval_write` 验证对端不读答复时不会误报已提交。

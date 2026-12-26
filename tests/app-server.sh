@@ -7,48 +7,178 @@ case "$init" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
 echo '{"id":1,"result":{"userAgent":"local-test"}}'
 IFS= read -r ready
 case "$ready" in *'"method":"initialized"'*) ;; *) exit 1 ;; esac
+id=2
+primary=other-folder
+if [ "${PWD##*/}" = tests ]; then primary=only-here; fi
+catalog() {
+  case "$1" in *'"cursor":null'*'"includeHidden":false'*) ;; *) exit 11 ;; esac
+  case "${PWD##*/}" in
+    no-login) printf '{"id":%d,"error":{"code":401,"message":"sign in required"}}\n' "$id"; exit 0 ;;
+    no-models) printf '{"id":%d,"result":{"data":[]}}\n' "$id"; exit 0 ;;
+  esac
+  if [ "$primary" = only-here ] && [ "$id" -eq 2 ]; then sleep 0.15; fi
+  printf '{"id":%d,"result":{"data":[{"model":"hidden-model","hidden":true},{"model":"%s","displayName":"%s","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low","description":"Quick"},{"reasoningEffort":"high","description":"Thorough"}],"defaultReasoningEffort":"low"}],"nextCursor":"second"}}\n' "$id" "$primary" "$primary"
+  id=$((id+1))
+  IFS= read -r page
+  case "$page" in *'"method":"model/list"'*'"cursor":"second"'*'"includeHidden":false'*) ;; *) exit 12 ;; esac
+  printf '{"id":%d,"result":{"data":[{"model":"no-effort","displayName":"No effort","supportedReasoningEfforts":[],"defaultReasoningEffort":"low"}],"nextCursor":null}}\n' "$id"
+  id=$((id+1))
+}
 IFS= read -r request
 case "$request" in
-  *'"model/list"'*)
-    if [ "${PWD##*/}" = tests ]; then
-      sleep 0.15
-      echo '{"id":2,"result":{"data":[{"model":"only-here"}]}}'
-    else
-      echo '{"id":2,"result":{"data":[{"model":"other-folder"}]}}'
-    fi
-    exit 0 ;;
+  *'"model/list"'*) catalog "$request"; exit 0 ;;
   *'"thread/start"'*|*'"thread/resume"'*) ;;
   *) exit 1 ;;
-esac
-case "$request" in
-  *'"thread/resume"'*) case "$request" in *'"threadId":"a"'*) ;; *) exit 2 ;; esac ;;
 esac
 if [ "${PWD##*/}" = ext ]; then exit 0; fi
 policy=never
 case "$request" in *'"approvalPolicy":"untrusted"'*) policy=untrusted ;; esac
-printf '{"id":2,"result":{"thread":{"id":"a"},"model":"local","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$(pwd -P)" "$policy"
+model=local
+case "$request" in
+  *'"model":"no-effort"'*) model=no-effort ;;
+  *'"model":"'"$primary"'"'*) model=$primary ;;
+esac
+# One disposable data directory per recovery test, shared across CLI processes.
+# The probe records attempts, including rejected ones. Never persist prompts.
+resume_error() {
+  printf '{"id":2,"error":{"code":-32000,"message":"%s"}}\n' "$1"
+  exit 0
+}
+resume_fixture() {
+  umask 077
+  if [ -n "${KAVO_DATA_DIR:-}" ]; then
+    probe="$KAVO_DATA_DIR/resume-probe"
+  else
+    probe="${KAVO_LAUNCH_LOG:?missing temporary test directory}.resume-probe"
+  fi
+  case "$probe" in /*) ;; *) exit 18 ;; esac
+  calls="$probe/calls"
+  [ ! -L "$probe" ] && [ ! -L "$calls" ] || exit 18
+  mkdir -p "$probe"
+  thread=orig
+  history='[]'
+  mode=normal
+  case "$request" in
+    *'"thread/start"'*)
+      echo thread/start >> "$calls"
+      mkdir "$probe/started" 2>/dev/null || resume_error 'unexpected replacement thread'
+      reply=original-reply ;;
+    *'"thread/resume"'*)
+      echo thread/resume >> "$calls"
+      [ -d "$probe/started" ] || resume_error 'original thread not found'
+      case "$request" in *'"threadId":"orig"'*) ;; *) resume_error 'wrong requested thread' ;; esac
+      mode=${KAVO_RESUME_CASE:-normal}
+      case "$mode" in
+        missing) resume_error 'original thread not found' ;;
+        expired) resume_error 'sign in required' ;;
+        active-writer) resume_error 'thread orig already has an active writer' ;;
+        wrong-id) thread=replacement ;;
+        wrong-model) model=replacement ;;
+        wrong-policy) policy=untrusted ;;
+        normal|duplicate|reuse-turn|conflict-id|conflict-text) ;;
+        *) resume_error 'unknown recovery fixture' ;;
+      esac
+      if grep -q '^turn/start$' "$calls"; then
+        item=m
+        text=original-reply
+        case "$mode" in
+          conflict-id) item=changed ;;
+          conflict-text) text=changed ;;
+        esac
+        history=$(printf '[{"id":"turn1","status":"completed","itemsView":"full","items":[{"type":"agentMessage","id":"%s","text":"%s"}]}]' "$item" "$text")
+      fi
+      reply=resumed-reply ;;
+  esac
+  printf '{"id":2,"result":{"thread":{"id":"%s","turns":%s},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$thread" "$history" "$model" "$(pwd -P)" "$policy"
+  id=3
+  while IFS= read -r msg; do
+    case "$msg" in
+      *'"method":"model/list"'*) catalog "$msg"; continue ;;
+      *'"method":"turn/start"'*) echo turn/start >> "$calls" ;;
+      *) exit 19 ;;
+    esac
+    [ "$thread" = orig ] || exit 20
+    case "$msg" in *'"threadId":"orig"'*) ;; *) exit 21 ;; esac
+    turn="turn$(grep -c '^turn/start$' "$calls")"
+    if [ "$mode" = reuse-turn ]; then turn=turn1; fi
+    printf '{"id":%d,"result":{"turn":{"id":"%s"}}}\n' "$id" "$turn"
+    if [ "$mode" = duplicate ]; then
+      echo '{"method":"item/completed","params":{"threadId":"orig","turnId":"turn1","item":{"type":"agentMessage","id":"m","text":"original-reply"}}}'
+    fi
+    final=$(printf '{"method":"item/completed","params":{"threadId":"orig","turnId":"%s","item":{"type":"agentMessage","id":"m","text":"%s"}}}' "$turn" "$reply")
+    echo "$final"
+    if [ "$mode" = duplicate ]; then echo "$final"; fi
+    printf '{"method":"turn/completed","params":{"threadId":"orig","turn":{"id":"%s","status":"completed"}}}\n' "$turn"
+    id=$((id+1))
+  done
+}
+if [ "${PWD##*/}" = resume-case ]; then
+  resume_fixture
+  exit 0
+fi
+case "$request" in
+  *'"thread/resume"'*) case "$request" in *'"threadId":"a"'*) ;; *) exit 2 ;; esac ;;
+esac
+printf '{"id":2,"result":{"thread":{"id":"a"},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$model" "$(pwd -P)" "$policy"
+interrupt() {
+  case "$1" in
+    *'"method":"turn/interrupt"'*'"threadId":"a","turnId":"t'"$id"'"'*) ;;
+    *) exit 17 ;;
+  esac
+  printf '{"id":%d,"result":{}}\n' "$((id+1))"
+  printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%d","status":"interrupted"}}}\n' "$id"
+  id=$((id+2))
+}
 id=3
 while IFS= read -r msg; do
-  case "$msg" in *'"turn/start"'*) ;; *) exit 3 ;; esac
   case "$msg" in
-    *reject-turn*) echo '{"id":3,"error":{"code":-32602,"message":"rejected turn"}}'; exit 0 ;;
+    *'"model/list"'*) catalog "$msg"; continue ;;
+    *'"turn/start"'*) ;;
+    *) exit 3 ;;
+  esac
+  if [ "$model" != local ]; then
+    case "$msg" in *'"model":"'"$model"'"'*) ;; *) exit 13 ;; esac
+  fi
+  case "$msg" in
+    *expect-high*) case "$msg" in *'"effort":"high"'*) ;; *) exit 14 ;; esac ;;
+    *expect-low*) case "$msg" in *'"effort":"low"'*) ;; *) exit 15 ;; esac ;;
+    *expect-default*) case "$msg" in *'"effort":'*) exit 16 ;; esac ;;
+  esac
+  case "$msg" in
+    *reject-turn*) printf '{"id":%d,"error":{"code":-32602,"message":"rejected turn"}}\n' "$id"; exit 0 ;;
     *drop-before-id*) exit 0 ;;
   esac
   printf '{"id":%d,"result":{"turn":{"id":"t%d"}}}\n' "$id" "$id"
   case "$msg" in
     *ask-before-completing*)
-      echo '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t3","itemId":"c","command":"example"}}'
+      printf '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t%d","itemId":"c","command":"example"}}\n' "$id"
       IFS= read -r answer
-      test "$answer" = '{"id":42,"result":{"decision":"decline"}}' || exit 4 ;;
+      case "$answer" in
+        '{"id":42,"result":{"decision":"decline"}}') result=declined ;;
+        '{"id":42,"result":{"decision":"accept"}}') result=completed ;;
+        *) interrupt "$answer"; continue ;;
+      esac
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%d","item":{"type":"commandExecution","id":"c","command":"example","status":"%s"}}}\n' "$id" "$result" ;;
+    *wait-for-stop*)
+      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"waiting-for-stop"}}\n' "$id"
+      IFS= read -r answer
+      interrupt "$answer"
+      continue ;;
+    *hold-terminal*)
+      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"partial"}}\n' "$id" ;;
+    *slow-reply*)
+      printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"B-start"}}\n' "$id"
+      sleep 1.5 ;;
     *output-flood*)
-      echo '{"method":"item/started","params":{"threadId":"a","turnId":"t3","item":{"type":"commandExecution","id":"c","command":"test"}}}'
-      awk 'BEGIN { d=sprintf("%070000d",0); print "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"a\",\"turnId\":\"t3\",\"itemId\":\"c\",\"delta\":\"" d "\"}}"}'
-      echo '{"method":"item/completed","params":{"threadId":"a","turnId":"t3","item":{"type":"commandExecution","command":"test","id":"c","status":"failed","exitCode":1}}}' ;;
+      printf '{"method":"item/started","params":{"threadId":"a","turnId":"t%d","item":{"type":"commandExecution","id":"c","command":"test"}}}\n' "$id"
+      awk -v id="$id" 'BEGIN { d=sprintf("%070000d",0); print "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"a\",\"turnId\":\"t" id "\",\"itemId\":\"c\",\"delta\":\"" d "\"}}"}'
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%d","item":{"type":"commandExecution","command":"test","id":"c","status":"failed","exitCode":1}}}\n' "$id" ;;
     *drop-after-id*) exit 0 ;;
     *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%d","status":"failed","error":{"message":"failed normally"}}}}\n' "$id"; exit 0 ;;
   esac
   printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%d","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$id" "$id"
   printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%d","itemId":"m","delta":"tail"}}\n' "$id"
+  case "$msg" in *hold-terminal*) sleep 1.5 ;; esac
   printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%d","status":"completed"}}}\n' "$id"
   id=$((id+1))
 done

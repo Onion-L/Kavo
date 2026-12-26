@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+unset KAVO_DATA_DIR
 export KAVO_LAUNCH_LOG="$work/starts"
 touch "$KAVO_LAUNCH_LOG"
 cp tests/no-launch.sh "$work/codex"

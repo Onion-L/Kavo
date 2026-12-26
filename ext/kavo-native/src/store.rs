@@ -1,0 +1,301 @@
+mod records;
+
+use crate::projects::Dispatch;
+use nsh_core::prelude::{blocking, module};
+pub(crate) use records::receipts::{Phase, PriorTurns};
+use records::{
+    Snapshot,
+    receipts::{self, Change},
+};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
+use serde_json::json;
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+};
+
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
+const VERSION: i32 = 1;
+const DATABASE: &str = "daily.sqlite3";
+
+#[derive(Debug, PartialEq)]
+enum StoreError {
+    Unavailable,
+    Incompatible,
+    NewerVersion,
+    ReadOnly,
+    Invalid,
+    StaleRevision,
+    StaleDraft,
+}
+
+impl StoreError {
+    fn code(self) -> String {
+        match self {
+            Self::Unavailable => "store.unavailable",
+            Self::Incompatible => "store.incompatible",
+            Self::NewerVersion => "store.newerVersion",
+            Self::ReadOnly => "store.readOnly",
+            Self::Invalid => "store.invalid",
+            Self::StaleRevision => "store.staleRevision",
+            Self::StaleDraft => "store.staleDraft",
+        }
+        .to_owned()
+    }
+}
+
+type StoreResult<T> = Result<T, StoreError>;
+
+impl From<io::Error> for StoreError {
+    fn from(_: io::Error) -> Self {
+        Self::Unavailable
+    }
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        use rusqlite::ErrorCode;
+        match error.sqlite_error_code() {
+            Some(ErrorCode::ReadOnly) => Self::ReadOnly,
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Self::Incompatible,
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+fn directory(
+    data: Option<PathBuf>,
+    log: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> StoreResult<PathBuf> {
+    let dir = if let Some(data) = data {
+        data
+    } else if let Some(log) = log {
+        log.parent()
+            .ok_or(StoreError::Unavailable)?
+            .join("kavo-test")
+    } else {
+        home.ok_or(StoreError::Unavailable)?
+            .join("Library/Application Support/Kavo")
+    };
+    if !dir.is_absolute() {
+        return Err(StoreError::Unavailable);
+    }
+    Ok(dir)
+}
+
+fn open(dir: &Path) -> StoreResult<Connection> {
+    connect(dir, false)
+}
+
+fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
+    if !read_only {
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        builder.recursive(true).create(dir)?;
+    }
+    let parent = dir.symlink_metadata()?;
+    if !parent.is_dir() {
+        return Err(StoreError::Unavailable);
+    }
+    let path = dir.canonicalize()?.join(DATABASE);
+    if !read_only {
+        let mut file = fs::OpenOptions::new();
+        #[cfg(unix)]
+        file.mode(0o600);
+        if let Err(e) = file.create_new(true).write(true).open(&path)
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(e.into());
+        }
+    }
+    let metadata = path.symlink_metadata()?;
+    if !metadata.is_file() {
+        return Err(StoreError::Unavailable);
+    }
+    let access =
+        if read_only || parent.permissions().readonly() || metadata.permissions().readonly() {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        };
+    let mut db = Connection::open_with_flags(path, access | OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+    let tx = db.transaction()?;
+    initialize(&tx)?;
+    tx.commit()?;
+    Ok(db)
+}
+
+fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
+    let version: i32 = tx.query_one("PRAGMA user_version", [], |row| row.get(0))?;
+    let app: i32 = tx.query_one("PRAGMA application_id", [], |row| row.get(0))?;
+    if version > VERSION {
+        return Err(StoreError::NewerVersion);
+    }
+    if (app, version) == (APPLICATION_ID, VERSION) {
+        return Ok(());
+    }
+    let pages: i64 = tx.query_one("PRAGMA page_count", [], |row| row.get(0))?;
+    if (app, version, pages) != (0, 0, 0) {
+        return Err(StoreError::Incompatible);
+    }
+    // One UI snapshot preserves the order of projects, turns and items. Worker
+    // receipts must survive even if a pending snapshot arrives after dispatch.
+    tx.execute_batch(
+        "CREATE TABLE workspace (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            snapshot TEXT NOT NULL
+        );
+        CREATE TABLE receipts (
+            session_id TEXT NOT NULL,
+            binding_id TEXT NOT NULL,
+            turn_key TEXT NOT NULL,
+            identity TEXT NOT NULL,
+            command TEXT NOT NULL,
+            thread_id TEXT NOT NULL,
+            phase TEXT NOT NULL CHECK (phase IN ('bound', 'possible')),
+            PRIMARY KEY (session_id, binding_id, turn_key)
+        );",
+    )?;
+    tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+    tx.pragma_update(None, "user_version", VERSION)?;
+    Ok(())
+}
+
+fn snapshot(tx: &Transaction<'_>) -> StoreResult<Option<String>> {
+    Ok(tx
+        .query_row("SELECT snapshot FROM workspace WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()?)
+}
+
+fn write_snapshot(tx: &Transaction<'_>, json: &str) -> StoreResult<()> {
+    tx.execute(
+        "INSERT INTO workspace (id, snapshot) VALUES (1, ?1)
+         ON CONFLICT (id) DO UPDATE SET snapshot = excluded.snapshot",
+        [json],
+    )?;
+    Ok(())
+}
+
+fn previous(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
+    snapshot(tx)?
+        .map(|json| Snapshot::parse(&json))
+        .transpose()
+        .map_err(|_| StoreError::Incompatible)
+}
+
+fn load(db: &mut Connection) -> StoreResult<String> {
+    let tx = db.transaction()?;
+    let snapshot = previous(&tx)?;
+    let receipts = receipts::read(&tx, snapshot.as_ref())?;
+    tx.commit()?;
+    Ok(json!({"snapshot":snapshot, "receipts":receipts}).to_string())
+}
+
+fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
+    let mut incoming = Snapshot::parse(json)?;
+    // Reserve the writer before comparing revisions, including across processes.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let old = previous(&tx)?;
+    incoming.check_update(old.as_ref())?;
+    receipts::settle(&tx, old.as_ref(), &mut incoming)?;
+    let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
+    write_snapshot(&tx, &updated)?;
+    tx.commit()?;
+    Ok(())
+}
+
+fn local_directory() -> StoreResult<PathBuf> {
+    directory(
+        env::var_os("KAVO_DATA_DIR").map(PathBuf::from),
+        env::var_os("KAVO_LAUNCH_LOG").map(PathBuf::from),
+        env::home_dir(),
+    )
+}
+
+fn local_db() -> StoreResult<Connection> {
+    open(&local_directory()?)
+}
+
+// Before launch or resume, missing history must never create a replacement.
+pub(crate) fn verify_dispatch(dispatch: &Dispatch, command: &str) -> Result<PriorTurns, String> {
+    local_directory()
+        .and_then(|dir| connect(&dir, true))
+        .and_then(|mut db| receipts::verify(&mut db, dispatch, command))
+        .map_err(StoreError::code)
+}
+
+// The Codex worker already runs off the UI thread. Its immediate SQLite
+// transaction serializes each receipt with LocalStore.save across connections.
+pub(crate) fn record_dispatch(
+    dispatch: &Dispatch,
+    command: &str,
+    thread: &str,
+    phase: Phase,
+) -> Result<(), String> {
+    local_db()
+        .and_then(|mut db| {
+            receipts::change(&mut db, dispatch, command, thread, Change::Record(phase))
+        })
+        .map_err(StoreError::code)
+}
+
+// Only the sending worker can prove that it cancelled before writing even
+// the first turn/start byte. A failed retraction leaves delivery uncertain.
+pub(crate) fn retract_possible(
+    dispatch: &Dispatch,
+    command: &str,
+    thread: &str,
+) -> Result<(), String> {
+    local_db()
+        .and_then(|mut db| {
+            receipts::change(&mut db, dispatch, command, thread, Change::RetractPossible)
+        })
+        .map_err(StoreError::code)
+}
+
+async fn run<T: Send + 'static>(
+    operation: impl FnOnce(&mut Connection) -> StoreResult<T> + Send + 'static,
+) -> StoreResult<T> {
+    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = SERIAL.lock().await;
+    blocking(move || {
+        let _guard = guard;
+        operation(&mut local_db()?)
+    })
+    .await
+    .map_err(|_| StoreError::Unavailable)?
+}
+
+/// Offline history and preferences. No harness or project lookup is needed.
+#[module]
+pub struct LocalStore;
+
+#[module]
+impl LocalStore {
+    /// Tests must opt out of real storage unless the launch-log sandbox is in use.
+    pub fn is_test_store() -> bool {
+        env::var_os("KAVO_LAUNCH_LOG").is_some() && env::var_os("KAVO_DATA_DIR").is_none()
+    }
+
+    /// Returns the workspace and dispatch receipts from one read transaction.
+    pub async fn load() -> Result<String, String> {
+        run(load).await.map_err(StoreError::code)
+    }
+
+    /// Resolves only after the new revision has committed.
+    pub async fn save(json: String) -> Result<(), String> {
+        run(move |db| save(db, &json))
+            .await
+            .map_err(StoreError::code)
+    }
+}
+
+#[cfg(test)]
+mod tests;

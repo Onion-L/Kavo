@@ -44,6 +44,10 @@ impl<'a> Turn<'a> {
         }
         let p = &msg["params"];
         if msg.get("id").is_some() && msg.get("method").is_some() {
+            // Even an error reply to a colliding id would answer the wrong request.
+            if self.approvals.pending_id(&msg["id"]) {
+                return Err("Codex reused a pending request id. Connection closed.".into());
+            }
             if interrupt.is_some()
                 || p["threadId"] != self.thread
                 || p["turnId"] != self.id
@@ -62,6 +66,9 @@ impl<'a> Turn<'a> {
             return Ok(Step::Ignore);
         }
         if msg["method"] == "serverRequest/resolved" && interrupt.is_none() {
+            if p.get("turnId").is_some() && p["turnId"] != self.id {
+                return Ok(Step::Ignore);
+            }
             self.approvals.resolve(request, &p["requestId"])?;
             return Ok(Step::Progress);
         }
@@ -110,7 +117,10 @@ impl<'a> Turn<'a> {
                     if tool.cwd.is_empty() {
                         self.cwd.clone_into(&mut tool.cwd);
                     }
-                    if !done && item["type"] == "fileChange" {
+                    if !done
+                        && item["type"] == "fileChange"
+                        && (request.dispatch.is_none() || complete_patch(item))
+                    {
                         self.approvals.files.insert(id.into(), tool.target.clone());
                     }
                     request.send("tool", id, "", Some(tool), None)?;
@@ -145,4 +155,20 @@ impl<'a> Turn<'a> {
         }
         Ok(Step::Progress)
     }
+}
+
+// Paths alone are insufficient for presenting a patch for approval.
+fn complete_patch(item: &Value) -> bool {
+    item["changes"].as_array().is_some_and(|changes| {
+        !changes.is_empty()
+            && changes.iter().all(|change| {
+                let kind = &change["kind"];
+                let moved = &kind["move_path"];
+                matches!(kind["type"].as_str(), Some("add" | "update" | "delete"))
+                    && (moved.is_null()
+                        || (kind["type"] == "update"
+                            && moved.as_str().is_some_and(|v| !v.trim().is_empty())))
+                    && change["diff"].as_str().is_some_and(|diff| !diff.is_empty())
+            })
+    })
 }
