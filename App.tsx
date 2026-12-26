@@ -1,4 +1,5 @@
 import {
+  AnimatedValue,
   cleanup,
   computed,
   effect,
@@ -152,8 +153,31 @@ function Session(
   const rightWidth = () => Math.min(rightPreview() ?? app.rightWidth(), p.maxRight);
   const branch = signal("");
   const requested = signal<{ path: string; changes: boolean }>();
-  const empty = () => !chat.messages().length;
+  const empty = computed(() => !chat.messages().length);
   const inset = () => p.height < 680 ? 16 : 31;
+  const greeting = signal(empty());
+  const opacity = new AnimatedValue(1);
+  let composer: ViewRef;
+  let greetingY = 0;
+  // A restored conversation starts nonempty. Only a locally accepted first
+  // message moves the existing editor; subsequent deltas leave it alone.
+  effect(() => {
+    if (empty()) {
+      opacity.set(1);
+      greeting.set(true);
+      return;
+    }
+    if (!greeting()) return;
+    if (!reduceMotion()) {
+      composer.animateLayout({ type: "bezier", duration: motion.send, bezier: motion.moveBezier });
+    }
+    let current = true;
+    void opacity.timing(0, { duration: motion.hover, easing: motion.outBezier })
+      .then(({ finished }) => {
+        if (current && finished) greeting.set(false);
+      });
+    return () => { current = false; };
+  });
   function showFile(path: string, changes = false) {
     requested.set({ path, changes });
     if (!app.right()) p.toggleRight();
@@ -174,17 +198,34 @@ function Session(
               onQuote={p.onQuote}
             />
           </If>
+          <If when={greeting()}>
+            <View
+              class="w-full self-center"
+              accessibilityElementsHidden={!empty()}
+              onLayout={({ bounds }) => {
+                if (empty()) greetingY = bounds.origin.y;
+              }}
+              style={{
+                opacity,
+                maxWidth: 736 + inset() * 2,
+                paddingHorizontal: inset(),
+                position: empty() ? "relative" : "absolute",
+                top: empty() ? undefined : greetingY,
+                pointerEvents: empty() ? "auto" : "none",
+              }}
+            >
+              <Greeting nav={nav} chat={chat} short={p.height < 680} />
+            </View>
+          </If>
           <View
             class="w-full self-center"
+            ref={(node) => (composer = node)}
             style={{
               maxWidth: 736 + inset() * 2,
               paddingHorizontal: inset(),
               paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
             }}
           >
-            <If when={empty()}>
-              <Greeting nav={nav} chat={chat} short={p.height < 680} />
-            </If>
             <Decision app={app} chat={chat} onFile={showFile} />
             <Composer
               app={app}

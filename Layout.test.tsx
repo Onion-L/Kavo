@@ -17,6 +17,7 @@ function layout(reducedMotion = false) {
         },
         "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
         "Projects.entries": () => [],
+        "Projects.validate": () => { throw new Error("工作区不可用"); },
         "CodexModels.cached": () => "",
       },
     },
@@ -67,4 +68,17 @@ test("panel reversals preserve the draft, focus and recorded widths with either 
     await app.keyboard.press("x");
     expect(app.value("message")).toBe("草稿x");
   }
+});
+
+test("a rejected first send leaves the welcome screen and focused editor intact", async () => {
+  const app = await layout().app;
+  await app.setViewport(800, 600);
+  await app.type("message", "保留");
+  await app.submit("message");
+  await app.waitFor("工作区不可用");
+  await app.wait(240);
+  expect(app.shows("greeting")).toBe(true);
+  expect(app.shows("transcript")).toBe(false);
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe("保留x");
 });
