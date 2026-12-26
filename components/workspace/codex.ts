@@ -1,6 +1,7 @@
 import { CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
 import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
+import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
 type Target = Pick<Session, "messages" | "draft">;
@@ -52,7 +53,7 @@ export function trackTools(target: Target) {
     records.set(id, call);
     const last = target.messages().at(-1);
     if (last?.kind === "tools") last.calls.update((list) => [...list, call]);
-    else target.messages.update((list) => [...list, group(call)]);
+    else target.messages.update((list) => withMessage(list, list.length, group(call)));
   }
   function item(id: string, info: ToolInfo) {
     const call = records.get(id);
@@ -228,7 +229,8 @@ export function createHarnessChat(initial: Harness = "codex") {
     let outcome: Turn["status"] = "notSent";
     const items = new Map<string, number>();
     const tools = trackTools(target);
-    const append = (message: Message) => target.messages.update((list) => [...list, message]);
+    const append = (message: Message) =>
+      target.messages.update((list) => withMessage(list, list.length, message));
     status.set("connecting");
     turnId.set("");
     try {
@@ -277,10 +279,9 @@ export function createHarnessChat(initial: Harness = "codex") {
             const index = items.get(event.id) ?? target.messages().length;
             items.set(event.id, index);
             target.messages.update((list) => {
-              const next = list.slice();
-              const before = next[index];
+              const before = list[index];
               const previous = before?.text ?? "";
-              next[index] = {
+              return withMessage(list, index, {
                 kind: "reply",
                 nativeId: event.id,
                 // Only the terminal transaction may persist the authoritative reply.
@@ -291,8 +292,7 @@ export function createHarnessChat(initial: Harness = "codex") {
                       : ""
                     : source === "opencode" ? previous : undefined,
                 text: event.kind === "delta" ? previous + event.text : event.text,
-              };
-              return next;
+              });
             });
           }
         },

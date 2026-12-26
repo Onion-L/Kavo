@@ -1,4 +1,6 @@
 import { expect, open, test } from "nsh/test";
+import { projectTurns, withMessage } from "./components/workspace/turns";
+import type { Message } from "./components/workspace/preview";
 import type { Snapshot } from "./components/workspace/contracts";
 const project = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "") + "tests";
 
@@ -347,6 +349,30 @@ test("daily approvals: a later command reusing the same item ID never displays a
   );
   await app.press("decide-deny");
   await app.waitFor("idle");
+});
+
+test("daily reading: deltas reuse completed turns and recover from replacements and rollbacks", () => {
+  const project = projectTurns();
+  const messages: Message[] = Array.from({ length: 200 }, (_, i) =>
+    i % 2 ? { kind: "reply", text: "ok" } : { kind: "user", text: String(i) },
+  );
+  const first = project(messages);
+  const delta = withMessage(messages, 199, { kind: "reply", text: "partial" });
+  const result = project(delta);
+  expect(result[98] === first[98]).toBe(true);
+  expect(result[99].answer).toBe("partial");
+  const full = withMessage(delta, 199, { kind: "reply", text: "final" });
+  const extra = withMessage(full, 200, { kind: "reply", text: " " });
+  const edited = project(extra);
+  expect(edited[99].answer).toBe("final");
+  expect(edited[99].body[1].index).toBe(200);
+  const earlier = withMessage(extra, 3, { kind: "reply", text: "earlier" });
+  expect(project(earlier)[1].answer).toBe("earlier");
+  const replaced = earlier.slice();
+  replaced[1] = { kind: "user", text: "changed boundary" };
+  expect(project(replaced)[0].answer).toBe("");
+  expect(project(replaced.slice(0, 1)).length).toBe(1);
+  expect(project([]).length).toBe(0);
 });
 
 function reader() {

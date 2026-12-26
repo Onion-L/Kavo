@@ -2,9 +2,9 @@ import { Clipboard, computed, effect, Scroll, signal, Text, View, type ScrollRef
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "./controls";
-import type { Message } from "./preview";
+import { projectTurns, type Turn } from "./turns";
 import type { Chat, Daily } from "./daily";
-import type { Approval, ToolGroup } from "./codex";
+import type { Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 
 type Props = {
@@ -14,33 +14,6 @@ type Props = {
   onFile?: (path: string, changes?: boolean) => void;
   onQuote?: () => void;
 };
-
-type Turn = {
-  start: number;
-  user?: Message;
-  tools: ToolGroup[];
-  body: { index: number; message: Message }[];
-  answer: string;
-};
-
-// Only group the presentation. Item ids can be reused across different turns.
-function turnsOf(messages: Message[]) {
-  const turns: Turn[] = [];
-  let turn: Turn | undefined;
-  for (const [index, message] of messages.entries()) {
-    if (!turn || message.kind === "user") {
-      turn = { start: index, tools: [], body: [], answer: "" };
-      turns.push(turn);
-    }
-    if (message.kind === "user") turn.user = message;
-    else if (message.kind === "tools") turn.tools.push(message);
-    else {
-      turn.body.push({ index, message });
-      if (message.kind === "reply" && message.text.trim()) turn.answer = message.text;
-    }
-  }
-  return turns;
-}
 
 function link(p: Props, url: string) {
   const prefix = p.chat.project.path + "/";
@@ -94,6 +67,7 @@ function Answer(p: { text: string; streaming: boolean; onLink: (url: string) => 
 
 export function Conversation(p: Props) {
   const c = p.chat;
+  const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(c.messages()));
   const compact = () => (p.height ?? 900) <= 770;
   const narrow = () => (p.height ?? 900) < 680;
