@@ -472,11 +472,11 @@ export function ModelPicker(p: Props) {
       >
         <Icon name={codex.harness()} size={16} />
         <View class="shrink min-w-0">
-          <Label size={14} literal middle color="#DDDDDD">{label()}</Label>
+          <Label size={14} literal middle color="#FAFAFA">{label()}</Label>
         </View>
         <If when={codex.effort()}>
           <View class="max-w-[40%] shrink">
-            <Label literal size={14} color="#ABABAB">{effortLabel(codex.effort())}</Label>
+            <Label literal size={14} color="#A4A4A4">{effortLabel(codex.effort())}</Label>
           </View>
         </If>
       </Button>

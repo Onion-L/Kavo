@@ -110,6 +110,8 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   const conversation = app.layout("conversation")!;
   const project = app.layout("add-project")!;
   expect(composer.width).toBe(736);
+  expect(app.viewStyle("composer")?.backgroundColor).toBe("#242424ff");
+  expect(app.viewStyle("send")?.backgroundColor).toBe("#808080ff");
   expect(project.y + project.height).toBeLessThan(composer.y);
   expect(composer.x + composer.width / 2).toBe(Math.round(conversation.x + conversation.width / 2));
   expect(app.accessibility("model-picker")?.name).toBe("Codex");
@@ -128,6 +130,7 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.shows("Scheduled")).toBe(false);
   await app.keyboard.press("a");
   expect(app.value("message")).toBe("a");
+  expect(app.viewStyle("send")?.backgroundColor).toBe("#eeeeeeff");
   await app.keyboard.press("mod+b");
   await app.setViewport(800, 600);
   expect(app.layout("workspace")?.x).toBe(7);

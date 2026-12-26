@@ -230,11 +230,14 @@ export function Composer(p: {
         </View>
       </If>
       <View
-        class="bg-[#0E0E0E] border rounded-2xl px-[7px]"
+        class="bg-[#242424] border rounded-2xl px-[7px]"
         testID="composer"
         ref={(node) => (composer = node)}
         style={{
-          borderColor: focused() || menu() || files.active() ? "#202020" : "#1B1B1B",
+          borderColor: "#373737",
+          borderTopColor: focused() || menu() || files.active() ? "#464646" : "#373737",
+          borderBottomColor: "#343434",
+          boxShadow: "0 2px 4px #00000055, 0 1px 2px #00000040",
           paddingTop: compact() ? 8 : 15,
           paddingBottom: 8,
         }}
@@ -262,8 +265,8 @@ export function Composer(p: {
             fontFamily: font.regular,
             fontSize: 14,
             lineHeight: 24,
-            color: "#E9E9E9",
-            placeholderColor: "#959595",
+            color: "#FAFAFA",
+            placeholderColor: "#808080",
           }}
           onContentSizeChange={(e) => content.set(e.size.height)}
           onSelectionChange={(range) => (selection = range)}
@@ -293,7 +296,7 @@ export function Composer(p: {
               files.browse();
             }}
           >
-            <Icon name="clip" size={16} color="#AAAAAA" />
+            <Icon name="clip" size={16} color="#808080" />
           </Button>
           <View class="flex-1" />
           <ModelPicker
@@ -314,10 +317,13 @@ export function Composer(p: {
                 testID="send"
                 accessibilityLabel={t("Send")}
                 disabled={!canSend()}
-                class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#272727]"
+                class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#808080]"
+                style={{
+                  backgroundImage: canSend() ? undefined : "linear-gradient(to bottom, #909090, #6E6E6E)",
+                }}
                 onPress={send}
               >
-                <Icon name="up" size={16} color={canSend() ? "#171717" : "#939393"} />
+                <Icon name="up" size={16} color={canSend() ? "#171717" : "#1F1F1F"} />
               </Button>
             }
           >
