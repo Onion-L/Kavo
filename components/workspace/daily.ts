@@ -439,10 +439,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const files = [...c.files()];
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
     if (!ready() || !text || c.busy() || thread.needsReview()) return;
-    if (harness === "opencode" && settings.mode !== "readOnly") {
-      c.error.set("OpenCode 当前仅支持只读模式。");
-      return;
-    }
     if (harness === "opencode" && !settings.model) {
       c.error.set("请先选择可用的 OpenCode 模型");
       return;
@@ -643,7 +639,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     stopAll,
     answer,
     acknowledge,
-    canConfirm: () => chat()?.codex.harness() === "codex",
+    canConfirm: () => true,
     folders: (path: string) => Projects.folders(path),
     entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
     references: (c: Chat) => Projects.references(c.project.path, c.project.identity),

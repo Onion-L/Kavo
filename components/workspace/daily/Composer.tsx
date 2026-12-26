@@ -64,7 +64,9 @@ function Permissions(p: {
             onHover={() => cursor.active.set(i())}
             onPress={() => choose(i())}
             detail={
-              mode() === "confirm"
+              chat.codex.harness() === "opencode"
+                ? mode() === "confirm" ? "逐次确认项目内单文件修改，禁用命令。" : "允许读取项目，禁止编辑和执行命令。"
+                : mode() === "confirm"
                 ? "Confirm requested operations one at a time."
                 : "Run in a read-only sandbox without escalation."
             }

@@ -21,3 +21,9 @@
 - 原生窗口缩至 780×520，核对命令、目录、差异及单次选择，停止后不能再次操作旧请求。
 - `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml stale_approval` 验证断线复用编号。[其他用例](../../ext/kavo-native/src/codex/tests.rs)用 `interrupt_is_available` 检查审批中停止，`refuses_an_unexpected_sandbox` 检查沙箱不符。
 - 同一命令用 `cancelled_or_abandoned` 和 `interrupt_targets` 区分派发前后停止，用 `incomplete_file_completion` 和 `only_active_items` 检查旧点击与迟到请求。`blocked_approval_write` 验证对端不读答复时不会误报已提交。
+
+## OpenCode 单文件编辑
+
+[请求校验](../../ext/kavo-native/src/acp/tools.rs) 仅对已核对的 OpenCode 1.19.6 生效。只读禁止编辑，逐次确认只接受已开始的项目内单文件修改。要求路径、文件原文、差异、选项 ID 与该工具一致。文件必须存在，禁止链接及超出预览上限的修改。确认时重查目录与文件内容。拒绝和允许一次均回原请求，永久选项不显示。工具实际状态单独记录，收到允许不能推断写入已完成。禁止执行命令。此规则由 CLI 权限与客户端复核共同执行，不能隔离不可信的可执行文件。
+
+用 `sh tests/test.sh Daily.test.tsx --filter 'daily OpenCode approval'` 检查跨会话、重复编号和伪造选项。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp_approval` 验证过期文件、权限和链接。真实模型与本地替身的验证边界见 [OpenCode 实测记录](../OPENCODE-RESULTS.md)。

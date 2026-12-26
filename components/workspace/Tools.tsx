@@ -17,6 +17,8 @@ import type { Approval, ToolGroup, ToolRecord, ToolState } from "./codex";
 
 function phase(tool: ToolState, waiting: boolean) {
   if (tool.state === "running" && waiting) return "waiting";
+  // OpenCode also reports a rejected operation as a failed tool call.
+  if (tool.verdict === "deny" && tool.state === "failed") return "denied";
   if (tool.state === "failed" || (tool.state === "done" && tool.exitCode)) return "failed";
   if (tool.state === "denied" || tool.verdict === "deny" || tool.verdict === "cancel")
     return "denied";

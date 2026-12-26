@@ -37,9 +37,6 @@ async fn run(
         .as_ref()
         .filter(|d| d.harness == Harness::Opencode)
         .ok_or(INVALID)?;
-    if req.confirm {
-        return Err("当前 OpenCode 仅支持只读对话。".into());
-    }
     req.verify_binding(cwd, command, thread)?;
     let catalog = Catalog::opencode(command, &dispatch.identity)?;
     catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
@@ -100,10 +97,17 @@ impl Connection {
         req.delivery = Delivery::InFlight;
         self.write(prompt).await?;
         req.emit("started", &turn, "")?;
-        self.stream(req, &id, &turn).await
+        self.stream(req, &id, &turn, cwd).await
     }
 
-    async fn stream(&mut self, req: &mut Request, id: &str, turn: &str) -> Result<String> {
+    async fn stream(
+        &mut self,
+        req: &mut Request,
+        id: &str,
+        turn: &str,
+        cwd: &str,
+    ) -> Result<String> {
+        let mut tools = super::tools::Tools::default();
         let mut stopping = false;
         let mut deadline = Instant::now() + Duration::from_secs(180);
         loop {
@@ -112,14 +116,27 @@ impl Connection {
                 _=req.cancelled.recv(),if !stopping=>{
                     stopping=true;
                     deadline=Instant::now()+Duration::from_secs(8);
+                    tools.answer(self,req,cwd,None).await?;
                     self.write(json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":id}})).await?;
                     continue;
                 },
-                _=sleep_until(deadline)=>return Err("OpenCode 未确认本轮结果，请核对原线程。".into()),
+                ans=req.answers.recv(),if !stopping && tools.waiting()=>{
+                    tools.answer(self,req,cwd,ans).await?;
+                    deadline=Instant::now()+Duration::from_secs(180);
+                    continue
+                },
+                _=sleep_until(deadline),if stopping || !tools.waiting()=>return Err("OpenCode 未确认本轮结果，请核对原线程。".into()),
                 msg=self.read()=>msg?,
             };
             if msg.get("method").is_some() {
                 if msg.get("id").is_some() {
+                    if !stopping
+                        && msg["method"] == "session/request_permission"
+                        && msg["params"]["sessionId"] == id
+                        && tools.request(req, cwd, &msg, turn)?
+                    {
+                        continue;
+                    }
                     self.reject(&msg).await?;
                     continue;
                 }
@@ -130,6 +147,12 @@ impl Connection {
                     deadline = Instant::now() + Duration::from_secs(180)
                 }
                 let update = &msg["params"]["update"];
+                if matches!(
+                    update["sessionUpdate"].as_str(),
+                    Some("tool_call" | "tool_call_update")
+                ) {
+                    tools.update(req, cwd, update)?;
+                }
                 if update["sessionUpdate"] == "agent_message_chunk"
                     && update["content"]["type"] == "text"
                 {

@@ -40,6 +40,49 @@ def config():
     return dict(configOptions=choices)
 
 
+def edit_flag(forged):
+    # Only the fresh standalone workspaces allocated by tests/test.sh may be edited.
+    root = Path(os.environ['KAVO_LAUNCH_LOG']).resolve().parent / 'kavo-test' / 'Workspaces'
+    folder = Path.cwd()
+    if folder.parent != root or folder.parent != home.resolve().parent / 'Workspaces':
+        raise RuntimeError('approval fixture requires a temporary standalone workspace')
+    flag = folder / 'flag.txt'
+    if not resumed:
+        with flag.open('x') as f:
+            f.write('orange\n')
+    if flag.is_symlink() or flag.stat().st_nlink != 1 or flag.read_text() != 'orange\n':
+        raise RuntimeError('unexpected fixture file')
+    path = str(flag)
+
+    def update(event, status, **fields):
+        send(method='session/update', params=dict(sessionId='a', update=dict(
+            sessionUpdate=event, toolCallId='t1', kind='edit', status=status, **fields)))
+
+    update('tool_call', 'pending', title='Edit flag.txt')
+    update('tool_call_update', 'in_progress', rawInput=dict(filePath='flag.txt', content='apple\n'))
+    call = dict(kind='edit', toolCallId='t1', status='pending', locations=[dict(path=path)],
+                rawInput=dict(filepath=path, diff=f'--- {path}\n+++ {path}\n@@ -1 +1 @@\n-orange\n+apple\n'),
+                content=[dict(type='diff', path=path, oldText='orange\n', newText='apple\n')])
+    options = [dict(kind='allow_always' if forged else 'allow_once', optionId='once'),
+               dict(kind='allow_always', optionId='always'), dict(kind='reject_once', optionId='reject')]
+    # Reuse both wire IDs across turns. Only the current one may be answered.
+    send(method='session/request_permission', id=208,
+         params=dict(sessionId='a', toolCall=call, options=options))
+    answer = json.loads(sys.stdin.readline())
+    assert answer['id'] == 208
+    outcome = answer['result']['outcome']
+    if forged:
+        assert outcome == dict(outcome='cancelled')
+        decision = 'cancelled'
+    else:
+        decision = 'once' if resumed else 'reject'
+        assert outcome == dict(outcome='selected', optionId=decision)
+    if decision == 'once':
+        flag.write_text('apple\n')
+    update('tool_call_update', 'completed' if decision == 'once' else 'failed')
+    return decision
+
+
 for line in sys.stdin:
     msg = json.loads(line)
     method = msg['method']
@@ -68,8 +111,14 @@ for line in sys.stdin:
         result = config()
     elif method == 'session/prompt':
         assert p['sessionId'] == 'a'
-        assert json.loads(os.environ['OPENCODE_PERMISSION'])['edit'] == 'deny'
         text = p['prompt'][0]['text']
+        permission = json.loads(os.environ['OPENCODE_PERMISSION'])
+        if text in ('edit-flag', 'forged-option'):
+            assert permission['edit'] == 'ask'
+            assert permission['bash'] == permission['external_directory'] == 'deny'
+            text = edit_flag(text == 'forged-option')
+        else:
+            assert permission['edit'] == 'deny'
         if text == '第二轮':
             assert resumed and model == 'local/smart' and effort == 'high'
         if text == '你好':

@@ -20,6 +20,7 @@ function Flow() {
   const app = createDaily({ isolated: true, save });
   const fresh = signal(false);
   let count = 0;
+  let previousApproval = "";
   const disk = signal("");
   const path = signal("");
   const c = () => app.chat()!;
@@ -68,6 +69,29 @@ function Flow() {
       })}
       <If when={fresh() && app.chat()}>
         <If when={c().codex.harness() === "opencode"}>
+          <If when={isStandalone(c().project)}>
+            <View class="flex-row gap-2">
+              {command("acp-edit", () => {
+                disk.set("");
+                c().codex.mode.set("confirm");
+                send("edit-flag");
+              })}
+              {command("acp-forged", () => {
+                c().codex.mode.set("confirm");
+                send("forged-option");
+              })}
+              {command("acp-read-flag", async () => {
+                disk.set("flag=" + JSON.stringify(await app.read(c(), "flag.txt")));
+              })}
+              {command("acp-remember", () => {
+                previousApproval = c().codex.approvals()[0].id;
+              })}
+              {command("acp-late-allow", () => {
+                app.answer(c(), previousApproval, "allow");
+              })}
+              <Text>{"choices=" + (c().codex.approvals()[0]?.choices.slice().sort().join(",") ?? "")}</Text>
+            </View>
+          </If>
           <View class="flex-row gap-2">
             {command("acp-first", () => send("你好"))}
             {command("acp-next", () => {

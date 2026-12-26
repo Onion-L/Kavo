@@ -230,8 +230,6 @@ export function createHarnessChat(initial: Harness = "codex") {
     try {
       if (dispatch ? dispatch.harness !== source : source !== "codex")
         throw new Error("当前执行端不可用或已变更");
-      if (source === "opencode" && sent.mode !== "readOnly")
-        throw new Error("OpenCode 当前仅支持只读模式。");
       if (!client) executable = command;
       report("connecting");
       client ??= new CodexSession(cwd, executable);

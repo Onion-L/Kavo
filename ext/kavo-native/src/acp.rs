@@ -14,6 +14,7 @@ use tokio::{
 };
 
 mod models;
+mod tools;
 mod turn;
 pub(crate) use models::list_models;
 pub(crate) use turn::spawn;

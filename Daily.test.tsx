@@ -523,3 +523,53 @@ test("daily OpenCode: project references and multiline text commit with the stre
   await app.press("inspect");
   await app.waitFor("disk=completed/echo:@acp.py\n读取\n文件");
 });
+
+test("daily OpenCode approval: reused wire IDs need a new decision and only allow once edits the file", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1000, 1060);
+  await app.press("acp-edit");
+  await app.waitFor("decide-deny");
+  expect(app.shows("decide-allow")).toBe(true);
+  expect(app.shows("choices=allow,deny")).toBe(true);
+  expect(app.shows("decide-always")).toBe(false);
+  expect(app.shows("decide-session")).toBe(false);
+  expect(app.texts().some((s) => s.includes("flag.txt") && s.includes("orange") && s.includes("apple"))).toBe(true);
+  await app.press("acp-remember");
+  await app.press("B");
+  await app.waitFor("unbound");
+  expect(app.shows("approval-bar")).toBe(false);
+  expect(app.shows("pending=1")).toBe(true);
+  await app.press("A");
+  await app.waitFor("decide-deny");
+  await app.press("decide-deny");
+  await app.waitFor("text:echo:reject");
+  await app.waitFor("idle");
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="orange\\n"');
+
+  await app.press("acp-edit");
+  await app.waitFor("decide-allow");
+  await app.press("acp-late-allow");
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="orange\\n"');
+  expect(app.accessibility("decide-allow")?.disabled).toBe(false);
+  await app.press("decide-allow");
+  await app.waitFor("text:echo:once");
+  await app.waitFor("idle");
+  expect(app.shows("approval-bar")).toBe(false);
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="apple\\n"');
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|a|completed|completed");
+});
+
+test("daily OpenCode approval: a permanent grant disguised as once is cancelled without a prompt", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-forged");
+  await app.waitFor("text:echo:cancelled");
+  await app.waitFor("idle");
+  expect(app.shows("pending=0")).toBe(true);
+  expect(app.shows("approval-bar")).toBe(false);
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="orange\\n"');
+});
