@@ -1,11 +1,9 @@
 import {
-  Canvas,
   cleanup,
   computed,
   effect,
   keymap,
   mount,
-  Path2D,
   platform,
   setColorScheme,
   signal,
@@ -46,34 +44,47 @@ function Notice(p: { text: string }) {
   );
 }
 
-function Greeting(p: { short: boolean }) {
+function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: boolean }) {
+  const { nav, chat } = p;
+  const solo = isStandalone(chat.project);
+  const size = () => p.short ? 22 : 28;
   return (
     <View
-      testID="greeting"
       class="items-center"
-      style={{ gap: p.short ? 10 : 17, marginBottom: p.short ? 16 : 26 }}
+      style={{ gap: p.short ? 2 : 4, marginBottom: p.short ? 8 : 14 }}
     >
-      <Canvas
-        class={p.short ? "size-8" : "size-12"}
-        draw={(ctx, size) => {
-          ctx.scale(size.width / 48, size.height / 48);
-          const silver = ctx.createLinearGradient(0, 3, 0, 45);
-          silver.addColorStop(0, "#FBFBFB");
-          silver.addColorStop(1, "#A1A1A1");
-          ctx.fillStyle = silver;
-          ctx.fill(new Path2D("M4 5 L15 5 L15 43 L4 43 Z"));
-          const fold = ctx.createLinearGradient(22, 23, 35, 43);
-          fold.addColorStop(0, "#737373");
-          fold.addColorStop(1, "#D8D8D8");
-          ctx.fillStyle = fold;
-          ctx.fill(new Path2D("M15 24 L29 24 L45 43 L31 43 Z"));
-          ctx.fillStyle = silver;
-          ctx.fill(new Path2D("M15 24 L31 5 L45 5 L29 24 Z"));
-        }}
-      />
-      <Label size={p.short ? 22 : 26} weight={450} color="#EAEAEA">
-        今天想做什么？
-      </Label>
+      <If when={solo}>
+        <View testID="greeting">
+          <Label size={size()} weight={350}>我们来做些什么？</Label>
+        </View>
+        <Button
+          testID={nav.app.projects().length ? "composer-project" : "add-project"}
+          accessibilityLabel={t("Choose project")}
+          tooltip={<Tooltip>{t("Choose project")}</Tooltip>}
+          class={row + " h-7 px-2"}
+          onPress={nav.chooseProject}
+        >
+          <Label size={14}>No project</Label>
+        </Button>
+      </If>
+      <If when={!solo}>
+        <Button
+          testID="choose-project"
+          accessibilityLabel={t("Choose project")}
+          tooltip={<Tooltip>{chat.project.path}</Tooltip>}
+          class={row + " max-w-full px-1.5"}
+          onPress={nav.chooseProject}
+        >
+          <View class="shrink">
+            <Label literal middle size={size()} weight={350}>
+              {"要在 " + chat.project.name + " 中构建什么？"}
+            </Label>
+          </View>
+        </Button>
+        <Button testID="start-without-project" class={row + " h-7 px-2"} onPress={nav.standalone}>
+          <Label size={14} color="#A1A1A1">或不使用项目开始</Label>
+        </Button>
+      </If>
     </View>
   );
 }
@@ -135,6 +146,7 @@ function Session(
   const branch = signal("");
   const requested = signal<{ path: string; changes: boolean }>();
   const empty = () => !chat.messages().length;
+  const inset = () => p.height < 680 ? 16 : 31;
   function showFile(path: string, changes = false) {
     requested.set({ path, changes });
     app.right.set(true);
@@ -158,40 +170,13 @@ function Session(
           <View
             class="w-full self-center"
             style={{
-              maxWidth: p.height < 680 ? 784 : 814,
-              paddingHorizontal: p.height < 680 ? 16 : 31,
-              paddingBottom: empty() && p.height >= 680 ? p.height * 0.09 : p.height < 680 ? 6 : 10,
+              maxWidth: 736 + inset() * 2,
+              paddingHorizontal: inset(),
+              paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
             }}
           >
-            <If when={empty() && isStandalone(chat.project)}>
-              <Greeting short={p.height < 680} />
-            </If>
-            <If when={empty() && !isStandalone(chat.project)}>
-              <View
-                class="items-center justify-center flex-row"
-                style={{ marginBottom: p.height < 680 ? 12 : 22 }}
-              >
-                <Label weight={500} size={p.height < 680 ? 22 : 26}>
-                  要在
-                </Label>
-                <Button
-                  testID="choose-project"
-                  accessibilityLabel={t("Choose project")}
-                  tooltip={<Tooltip>{chat.project.path}</Tooltip>}
-                  class={row + " shrink min-w-0 gap-1 mx-1 px-1.5 py-0.5"}
-                  onPress={nav.chooseProject}
-                >
-                  <View class="shrink">
-                    <Label literal middle weight={500} size={p.height < 680 ? 22 : 26}>
-                      {chat.project.name}
-                    </Label>
-                  </View>
-                  <Icon name="down" size={18} />
-                </Button>
-                <Label weight={500} size={p.height < 680 ? 22 : 26}>
-                  中构建什么？
-                </Label>
-              </View>
+            <If when={empty()}>
+              <Greeting nav={nav} chat={chat} short={p.height < 680} />
             </If>
             <Decision app={app} chat={chat} onFile={showFile} />
             <Composer

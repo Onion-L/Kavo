@@ -49,7 +49,6 @@ function Permissions(p: {
           <Label color={muted} size={12}>
             {title(chat.codex.mode())}
           </Label>
-          <Icon name="down" size={12} />
         </>
       }
     >
@@ -94,13 +93,18 @@ export function Composer(p: {
   const { app, chat } = p;
   const { codex } = chat;
   const solo = isStandalone(chat.project);
-  const choosing = () => solo && !chat.messages().length;
   const projectLabel = () => {
-    if (choosing()) return t("Choose project");
     if (solo) return "独立工作区";
     return chat.messages().length ? t("Local working copy") : chat.project.name;
   };
   const width = signal(736);
+  const hint = () => {
+    const base = t("Ask anything. Type @ to reference a file");
+    if (width() < 548) return base;
+    return base + t(", {model} to choose a model, {newline} for a new line")
+      .replace("{model}", keymap.label("alt+m"))
+      .replace("{newline}", keymap.label("shift+enter"));
+  };
   const content = signal(24);
   const focused = signal(false);
   const refreshing = signal<Harness>();
@@ -226,13 +230,13 @@ export function Composer(p: {
         </View>
       </If>
       <View
-        class="bg-[#242424] border rounded-2xl px-[11px] shadow-sm"
+        class="bg-[#0E0E0E] border rounded-2xl px-[7px]"
         testID="composer"
         ref={(node) => (composer = node)}
         style={{
-          borderColor: focused() || menu() || files.active() ? "#565656" : "#383838",
+          borderColor: focused() || menu() || files.active() ? "#202020" : "#1B1B1B",
           paddingTop: compact() ? 8 : 15,
-          paddingBottom: compact() ? 8 : 10,
+          paddingBottom: 8,
         }}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
@@ -249,14 +253,14 @@ export function Composer(p: {
             input = node;
             p.editor(node);
           }}
-          placeholder={t("Ask anything. Type @ to reference a file")}
+          placeholder={hint()}
           value={chat.draft()}
           submitBehavior="submit"
-          class="mx-1"
+          class="mx-2"
           style={{
             height: textHeight(),
             fontFamily: font.regular,
-            fontSize: 15,
+            fontSize: 14,
             lineHeight: 24,
             color: "#E9E9E9",
             placeholderColor: "#959595",
@@ -278,7 +282,7 @@ export function Composer(p: {
           onBlur={() => focused.set(false)}
           onSubmit={submit}
         />
-        <View class="flex-row items-center gap-2 h-[35px]" style={{ marginTop: compact() ? 4 : 9 }}>
+        <View class="flex-row items-center gap-2 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
           <Button
             testID="attachment"
             accessibilityLabel={t("Reference a project file")}
@@ -289,7 +293,7 @@ export function Composer(p: {
               files.browse();
             }}
           >
-            <Icon name="clip" size={18} color="#AAAAAA" />
+            <Icon name="clip" size={16} color="#AAAAAA" />
           </Button>
           <View class="flex-1" />
           <ModelPicker
@@ -310,10 +314,10 @@ export function Composer(p: {
                 testID="send"
                 accessibilityLabel={t("Send")}
                 disabled={!canSend()}
-                class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#3B3B3B]"
+                class="size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#272727]"
                 onPress={send}
               >
-                <Icon name="up" size={18} color={canSend() ? "#171717" : "#939393"} />
+                <Icon name="up" size={16} color={canSend() ? "#171717" : "#939393"} />
               </Button>
             }
           >
@@ -330,21 +334,22 @@ export function Composer(p: {
         </View>
       </View>
       <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
-        <Button
-          testID={choosing() && !app.projects().length ? "add-project" : "composer-project"}
-          onPress={p.onProject}
-          accessibilityLabel={choosing() ? projectLabel() : chat.project.path}
-          class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
-          tooltip={<Tooltip>{choosing() ? "在本地项目中对话，保留当前草稿" : chat.project.path}</Tooltip>}
-        >
-          <Icon name="folder" size={14} />
-          <View class="shrink">
-            <Label literal middle size={12} color={muted}>
-              {projectLabel()}
-            </Label>
-          </View>
-          <Icon name="down" size={11} />
-        </Button>
+        <If when={!solo || chat.messages().length}>
+          <Button
+            testID="composer-project"
+            onPress={p.onProject}
+            accessibilityLabel={chat.project.path}
+            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
+            tooltip={<Tooltip>{chat.project.path}</Tooltip>}
+          >
+            <Icon name="folder" size={13} />
+            <View class="shrink">
+              <Label literal middle size={12} color={muted}>
+                {projectLabel()}
+              </Label>
+            </View>
+          </Button>
+        </If>
         <View class="flex-1" />
         <If when={!solo && p.branch}>
           <View class="flex-row gap-1 items-center max-w-[30%]">

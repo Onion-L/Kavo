@@ -458,7 +458,7 @@ export function ModelPicker(p: Props) {
   return (
     <>
       <Button
-        class={row + " h-[31px] px-2 gap-[7px] shrink min-w-0"}
+        class={row + " h-[31px] px-2 gap-[5px] shrink min-w-0"}
         testID="model-picker"
         accessibilityLabel={summary()}
         tooltip={p.active ? undefined : <Tooltip>{summary() + "  ⌥M"}</Tooltip>}
@@ -470,16 +470,15 @@ export function ModelPicker(p: Props) {
           if (!open) p.focus();
         }}
       >
-        <Icon name={codex.harness()} size={18} />
+        <Icon name={codex.harness()} size={16} />
         <View class="shrink min-w-0">
-          <Label size={13.5} literal middle color="#DDDDDD">{label()}</Label>
+          <Label size={14} literal middle color="#DDDDDD">{label()}</Label>
         </View>
         <If when={codex.effort()}>
           <View class="max-w-[40%] shrink">
-            <Label literal size={13.5} color="#ABABAB">{effortLabel(codex.effort())}</Label>
+            <Label literal size={14} color="#ABABAB">{effortLabel(codex.effort())}</Label>
           </View>
         </If>
-        <Icon name="down" size={13} color="#999999" />
       </Button>
       <If when={p.active}>
         <Catalog {...p} />

@@ -38,6 +38,7 @@ export const translations: Record<string, string> = {
   "No matching models": "没有匹配的模型",
   "Reasoning effort": "推理强度",
   "This model has no adjustable reasoning effort": "此模型不支持调节推理强度",
+  ", {model} to choose a model, {newline} for a new line": "，{model} 选择模型，{newline} 换行",
   "Ask anything. Type @ to reference a file": "想问什么都可以。@ 引用文件",
   "Local working copy": "本地工作副本",
   Favorite: "收藏模型",

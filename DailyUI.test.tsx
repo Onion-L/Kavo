@@ -103,8 +103,15 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   const app = await setup.app;
   expect(app.windowIds()).toEqual(["main"]);
   expect(app.shows("从本地项目开始")).toBe(false);
-  expect(app.shows("今天想做什么？")).toBe(true);
-  expect(app.shows("选择项目")).toBe(true);
+  expect(app.shows("我们来做些什么？")).toBe(true);
+  expect(app.shows("无项目")).toBe(true);
+  expect(app.accessibility("add-project")?.name).toBe("选择项目");
+  const composer = app.layout("composer")!;
+  const conversation = app.layout("conversation")!;
+  const project = app.layout("add-project")!;
+  expect(composer.width).toBe(736);
+  expect(project.y + project.height).toBeLessThan(composer.y);
+  expect(composer.x + composer.width / 2).toBe(Math.round(conversation.x + conversation.width / 2));
   expect(app.accessibility("model-picker")?.name).toBe("Codex");
   expect(app.layout("sidebar")?.width).toBe(254);
   expect(app.layout("workspace")?.x).toBe(254);
@@ -168,7 +175,8 @@ test("daily: adding a folder loads only its Codex models and reports a missing C
   expect(app.shows("folder-search")).toBe(false);
   expect(app.shows("choose-project")).toBe(true);
   expect(app.shows("项目 A")).toBe(true);
-  expect(app.shows("中构建什么？")).toBe(true);
+  expect(app.shows("要在 项目 A 中构建什么？")).toBe(true);
+  expect(app.shows("或不使用项目开始")).toBe(true);
   expect(app.shows(path)).toBe(true);
   expect(app.shows("greeting")).toBe(false);
   expect(app.shows("排查模型列表返回 404 的问题")).toBe(false);
@@ -595,6 +603,29 @@ test("daily standalone: a project is optional and changing context preserves bot
   expect(setup.commands).toEqual(["codex"]);
 });
 
+test("daily standalone: long project headings fit beside the inspector and can start a separate draft", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  const path = "/work/" + "长项目名称".repeat(10);
+  await add(app, path);
+  await app.setViewport(780, 520);
+  await app.press("Toggle right sidebar");
+  await app.type("message", "项目里的草稿");
+  const title = app.layout("choose-project")!;
+  const editor = app.layout("composer")!;
+  expect(title.clipped).toBe(false);
+  expect(title.width).toBeLessThanOrEqual(editor.width);
+  expect(app.layout("start-without-project")?.clipped).toBe(false);
+  expect(app.layout("send")?.clipped).toBe(false);
+  await app.press("start-without-project");
+  expect(app.shows("无项目")).toBe(true);
+  expect(app.value("message")).toBe("");
+  await app.press("composer-project");
+  await app.press("jump-project-" + path);
+  expect(app.value("message")).toBe("项目里的草稿");
+  expect(setup.commands).toEqual(["codex"]);
+});
+
 test("daily models: browsing and favorites only move the preview, choices commit immediately", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
@@ -866,7 +897,7 @@ test("daily input: long text scrolls internally and composing or confirming does
   await add(app, "/work");
   await app.setViewport(800, 600);
   expect(app.accessibility("send")?.disabled).toBe(true);
-  expect(app.layout("composer")?.height).toBe(113);
+  expect(app.layout("composer")?.height).toBe(112);
   await app.type("message", "123");
   await app.keyboard.press("4");
   await app.keyboard.press("shift+enter");

@@ -10,7 +10,7 @@
 
 [左栏与搜索](../../components/workspace/daily/Navigation.tsx) 只列出有草稿、引用、名称或消息的独立对话，自动分配的目录不出现在项目列表和搜索中。未命名的会话以草稿前 36 个字符或首个引用路径作预览。⌘K 搜项目名、项目目录、会话标题、正文、草稿和引用。搜索和浏览本地历史不启动 Codex、OpenCode 或 Git。待审批入口会切回原会话。
 
-发送前点输入框下方的「选择项目」或项目名，可切到另一个项目的已有会话，草稿留在原会话。尚未添加项目时直接打开文件夹选择器。首次发送后，点「独立工作区」或「本地工作副本」打开[右栏](../../components/workspace/daily/Inspector.tsx)。独立对话只预览自己的文件。普通项目还可用「变更」查看 Git 状态。验证用 `sh tests/test.sh DailyUI.test.tsx --filter "daily standalone:"`。
+首次发送前，点输入框上方的「无项目」或含项目名的标题，可切到另一个项目的已有会话，草稿留在原会话。尚未添加项目时直接打开文件夹选择器。项目标题下的「或不使用项目开始」会新建独立对话。首次发送后，点「独立工作区」或「本地工作副本」打开[右栏](../../components/workspace/daily/Inspector.tsx)。独立对话只预览自己的文件。普通项目还可用「变更」查看 Git 状态。验证用 `sh tests/test.sh DailyUI.test.tsx --filter "daily standalone:"`。
 
 [输入框](../../components/workspace/daily/Composer.tsx) 空白时居中，首次发送后靠底。Enter 发送，Shift+Enter 换行，输入法组词、选择候选及其确认键不发送。
 
