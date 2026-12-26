@@ -97,6 +97,7 @@ export function Conversation(p: Props) {
   const turns = computed(() => turnsOf(c.messages()));
   const compact = () => (p.height ?? 900) <= 770;
   const narrow = () => (p.height ?? 900) < 680;
+  const hovered = signal<number>();
   const copied = signal<{ start: number; text: string }>();
   effect(() => {
     if (!copied()) return;
@@ -185,7 +186,13 @@ export function Conversation(p: Props) {
                     </View>
                   )}
                 </If>
-                <View class={compact() ? "gap-[7px]" : "gap-[11px]"}>
+                <View
+                  class={compact() ? "gap-[7px]" : "gap-[11px]"}
+                  onMouseEnter={() => hovered.set(turn().start)}
+                  onMouseLeave={() => {
+                    if (hovered() === turn().start) hovered.set(undefined);
+                  }}
+                >
                   <If when={turn().tools.length}>
                     <Tools group={turn().tools} approvals={c.codex.approvals()} />
                   </If>
@@ -230,25 +237,27 @@ export function Conversation(p: Props) {
                     />
                   </If>
                   <If when={turn().answer && !(c.codex.busy() && i() === turns().length - 1)}>
-                    <View class="flex-row gap-px items-center" style={{ marginLeft: -5 }}>
-                      <Action
-                        label="复制回复"
-                        size={26}
-                        glyphSize={14}
-                        icon="copy"
-                        onPress={() => void copy(turn())}
-                      />
-                      <Action
-                        label="引用到输入框"
-                        size={26}
-                        glyphSize={14}
-                        icon="chat"
-                        onPress={() => quote(turn().answer)}
-                      />
-                      <If when={copied()?.start === turn().start}>
-                        <Label size={11.5} color="#929292">
-                          {copied()?.text}
-                        </Label>
+                    <View class="h-[26px] flex-row gap-px items-center" style={{ marginLeft: -5 }}>
+                      <If when={hovered() === turn().start}>
+                        <Action
+                          label="复制回复"
+                          size={26}
+                          glyphSize={14}
+                          icon="copy"
+                          onPress={() => void copy(turn())}
+                        />
+                        <Action
+                          label="引用到输入框"
+                          size={26}
+                          glyphSize={14}
+                          icon="chat"
+                          onPress={() => quote(turn().answer)}
+                        />
+                        <If when={copied()?.start === turn().start}>
+                          <Label size={11.5} color="#929292">
+                            {copied()?.text}
+                          </Label>
+                        </If>
                       </If>
                     </View>
                   </If>

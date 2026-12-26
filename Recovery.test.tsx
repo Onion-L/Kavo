@@ -186,6 +186,37 @@ test("recovery: browsing and searching restored answers never launch Codex", asy
   expect(lookups).toEqual([]);
 });
 
+test("recovery: only the hovered reply offers actions without moving the next turn", async () => {
+  const history = fixture("finished");
+  const turns = history.snapshot!.sessions[0].turns;
+  turns.push({
+    ...turns[0],
+    key: "k2",
+    turnId: "t2",
+    items: [
+      { id: "k2/0", nativeId: "", kind: "user", text: "second message" },
+      { id: "k2/1", nativeId: "answer2", kind: "reply", text: "second answer" },
+    ],
+  });
+  const { app } = await boot(history);
+  const nextY = () => app.layout("message-2")!.y;
+  const y = nextY();
+  expect(app.shows("复制回复")).toBe(false);
+  expect(app.shows("引用到输入框")).toBe(false);
+  await app.hover("message-1");
+  await app.hover("复制回复");
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe("recorded answer");
+  expect(nextY()).toBe(y);
+  await app.hover("message-3");
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe("second answer");
+  await app.hover("message-2");
+  expect(app.shows("复制回复")).toBe(false);
+  expect(app.shows("引用到输入框")).toBe(false);
+  expect(nextY()).toBe(y);
+});
+
 test("recovery: quoting an offline answer appends to the draft and returns the caret", async () => {
   const history = fixture("finished", "unsubmitted");
   const session = history.snapshot!.sessions[0];
@@ -198,8 +229,10 @@ test("recovery: quoting an offline answer appends to the draft and returns the c
   const user = app.layout("message-0")!;
   const gap = app.layout("message-1")!.y - user.y - user.height;
   expect(gap >= 10 && gap <= 24).toBe(true);
+  await app.hover("message-1");
   await app.press("复制回复");
   expect(app.clipboard()).toBe(answer);
+  await app.hover("引用到输入框");
   await app.press("引用到输入框");
   await app.wait(80);
   await app.keyboard.press("x");

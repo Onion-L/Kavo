@@ -241,6 +241,7 @@ test("daily reading: interleaved replies share one tool summary without a model 
   expect(app.shows("tool-after")).toBe(true);
   await app.press("patch-src/test.ts");
   expect(app.shows("text:change:src/test.ts")).toBe(true);
+  await app.hover("已完成");
   await app.press("复制回复");
   expect(app.clipboard()).toBe("已完成");
   await app.press("已执行 2 条命令 · 已修改 1 个文件");
