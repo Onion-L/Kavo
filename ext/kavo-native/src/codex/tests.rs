@@ -66,12 +66,20 @@ async fn context_usage_and_compaction_are_bound_to_one_turn() {
         echo '{"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"contextCompaction","id":"c"}}}'
         echo '{"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"contextCompaction","id":"c"}}}'
         echo '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t","tokenUsage":{"last":{"totalTokens":12},"total":{"totalTokens":220},"modelContextWindow":100}}}'
+        echo '{"method":"account/rateLimits/updated","params":{"rateLimits":{"planType":"pro","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1800000000},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":1800500000}}}}'
         echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}'
     "#).await.unwrap();
     let kinds: Vec<_> = events.iter().map(|e| e.kind.as_str()).collect();
-    assert_eq!(kinds, ["started", "compacting", "compacted", "context"]);
+    assert_eq!(kinds, ["started", "compacting", "compacted", "context", "quota"]);
     assert_eq!(events[3].id, "12");
     assert_eq!(events[3].text, "100");
+    let quota: Value = serde_json::from_str(&events[4].text).unwrap();
+    assert_eq!(quota["plan"], "Pro");
+    assert_eq!(quota["replace"], true);
+    assert_eq!(quota["buckets"][0]["label"], "5-hour limit");
+    assert_eq!(quota["buckets"][0]["percent"], 12.0);
+    assert_eq!(quota["buckets"][1]["label"], "Weekly limit");
+    assert_eq!(quota["buckets"][1]["percent"], 8.0);
 }
 
 #[tokio::test]

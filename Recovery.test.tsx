@@ -519,7 +519,7 @@ test("recovery: context marker survives offline without assuming a usage percent
   await app.waitFor("context-panel");
   expect(app.shows("暂无当前模型的用量数据")).toBe(true);
   expect(app.texts("context-panel").join("").includes("%")).toBe(false);
-  expect(app.accessibility("compact-context")?.disabled).toBe(true);
+  expect(app.shows("compact-context")).toBe(false);
   expect(app.value("message")).toBe("保留原文");
   expect(lookups).toEqual([]);
 });

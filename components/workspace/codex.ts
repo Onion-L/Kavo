@@ -218,6 +218,8 @@ export function createHarnessChat(initial: Harness = "codex") {
   const mode = signal<Settings["mode"]>("readOnly");
   const threadId = signal("");
   const usage = signal<{ used: number; size: number; model: string }>();
+  const quota = signal<{ id: string; label: string; percent: number; resetsAt?: number }[]>([]);
+  const quotaPlan = signal("");
   const compacting = signal(false);
   const lastCompact = signal<number>();
   const turnId = signal("");
@@ -281,6 +283,39 @@ export function createHarnessChat(initial: Harness = "codex") {
             if (!stopping()) status.set("working");
           } else if (event.kind === "context") {
             usage.set({ used: Number(event.id), size: Number(event.text), model: model() });
+          } else if (event.kind === "quota") {
+            try {
+              const data = JSON.parse(event.text) as {
+                plan?: string;
+                replace?: boolean;
+                buckets?: { id: string; label: string; percent: number; resetsAt?: number | null }[];
+              };
+              const incoming = (data.buckets ?? [])
+                .filter((b) => b && typeof b.id === "string" && typeof b.label === "string" && Number.isFinite(b.percent))
+                .map((b) => ({
+                  id: b.id,
+                  label: b.label,
+                  percent: Math.min(100, Math.max(0, Math.round(b.percent))),
+                  resetsAt: typeof b.resetsAt === "number" && b.resetsAt > 0 ? b.resetsAt : undefined,
+                }));
+              if (incoming.length) {
+                if (typeof data.plan === "string" && data.plan) quotaPlan.set(data.plan);
+                if (data.replace) quota.set(incoming);
+                else {
+                  quota.update((prev) => {
+                    const next = prev.slice();
+                    for (const item of incoming) {
+                      const idx = next.findIndex((x) => x.id === item.id);
+                      if (idx >= 0) next[idx] = item;
+                      else next.push(item);
+                    }
+                    return next;
+                  });
+                }
+              }
+            } catch {
+              // Ignore malformed optional quota telemetry.
+            }
           } else if (event.kind === "compacting") {
             compacting.set(true);
             usage.set(undefined);
@@ -398,6 +433,8 @@ export function createHarnessChat(initial: Harness = "codex") {
   return {
     status,
     usage,
+    quota,
+    quotaPlan,
     compacting,
     lastCompact,
     harness,

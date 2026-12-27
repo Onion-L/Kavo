@@ -1,6 +1,17 @@
 import { expect, open, test } from "nsh/test";
+import { formatReset } from "./components/workspace/daily/ContextMeter";
 
 const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+
+test("quota reset formatting matches relative and absolute windows", () => {
+  const now = new Date(2026, 11, 28, 0, 0, 0).getTime();
+  expect(formatReset(now / 1000 - 10, now)).toBe("即将重置");
+  expect(formatReset(now / 1000 + 5 * 3600, now)).toBe("5 小时后重置");
+  expect(formatReset(now / 1000 + 7 * 3600 + 59 * 60, now)).toBe("7 小时 59 分钟后重置");
+  expect(formatReset(now / 1000 + 25 * 60, now)).toBe("25 分钟后重置");
+  const later = new Date(2027, 0, 18, 14, 9, 0).getTime();
+  expect(formatReset(later / 1000, now)).toBe("将于 1月18日 14:09 重置");
+});
 
 test("daily context: OpenCode without usage can compact the bound thread and keep the slash draft", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
@@ -30,13 +41,18 @@ test("daily context: OpenCode without usage can compact the bound thread and kee
   const missing = app.texts("context-panel").join("");
   expect(missing.includes("%")).toBe(false);
   expect(missing).toContain("OpenCode 未返回当前模型的用量");
-  expect(missing).toContain("手动压缩需要可用的模型");
-  expect(app.accessibility("compact-context")?.disabled).toBe(false);
-  await app.press("compact-context");
+  expect(missing).toContain("OpenCode 暂未上报套餐限额");
+  expect(app.shows("compact-context")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.clear("message");
+  await app.type("message", "/compact");
+  await app.keyboard.press("escape");
+  await app.press("send");
   await app.waitFor("context-compacted");
   await app.waitFor("send");
-  expect(app.value("message")).toBe("/");
   await app.press("context-meter");
   await app.waitFor("context-panel");
-  expect(app.shows("已用 15,000 / 100,000 tokens")).toBe(true);
+  expect(app.shows("15%")).toBe(true);
+  expect(app.shows("已用 15,000 / 100,000 tokens · 剩余 85,000")).toBe(true);
+  expect(app.texts("quota-section").join("")).toContain("OpenCode 暂未上报套餐限额");
 });

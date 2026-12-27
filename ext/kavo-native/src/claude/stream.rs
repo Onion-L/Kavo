@@ -88,7 +88,10 @@ impl Connection {
                     req.emit("connected", id, &req.model)?;
                     req.emit("started", turn, "")?;
                 }
-                Some("system" | "command_lifecycle" | "rate_limit_event") => {}
+                Some("rate_limit_event") => {
+                    forward_rate_limit(req, &msg["rate_limit_info"])?;
+                }
+                Some("system" | "command_lifecycle") => {}
                 _ if !state.started => return Err(INVALID.into()),
                 Some("stream_event") => {
                     let e = &msg["event"];
@@ -107,6 +110,35 @@ impl Connection {
             }
         }
     }
+}
+
+fn forward_rate_limit(req: &Request, info: &Value) -> Result<()> {
+    let Some(kind) = info["rateLimitType"].as_str().filter(|s| !s.is_empty()) else {
+        return Ok(());
+    };
+    let Some(util) = info["utilization"].as_f64().filter(|n| n.is_finite()) else {
+        return Ok(());
+    };
+    let label = match kind {
+        "five_hour" => "5-hour limit",
+        "seven_day" => "Weekly limit",
+        "seven_day_opus" => "Weekly limit · Opus",
+        "seven_day_sonnet" => "Weekly limit · Sonnet",
+        "overage" => "Overage limit",
+        other => other,
+    };
+    let percent = (util * 100.0).clamp(0.0, 100.0).round();
+    let resets_at = info["resetsAt"].as_i64().filter(|&ts| ts > 0);
+    req.quota(
+        "",
+        false,
+        &[json!({
+            "id": kind,
+            "label": label,
+            "percent": percent,
+            "resetsAt": resets_at,
+        })],
+    )
 }
 
 #[derive(Default)]
@@ -346,4 +378,46 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
         assert!(complete);
         assert_eq!(read, case == "read");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn claude_rate_limit_event_forwards_valid_buckets_only() {
+    use crate::codex::Update;
+    let (events, mut rx) = tokio::sync::mpsc::channel(crate::codex::EVENTS);
+    let (_stop, cancelled) = tokio::sync::mpsc::channel(1);
+    let (_answer, answers) = tokio::sync::mpsc::channel(1);
+    let req = Request {
+        dispatch: None,
+        pending_text: None,
+        delivery: Delivery::InFlight,
+        mode: crate::Mode::ReadOnly,
+        model: "local/basic".into(),
+        effort: String::new(),
+        answers,
+        text: String::new(),
+        events,
+        cancelled,
+    };
+    forward_rate_limit(&req, &json!({"rateLimitType": "five_hour"})).unwrap();
+    assert!(rx.try_recv().is_err());
+    forward_rate_limit(
+        &req,
+        &json!({
+            "rateLimitType": "five_hour",
+            "utilization": 0.42,
+            "resetsAt": 1800000000
+        }),
+    )
+    .unwrap();
+    let Update::Event(ev) = rx.try_recv().unwrap() else {
+        panic!("expected quota event");
+    };
+    assert_eq!(ev.kind, "quota");
+    let payload: Value = serde_json::from_str(&ev.text).unwrap();
+    assert_eq!(payload["replace"], false);
+    assert_eq!(payload["buckets"][0]["id"], "five_hour");
+    assert_eq!(payload["buckets"][0]["label"], "5-hour limit");
+    assert_eq!(payload["buckets"][0]["percent"], 42.0);
+    assert_eq!(payload["buckets"][0]["resetsAt"], 1800000000);
 }

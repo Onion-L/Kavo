@@ -1,7 +1,7 @@
 use super::{
     CONTROL_SLOTS, Delivery, MAX_OUTPUT, Request, Result, approvals::Approvals, field, tools,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 pub(super) enum Step {
@@ -63,6 +63,10 @@ impl<'a> Turn<'a> {
             && let Some(e) = msg["error"]["message"].as_str()
         {
             return Err(format!("turn/interrupt: {e}"));
+        }
+        if msg["method"] == "account/rateLimits/updated" {
+            forward_rate_limits(request, p)?;
+            return Ok(Step::Progress);
         }
         if p["threadId"] != self.thread {
             return Ok(Step::Ignore);
@@ -183,4 +187,57 @@ fn complete_patch(item: &Value) -> bool {
                     && change["diff"].as_str().is_some_and(|diff| !diff.is_empty())
             })
     })
+}
+
+fn rate_limit_bucket(id: &str, v: &Value) -> Option<Value> {
+    let percent = v["usedPercent"]
+        .as_f64()
+        .filter(|n| n.is_finite())?
+        .clamp(0.0, 100.0);
+    let label = match v["windowDurationMins"].as_u64() {
+        Some(10_080) => "Weekly limit".to_owned(),
+        Some(40_320..=44_640) => "Monthly limit".to_owned(),
+        Some(mins) if mins > 0 && mins % 60 == 0 => format!("{}-hour limit", mins / 60),
+        Some(mins) if mins > 0 => format!("{mins}-minute limit"),
+        _ if id == "secondary" => "Weekly limit".to_owned(),
+        _ => "5-hour limit".to_owned(),
+    };
+    let resets_at = v["resetsAt"].as_i64().filter(|&ts| ts > 0);
+    Some(json!({
+        "id": id,
+        "label": label,
+        "percent": percent.round(),
+        "resetsAt": resets_at,
+    }))
+}
+
+fn forward_rate_limits(request: &Request, params: &Value) -> Result<()> {
+    let source = if params["rateLimits"].is_object() {
+        &params["rateLimits"]
+    } else if params["rateLimitsByLimitId"]["codex"].is_object() {
+        &params["rateLimitsByLimitId"]["codex"]
+    } else if let Some(first) = params["rateLimitsByLimitId"]
+        .as_object()
+        .and_then(|map| map.values().find(|v| v.is_object()))
+    {
+        first
+    } else {
+        return Ok(());
+    };
+    let plan = match source["planType"].as_str() {
+        Some("free") => "Free",
+        Some("plus") => "Plus",
+        Some("pro") => "Pro",
+        Some("team") => "Team",
+        Some("enterprise") => "Enterprise",
+        Some(other) => other,
+        None => "",
+    };
+    let mut buckets = Vec::new();
+    for id in ["primary", "secondary"] {
+        if let Some(bucket) = rate_limit_bucket(id, &source[id]) {
+            buckets.push(bucket);
+        }
+    }
+    request.quota(plan, true, &buckets)
 }

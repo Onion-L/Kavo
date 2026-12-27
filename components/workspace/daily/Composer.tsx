@@ -585,18 +585,12 @@ export function Composer(p: {
             </View>
           </View>
         </If>
-        <If when={app.device.values().contextMeter && codex.harness() !== "claude" && codex.threadId() && !chat.handoff()}>
+        <If when={app.device.values().contextMeter && !chat.handoff() && ((codex.harness() !== "claude" && codex.threadId()) || codex.quota().length > 0)}>
           <ContextMeter
             chat={chat}
             active={menu() === "context"}
             blocked={p.blocked || composing() || files.active() || (!!menu() && menu() !== "context")}
             change={(open) => setMenu("context", open)}
-            compact={() => {
-              if (app.chat() !== chat || menu() !== "context") return;
-              setMenu("context", false);
-              void app.send(chat, true);
-              focus();
-            }}
           />
         </If>
         <Permissions

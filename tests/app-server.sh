@@ -201,7 +201,10 @@ while IFS= read -r msg; do
   printf '{"id":%d,"result":{"turn":{"id":"t%s"}}}\n' "$id" "$turn"
   case "$msg" in
     *context-probe*)
-      printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t%s","tokenUsage":{"last":{"totalTokens":124000},"total":{"totalTokens":481000},"modelContextWindow":200000}}}\n' "$turn" ;;
+      printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t%s","tokenUsage":{"last":{"totalTokens":124000},"total":{"totalTokens":481000},"modelContextWindow":200000}}}\n' "$turn"
+      reset_short=$(( $(date +%s) + 18000 ))
+      reset_long=$(( $(date +%s) + 172800 ))
+      printf '{"method":"account/rateLimits/updated","params":{"rateLimits":{"planType":"pro","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":%d},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":%d}}}}\n' "$reset_short" "$reset_long" ;;
   esac
   case "$msg" in
     *ask-before-completing*)

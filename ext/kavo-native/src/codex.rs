@@ -81,6 +81,22 @@ impl Request {
         Ok(())
     }
 
+    pub(crate) fn quota(&self, plan: &str, replace: bool, buckets: &[Value]) -> Result<()> {
+        if buckets.is_empty() || self.events.capacity() <= CONTROL_SLOTS {
+            return Ok(());
+        }
+        let payload = json!({
+            "plan": plan,
+            "replace": replace,
+            "buckets": buckets,
+        })
+        .to_string();
+        if payload.len() <= MAX_FRAME {
+            self.emit("quota", "", &payload)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn cancellation_pending(&self) -> bool {
         self.cancelled.is_closed() || !self.cancelled.is_empty() || self.events.is_closed()
     }
