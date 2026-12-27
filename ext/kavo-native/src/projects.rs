@@ -116,6 +116,7 @@ pub struct Entry {
 pub struct Changes {
     branch: String,
     files: Vec<String>,
+    originals: Vec<String>,
 }
 
 fn inspect(path: &str) -> Result<ProjectInfo, String> {
@@ -334,56 +335,8 @@ fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
-fn changes(root: &std::path::Path) -> Result<Changes, String> {
-    let git = |args: &[&str]| {
-        let output = std::process::Command::new("git")
-            .current_dir(root)
-            .env_remove("GIT_DIR")
-            .env_remove("GIT_WORK_TREE")
-            .args(["--no-optional-locks", "-c", "core.fsmonitor=false"])
-            .args(args)
-            .output()
-            .map_err(|_| "未找到 Git")?;
-        if !output.status.success() {
-            return Err("当前目录没有可读取的 Git 状态".into());
-        }
-        String::from_utf8(output.stdout).map_err(|_| "Git 路径编码不受支持".to_string())
-    };
-    // Even in a subdirectory, porcelain -z always emits repository-relative paths.
-    let prefix = git(&["rev-parse", "--show-prefix"])?;
-    let prefix = prefix.strip_suffix('\n').unwrap_or(&prefix);
-    let status = git(&[
-        "--literal-pathspecs",
-        "status",
-        "--ignore-submodules=all",
-        "--porcelain=v1",
-        "-b",
-        "-z",
-        "--no-renames",
-        "--untracked-files=all",
-        "--",
-        ".",
-    ])?;
-    let mut lines = status.split('\0');
-    let branch = lines
-        .next()
-        .unwrap_or_default()
-        .trim_start_matches("## ")
-        .split("...")
-        .next()
-        .unwrap_or_default()
-        .to_owned();
-    let files = lines
-        .filter_map(|line| {
-            let path = line.get(3..)?.strip_prefix(prefix)?;
-            if path.is_empty() || path.ends_with('/') || root.join(path).is_dir() {
-                return None;
-            }
-            Some(format!("{}{path}", &line[..3]))
-        })
-        .collect();
-    Ok(Changes { branch, files })
-}
+mod diff;
+use diff::changes;
 
 /// Directory navigation for the project picker.
 #[module]
@@ -446,6 +399,17 @@ impl Projects {
     /// Read Git status, without refreshing the index or running a filesystem monitor.
     pub async fn changes(path: String, identity: String) -> Result<Changes, String> {
         background(move || changes(&verify(&path, &identity)?)).await
+    }
+
+    /// Read a single staged or working-tree patch. Never update the index.
+    pub async fn patch(
+        path: String,
+        identity: String,
+        file: String,
+        staged: bool,
+        full: bool,
+    ) -> Result<String, String> {
+        background(move || diff::patch(&path, &identity, &file, staged, full)).await
     }
 
     /// Resolves a directory and lists its visible child folders off the UI thread.
