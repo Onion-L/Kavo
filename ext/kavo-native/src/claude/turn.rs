@@ -47,8 +47,8 @@ async fn run(
     command: &str,
     thread: &mut Option<String>,
 ) -> Result<String> {
-    if req.mode != Mode::ReadOnly || req.compact() {
-        return Err("Claude Code 只支持只读对话。".into());
+    if !matches!(req.mode, Mode::ReadOnly | Mode::Confirm) || req.compact() {
+        return Err("Claude Code 仅支持只读和逐次确认，无法手动压缩上下文。".into());
     }
     if req.cancellation_pending() {
         return Err(CANCELLED.into());
@@ -85,7 +85,7 @@ async fn run(
     if !req.effort.is_empty() {
         args.extend(["--effort", &req.effort]);
     }
-    let mut conn = Connection::start(cwd, command, &args, catalog.claude_settings()?)?;
+    let mut conn = Connection::start(cwd, command, &args, catalog.claude_settings()?, req.mode)?;
     let result = conn.dispatch(req, cwd, command, thread, &id, catalog).await;
     conn.close().await;
     result

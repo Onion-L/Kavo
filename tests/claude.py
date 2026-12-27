@@ -13,8 +13,14 @@ def emit(**fields):
     print(json.dumps(fields), flush=True)
 
 assert all(flag in args for flag in ["-p", "--verbose", "--safe-mode", "--restricted", "--strict-mcp-config", "--disable-slash-commands"])
-assert option("--tools") == "Read,Glob,Grep"
-assert option("--permission-mode") == "dontAsk" and option("--permission-prompts") == "none"
+mode = option("--permission-mode")
+if mode == "default":
+    assert option("--tools") == "Read,Glob,Grep,Edit,Write,Bash"
+    assert option("--permission-prompts") == "host" and option("--permission-prompt-tool") == "stdio"
+    assert json.loads(option("--settings")) == {"permissions":{"ask":["Edit","Write","Bash"]}}
+else:
+    assert option("--tools") == "Read,Glob,Grep"
+    assert mode == "dontAsk" and option("--permission-prompts") == "none"
 assert option("--input-format") == option("--output-format") == "stream-json"
 if Path.cwd().name == "skills-claude" and "KAVO_LAUNCH_LOG" in os.environ:
     # Check both discovery and real turns, including --resume.
@@ -40,7 +46,7 @@ if not probe:
         assert len(session) == 36
     emit(type="system", subtype="ui_invalidate", session_id=session)
 emit(type="control_response", response=dict(request_id=hello["request_id"],subtype="success",pending_permission_requests=[],
-    response=dict(current_permission_mode="dontAsk", session_state="idle", claude_code_version="2.1.358",
+    response=dict(current_permission_mode=mode, session_state="idle", claude_code_version="2.1.358",
                   models=[dict(value="default", resolvedModel="local/basic", supportedEffortLevels=["low","high"]),
                           dict(value="sonnet", resolvedModel="claude-sonnet-5-6")])))
 if probe:
@@ -69,8 +75,27 @@ if text == "follow-up":
     assert resume
 def frame(kind, **kw):
     emit(type=kind, session_id=session, **kw)
-frame("system", subtype="init", cwd=str(Path.cwd()), model="other" if text=="mismatch" else model, permissionMode="dontAsk",
-      tools=["Read","Grep","Glob"], mcp_servers=[], user_message_uuids=[uid])
+frame("system", subtype="init", cwd=str(Path.cwd()), model="other" if text=="mismatch" else model, permissionMode=mode,
+      tools=option("--tools").split(","), mcp_servers=[], user_message_uuids=[uid])
+if text == "approval-check":
+    assert mode == "default"
+    # Queue two independent requests. No shell command or write is executed.
+    for tool, payload in [("Write", dict(file_path=str(Path.cwd() / "note.txt"), content="example")),
+                          ("Bash", dict(command="printf ok"))]:
+        frame("assistant", message=dict(model=model, id=tool, content=[dict(type="tool_use", name=tool, id=tool, input=payload)]))
+        emit(type="control_request", request_id="rpc-"+tool, request=dict(subtype="can_use_tool", tool_name=tool,
+             tool_use_id=tool, input=payload))
+    for tool, verdict in [("Write","deny"),("Bash","allow")]:
+        msg = json.loads(input())
+        assert msg["type"] == "control_response"
+        response = msg["response"]
+        assert response["request_id"] == "rpc-"+tool and response["subtype"] == "success"
+        decision = response["response"]
+        assert decision["behavior"] == verdict and "updatedPermissions" not in decision
+        if verdict == "allow":
+            assert decision["updatedInput"] == dict(command="printf ok")
+        emit(**msg)
+        frame("user",message=dict(content=[dict(type="tool_result",tool_use_id=tool,is_error=verdict=="deny",content=verdict)]))
 if text.endswith("missing-result"):
     sys.exit()
 if text.endswith("wrong-turn"):

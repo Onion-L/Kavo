@@ -142,9 +142,9 @@ Kavo 的聊天记录不保存注入正文，CLI 自己的线程和模型服务�
 
 ### Claude Code 发送和停止
 
-[只读适配器](../../ext/kavo-native/src/claude/turn.rs)每轮独立启动进程。新线程用独立 UUID，恢复时只传原 UUID。项目、文件引用、CLI 文件身份、模型与强度通过校验后，先写绑定和可能派发回执，再写出唯一的 user 消息。仅允许 Read、Glob、Grep，命令、编辑、原生斜杠命令、手动压缩和外部 MCP 均关闭。受组织管理的策略和钩子仍由 CLI 决定。
+[Claude 适配器](../../ext/kavo-native/src/claude/turn.rs)每轮独立启动进程。新线程用独立 UUID，恢复时只传原 UUID。项目、文件引用、CLI 文件身份、模型与强度通过校验后，先写绑定和可能派发回执，再写出唯一的 user 消息。只读模式仅允许 Read、Glob、Grep。[逐次确认](APPROVALS.md)另开放 Write、Edit、Bash。原生斜杠命令、手动压缩和外部 MCP 均关闭。受组织管理的策略和钩子仍由 CLI 决定。
 
-[流式输出](../../ext/kavo-native/src/claude/stream.rs)校验会话 ID、用户消息 ID、目录、模型和只读模式。分片按消息 ID 追加，完整文本替换分片，工具结果按调用 ID 关联。控制响应不能证明停止，最多发一次 interrupt，在 8 秒内收到同一轮的中断结果才显示已停止。启动等待 20 秒，写入 2 秒，消息帧上限 1 MiB，空闲等待 180 秒，关闭 stdin 后等待 2 秒再强制回收。派发后中断失联、线程冲突和缺失结果需要核对。登录明确被拒且无模型活动时恢复原稿，不自动重发。
+[流式输出](../../ext/kavo-native/src/claude/stream.rs)校验会话 ID、用户消息 ID、目录、模型和本轮权限。分片按消息 ID 追加，完整文本替换分片，工具结果按调用 ID 关联。控制响应不能证明停止，最多发一次 interrupt，在 8 秒内收到同一轮的中断结果才显示已停止。启动等待 20 秒，写入 2 秒，消息帧上限 1 MiB，等待审批期间暂停 180 秒空闲计时，关闭 stdin 后等待 2 秒再强制回收。派发后中断失联、线程冲突和缺失结果需要核对。登录明确被拒且无模型活动时恢复原稿，不自动重发。
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_turn` 验证[本地替身](../../tests/claude.py)的停止、错号、配置冲突、退出和工具回执。
 

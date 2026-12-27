@@ -1,7 +1,8 @@
+use super::approvals::{Actions, Call};
 use super::{Connection, FRAME, INVALID, Result};
-use crate::codex::{Delivery, Request, ToolInfo};
+use crate::codex::{Delivery, Request};
 use serde_json::{Value, json};
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 use tokio::time::{Instant, sleep_until};
 
 const UNKNOWN: &str = "Claude Code 未确认本轮结果，请核对原线程。";
@@ -27,20 +28,19 @@ impl Connection {
                     self.write(b"{\"type\":\"control_request\",\"request_id\":\"stop\",\"request\":{\"subtype\":\"interrupt\"}}\n").await?;
                     continue;
                 },
-                _=sleep_until(deadline)=>return Err(UNKNOWN.into()),
+                _=sleep_until(deadline), if stopping || !state.actions.waiting()=>return Err(UNKNOWN.into()),
                 m=self.read()=>m?,
+                answer=req.answers.recv(), if !stopping && state.actions.waiting()=>{
+                    state.actions.answer(self,req,cwd,answer.ok_or(INVALID)?).await?;
+                    deadline=Instant::now()+IDLE;
+                    continue;
+                }
             };
             if !stopping {
                 deadline = Instant::now() + IDLE;
             }
-            if msg["type"] == "control_response"
-                && stopping
-                && msg["response"]["request_id"] == "stop"
-            {
-                // Acknowledging interrupt says nothing about the outcome of the user message.
-                continue;
-            }
-            if msg["session_id"] != id
+            // Control frames are scoped to this process and may have no session_id.
+            if msg.get("session_id").is_some_and(|v| v != id)
                 || msg.get("user_message_uuid").is_some_and(|v| v != turn)
                 || msg
                     .get("user_message_uuids")
@@ -49,16 +49,37 @@ impl Connection {
                 return Err(INVALID.into());
             }
             match msg["type"].as_str() {
+                Some("control_request") if state.started => {
+                    if !stopping {
+                        state.actions.request(self, req, &msg, turn).await?;
+                    }
+                }
+                Some("control_cancel_request") if state.started => {
+                    state
+                        .actions
+                        .cancel(req, msg["request_id"].as_str().ok_or(INVALID)?)?;
+                }
+                Some("control_response") if state.started => {
+                    let rpc = msg["response"]["request_id"].as_str().ok_or(INVALID)?;
+                    // The CLI echoes host replies. Only the matching tool_result completes a tool.
+                    if !(state.actions.seen.contains(rpc) || (stopping && rpc == "stop")) {
+                        return Err(INVALID.into());
+                    }
+                }
+                _ if msg["session_id"] != id => return Err(INVALID.into()),
                 Some("system") if msg["subtype"] == "init" => {
                     if state.started
                         || msg["cwd"] != cwd
-                        || msg["permissionMode"] != "dontAsk"
+                        || msg["permissionMode"] != super::permission(req.mode)
                         || msg["model"] != req.model
                         || msg["user_message_uuids"] != json!([turn])
                         || msg["mcp_servers"] != json!([])
                         || !msg["tools"].as_array().is_some_and(|v| {
-                            v.iter()
-                                .all(|t| matches!(t.as_str(), Some("Read" | "Glob" | "Grep")))
+                            v.iter().all(|t| {
+                                matches!(t.as_str(), Some("Read" | "Glob" | "Grep"))
+                                    || (req.mode == crate::Mode::Confirm
+                                        && matches!(t.as_str(), Some("Bash" | "Edit" | "Write")))
+                            })
                         })
                     {
                         return Err(INVALID.into());
@@ -95,7 +116,7 @@ struct Stream {
     login_rejected: bool,
     message: String,
     text: String,
-    tools: HashMap<String, ToolInfo>,
+    actions: Actions,
 }
 
 impl Stream {
@@ -132,29 +153,12 @@ impl Stream {
                         .filter(|s| !s.is_empty())
                         .ok_or(INVALID)?;
                     let name = block["name"].as_str().ok_or(INVALID)?;
-                    let input = &block["input"];
-                    let action = match name {
-                        "Read" => "Read",
-                        "Glob" | "Grep" => "Search",
-                        _ => "Tool",
-                    };
-                    let target = input["file_path"]
-                        .as_str()
-                        .or_else(|| input["pattern"].as_str())
-                        .unwrap_or(name);
-                    let tool = || ToolInfo {
-                        action: action.into(),
-                        target: target.into(),
-                        invocation: name.into(),
-                        cwd: cwd.into(),
-                        output: String::new(),
-                        state: "running".into(),
-                        exit_code: None,
-                    };
-                    if self.tools.len() >= 128 || self.tools.insert(key.into(), tool()).is_some() {
+                    let call = Call::new(cwd, name, block["input"].clone());
+                    if self.actions.calls.len() >= 128 || self.actions.calls.contains_key(key) {
                         return Err(INVALID.into());
                     }
-                    req.send("tool", key, "", Some(tool()), None)?;
+                    call.emit(req, key)?;
+                    self.actions.calls.insert(key.into(), call);
                 }
                 _ => {}
             }
@@ -171,7 +175,11 @@ impl Stream {
             .filter(|b| b["type"] == "tool_result")
         {
             let key = block["tool_use_id"].as_str().ok_or(INVALID)?;
-            let mut tool = self.tools.remove(key).ok_or(INVALID)?;
+            let call = self.actions.calls.remove(key).ok_or(INVALID)?;
+            if block["is_error"] != true {
+                call.verify_result()?;
+            }
+            let mut tool = call.info;
             tool.state = match block.get("is_error") {
                 Some(Value::Bool(true)) => "failed",
                 None | Some(Value::Bool(false))
@@ -201,15 +209,18 @@ impl Stream {
         ) {
             (Some("success"), Some(false), Some("completed"))
                 if !self.login_rejected
-                    && self.tools.is_empty()
+                    && self.actions.calls.is_empty()
+                    && !self.actions.waiting()
                     && msg["stop_reason"] == "end_turn"
                     && !self.text.is_empty() =>
             {
                 Ok("completed".into())
             }
-            (Some("error_during_execution"), Some(true), Some("aborted_streaming")) if stopping => {
-                Ok("interrupted".into())
-            }
+            (
+                Some("error_during_execution"),
+                Some(true),
+                Some("aborted_streaming" | "aborted_tools"),
+            ) if stopping => Ok("interrupted".into()),
             (Some("success"), Some(true), Some("api_error"))
                 if self.login_rejected && !self.activity =>
             {
@@ -254,6 +265,7 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
             command.to_str().unwrap(),
             &["--session-id", id, "--model", "local/basic"],
             &super::Settings::default(),
+            Mode::ReadOnly,
         )
         .unwrap();
         let models = conn.initialize(Some(id)).await.unwrap();

@@ -29,6 +29,7 @@ impl CodexEvent {
     }
 }
 
+#[derive(Clone)]
 pub struct ToolInfo {
     pub action: String,
     pub target: String,

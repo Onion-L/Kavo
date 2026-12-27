@@ -1,3 +1,4 @@
+mod approvals;
 mod settings;
 mod stream;
 mod turn;
@@ -5,6 +6,7 @@ pub(crate) use settings::Settings;
 pub(crate) use turn::spawn;
 
 // Claude Code 2.1.358 print mode. Each process owns at most one user message.
+use crate::Mode;
 use serde_json::{Value, json};
 use std::{env, path::PathBuf, process::Stdio, time::Duration};
 use tokio::{
@@ -32,7 +34,16 @@ pub(crate) fn data_home() -> Result<PathBuf> {
         .ok_or_else(|| "请为 Claude Code 配置绝对路径。".into())
 }
 
+fn permission(mode: Mode) -> &'static str {
+    if mode == Mode::Confirm {
+        "default"
+    } else {
+        "dontAsk"
+    }
+}
+
 struct Connection {
+    mode: Mode,
     child: Child,
     input: ChildStdin,
     out: BufReader<ChildStdout>,
@@ -40,7 +51,13 @@ struct Connection {
 }
 
 impl Connection {
-    fn start(cwd: &str, command: &str, args: &[&str], settings: &Settings) -> Result<Self> {
+    fn start(
+        cwd: &str,
+        command: &str,
+        args: &[&str],
+        settings: &Settings,
+        mode: Mode,
+    ) -> Result<Self> {
         crate::isolation::check(command)?;
         let mut process = Command::new(command);
         process.env_clear();
@@ -61,6 +78,26 @@ impl Connection {
             }
         }
         settings.apply(&mut process);
+        // The default mode can run commands such as pwd without asking.
+        // Require the host to authorize every mutating tool, including repeats.
+        match mode {
+            Mode::ReadOnly => {
+                process.args(["--tools", "Read,Glob,Grep", "--permission-prompts", "none"]);
+            }
+            Mode::Confirm => {
+                process.args([
+                    "--tools",
+                    "Read,Glob,Grep,Edit,Write,Bash",
+                    "--permission-prompts",
+                    "host",
+                    "--permission-prompt-tool",
+                    "stdio",
+                    "--settings",
+                    r#"{"permissions":{"ask":["Edit","Write","Bash"]}}"#,
+                ]);
+            }
+            _ => return Err("Claude Code 仅支持只读和逐次确认。".into()),
+        }
         let mut child = process
             .current_dir(cwd)
             .args([
@@ -76,12 +113,8 @@ impl Connection {
                 "--restricted",
                 "--strict-mcp-config",
                 "--disable-slash-commands",
-                "--tools",
-                "Read,Glob,Grep",
                 "--permission-mode",
-                "dontAsk",
-                "--permission-prompts",
-                "none",
+                permission(mode),
             ])
             .args(args)
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
@@ -93,6 +126,7 @@ impl Connection {
             .spawn()
             .map_err(|_| MISSING)?;
         Ok(Self {
+            mode,
             input: child.stdin.take().ok_or(CLOSED)?,
             out: BufReader::new(child.stdout.take().ok_or(CLOSED)?),
             child,
@@ -148,7 +182,7 @@ impl Connection {
                 }
                 match msg["type"].as_str() {
                     Some("system") => continue,
-                    Some("control_response") => return catalog(&msg["response"]),
+                    Some("control_response") => return catalog(&msg["response"], self.mode),
                     Some("result") if msg["is_error"] == true => {
                         return Err("无法恢复原 Claude Code 线程，请检查原线程和登录。".into());
                     }
@@ -161,15 +195,15 @@ impl Connection {
     }
 }
 
-fn catalog(response: &Value) -> Result<Vec<Value>> {
+fn catalog(response: &Value, mode: Mode) -> Result<Vec<Value>> {
     let data = &response["response"];
     if response["request_id"] != "init"
         || response["subtype"] != "success"
-        || data["current_permission_mode"] != "dontAsk"
+        || data["current_permission_mode"] != permission(mode)
         || data["session_state"] != "idle"
         || response["pending_permission_requests"] != json!([])
     {
-        return Err("Claude Code 未确认空闲的只读会话。".into());
+        return Err("Claude Code 未确认当前权限或空闲状态。".into());
     }
     if data["claude_code_version"] != VERSION {
         return Err(format!(
@@ -216,7 +250,13 @@ pub(crate) async fn list_models(
     command: &str,
     settings: &Settings,
 ) -> Result<Vec<Value>> {
-    let mut conn = Connection::start(cwd, command, &["--no-session-persistence"], settings)?;
+    let mut conn = Connection::start(
+        cwd,
+        command,
+        &["--no-session-persistence"],
+        settings,
+        Mode::ReadOnly,
+    )?;
     let models = conn.initialize(None).await;
     conn.close().await;
     models
@@ -232,7 +272,7 @@ mod tests {
             "response":{"claude_code_version": VERSION,"current_permission_mode":"dontAsk","session_state":"idle",
             "models":[{"value":"default","resolvedModel":"a","supportedEffortLevels":["low","other"]},
             {"value":"alias","resolvedModel":"a"}, {"value":"b","resolvedModel":"claude-sonnet-5-6"}]}});
-        let models = catalog(&hello).unwrap();
+        let models = catalog(&hello, Mode::ReadOnly).unwrap();
         assert_eq!(models.len(), 2);
         assert_eq!(models[0]["images"], false);
         assert_eq!(models[1]["images"], true);
@@ -246,9 +286,9 @@ mod tests {
         ] {
             let mut bad = hello.clone();
             bad["response"][key] = json!(value);
-            assert!(catalog(&bad).is_err());
+            assert!(catalog(&bad, Mode::ReadOnly).is_err());
         }
         hello["pending_permission_requests"] = json!([{}]);
-        assert!(catalog(&hello).is_err());
+        assert!(catalog(&hello, Mode::ReadOnly).is_err());
     }
 }
