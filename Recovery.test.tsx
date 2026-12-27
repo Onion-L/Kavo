@@ -386,7 +386,6 @@ test("recovery: only the hovered reply offers actions without moving the next tu
   const nextY = () => app.layout("message-2")!.y;
   const y = nextY();
   expect(app.shows("复制回复")).toBe(false);
-  expect(app.shows("引用到输入框")).toBe(false);
   await app.hover("message-1");
   await app.hover("复制回复");
   await app.press("复制回复");
@@ -397,11 +396,10 @@ test("recovery: only the hovered reply offers actions without moving the next tu
   expect(app.clipboard()).toBe("second answer");
   await app.hover("message-2");
   expect(app.shows("复制回复")).toBe(false);
-  expect(app.shows("引用到输入框")).toBe(false);
   expect(nextY()).toBe(y);
 });
 
-test("recovery: quoting an offline answer appends to the draft and returns the caret", async () => {
+test("recovery: copying an offline answer keeps the draft and references untouched", async () => {
   const history = fixture("finished", "unsubmitted");
   const session = history.snapshot!.sessions[0];
   session.draft.files = ["saved.md"];
@@ -416,14 +414,9 @@ test("recovery: quoting an offline answer appends to the draft and returns the c
   await app.hover("message-1");
   await app.press("复制回复");
   expect(app.clipboard()).toBe(answer);
-  await app.hover("引用到输入框");
-  await app.press("引用到输入框");
-  await app.wait(80);
-  await app.keyboard.press("x");
-  await app.wait(250);
-  expect(app.value("message")).toBe("unsubmitted\n「" + answer + "」\nx");
+  expect(app.value("message")).toBe("unsubmitted");
   expect(app.shows("remove-reference-saved.md")).toBe(true);
-  expect(saves.at(-1)?.sessions[0].turns.length).toBe(1);
+  expect(saves).toEqual([]);
   expect(lookups).toEqual([]);
 });
 

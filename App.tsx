@@ -157,7 +157,6 @@ function Session(
     toggleRight: () => void;
     editor: (ref: ComposerRef) => void;
     session: ReturnType<typeof sessionView>;
-    onQuote: () => void;
     blocked: boolean;
     capture: (active: boolean) => void;
   },
@@ -251,7 +250,6 @@ function Session(
           chat={p.session.chat}
           height={p.height}
           onFile={showFile}
-          onQuote={p.onQuote}
         />
       </If>
       <Each of={[p.session]}>
@@ -407,15 +405,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   height={height() - terminalHeight(c().chat)}
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay()}
                   capture={captured.set}
-                  onQuote={() => {
-                    const chat = c().chat;
-                    cancelAnimationFrame(frame);
-                    frame = requestAnimationFrame(() => {
-                      if (app.chat() !== chat || nav.modal() || captured() || quit.pending()) return;
-                      editor?.focus();
-                      editor?.setSelection(chat.draft().length);
-                    });
-                  }}
                 />
               )}
             </Each>

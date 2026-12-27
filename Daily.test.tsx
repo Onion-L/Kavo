@@ -377,6 +377,7 @@ test("daily context: live window, hover, manual compaction and unsent draft", as
   expect(app.shows("上次压缩 · 刚刚")).toBe(true);
   await app.keyboard.press("escape");
   expect(app.shows("context-panel")).toBe(false);
+  await app.type("message", "保留草稿");
   await app.press("send");
   await app.waitFor("final5");
 });
@@ -630,7 +631,6 @@ test("daily reading: interleaved replies share one tool summary without a model 
   await app.wait(50);
   await app.hover("message-0");
   expect(app.shows("复制回复")).toBe(false);
-  expect(app.shows("引用到输入框")).toBe(false);
   await app.wait(30);
   await app.hover("已完成");
   await app.press("复制回复");
@@ -763,15 +763,11 @@ test("daily reading: switching at the end resets actions and updates rows with m
   expect(app.shows("another reply")).toBe(true);
   await app.hover("message-1");
   expect(app.shows("已请求复制")).toBe(false);
-  await app.press("引用到输入框");
-  expect(app.value("message")).toBe("「another reply」\n");
   await app.press("session-long");
   await app.wait(100);
   expect(app.layout("message-199")?.clipped).toBe(false);
   expect(app.shows("another reply")).toBe(false);
   expect(app.value("message")).toBe("");
-  await app.press("session-other");
-  expect(app.value("message")).toBe("「another reply」\n");
 });
 
 test("daily reading: a recycled long history reopens at the same row and offset", async () => {
@@ -803,13 +799,9 @@ test("daily reading: a recycled long history reopens at the same row and offset"
   expect(app.clipboard()).toBe(("answer 99\n\n").repeat(4));
   await app.hover("message-198");
   expect(app.shows("复制回复")).toBe(false);
-  expect(app.shows("引用到输入框")).toBe(false);
   expect(app.layout("reply-action-fade") !== null).toBe(true);
   await app.wait(150);
   expect(app.layout("reply-action-fade")).toBe(null);
-  await app.hover("message-199");
-  await app.press("引用到输入框");
-  expect(app.value("message")).toBe("「" + app.clipboard() + "」\n");
 });
 
 test("daily references: late validation cannot modify the new draft", async () => {

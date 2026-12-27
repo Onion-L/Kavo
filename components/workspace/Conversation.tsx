@@ -20,7 +20,6 @@ type Props = {
   chat: Chat;
   height?: number;
   onFile?: (path: string, changes?: boolean) => void;
-  onQuote?: () => void;
 };
 
 function unsentAttachments(message: Message) {
@@ -164,13 +163,6 @@ export function Conversation(p: Props) {
             ? "已请求复制"
             : "请选中正文复制",
     });
-  }
-  function quote(text: string) {
-    if (p.app.chat() !== p.chat) return;
-    p.chat.draft.update(
-      (draft) => draft + (draft && !draft.endsWith("\n") ? "\n" : "") + "「" + text + "」\n",
-    );
-    p.onQuote?.();
   }
   let scroll: ListRef;
   const following = signal(p.chat.follow);
@@ -385,7 +377,6 @@ export function Conversation(p: Props) {
                           style={{ pointerEvents: "none" }}
                         >
                           <Icon name="copy" size={14} />
-                          <Icon name="chat" size={14} />
                         </View>
                       </If>
                     }
@@ -396,13 +387,6 @@ export function Conversation(p: Props) {
                       glyphSize={14}
                       icon="copy"
                       onPress={() => void copy(turn())}
-                    />
-                    <Action
-                      label="引用到输入框"
-                      size={26}
-                      glyphSize={14}
-                      icon="chat"
-                      onPress={() => quote(turn().answer)}
                     />
                     <If when={copied()?.start === turn().start}>
                       <Label size={11.5} color="#929292">

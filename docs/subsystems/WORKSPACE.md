@@ -52,7 +52,7 @@
 
 排查切换会话时的滚动问题，先看两条会话是否都在跟随底部。此时复用列表能减少[堆碎片](../archive/perf/BASELINE-87B2300E4.md#切换时的堆碎片)。用户上翻后应恢复原来的轮次和轮内位置，按估算行高恢复会错位。排查时对照[轮次分组](../../components/workspace/turns.ts)、[工具摘要](../../components/workspace/Tools.tsx)和 [`daily reading`](../../Daily.test.tsx)。
 
-「复制回复」保留本轮最后一条非空回复的 Markdown。「引用到输入框」只把这段文字加到草稿，不发送。
+「复制回复」保留本轮最后一条非空回复的 Markdown。
 
 ## 右栏与文件
 
