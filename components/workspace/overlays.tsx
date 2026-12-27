@@ -19,6 +19,7 @@ import {
   context,
   effect,
   keymap,
+  reduceMotion,
   Scroll,
   signal,
   Text,
@@ -30,7 +31,7 @@ import {
 } from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
-import { popupMotion, popupStart, pressClass, pressTransition } from "./motion";
+import { motion, popupMotion, popupStart, pressClass, pressTransition } from "./motion";
 import { menuCursor } from "./menu";
 import type { Prompt } from "./preview";
 
@@ -152,6 +153,7 @@ export function ActionMenu(p: {
 }) {
   let trigger: ViewRef;
   const box = signal<{ x: number; y: number; right: number; bottom: number }>();
+  const shown = signal(false);
   const focus = returnToComposer();
   function dismiss() {
     p.change(false);
@@ -161,28 +163,56 @@ export function ActionMenu(p: {
     if (!p.open) return;
     const unbind = keymap.bind("escape", dismiss, { when: "always", overFocused: true });
     let cancelled = false;
+    let revealFrame = 0;
     void trigger.measure().then((layout) => {
       if (cancelled || !layout) return;
       const { x, y } = layout.pagePosition;
       box.set({ x, y, right: x + layout.bounds.size.width, bottom: y + layout.bounds.size.height });
+      revealFrame = requestAnimationFrame(() => {
+        if (!cancelled) shown.set(true);
+      });
     });
-    return () => { unbind(); cancelled = true; box.set(undefined); };
+    return () => {
+      unbind();
+      cancelled = true;
+      cancelAnimationFrame(revealFrame);
+      box.set(undefined);
+      shown.set(false);
+    };
   });
   function position() {
     const anchor = box();
-    if (!anchor) return {};
+    if (!anchor) return { opacity: 0, pointerEvents: "none" as const };
     const size = windowSize();
     const x = p.end ? anchor.right - p.width : anchor.x;
     const left = Math.max(8, Math.min(x, size.width - p.width - 8));
-    return p.above && anchor.y > 210
-      ? { left, bottom: size.height - anchor.y + 6 }
-      : { left, top: anchor.bottom + 6 };
+    const flipAbove = p.above && anchor.y > 210;
+    const reduced = reduceMotion();
+    const origin = (flipAbove ? "bottom " : "top ") + (p.end ? "right" : "left");
+    return {
+      left,
+      ...(flipAbove ? { bottom: size.height - anchor.y + 6 } : { top: anchor.bottom + 6 }),
+      transformOrigin: origin,
+      opacity: shown() ? 1 : 0,
+      transform: shown() || reduced ? "none" : "scale(0.97)",
+      transitionProperty: reduced ? "opacity" : "opacity, transform",
+      transitionDuration: motion.popup,
+      transitionTimingFunction: motion.out,
+    };
   }
   return (
     <>
-      <Button ref={(node) => { trigger = node; }} class={row + " " + p.class}
-        testID={p.label} accessibilityLabel={p.label} tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
-        onPress={() => p.change(true)}>
+      <Button
+        ref={(node) => { trigger = node; }}
+        class={row + " " + p.class + " " + pressClass}
+        style={pressTransition}
+        testID={p.label}
+        accessibilityLabel={p.label}
+        hasPopup
+        expanded={p.open}
+        tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
+        onPress={() => p.change(true)}
+      >
         {p.trigger}
       </Button>
       <If when={p.open}>

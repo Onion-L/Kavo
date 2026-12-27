@@ -27,6 +27,7 @@ export const translations: Record<string, string> = {
   "Use codex or an absolute path. Bound sessions keep their original CLI.":
     "填写 codex 或可执行文件的绝对路径。已绑定的会话继续使用原来的 CLI。",
   "Close panel": "关闭工作区",
+  "Inspector views": "检查器视图",
   "Refresh": "刷新",
   "Empty folder": "空文件夹",
   "Empty file": "空文件",

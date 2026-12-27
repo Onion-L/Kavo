@@ -21,8 +21,10 @@ test("terminal: PTY input, resize, view recovery and shutdown stay with the orig
   await app.waitFor("我们来做些什么？");
   await app.type("message", "终端原稿");
   expect(app.shows("terminal-panel")).toBe(false);
+  expect(app.accessibility("Toggle terminal")?.pressed).toBe("false");
   await app.press("Toggle terminal");
   await app.waitFor("terminal-screen");
+  expect(app.accessibility("Toggle terminal")?.pressed).toBe("true");
   await app.waitFor("PTY ready");
   const panel = app.layout("terminal-panel")!;
   await app.drag("resize-top", { y: -40 });

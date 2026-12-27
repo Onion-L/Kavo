@@ -28,8 +28,9 @@ export const popupStart = () => ({
 
 // A popup may flip below the composer when the draft grows. Its anchored
 // corner follows the resolved side, independent of later content updates.
-export function popupMotion(edge: "left" | "right", animate = true) {
+export function popupMotion(edge: "left" | "right", animate = true, ready?: () => boolean) {
   const placement = signal<OverlayPosition["placement"]>();
+  const pending = () => !placement() || (ready ? !ready() : false);
   return {
     position: (e: Pick<OverlayPosition, "placement">) => placement.set(e.placement),
     style: () => animate && {
@@ -40,7 +41,7 @@ export function popupMotion(edge: "left" | "right", animate = true) {
       opacity: 1,
       transform: "none",
     },
-    start: () => animate && !placement() && popupStart(),
+    start: () => animate && pending() && popupStart(),
   };
 }
 

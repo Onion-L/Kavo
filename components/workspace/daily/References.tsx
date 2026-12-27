@@ -190,8 +190,8 @@ export function ReferencePicker(p: {
 }) {
   const r = p.picker;
   const attached = () => r.trigger() === "attachment";
-  const popup = popupMotion("left", attached());
   const room = composerMenuRoom(p.anchor);
+  const popup = popupMotion("left", attached(), room.ready);
   return (
     <Overlay
       anchor={p.anchor}
@@ -204,7 +204,7 @@ export function ReferencePicker(p: {
         void room.measure();
         popup.position(e);
       }}
-      style={[popup.style(), popup.start(), room.pending()]}
+      style={[popup.style(), popup.start(), !attached() && room.pending()]}
       onPressOutside={r.close}
       onCancel={r.dismiss}
       class="w-[368px] rounded-xl border border-[#FFFFFF1A] bg-[#202020] shadow-xl overflow-hidden"

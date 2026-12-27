@@ -2109,3 +2109,78 @@ test("daily commands: Backspace removes a skill as a unit without opening the me
   await app.keyboard.press("z");
   expect(app.value("message")).toBe("前缀 z");
 });
+
+test("daily controls: tabs, selects and popup triggers expose semantics and keyboard transitions", async () => {
+  const app = await workspace(false).app;
+  await add(app, "/work");
+  expect(app.accessibility("permissions")?.expanded).toBe(false);
+  await app.press("permissions");
+  await app.waitFor("mode-readOnly");
+  expect(app.accessibility("permissions")?.expanded).toBe(true);
+  expect(app.layout("mode-readOnly")!.y).toBeGreaterThan(200);
+  await app.keyboard.press("escape");
+  expect(app.accessibility("permissions")?.expanded).toBe(false);
+
+  expect(app.accessibility("model-picker")?.expanded).toBe(false);
+  await app.press("model-picker");
+  await app.waitFor("model-catalog");
+  expect(app.accessibility("model-picker")?.expanded).toBe(true);
+  expect(app.accessibility("favorite-filter")?.role).toBe("tab");
+  expect(app.accessibility("codex-filter")?.role).toBe("tab");
+  expect(app.accessibility("codex-filter")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.accessibility("model-picker")?.expanded).toBe(false);
+
+  await app.press("Toggle right sidebar");
+  await app.waitFor("inspector-content");
+  expect(app.accessibility("Files")?.role).toBe("tab");
+  expect(app.accessibility("Changes")?.role).toBe("tab");
+  expect(app.accessibility("Files")?.selected).toBe(true);
+  await app.press("Changes");
+  await app.press("Files");
+  await app.waitFor("file-api.ts");
+  expect(app.accessibility("Files")?.selected).toBe(true);
+  expect(app.accessibility("Changes")?.selected).toBe(false);
+  await app.press("file-api.ts");
+  await app.waitFor("file-preview");
+  await app.press("Files");
+  await app.waitFor("file-api.ts");
+  expect(app.shows("file-preview")).toBe(false);
+
+  await app.press("Settings");
+  expect(app.accessibility("settings-General")?.role).toBe("tab");
+  expect(app.accessibility("settings-Appearance")?.role).toBe("tab");
+  expect(app.accessibility("settings-General")?.selected).toBe(true);
+  expect(app.accessibility("项目排序")?.role).toBe("combobox");
+  expect(app.accessibility("项目排序")?.value).toBe("添加顺序");
+  await app.press("preference-projectOrder");
+  await app.waitFor("项目名称");
+  await app.keyboard.press("escape");
+  expect(app.shows("settings-dialog")).toBe(true);
+  await app.press("preference-projectOrder");
+  await app.press("最近活跃");
+  expect(app.accessibility("项目排序")?.value).toBe("最近活跃");
+  await app.type("settings-search", "字号");
+  expect(app.accessibility("settings-General")?.selected).toBe(false);
+  expect(app.accessibility("对话字号")?.role).toBe("combobox");
+  expect(app.accessibility("对话字号")?.value).toBe("标准 · 15");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+});
+
+test("daily motion: model catalog honors reduced motion and click entrance", async () => {
+  for (const reduced of [false, true]) {
+    const app = await workspace(false, undefined, false, "", { reducedMotion: reduced }).app;
+    await add(app, "/work");
+    const clock = app.clock!;
+    await clock.pause();
+    await app.press("model-picker");
+    await app.waitFor("model-catalog");
+    await clock.runFor(200);
+    await clock.resume();
+    expect(app.shows("model-catalog")).toBe(true);
+    expect(app.viewStyle("model-catalog")?.opacity).toBe(1);
+    await app.keyboard.press("escape");
+    expect(app.shows("model-catalog")).toBe(false);
+  }
+});

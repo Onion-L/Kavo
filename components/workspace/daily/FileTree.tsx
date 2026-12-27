@@ -1,8 +1,9 @@
-import { cleanup, computed, effect, signal, Text, View } from "nsh";
+import { cleanup, computed, effect, reduceMotion, signal, Text, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { font, hover, Icon, muted, t, tones } from "../controls";
 import type { Chat, Daily } from "../daily";
+import { motion } from "../motion";
 import { Body } from "../overlays";
 
 type Entries = Awaited<ReturnType<Daily["entries"]>>;
@@ -29,7 +30,14 @@ function fileRow(item: TreeEntry) {
         </Tooltip>
       }
     >
-      <View class="w-[14px] group-aria-expanded:rotate-90">
+      <View
+        class="w-[14px] group-aria-expanded:rotate-90"
+        style={{
+          transitionProperty: reduceMotion() ? "none" : "transform",
+          transitionDuration: motion.popup,
+          transitionTimingFunction: motion.out,
+        }}
+      >
         <If when={error}>
           <Icon name="info" size={14} color={tones().error} />
         </If>

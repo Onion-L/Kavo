@@ -1,5 +1,5 @@
 import {
-  Clipboard, computed, keymap, linkedSignal, platform, Scroll, signal, Text, View,
+  Clipboard, computed, keymap, linkedSignal, platform, reduceMotion, Scroll, signal, Text, View,
   type AnimatedNode, type Signal,
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
@@ -218,7 +218,7 @@ type SidebarPopup = { target: Project | Chat; kind: "info" | "menu" };
 const sidebarSurface = "rounded-xl border border-[#FFFFFF12] bg-[#141414] shadow-lg";
 const sidebarItem = "flex-row items-center gap-2 h-[30px] px-2 rounded-lg hover:bg-[#FFFFFF0F] focus:bg-[#FFFFFF0F]";
 const sidebarAction = "absolute size-6 items-center justify-center rounded-full hover:bg-[#FFFFFF0D] " + pressClass;
-const revealAction = " opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100";
+const revealAction = " opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto";
 
 function rowPopup(popup: Signal<SidebarPopup | undefined>, target: Project | Chat) {
   const active = computed(() => popup()?.target === target ? popup()?.kind : undefined);
@@ -595,7 +595,16 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
                   </Label>
                 </If>
                 <View class="w-6" />
-                <Icon name={expanded() ? "down" : "right"} size={13} />
+                <View
+                  style={{
+                    transform: expanded() ? "rotate(90deg)" : "none",
+                    transitionProperty: reduceMotion() ? "none" : "transform",
+                    transitionDuration: motion.popup,
+                    transitionTimingFunction: motion.out,
+                  }}
+                >
+                  <Icon name="right" size={13} />
+                </View>
               </Button>
               <Button
                 class={"absolute right-7 top-1 size-6 items-center justify-center rounded-md " +
@@ -769,7 +778,8 @@ export function Header(p: {
             </View>
             <If when={nav.pending().length}>
               <Button
-                class={row + " h-7 gap-1 px-2"}
+                class={row + " h-7 gap-1 px-2 " + pressClass}
+                style={pressTransition}
                 testID="Pending approvals"
                 onPress={() => nav.select(nav.pending()[0])}
               >
@@ -782,7 +792,7 @@ export function Header(p: {
             <Action
               label="Toggle terminal"
               icon="terminal"
-              selected={chat().terminal.open()}
+              pressed={chat().terminal.open()}
               onPress={() => p.toggleTerminal(chat())}
             />
             <Action

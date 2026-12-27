@@ -1,9 +1,10 @@
-import { computed, keymap, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
-import { Button, Dialog, Input, Switch } from "nsh/base";
-import { Action, Choices, Icon, Label, muted, row, t, tones } from "../controls";
+import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
+import { Button, Dialog, Input, Select, Switch, Tab, Tabs } from "nsh/base";
+import { Action, Icon, Label, muted, row, t, tones } from "../controls";
 import { harnesses, type Harness } from "../contracts";
 import { harnessLabel } from "../handoff";
 import type { Daily } from "../daily";
+import { motion, popupMotion, popupStart } from "../motion";
 import { Body, field, Pill } from "../overlays";
 import type { Navigation } from "./Navigation";
 import { choices, defaults, type Preference } from "./preferences";
@@ -67,7 +68,18 @@ function Provider(p: {
           onPress={() => expanded.update((v) => !v)}
         >
           <Label size={12} color={models()?.stale() ? tones().error : muted}>{status()}</Label>
-          <If when={catalog().length && !changed()}><Icon name={expanded() ? "down" : "right"} size={12} /></If>
+          <If when={catalog().length && !changed()}>
+            <View
+              style={{
+                transform: expanded() ? "rotate(90deg)" : "none",
+                transitionProperty: reduceMotion() ? "none" : "transform",
+                transitionDuration: motion.popup,
+                transitionTimingFunction: motion.out,
+              }}
+            >
+              <Icon name="right" size={12} />
+            </View>
+          </If>
         </Button>
         <View class="flex-1" />
         <Pill
@@ -222,6 +234,7 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
     if (id === "notifications" && v) void device.enableNotifications();
     else void device.update({ [id]: v });
   };
+  const popup = popupMotion("right", true);
   return (
     <View class={"flex-row items-center gap-5 px-4 " + (p.first ? "" : line)}
       style={{ paddingVertical: p.narrow ? 11 : 15 }}>
@@ -238,23 +251,41 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
           class="rounded-full focus-visible:ring-2 focus-visible:ring-[#91B5FF] disabled:opacity-50"
           hitSlop={5}
           trackClass="h-[18px] w-[32px] rounded-full p-[2px] bg-[#383838] checked:bg-[#397AF6]"
-          thumbClass="size-[14px] rounded-full bg-[#B4B4B4] checked:bg-white checked:translate-x-[14px]"
+          trackStyle={{
+            transitionProperty: reduceMotion() ? "none" : "background-color",
+            transitionDuration: motion.popup,
+            transitionTimingFunction: motion.out,
+          }}
+          thumbClass="size-[14px] rounded-full bg-[#B4B4B4] origin-left motion-safe:active:scale-x-115 checked:origin-right checked:bg-white checked:translate-x-[14px]"
+          thumbStyle={{
+            transitionProperty: reduceMotion() ? "none" : "transform, background-color",
+            transitionDuration: motion.popup,
+            transitionTimingFunction: motion.out,
+          }}
           onChange={(e) => update(e.checked)}
         />
       }>
         {(items) => (
-          <Choices
+          <Select
             testID={"preference-" + id}
-            label={p.setting[1] + " · " + items()[String(value())]}
-            end
-            class="w-[148px] h-[30px] px-2.5 gap-2 bg-[#1C1C1C] border border-[#FFFFFF18]"
-            options={Object.entries(items()).map(([k, title]) => ({
-              title, selected: value() === k, run: () => update(k),
-            }))}
-          >
-            <Label literal flex>{items()[String(value())]}</Label>
-            <Icon name="down" size={13} />
-          </Choices>
+            accessibilityLabel={p.setting[1]}
+            value={String(value())}
+            items={Object.entries(items()).map(([k, title]) => ({ value: k, title }))}
+            align="end"
+            offset={5}
+            onChange={(e) => { if (e.value !== null) update(e.value); }}
+            popupClass="min-w-[148px] gap-0.5 rounded-xl border border-[#323232] bg-[#191919] p-1.5 shadow-lg"
+            popupStyle={popup.style()}
+            popupStartingStyle={popupStart()}
+            onPosition={popup.position}
+            itemClass={row + " h-8 justify-between px-2 text-[13px] text-[#EDEDED] focus:bg-[#2B2B2B] selected:bg-[#FFFFFF14] selected:font-medium"}
+            trigger={
+              <View class={row + " w-[148px] h-[30px] px-2.5 gap-2 bg-[#1C1C1C] border border-[#FFFFFF18] focus-visible:ring-2 focus-visible:ring-[#91B5FF]"}>
+                <Label literal flex>{items()[String(value())]}</Label>
+                <Icon name="down" size={13} />
+              </View>
+            }
+          />
         )}
       </If>
     </View>
@@ -361,28 +392,32 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
           </If>
         </View>
         <Scroll class="flex-1">
-          <View class="px-2 pb-3 gap-0.5">
+          <Tabs
+            orientation="vertical"
+            accessibilityLabel="设置分类"
+            class="px-2 pb-3 gap-0.5"
+            indicatorClass="inset-x-2 rounded-[7px] bg-[#262626]"
+          >
             <Each of={pages}>
               {(page, i) => (
                 <>
                   <If when={i() === 4}>
                     <View class="px-2.5 pt-4 pb-1.5"><Label color="#898989" size={11.5}>工作区</Label></View>
                   </If>
-                  <Button
+                  <Tab
                     testID={"settings-" + page()[0]}
                     accessibilityLabel={page()[1]}
                     selected={!search() && section() === page()[0]}
-                    selectedStyle={{ backgroundColor: "#262626" }}
-                    class={row + " h-[34px] gap-2.5 px-2.5"}
+                    class={row + " h-[34px] gap-2.5 px-2.5 focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
                     onPress={() => go(page()[0])}
                   >
                     <Icon name={page()[2]} size={15} color={!search() && section() === page()[0] ? "#EFEFEF" : muted} />
                     <Label color={!search() && section() === page()[0] ? "#F5F5F5" : "#ADADAD"}>{page()[1]}</Label>
-                  </Button>
+                  </Tab>
                 </>
               )}
             </Each>
-          </View>
+          </Tabs>
         </Scroll>
       </View>
       <View class="flex-1 min-w-0">

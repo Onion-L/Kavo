@@ -7,27 +7,35 @@ export function panelMotion(open: () => boolean, edge: "left" | "right") {
   const progress = new AnimatedValue(open() ? 1 : 0);
   const moving = signal(false);
   let requested = false;
+  let active = 0;
   effect(() => {
     const target = open() ? 1 : 0;
     const animate = !reduceMotion() && requested;
     requested = false;
+    const token = ++active;
     if (!animate) {
       progress.set(target);
-      moving.set(false);
+      queueMicrotask(() => {
+        if (token === active) moving.set(false);
+      });
       return;
     }
-    let current = true;
-    moving.set(true);
     void progress.timing(target, { duration: motion.panel, easing: motion.drawerBezier })
       .then(({ finished }) => {
-        if (current && finished) moving.set(false);
+        if (token === active && finished) moving.set(false);
       });
-    return () => { current = false; };
   });
-  cleanup(() => progress.set(0));
+  cleanup(() => {
+    active++;
+    progress.set(0);
+  });
   const offset = progress.sub(1);
   return {
-    prepare: () => { requested = true; },
+    prepare: () => {
+      if (reduceMotion()) return;
+      requested = true;
+      moving.set(true);
+    },
     progress,
     visible: () => open() || moving(),
     // The pinned list stays in place while its clipping edge moves with the conversation.

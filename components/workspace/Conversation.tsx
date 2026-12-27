@@ -13,7 +13,7 @@ import { conversationColumn } from "./daily/layout";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { harnessLabel } from "./handoff";
-import { motion } from "./motion";
+import { motion, pressClass, pressTransition } from "./motion";
 
 type Props = {
   app: Daily;
@@ -413,7 +413,8 @@ export function Conversation(p: Props) {
       </List>
       <If when={!following()}>
         <Button
-          class="absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-[#272727] border border-[#444444] shadow-lg"
+          class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-[#272727] hover:bg-[#333333] border border-[#444444] shadow-lg " + pressClass}
+          style={pressTransition}
           accessibilityLabel="回到底部"
           tooltip={<Tooltip>回到底部</Tooltip>}
           onPress={end}
@@ -486,7 +487,8 @@ function Request(p: Props & { request: Approval }) {
         <Each of={request.choices.filter((option) => labels[option])}>
           {(choice) => (
             <Button
-              class="px-3 py-2 bg-[#333333] hover:bg-[#444444] rounded-lg disabled:opacity-40"
+              class={"px-3 py-2 bg-[#333333] hover:bg-[#444444] rounded-lg disabled:opacity-40 " + pressClass}
+              style={pressTransition}
               testID={"decide-" + choice()}
               disabled={!!chat.codex.answering()}
               onPress={() => {
@@ -522,7 +524,8 @@ export function Decision(p: Props) {
           </Text>
           <Button
             testID="acknowledge"
-            class="self-start py-1"
+            class={"self-start py-1 rounded-md hover:opacity-85 " + pressClass}
+            style={pressTransition}
             onPress={() => void p.app.acknowledge(c)}
           >
             <Label size={13}>我已核对，解除限制</Label>

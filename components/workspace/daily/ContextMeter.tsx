@@ -1,7 +1,8 @@
-import { Canvas, cleanup, signal, View } from "nsh";
+import { Canvas, cleanup, reduceMotion, signal, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import type { Chat } from "../daily";
 import { Label, muted } from "../controls";
+import { motion, popupMotion, popupStart, pressClass, pressTransition } from "../motion";
 
 function tokens(n: number) {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -31,6 +32,7 @@ export function ContextMeter(p: {
   const color = () => (percent() ?? 0) >= 90 ? "#E6B878" : "#B2C7E7";
   const disabled = () => p.blocked || p.chat.busy() || !!p.chat.handoff() || codex.needsReview() ||
     codex.loading() || !!p.chat.modelError();
+  const popup = popupMotion("right", true);
   // A click pins the panel. Leave time to cross the gap from the ring to the action.
   const pinned = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -68,13 +70,15 @@ export function ContextMeter(p: {
         p.change(open);
       }}
       popupClass="rounded-xl border border-[#383838] bg-[#1E1E1E] shadow-xl"
-      popupStyle={{ width: 238 }}
+      popupStyle={[{ width: 238 }, popup.style()]}
+      popupStartingStyle={popupStart()}
+      onPosition={popup.position}
       trigger={
         <View
           testID="context-meter"
           accessibilityLabel={usage() ? "上下文使用量 " + percent() + "%" : "上下文使用量"}
-          class="size-7 items-center justify-center rounded-[7px] hover:bg-[#FFFFFF0C]"
-          style={{ backgroundColor: p.active ? "#FFFFFF12" : undefined }}
+          class={"size-7 items-center justify-center rounded-[7px] hover:bg-[#FFFFFF0C] " + pressClass}
+          style={{ ...pressTransition, backgroundColor: p.active ? "#FFFFFF12" : undefined }}
           onMouseEnter={enter}
           onMouseLeave={leave}
         >
@@ -107,7 +111,16 @@ export function ContextMeter(p: {
             {(u) => (
               <>
                 <View class="h-1 rounded-full overflow-hidden bg-[#414141]">
-                  <View class="h-full" style={{ backgroundColor: color(), width: `${percent() ?? 0}%` }} />
+                  <View
+                    class="h-full"
+                    style={{
+                      backgroundColor: color(),
+                      width: `${percent() ?? 0}%`,
+                      transitionProperty: reduceMotion() ? "none" : "width",
+                      transitionDuration: motion.panel,
+                      transitionTimingFunction: motion.out,
+                    }}
+                  />
                 </View>
                 <Label size={12} color={muted}>{"已用 " + tokens(u().used) + " / " + tokens(u().size) + " tokens"}</Label>
                 <Label size={12} color={muted}>{"剩余 " + tokens(Math.max(0, u().size - u().used)) + " tokens"}</Label>

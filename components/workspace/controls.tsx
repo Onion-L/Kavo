@@ -1,7 +1,7 @@
 import { pressClass, pressTransition } from "./motion";
 import { translations } from "./zh-CN";
 import { colorScheme, context, Image, Text, View, type ImageAsset, type JSX } from "nsh";
-import { Button, Menu, MenuItem } from "nsh/base";
+import { Button, Menu, MenuItem, Toggle } from "nsh/base";
 import { Tooltip } from "../ui";
 import "../../assets/fonts/Geist-Medium.ttf";
 import regular from "../../assets/fonts/Geist.ttf";
@@ -304,23 +304,45 @@ export function Action(p: {
   size?: number;
   glyphSize?: number;
   selected?: boolean;
+  pressed?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const body = () => (
+    <If when={p.icon} else={p.children}>
+      {(name) => <Icon name={name()} size={p.glyphSize} />}
+    </If>
+  );
+  const className = "items-center justify-center disabled:opacity-40 " + hover + " " + pressClass;
+  const style = { ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 };
+  if (p.pressed !== undefined) {
+    return (
+      <Toggle
+        accessibilityLabel={p.label}
+        tooltip={<Tooltip>{t(p.label)}</Tooltip>}
+        class={className}
+        style={style}
+        pressed={p.pressed}
+        pressedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
+        disabled={p.disabled}
+        onChange={p.onPress}
+      >
+        {body()}
+      </Toggle>
+    );
+  }
   return (
     <Button
       accessibilityLabel={p.label}
       tooltip={<Tooltip>{t(p.label)}</Tooltip>}
-      class={"items-center justify-center disabled:opacity-40 " + hover + " " + pressClass}
-      style={{ ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 }}
+      class={className}
+      style={style}
       selected={p.selected}
       selectedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
       disabled={p.disabled}
       onPress={p.onPress}
     >
-      <If when={p.icon} else={p.children}>
-        {(name) => <Icon name={name()} size={p.glyphSize} />}
-      </If>
+      {body()}
     </Button>
   );
 }

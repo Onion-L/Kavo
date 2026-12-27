@@ -22,6 +22,7 @@ export function Resize(p: {
   }
   // The pan value lives on the UI thread. Sample only during a drag and ignore late reads.
   function start() {
+    cancelAnimationFrame(frame);
     original = p.value();
     origin = p.size ?? Math.min(original, p.max);
     const token = ++drag;
@@ -39,11 +40,13 @@ export function Resize(p: {
     drag++;
     cancelAnimationFrame(frame);
     p.preview?.set(undefined);
+    delta.set(0);
   }
   cleanup(end);
   return (
     <View
       testID={"resize-" + p.edge}
+      hitSlop={3}
       class={
         "absolute " +
         (vertical
@@ -57,7 +60,6 @@ export function Resize(p: {
         if (!e.cancelled) p.value.set(width(vertical ? e.translation.y : e.translation.x));
         else if (!p.preview) p.value.set(original);
         end();
-        delta.set(0);
       }}
     />
   );

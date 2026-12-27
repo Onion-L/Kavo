@@ -60,7 +60,7 @@ export function DiffReview(p: {
           <Label color={tones().removed} size={12}>{"−" + stats().deleted}</Label>
           <Action label="上一处变更" icon="up" disabled={!stats().hunks} onPress={() => void jump(false)} />
           <Action label="下一处变更" icon="bottom" disabled={!stats().hunks} onPress={() => void jump(true)} />
-          <Action label="并排对比" icon="split" disabled={!hasHunks()} selected={split()} onPress={() => split.update((v) => !v)} />
+          <Action label="并排对比" icon="split" disabled={!hasHunks()} pressed={split()} onPress={() => split.update((v) => !v)} />
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
         </View>
@@ -95,7 +95,7 @@ export function DiffReview(p: {
           <If when={selected()}>
             <Action label="引用位置到草稿" icon="pen" onPress={quote} />
           </If>
-          <Action label="完整上下文" icon="document" disabled={!hasHunks()} selected={p.full} onPress={p.context} />
+          <Action label="完整上下文" icon="document" disabled={!hasHunks()} pressed={p.full} onPress={p.context} />
           <Action label="复制补丁" icon="copy" disabled={!p.patch || unresolved()} onPress={() => void Clipboard.writeText(p.patch)} />
         </View>
       </View>

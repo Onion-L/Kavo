@@ -1,8 +1,9 @@
 import { cleanup, effect, Scroll, signal, Text, untracked, View } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
+import { pressClass, pressTransition } from "../motion";
 import { Body, Pill } from "../overlays";
 import { DiffReview } from "./DiffReview";
 import { FilePreview, isMarkdown } from "./FilePreview";
@@ -127,23 +128,30 @@ export function Inspector(p: {
   return (
     <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">
       <View class="flex-row items-center gap-1 pl-3 pr-[14px]" style={panelHeader()} desktop={{ windowDrag: true }}>
-        <Each of={standalone ? (["Files"] as const) : (["Files", "Changes"] as const)}>
-          {(name) => (
-            <Button
-              class={row + " h-7 px-2"}
-              accessibilityLabel={name()}
-              selected={name() === tab()}
-              selectedStyle={{ backgroundColor: "#2A2A2A" }}
-              onPress={() => {
-                tab.set(name());
-                file.set("");
-                void load();
-              }}
-            >
-              <Label color={name() === tab() ? "#FFFFFF" : muted}>{name()}</Label>
-            </Button>
-          )}
-        </Each>
+        <Tabs
+          orientation="horizontal"
+          accessibilityLabel={t("Inspector views")}
+          class="flex-row items-center gap-1"
+          indicatorClass="inset-y-0 rounded-[7px] bg-[#2A2A2A]"
+        >
+          <Each of={standalone ? (["Files"] as const) : (["Files", "Changes"] as const)}>
+            {(name) => (
+              <Tab
+                class={row + " h-7 px-2 focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
+                accessibilityLabel={name()}
+                selected={name() === tab()}
+                onPress={() => {
+                  if (name() === tab() && !file()) return;
+                  tab.set(name());
+                  file.set("");
+                  void load();
+                }}
+              >
+                <Label color={name() === tab() ? "#FFFFFF" : muted}>{name()}</Label>
+              </Tab>
+            )}
+          </Each>
+        </Tabs>
         <View class="flex-1" />
         <If when={loading() && ready()}>
           <Label size={12} color={muted}>刷新中</Label>
@@ -162,7 +170,8 @@ export function Inspector(p: {
           </View>
           <If when={markdown()}>
             <Button
-              class={row + " size-7 justify-center"}
+              class={row + " size-7 justify-center " + pressClass}
+              style={pressTransition}
               accessibilityLabel={toggleLabel()}
               tooltip={<Tooltip align="end">{toggleLabel()}</Tooltip>}
               onPress={() => rendered.update((v) => !v)}

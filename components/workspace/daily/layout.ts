@@ -25,6 +25,7 @@ export function composerMenuRoom(anchor: ViewRef) {
   }
   return {
     height: () => height() ?? 382,
+    ready: () => height() !== undefined,
     pending: () => !height() && { opacity: 0 },
     measure,
   };

@@ -13,6 +13,7 @@ import {
   row,
   t,
 } from "./controls";
+import { motion } from "./motion";
 import type { Approval, ToolGroup, ToolRecord, ToolState } from "./codex";
 
 function phase(tool: ToolState, waiting: boolean) {
@@ -304,7 +305,16 @@ export function Tools(p: {
             animationFrameRate: 30,
           }}
         >
-          <Icon name={open() ? "expanded" : "caret"} size={14} color={muted} />
+          <View
+            style={{
+              transform: open() ? "rotate(90deg)" : "none",
+              transitionProperty: reduceMotion() ? "none" : "transform",
+              transitionDuration: motion.popup,
+              transitionTimingFunction: motion.out,
+            }}
+          >
+            <Icon name="caret" size={14} color={muted} />
+          </View>
         </View>
         <Text
           style={{

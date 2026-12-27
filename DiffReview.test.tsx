@@ -89,9 +89,13 @@ test("review: jump both ways and wrap through a long real Git patch", async () =
   await app.press("复制补丁");
   await app.waitUntil(() => !!app.clipboard()?.includes("+updated 2500"));
   expect(app.clipboard()?.includes("line 1000")).toBe(false);
+  expect(app.accessibility("完整上下文")?.pressed).toBe("false");
+  expect(app.accessibility("并排对比")?.pressed).toBe("false");
   await app.press("完整上下文");
   await app.waitFor("点击行号可引用到草稿");
+  expect(app.accessibility("完整上下文")?.pressed).toBe("true");
   await app.press("并排对比");
+  expect(app.accessibility("并排对比")?.pressed).toBe("true");
   await app.press("上一处变更");
   await app.waitFor("已跳至 3 / 3");
   await app.press("复制补丁");

@@ -403,7 +403,8 @@ export function Composer(p: {
           <Label flex size={13} color={muted}>{harnessLabel(codex.harness()) + " → " + harnessLabel(chat.nextHarness())}</Label>
           <Button
             testID="handoff-preview"
-            class="h-7 px-2 justify-center rounded-md hover:bg-[#FFFFFF0C]"
+            class={"h-7 px-2 justify-center rounded-md hover:bg-[#FFFFFF0C] " + pressClass}
+            style={pressTransition}
             disabled={chat.busy()}
             onPress={() => setMenu("handoff", true)}
           >
@@ -561,7 +562,8 @@ export function Composer(p: {
             testID="composer-project"
             onPress={p.onProject}
             accessibilityLabel={chat.project.path}
-            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C]"
+            class={"flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C] " + pressClass}
+            style={pressTransition}
             tooltip={<Tooltip>{chat.project.path}</Tooltip>}
           >
             <Icon name={solo ? "folderDashed" : "folder"} size={14} />

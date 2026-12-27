@@ -57,13 +57,13 @@ export function Switch(props: SwitchProps) {
       {...rest}
       class={cn(control, focus, "rounded-full text-foreground", local.class)}
       trackClass={cn(
-        "h-5 w-9 rounded-full p-[2px]",
+        "h-5 w-9 rounded-full p-[2px] motion-safe:transition-colors motion-safe:duration-150",
         props.checked ? "bg-primary" : "bg-input",
         local.trackClass,
       )}
       thumbClass={cn(
-        "size-4 rounded-full bg-background",
-        props.checked && "translate-x-4",
+        "size-4 rounded-full bg-background origin-left motion-safe:transition-transform motion-safe:duration-150 motion-safe:active:scale-x-115",
+        props.checked && "translate-x-4 origin-right",
         local.thumbClass,
       )}
     >

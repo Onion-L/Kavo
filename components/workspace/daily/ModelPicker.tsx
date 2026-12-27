@@ -1,11 +1,11 @@
 import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Input, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import { harnesses, type Harness, type ModelOption } from "../contracts";
 import { harnessLabel as title } from "../handoff";
 import type { Chat, Daily } from "../daily";
-import { popupMotion } from "../motion";
+import { popupMotion, pressClass, pressTransition } from "../motion";
 import { menuKeys, step } from "../menu";
 import { Body, Pill } from "../overlays";
 import { effortLabel, modelLabel } from "./modelLabels";
@@ -83,8 +83,8 @@ function Catalog(p: Props) {
     if (!locked() && !models().error() && !models().choices().length) void app.loadProvider(chat, h);
   }
   let input!: InputRef;
-  const popup = popupMotion("right", p.animate);
   const room = composerMenuRoom(p.anchor);
+  const popup = popupMotion("right", p.animate, room.ready);
   const compact = () => p.width < 548;
   const condensed = () => room.height() < 210;
   const rowHeight = () => condensed() ? 28 : 32;
@@ -240,42 +240,46 @@ function Catalog(p: Props) {
         popup.position(e);
       }}
       testID="model-catalog"
-      style={[{ width: Math.min(p.width, 572), height: height() }, popup.style(), popup.start(), room.pending()]}
+      style={[{ width: Math.min(p.width, 572), height: height() }, popup.style(), popup.start(), !p.animate && room.pending()]}
       class="flex-row rounded-[14px] border border-[#FFFFFF24] shadow-xl overflow-hidden bg-[#202020]"
     >
       <Scroll class="w-[52px] border-r border-[#FFFFFF14] bg-[#1B1B1B]">
-        <View class="pb-2 gap-1 items-center" style={{ paddingTop: (header() - 36) / 2 }}>
-          <Button
+        <Tabs
+          orientation="vertical"
+          accessibilityLabel="模型来源"
+          class="pb-2 gap-1 items-center"
+          style={{ paddingTop: (header() - 36) / 2 }}
+          indicatorClass="inset-x-2 rounded-[9px] bg-[#FFFFFF13]"
+        >
+          <Tab
             testID="favorite-filter"
             accessibilityLabel={t("Favorites")}
             tooltip={<Tooltip>{t("Favorites")}</Tooltip>}
-            class={row + " size-9 justify-center rounded-[9px]"}
+            class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
             selected={favoritesOnly()}
-            selectedStyle={{ backgroundColor: "#FFFFFF13" }}
             onPress={() => group(true)}
           >
             <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
-          </Button>
+          </Tab>
           <View class="w-[26px] h-px mb-0.5 bg-[#FFFFFF14]" />
           <Each of={harnesses}>
             {(h) => (
-              <Button
+              <Tab
                 testID={h() + "-filter"}
                 accessibilityLabel={title(h())}
                 tooltip={<Tooltip>{title(h()) + "  " + shortcuts[h()]}</Tooltip>}
-                class={row + " size-9 justify-center rounded-[9px]"}
+                class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
                 selected={!favoritesOnly() && source() === h()}
-                selectedStyle={{ backgroundColor: "#FFFFFF13" }}
                 onPress={() => browse(h())}
               >
                 <If when={chat.nextHarness() === h()}>
                   <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
                 </If>
                 <Icon name={h()} size={20} />
-              </Button>
+              </Tab>
             )}
           </Each>
-        </View>
+        </Tabs>
       </Scroll>
       <View class="flex-1 min-w-0">
         <View
@@ -488,10 +492,13 @@ export function ModelPicker(p: Props) {
   return (
     <>
       <Button
-        class={row + " h-8 px-2 gap-[5px] shrink min-w-0 selected:bg-[#FFFFFF11]"}
+        class={row + " h-8 px-2 gap-[5px] shrink min-w-0 selected:bg-[#FFFFFF11] " + pressClass}
+        style={pressTransition}
         testID="model-picker"
         accessibilityLabel={summary()}
         tooltip={p.active ? undefined : <Tooltip>{summary() + "  ⌥M"}</Tooltip>}
+        hasPopup
+        expanded={p.active}
         selected={p.active}
         onPress={() => {
           const open = !p.active;
