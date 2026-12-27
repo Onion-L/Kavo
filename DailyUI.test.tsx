@@ -47,6 +47,12 @@ function workspace(
             if (missingFile) throw new Error("找不到引用：" + files[0]);
           }
         },
+        "Projects.prompts": () => [
+          { key: "./.agents/skills/check/SKILL.md", name: "check", description: "核对变更", skill: true },
+          { key: "~/.codex/prompts/demo.md", name: "demo", description: "示例", skill: false },
+        ],
+        "Projects.expand": (_path: string, _id: string, _harness: string, key: string) =>
+          key.endsWith("demo.md") ? "请说明 $ARGUMENTS 的用法" : "先检查文件",
         "Projects.references": (path: string) => {
           calls.push("references " + path);
           return ["docs/说明.md", "src/Composer.tsx", "tests/Composer.tsx"];
@@ -1663,4 +1669,32 @@ test("daily lifecycle: archive, restore, confirm deletion and re-add a removed p
   expect(app.value("message")).toBe("独立原稿");
   expect(app.shows("project-/work")).toBe(true);
   expect(setup.commands.length).toBe(1);
+});
+
+test("daily commands: choose a skill or slash template without dispatching or replacing surrounding text", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await app.type("message", "请帮忙 $che");
+  await app.waitFor("command-check");
+  expect(app.shows("command-demo")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitFor("command-picker", { state: "gone" });
+  expect(app.value("message")).toBe("请帮忙 使用技能 check：\n先检查文件");
+  await app.clear("message");
+  await app.type("message", "/demo src");
+  await app.waitFor("command-demo");
+  await app.press("command-demo");
+  expect(app.value("message")).toBe("请说明 src 的用法");
+  await app.clear("message");
+  await app.type("message", "/review");
+  await app.keyboard.press("tab");
+  expect(app.value("message")?.startsWith("审查当前改动")).toBe(true);
+  await app.clear("message");
+  await app.type("message", "/");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("/");
+  expect(app.shows("command-picker")).toBe(false);
+  await app.type("message", "tmp/file");
+  expect(app.shows("command-picker")).toBe(false);
+  expect(setup.commands.length).toBe(0);
 });

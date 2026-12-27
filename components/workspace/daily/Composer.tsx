@@ -9,6 +9,7 @@ import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
 import type { Harness, Settings } from "../contracts";
 import { contextLimit, harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
+import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
 import { ReferencePicker, References, references } from "./References";
 
@@ -211,7 +212,7 @@ export function Composer(p: {
   const width = signal(736);
   const hint = () => {
     if (!app.device.values().hints) return "想问什么都可以。";
-    const base = t("Ask anything. Type @ to reference a file");
+    const base = t("Ask anything. Type @ to reference a file") + "，/ 指令，$ 技能";
     if (width() < 548) return base;
     if (app.device.values().commandEnter) return base + "，" + keymap.label("mod+enter") + " 发送";
     return base + t(", {model} to choose a model, {newline} for a new line")
@@ -232,6 +233,7 @@ export function Composer(p: {
   let selection: { start: number; end: number } | undefined;
   let composer!: ViewRef;
   const files = references(app, chat, composing, focus);
+  const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
   let frame = 0;
   function focus(caret?: number) {
     cancelAnimationFrame(frame);
@@ -249,6 +251,7 @@ export function Composer(p: {
   function setMenu(name: Menu, open: boolean, byButton = false) {
     if (open) {
       files.close();
+      slash.close();
       modelByButton.set(byButton);
       menu.set(name);
       if (name === "model" && !models().choices().length && !chat.modelError()) void discover(false);
@@ -257,9 +260,10 @@ export function Composer(p: {
   effect(() => {
     if (p.blocked) {
       files.close();
+      slash.close();
       menu.set(undefined);
     }
-    p.capture(!!menu() || composing() || files.active());
+    p.capture(!!menu() || composing() || files.active() || slash.active());
   });
   effect(() => {
     if (p.blocked || menu() || composing() || files.active()) return;
@@ -277,7 +281,7 @@ export function Composer(p: {
     !chat.modelError() &&
     !composing() &&
     !menu() &&
-    !files.active() &&
+    !files.active() && !slash.active() &&
     !!(chat.draft().trim() || chat.files().length);
   function send() {
     if (!canSend() || app.chat() !== chat) return;
@@ -288,6 +292,10 @@ export function Composer(p: {
     // A single Enter can commit a marked character and also reach onSubmit.
     if (composing() || Date.now() - committed < 120) return;
     if (files.active()) return files.cursor.submit();
+    if (slash.active()) {
+      if (chat.draft() !== "/compact") return slash.cursor.submit();
+      slash.close();
+    }
     send();
   }
   effect(() => {
@@ -385,6 +393,9 @@ export function Composer(p: {
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
         <References chat={chat} focus={focus} />
+        <If when={slash.active()}>
+          <CommandPicker picker={slash} anchor={composer} />
+        </If>
         <If when={files.active()}>
           <ReferencePicker picker={files} anchor={composer} height={p.height} />
         </If>
@@ -399,7 +410,7 @@ export function Composer(p: {
           }}
           placeholder={hint()}
           value={chat.draft()}
-          submitBehavior={app.device.values().commandEnter && !files.active() ? "newline" : "submit"}
+          submitBehavior={app.device.values().commandEnter && !files.active() && !slash.active() ? "newline" : "submit"}
           class="mx-2"
           style={{
             height: textHeight(),
@@ -413,6 +424,8 @@ export function Composer(p: {
           onSelectionChange={(range) => (selection = range)}
           onChange={(e) => {
             files.edit(e.value, selection);
+            if (files.trigger()) slash.close();
+            else slash.edit(e.value);
             selection = undefined;
           }}
           onCompositionChange={(e) => {
@@ -435,6 +448,7 @@ export function Composer(p: {
             class={"size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF12] " + pressClass}
             onPress={() => {
               menu.set(undefined);
+              slash.close();
               files.browse();
             }}
           >

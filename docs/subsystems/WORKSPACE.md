@@ -107,3 +107,9 @@ macOS 的窗口按钮、会话标题和右栏操作共用距顶部 30 点的中�
 ## Git 审查
 
 右侧「变更」按未暂存、未跟踪、冲突与已暂存列出[实际 Git 补丁](PROJECTS.md)。同一文件两处都有修改时可分别查看。点文件进入 [DiffReview](../../components/workspace/daily/DiffReview.tsx)，前后箭头切文件，上下箭头跳变更。可并排、放大、显示完整上下文或复制补丁。点击行号后可将路径、版本和行号追加到草稿，自行补充意见后发送。二进制和仅改名、改权限等条目显示补丁说明。刷新重新读取当前目标。审查不会写入工作区或索引。验证见 [DailyUI](../../DailyUI.test.tsx) 的 `inspector reads`。
+
+## 技能和斜杠指令
+
+在消息开头输入 `/`，或在空白后输入 `$` 单独查技能。↑↓ 选择，Enter 或 Tab 应用，Esc 关闭并保留输入。点击候选前可悬停核对来源。`/model`、`/permissions` 打开菜单，`/plan`、`/review`、`/test` 插入提示，完整的 `/compact` 沿用压缩操作。
+
+[候选](../../components/workspace/daily/Commands.tsx)还包含[本地 Markdown 指令](PROJECTS.md#本地指令)。例如输入 `/explain 参数` 选中同名模板时，参数替换正文里的 `$ARGUMENTS`，没有占位符时追加到末尾。技能和模板都展开为可编辑的普通文字，确认后再发送。发出后与消息一起存入历史，也可能被选入交接摘录。不会运行插件、导入工具权限或启动模板脚本。验证见 [DailyUI](../../DailyUI.test.tsx) 的 `daily commands`。

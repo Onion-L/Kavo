@@ -865,6 +865,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
     references: (c: Chat) => Projects.references(c.project.path, c.project.identity),
     read: (c: Chat, path: string) => Projects.read(c.project.path, c.project.identity, path),
+    prompts: (c: Chat) => Projects.prompts(c.project.path, c.project.identity, c.nextHarness()),
+    expand: (c: Chat, key: string) => Projects.expand(c.project.path, c.project.identity, c.nextHarness(), key),
     patch: (c: Chat, file: string, staged: boolean, full: boolean) =>
       Projects.patch(c.project.path, c.project.identity, file, staged, full),
     changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),
