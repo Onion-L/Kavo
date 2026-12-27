@@ -1475,8 +1475,10 @@ test("daily permissions: four compact rows, cancel by default and explicit acces
     const row = app.layout("mode-" + id)!;
     expect(app.accessibility("mode-" + id)?.selected).toBe(id === "readOnly");
     expect(row.clipped).toBe(false);
-    expect(row.height).toBeLessThan(40);
+    expect(row.height).toBeGreaterThanOrEqual(48);
   }
+  expect(app.shows("只读沙箱，禁止提权")).toBe(true);
+  expect(app.shows("可修改项目外文件、执行命令，无需确认")).toBe(true);
   expect(app.shows("仅限当前会话，从下一轮开始生效")).toBe(false);
   await app.press("mode-autoEdit");
   await app.press("allow-permission");

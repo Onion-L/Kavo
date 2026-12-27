@@ -282,7 +282,7 @@ export function Item(p: {
       class={row + " px-2 gap-2"}
       style={{
         minHeight: p.path ? 48 : 33,
-        paddingVertical: p.detail ? 6 : 4,
+        paddingVertical: p.detail ? 8 : 4,
         alignItems: p.detail ? "flex-start" : "center",
         backgroundColor: (p.active ?? p.selected) ? selectionColor("#ffffff16") : undefined,
       }}
@@ -302,7 +302,7 @@ export function Item(p: {
           <View style={{ marginTop: p.detail ? 2 : 0 }}>
             <Icon
               name={icon()}
-              size={p.detail ? 14 : 15}
+              size={p.detail ? 15 : 15}
               color={p.danger ? "#ff817c" : (p.tint ?? muted)}
             />
           </View>
@@ -312,8 +312,9 @@ export function Item(p: {
         <Label
           literal={p.literal}
           middle={p.literal}
+          size={p.detail ? 13.5 : undefined}
           color={p.danger ? "#ff817c" : (p.tint ?? ink)}
-          weight={p.selected ? 500 : 400}
+          weight={p.selected || p.detail ? 500 : 400}
         >
           {p.name}
         </Label>
@@ -332,7 +333,7 @@ export function Item(p: {
         </Label>
       </If>
       <If when={!p.hideCheck && (p.selected || p.meta)}>
-        <View class="size-[14px]">
+        <View class="size-[14px] self-center">
           <If when={p.selected}>
             <Icon name="check" color={ink} size={14} />
           </If>

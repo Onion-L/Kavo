@@ -18,10 +18,10 @@ import { ReferencePicker, References, references } from "./References";
 const fileLimit = 12 * 1024 * 1024;
 const modes = ["readOnly", "confirm", "autoEdit", "fullAccess"] as const;
 const permissions = {
-  readOnly: { label: "只读", icon: "eye" },
-  confirm: { label: "逐次确认", icon: "shield" },
-  autoEdit: { label: "自动编辑", icon: "pen" },
-  fullAccess: { label: "完全访问", icon: "terminal" },
+  readOnly: { label: "只读", icon: "eye", tint: undefined },
+  confirm: { label: "逐次确认", icon: "shield", tint: undefined },
+  autoEdit: { label: "自动编辑", icon: "pen", tint: "#5DA7FF" },
+  fullAccess: { label: "完全访问", icon: "lock", tint: "#F59E0B" },
 } as const;
 
 function permissionHint(mode: Settings["mode"], source: Harness) {
@@ -133,14 +133,14 @@ function Permissions(p: {
       label="permissions"
       above
       end
-      width={warning() ? 264 : 180}
+      width={warning() ? 284 : 292}
       class="px-1.5 h-7 gap-1.5"
       open={p.active}
       change={p.change}
       trigger={
         <>
-          <Icon name={current().icon} size={14} />
-          <Label color={muted} size={12}>{current().label}</Label>
+          <Icon name={current().icon} size={14} color={current().tint} />
+          <Label color={current().tint ?? muted} size={12}>{current().label}</Label>
         </>
       }
     >
@@ -151,7 +151,8 @@ function Permissions(p: {
               id={"mode-" + mode()}
               name={permissions[mode()].label}
               icon={permissions[mode()].icon}
-              hint={permissionHint(mode(), chat.nextHarness())}
+              tint={permissions[mode()].tint}
+              detail={permissionHint(mode(), chat.nextHarness())}
               active={cursor.active() === i()}
               selected={selected() === mode()}
               onHover={() => cursor.active.set(i())}
