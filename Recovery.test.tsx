@@ -726,7 +726,7 @@ test("recovery: editing a zero-turn bound draft preserves its original thread", 
   expect(lookups).toEqual([]);
 });
 
-test("daily lifecycle: reuse an old blank and filter duplicate rows", async () => {
+test("daily lifecycle: reuse an old blank and manage duplicate rows without switching drafts", async () => {
   const history = fixture("finished", "当前草稿");
   const row = history.snapshot!.sessions[0];
   for (const id of ["one", "two"]) {
@@ -747,7 +747,40 @@ test("daily lifecycle: reuse an old blank and filter duplicate rows", async () =
   await app.press("空白会话");
   expect(app.shows("session-one")).toBe(true);
   expect(app.shows("session-two")).toBe(true);
+  const bounds = app.layout("session-two");
+  await app.hover("session-two");
+  expect(app.viewStyle("session-menu-two")?.opacity).toBe(1);
+  const highlight = app.viewStyle("session-two")?.backgroundColor;
+  await app.hover("session-menu-two");
+  expect(app.viewStyle("session-two")?.backgroundColor).toBe(highlight);
+  expect(app.layout("session-two")).toEqual(bounds);
+  await app.press("session-menu-two");
+  await app.press("归档会话");
+  await app.press("confirm");
+  await app.waitFor("session-two", { state: "gone" });
+  expect(saves.at(-1)?.sessions.find((c) => c.id === "two")?.archived).toBe(true);
+  expect(app.value("message")).toBe("当前草稿");
+  await app.rightClick("session-one");
+  await app.press("删除会话");
+  await app.keyboard.press("escape");
+  expect(app.shows("session-one")).toBe(true);
+  expect(saves.some((s) => !!s.deleteSession)).toBe(false);
+  await app.rightClick("session-one");
+  await app.press("删除会话");
+  await app.press("confirm");
+  await app.waitFor("session-one", { state: "gone" });
+  expect(saves.at(-1)?.deleteSession).toBe("one");
+  expect(saves.at(-1)?.current).toBe("s");
+  expect(app.value("message")).toBe("当前草稿");
   expect(lookups).toEqual(["project"]);
+  await app.press("筛选会话");
+  await app.press("已归档");
+  await app.rightClick("session-two");
+  await app.press("恢复会话");
+  await app.press("confirm");
+  await app.waitFor("session-s");
+  expect(saves.at(-1)?.current).toBe("two");
+  expect(app.value("message")).toBe("");
 });
 
 test("daily lifecycle: an empty thread with a binding is never a new chat", async () => {
@@ -760,6 +793,32 @@ test("daily lifecycle: an empty thread with a binding is never a new chat", asyn
   await app.waitFor("项目目录已被替换");
   expect(lookups).toEqual(["project"]);
   expect(saves).toEqual([]);
+});
+
+test("daily lifecycle: failed restore keeps the archive filter and lets the user retry", async () => {
+  const history = fixture("finished", "当前草稿");
+  const snapshot = history.snapshot!;
+  const row = snapshot.sessions[0];
+  snapshot.sessions.push({
+    ...row, id: "archived", archived: true, title: "已归档的草稿", bindings: [], activeBindingId: null, turns: [],
+    draft: { ...row.draft, id: "draft-archived", text: "恢复的草稿" },
+  });
+  const { app, saves, repair } = await boot(history, "write");
+  await app.press("筛选会话");
+  await app.press("已归档");
+  await app.press("session-archived");
+  await app.press("confirm");
+  await app.waitFor("save-retry");
+  expect(app.shows("session-archived")).toBe(true);
+  expect(app.shows("session-s")).toBe(false);
+  expect(app.value("message")).toBe("当前草稿");
+  expect(saves).toEqual([]);
+  repair();
+  await app.press("session-archived");
+  await app.press("confirm");
+  await app.waitFor("session-s");
+  expect(app.shows("clear-filter")).toBe(false);
+  expect(app.value("message")).toBe("恢复的草稿");
 });
 
 test("daily lifecycle: failed deletion and unresolved turns both keep the original thread", async () => {

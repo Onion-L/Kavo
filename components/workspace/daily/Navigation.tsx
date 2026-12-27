@@ -4,7 +4,7 @@ import {
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, tones, type Glyph } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
@@ -73,7 +73,9 @@ export function navigation(app: Daily, resume: () => void) {
     collapsed.update((list) => list.filter((id) => id !== group));
   }
   function manage(action: Parameters<Daily["manage"]>[0], target: Chat | Project) {
-    const label = "project" in target ? sessionTitle(target) : target.path;
+    const label = "project" in target
+      ? sessionTitle(target) + (isStandalone(target.project) ? "" : "\n" + target.project.path)
+      : target.path;
     const [title, body, button] = {
       remove: ["移除项目？", "保留本地会话、草稿和项目文件。重新添加同一目录即可恢复。", "移除"],
       archive: ["归档会话？", "之后可以在侧栏筛选「已归档」并恢复。", "归档"],
@@ -82,10 +84,10 @@ export function navigation(app: Daily, resume: () => void) {
     }[action];
     modal.set({
       title, body: label + "\n\n" + body, action: button, danger: action === "delete",
-      accept: () => {
-        filter.set("All");
+      accept: async () => {
+        if (!await app.manage(action, target)) return;
+        if (action === "restore" || action === "remove") filter.set("All");
         if ("project" in target) reveal(target.project);
-        void app.manage(action, target);
       },
     });
   }
@@ -230,42 +232,110 @@ function rowPopup(popup: Signal<SidebarPopup | undefined>, target: Project | Cha
   return { active, change };
 }
 
-function SessionRow(p: { nav: Navigation; chat: Chat }) {
-  const { nav, chat } = p;
+function sessionActions(nav: Navigation, chat: Chat) {
+  const actions: { title: string; icon: Glyph; run: () => void }[] = chat.archived()
+    ? [{ title: "恢复会话", icon: "unarchive", run: () => nav.manage("restore", chat) }]
+    : [
+        { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat) },
+        { title: "归档会话", icon: "archive", run: () => nav.manage("archive", chat) },
+      ];
+  actions.push({ title: "删除会话", icon: "trash", run: () => nav.manage("delete", chat) });
+  return actions;
+}
+
+function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup | undefined> }) {
+  const { nav, chat, popup } = p;
+  const { active, change } = rowPopup(popup, chat);
+  const title = computed(() => sessionTitle(chat));
+  const state = computed(() => status(chat));
+  const clipped = signal(false);
+  const compact = () => nav.app.device.values().compactRows;
   return (
-    <Button
-      class={row + " pr-2.5 gap-2 pl-[34px]"}
-      style={{ height: nav.app.device.values().compactRows ? 28 : 34 }}
-      testID={"session-" + chat.id}
-      tooltip={<Tooltip>{sessionTitle(chat)}</Tooltip>}
-      accessibilityLabel={sessionTitle(chat)}
-      selected={nav.app.chat() === chat}
-      selectedStyle={{ backgroundColor: "#222222" }}
-      onPress={() => nav.select(chat)}
+    <View
+      class="group"
+      style={{ height: compact() ? 28 : 34 }}
+      onContextMenu={() => change("menu", true)}
     >
-      <Label literal flex color={nav.app.chat() === chat ? "#F5F5F5" : "#AAAAAA"}>
-        {sessionTitle(chat)}
-      </Label>
-      <If
-        when={status(chat)}
-        else={
-          <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
-            <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: "#929292" }}>
-              {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
-            </Text>
+      <Button
+        class="flex-row items-center rounded-[9px] group-hover:bg-[#181818] active:bg-[#222222] h-full pl-[34px] pr-2.5 gap-2"
+        style={{ backgroundColor: active() ? "#181818" : undefined }}
+        testID={"session-" + chat.id}
+        tooltip={
+          <Tooltip
+            disabled={!clipped() || popup()?.kind === "menu"}
+            placement="right"
+            delay={650}
+            class="max-w-[336px] border border-[#FFFFFF12] bg-[#191919] text-[#EDEDED] shadow-lg"
+          >
+            {title()}
+          </Tooltip>
+        }
+        accessibilityLabel={title()}
+        selected={nav.app.chat() === chat}
+        selectedStyle={{ backgroundColor: "#222222" }}
+        onPress={() => nav.select(chat)}
+      >
+        <Text
+          style={{
+            flex: 1, fontFamily: font.regular, fontSize: 13, numberOfLines: 1, textOverflow: "ellipsis",
+            color: nav.app.chat() === chat ? "#F5F5F5" : "#AAAAAA",
+          }}
+          onTextLayout={({ lines }) => clipped.set(lines[0]?.text !== title())}
+        >
+          {title()}
+        </Text>
+        <View class="flex-row items-center gap-1">
+          <If when={state()}>
+            {(s) => <Icon name={s().icon} color={s().color} size={13} />}
           </If>
+          <View class={"min-w-6 items-end " + (active() ? "opacity-0" : "group-hover:opacity-0 group-focus-within:opacity-0")}>
+            <If
+              when={state()}
+              else={
+                <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
+                  <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: "#929292" }}>
+                    {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
+                  </Text>
+                </If>
+              }
+            >
+              {(s) => <Label color={s().color} size={12}>{s().label}</Label>}
+            </If>
+          </View>
+        </View>
+      </Button>
+      <Menu
+        open={active() === "menu"}
+        onOpenChange={(e) => change("menu", e.open)}
+        offset={4}
+        popupClass={sidebarSurface + " w-[164px] p-1.5"}
+        trigger={
+          <View
+            class={sidebarAction + " right-1.5 aria-expanded:bg-[#FFFFFF0D]" +
+              (active() ? "" : revealAction)}
+            style={{ ...pressTransition, top: compact() ? 2 : 5 }}
+            testID={"session-menu-" + chat.id}
+            accessibilityLabel={"会话菜单 " + title()}
+          >
+            <Icon name="dots" size={15} />
+          </View>
         }
       >
-        {(s) => (
-          <View class="flex-row items-center gap-1">
-            <Icon name={s().icon} color={s().color} size={13} />
-            <Label color={s().color} size={12}>
-              {s().label}
-            </Label>
-          </View>
-        )}
-      </If>
-    </Button>
+        <Each of={sessionActions(nav, chat)}>
+          {(action) => (
+            <>
+              <If when={action().icon === "trash"}>
+                <MenuSeparator class="mx-2 my-1 h-px bg-[#FFFFFF12]" />
+              </If>
+              <MenuItem class={sidebarItem} accessibilityLabel={action().title} onSelect={() => action().run()}>
+                <Icon name={action().icon} size={14} color="#D6D6D6" />
+                <Label>{action().title}</Label>
+              </MenuItem>
+            </>
+          )}
+        </Each>
+      </Menu>
+    </View>
   );
 }
 
@@ -422,7 +492,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
         </Button>
       </View>
       <If when={!collapsed()}>
-        <Each of={chats()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
+        <Each of={chats()}>{(c) => <SessionRow nav={nav} chat={c()} popup={popup} />}</Each>
       </If>
     </View>
   );
@@ -541,7 +611,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
               </Button>
             </View>
             <If when={expanded()}>
-              <Each of={unassigned()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
+              <Each of={unassigned()}>{(c) => <SessionRow nav={nav} chat={c()} popup={popup} />}</Each>
             </If>
           </View>
         </If>
@@ -686,9 +756,7 @@ export function Header(p: {
                   ...(!p.left && !isStandalone(chat().project)
                     ? [{ title: t("New chat in No project"), icon: "compose" as const, run: nav.standalone }]
                     : []),
-                  { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
-                  { title: "归档会话", icon: "archive", run: () => nav.manage("archive", chat()) },
-                  { title: "删除会话", icon: "trash", run: () => nav.manage("delete", chat()) },
+                  ...sessionActions(nav, chat()),
                   { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
                   { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
                   ...(isStandalone(chat().project) ? [] : [

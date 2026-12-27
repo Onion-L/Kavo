@@ -601,29 +601,30 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   // Serialize the removal with pending draft writes. Update the UI only after SQLite commits.
   async function manage(action: "archive" | "restore" | "delete" | "remove", target: Chat | Project) {
-    if (!ready() || disposed || managing()) return;
+    if (!ready() || disposed || managing()) return false;
     const project = "project" in target ? target.project : target;
     const affected = sessions().filter((c) => action === "remove" ? c.project === project : c === target);
-    if (!roots().includes(project) || project.removed || (action !== "remove" && affected.length !== 1)) return;
+    if (!roots().includes(project) || project.removed || (action !== "remove" && affected.length !== 1)) return false;
     if (affected.some((c) => c.terminal.running())) {
       error.set("请先结束相关会话的终端。");
-      return;
+      return false;
     }
     if (affected.some((c) => c.importing())) {
       error.set("请等待附件处理完成。");
-      return;
+      return false;
     }
     if (affected.some((c) => c.busy() || c.codex.needsReview() || c.codex.approvals().length)) {
       error.set("请先结束任务并核对未知结果。");
-      return;
+      return false;
     }
     error.set("");
     managing.set(true);
     try {
       // A just-created session may not yet exist on disk.
-      if (action === "delete" && !await flush()) return;
-      const next = action === "restore" ? affected[0] : affected.includes(chat()!)
-        ? visibleSessions().find((c) => !affected.includes(c)) : chat();
+      if (action === "delete" && !await flush()) return false;
+      const current = chat();
+      const next = action === "restore" ? affected[0] : current && affected.includes(current)
+        ? visibleSessions().find((c) => !affected.includes(c)) : current;
       const ok = await flush((data) => {
         data.current = next?.id ?? "";
         if (action === "remove") {
@@ -648,8 +649,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           chat.set(next);
         });
       });
-      if (ok && next) void restoreModels(next);
+      if (ok && next && next !== current) void restoreModels(next);
       if (ok && !next) await standalone();
+      return ok;
     } finally {
       managing.set(false);
     }
