@@ -403,9 +403,7 @@ impl CodexSession {
             Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
         };
         let source = dispatch.as_ref().map_or(Harness::Codex, |d| d.harness);
-        if matches!(source, Harness::Gemini | Harness::Claude)
-            || self.harness.is_some_and(|h| h != source)
-        {
+        if source == Harness::Gemini || self.harness.is_some_and(|h| h != source) {
             return Err("Unsupported harness".into());
         }
         if dispatch.is_none()
@@ -420,10 +418,11 @@ impl CodexSession {
         let worker = match &self.worker {
             Some(worker) => worker,
             None => {
-                let spawn = if source == Harness::Opencode {
-                    acp::spawn
-                } else {
-                    codex::spawn
+                let spawn = match source {
+                    Harness::Codex => codex::spawn,
+                    Harness::Opencode => acp::spawn,
+                    Harness::Claude => claude::spawn,
+                    Harness::Gemini => return Err("Unsupported harness".into()),
                 };
                 let worker = spawn(self.cwd.clone(), self.command.clone())?;
                 self.harness = Some(source);

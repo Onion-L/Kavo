@@ -118,3 +118,11 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 ## Claude Code 模型来源
 
 [Claude Code 2.1.358](../CLAUDE-RESULTS.md) 使用 stream-json，查询模型时只发 initialize，禁用会话持久化。模型和强度取自握手，按解析后的模型 ID 合并默认别名。没有默认强度时省略参数。登录交给本机 CLI，列出模型不能证明账户可用。缓存键包含独立的只读配置、CLI 文件身份、Claude 配置目录与项目范围。列模型不会导入账户信息、指令或工具。未确认版本、权限或空闲状态时拒绝使用。验证用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_models`。
+
+### Claude Code 发送和停止
+
+[只读适配器](../../ext/kavo-native/src/claude/turn.rs)每轮独立启动进程。新线程用独立 UUID，恢复时只传原 UUID。项目、文件引用、CLI 文件身份、模型与强度通过校验后，先写绑定和可能派发回执，再写出唯一的 user 消息。仅允许 Read、Glob、Grep，命令、编辑、原生斜杠命令、手动压缩和外部 MCP 均关闭。受组织管理的策略和钩子仍由 CLI 决定。
+
+[流式输出](../../ext/kavo-native/src/claude/stream.rs)校验会话 ID、用户消息 ID、目录、模型和只读模式。分片按消息 ID 追加，完整文本替换分片，工具结果按调用 ID 关联。控制响应不能证明停止，最多发一次 interrupt，在 8 秒内收到同一轮的中断结果才显示已停止。启动等待 20 秒，写入 2 秒，消息帧上限 1 MiB，空闲等待 180 秒，关闭 stdin 后等待 2 秒再强制回收。派发后中断失联、线程冲突和缺失结果需要核对。登录明确被拒且无模型活动时恢复原稿，不自动重发。
+
+用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_turn` 验证[本地替身](../../tests/claude.py)的停止、错号、配置冲突、退出和工具回执。

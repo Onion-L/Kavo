@@ -1,3 +1,7 @@
+mod stream;
+mod turn;
+pub(crate) use turn::spawn;
+
 // Claude Code 2.1.358 print mode. Each process owns at most one user message.
 use serde_json::{Value, json};
 use std::{env, path::PathBuf, process::Stdio, time::Duration};
