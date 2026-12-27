@@ -35,6 +35,7 @@ test("terminal: PTY input, resize, view recovery and shutdown stay with the orig
   await app.setViewport(780, 520);
   expect(app.layout("terminal-panel")!.clipped).toBe(false);
   expect(app.layout("composer")!.clipped).toBe(false);
+  await app.setViewport(1120, 740);
   await app.keyboard.press("mod+alt+n");
   await app.waitFor("terminal-panel", { state: "gone" });
   await app.type("message", "另一草稿");
