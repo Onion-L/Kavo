@@ -8,6 +8,7 @@ import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
+import { formatQuotes, type QuoteRef } from "./daily/quoteState";
 
 function key() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -56,6 +57,7 @@ function conversation(project: Project, initial: Harness = "codex") {
       });
     },
     files: signal<string[]>([]),
+    quotes: signal<QuoteRef[]>([]),
     attachments: signal<Attachment[]>([]),
     importing: signal(false),
     messages: signal<Message[]>([]),
@@ -81,7 +83,7 @@ export type Daily = ReturnType<typeof createDaily>;
 // A restored chat can already own a CLI thread before it has a visible message.
 export function isBlankSession(c: Chat) {
   return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
-    !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() &&
+    !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
     c.codex.mode() === "readOnly" && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
@@ -738,19 +740,26 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const original = compact ? "/compact" : c.draft();
     const skills = compact ? [] : c.skills();
     const files = compact ? [] : [...c.files()];
+    const quotes = compact ? [] : [...c.quotes()];
     const attachments = compact ? [] : c.attachments();
     const changed = () => !compact && (
       original !== c.draft() || skills !== c.skills() || attachments !== c.attachments() ||
-      c.importing() || JSON.stringify(files) !== JSON.stringify(c.files())
+      c.importing() || JSON.stringify(files) !== JSON.stringify(c.files()) ||
+      quotes.length !== c.quotes().length || quotes.some((q, i) => q !== c.quotes()[i])
     );
     function restoreInput() {
-      if (c.draft() || c.files().length || c.attachments().length || c.importing()) return false;
+      if (c.draft() || c.files().length || c.quotes().length || c.attachments().length || c.importing()) return false;
       c.editDraft(original, skills);
       c.files.set(files);
+      c.quotes.set(quotes);
       c.attachments.set(attachments);
       return true;
     }
-    const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n")
+    const text = [
+      ...files.map((f) => "@" + f),
+      formatQuotes(quotes),
+      original.trim(),
+    ].filter(Boolean).join("\n")
       || (attachments.length ? "请查看附件。" : "");
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
     if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || text === "/compact")) {
@@ -850,6 +859,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             if (!compact && !changed()) {
               c.editDraft("");
               c.files.set([]);
+              c.quotes.set([]);
               c.attachments.set([]);
             }
             accepted = true;

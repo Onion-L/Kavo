@@ -1,5 +1,6 @@
 import {
-  Clipboard, cleanup, computed, effect, List, reduceMotion, Scroll, signal, Text, View, type ListRef,
+  Clipboard, cleanup, computed, effect, List, Overlay, reduceMotion, Scroll, signal, Text, View,
+  type Bounds, type ListRef,
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
@@ -10,16 +11,27 @@ import type { Chat, Daily } from "./daily";
 import { Attachments } from "./daily/Attachments";
 import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
+import type { SkillRef } from "./contracts";
+import {
+  annotateDocument, locateQuoteRange, selectionQuote, type MatchedQuote, type QuoteRef,
+  type SelectionQuote,
+} from "./daily/quoteState";
+import { QuotePin, type EditingQuote } from "./daily/Quotes";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { harnessLabel } from "./handoff";
 import { motion, pressClass, pressTransition } from "./motion";
+
+export { quotePreview, selectionQuote, type QuoteRef, type SelectionQuote } from "./daily/quoteState";
 
 type Props = {
   app: Daily;
   chat: Chat;
   height?: number;
   onFile?: (path: string, changes?: boolean) => void;
+  onEditQuote?: (editing: EditingQuote | undefined) => void;
+  editingQuote?: EditingQuote;
+  blocked?: boolean;
 };
 
 function unsentAttachments(message: Message) {
@@ -56,35 +68,162 @@ function link(p: Props, url: string) {
   }
 }
 
-function Answer(p: { index: number; text: string; size: number; streaming: boolean; onLink: (url: string) => void }) {
+function answerMatches(markdown: string, items: { quote: QuoteRef; number: number }[]) {
+  if (!items.length) return undefined;
+  const parsed = TextView.parse(markdown, { html: false, images: false });
+  const plain = TextView.plainText(parsed);
+  const matches: MatchedQuote[] = [];
+  for (const item of items) {
+    const range = locateQuoteRange(plain, item.quote);
+    if (range) matches.push({ quote: item.quote, number: item.number, range });
+  }
+  return annotateDocument(parsed, matches);
+}
+
+function Answer(p: {
+  index: number;
+  text: string;
+  size: number;
+  streaming: boolean;
+  quotes: { quote: QuoteRef; number: number }[];
+  onPin: (id: string, bounds: Bounds) => void;
+  onLink: (url: string) => void;
+}) {
+  const annotated = computed(() => answerMatches(p.text, p.quotes));
+  const styles = () => ({
+    root: {
+      fontFamily: font.regular,
+      fontSize: p.size,
+      lineHeight: p.size + 11,
+      color: "#DEDEDE",
+    },
+    strong: { color: "#F5F5F5", fontWeight: 600 },
+    code: { fontFamily: font.mono, fontSize: p.size - 2, backgroundColor: "#FFFFFF12" },
+    codeBlock: { backgroundColor: "#101010", borderRadius: 10, padding: 12 },
+    codeBlockCode: {
+      fontFamily: font.mono,
+      fontSize: p.size - 2.5,
+      lineHeight: p.size + 4,
+      color: "#E9E9E9",
+    },
+    link: { color: "#ACC3FC" },
+    searchMatch: { backgroundColor: "#2554A8" },
+  });
   return (
-    <TextView
-      testID={"message-" + p.index}
-      markdown={p.text}
-      selectable
-      links="report"
-      options={{ html: false, images: false, streaming: p.streaming }}
-      onLinkPress={({ url }) => p.onLink(url)}
-      codeBlockActions={[{ id: "copy", label: "复制代码" }]}
-      styles={{
-        root: {
-          fontFamily: font.regular,
-          fontSize: p.size,
-          lineHeight: p.size + 11,
-          color: "#DEDEDE",
-        },
-        strong: { color: "#F5F5F5", fontWeight: 600 },
-        code: { fontFamily: font.mono, fontSize: p.size - 2, backgroundColor: "#FFFFFF12" },
-        codeBlock: { backgroundColor: "#101010", borderRadius: 10, padding: 12 },
-        codeBlockCode: {
-          fontFamily: font.mono,
-          fontSize: p.size - 2.5,
-          lineHeight: p.size + 4,
-          color: "#E9E9E9",
-        },
-        link: { color: "#ACC3FC" },
+    <If when={annotated()} else={
+      <TextView
+        testID={"message-" + p.index}
+        markdown={p.text}
+        selectable
+        links="report"
+        options={{ html: false, images: false, streaming: p.streaming }}
+        onLinkPress={({ url }) => p.onLink(url)}
+        codeBlockActions={[{ id: "copy", label: "复制代码" }]}
+        styles={styles()}
+      />
+    }>
+      {(info) => (
+        <TextView
+          testID={"message-" + p.index}
+          document={info().doc}
+          searchMatches={info().ranges}
+          selectable
+          links="report"
+          options={{ html: false, images: false, streaming: p.streaming }}
+          onLinkPress={({ url }) => p.onLink(url)}
+          codeBlockActions={[{ id: "copy", label: "复制代码" }]}
+          renderCustom={(node) => {
+            if (node.name !== "quotePin" || !node.data || typeof node.data !== "object") return <></>;
+            const data = node.data as { id: string; number: number; comment?: string };
+            return (
+              <QuotePin
+                inline
+                number={data.number}
+                comment={data.comment}
+                onPress={(bounds) => p.onPin(data.id, bounds)}
+              />
+            );
+          }}
+          styles={styles()}
+        />
+      )}
+    </If>
+  );
+}
+
+function UserText(p: {
+  text: string;
+  skills: SkillRef[];
+  size: number;
+  quotes: { quote: QuoteRef; number: number }[];
+  onPin: (id: string, bounds: Bounds) => void;
+}) {
+  const segments = computed(() => {
+    const parts = skillParts(p.text, p.skills);
+    if (!p.quotes.length) return { parts, matches: [] as MatchedQuote[] };
+    const matches: MatchedQuote[] = [];
+    for (const item of p.quotes) {
+      const range = locateQuoteRange(p.text, item.quote);
+      if (range) matches.push({ quote: item.quote, number: item.number, range });
+    }
+    matches.sort((a, b) => a.range.start - b.range.start);
+    return { parts, matches };
+  });
+  return (
+    <Text
+      style={{
+        fontFamily: font.regular,
+        color: "#F3F3F3",
+        fontSize: p.size,
+        lineHeight: p.size + 10,
       }}
-    />
+    >
+      <If when={segments().matches.length} else={
+        <Each of={segments().parts} key="index">
+          {(part) => (
+            <Text style={part().skill ? {
+              fontWeight: 500, color: "#B8D9FF", backgroundColor: "#27374A",
+            } : {}}>{part().text}</Text>
+          )}
+        </Each>
+      }>
+        {() => {
+          const nodes: ({ kind: "text"; text: string; highlighted: boolean } | { kind: "pin"; quote: QuoteRef; number: number })[] = [];
+          let cursor = 0;
+          for (const m of segments().matches) {
+            if (m.range.start < cursor) continue;
+            if (m.range.start > cursor) {
+              nodes.push({ kind: "text", text: p.text.slice(cursor, m.range.start), highlighted: false });
+            }
+            nodes.push({ kind: "text", text: p.text.slice(m.range.start, m.range.end), highlighted: true });
+            nodes.push({ kind: "pin", quote: m.quote, number: m.number });
+            cursor = m.range.end;
+          }
+          if (cursor < p.text.length) {
+            nodes.push({ kind: "text", text: p.text.slice(cursor), highlighted: false });
+          }
+          return (
+            <Each of={nodes} key="index">
+              {(node) => (
+                <If when={node().kind === "pin"} else={
+                  <Text style={node().kind === "text" && (node() as { highlighted: boolean }).highlighted
+                    ? { backgroundColor: "#2554A8" } : {}}>
+                    {(node() as { text: string }).text}
+                  </Text>
+                }>
+                  <QuotePin
+                    inline
+                    number={(node() as { number: number }).number}
+                    comment={(node() as { quote: QuoteRef }).quote.comment}
+                    onPress={(bounds) => p.onPin((node() as { quote: QuoteRef }).quote.id, bounds)}
+                  />
+                </If>
+              )}
+            </Each>
+          );
+        }}
+      </If>
+    </Text>
   );
 }
 
@@ -92,7 +231,7 @@ function ReplyProgress() {
   return (
     <View
       testID="reply-progress"
-      class="flex-row items-center gap-1 h-[26px] self-start"
+      class="select-none flex-row items-center gap-1 h-[26px] self-start"
       role="status"
       accessibilityLabel={t("Running")}
     >
@@ -170,7 +309,12 @@ export function Conversation(p: Props) {
   let restoring = !p.chat.follow;
   let reading = 0;
   let returning = false;
-  cleanup(() => { reading++; });
+  const quote = signal<SelectionQuote>();
+  let quoteKey: string | undefined;
+  let dismissedKey: string | undefined;
+  let liveY = p.chat.scrollY;
+  let userScrolling = false;
+  cleanup(() => { reading++; quote.set(undefined); });
   let displayed = p.chat;
   effect(() => {
     if (displayed === p.chat) return;
@@ -180,9 +324,132 @@ export function Conversation(p: Props) {
     following.set(true);
     fading.set(undefined);
     copied.set(undefined);
+    quoteKey = undefined;
+    dismissedKey = undefined;
+    liveY = 0;
+    userScrolling = false;
+    quote.set(undefined);
+    p.onEditQuote?.(undefined);
     scroll.clearSelection();
     scroll.scrollToEnd({ animated: false });
   });
+  effect(() => {
+    if (!p.blocked) return;
+    dismissedKey = quoteKey;
+    quote.set(undefined);
+  });
+  // Scrolling re-emits onSelectionChange with fresh bounds for the same selection,
+  // which would reopen the bar right after onScroll dismissed it.
+  // Include text so extending/shrinking from the same start still reopens the bar.
+  function selectionKey(e: { text: string; start?: number }) {
+    return e.start !== undefined ? "s" + e.start + ":" + e.text : "t" + e.text;
+  }
+  function onSelectionChange(e: {
+    text: string;
+    start?: number;
+    dragging: boolean;
+    pageBounds?: Bounds;
+    anchor?: { key: string; offset: number };
+    focus?: { key: string; offset: number };
+  }) {
+    const key = selectionKey(e);
+    if (e.dragging || !e.text.trim()) dismissedKey = undefined;
+    const next = selectionQuote(e, liveY);
+    if (!next || dismissedKey === key) {
+      quote.set(undefined);
+      return;
+    }
+    quoteKey = key;
+    quote.set(next);
+  }
+  function dismissBar() {
+    if (quote()) dismissedKey = quoteKey;
+    quote.set(undefined);
+  }
+  function cancelSelection() {
+    dismissedKey = undefined;
+    quote.set(undefined);
+    scroll.clearSelection();
+  }
+  function turnStartFromKey(key: string | undefined) {
+    if (!key) return undefined;
+    const prefix = p.chat.id + ":";
+    if (!key.startsWith(prefix)) return undefined;
+    const num = Number(key.slice(prefix.length));
+    return Number.isFinite(num) ? num : undefined;
+  }
+  function resolveTarget(q: SelectionQuote): { turnStart: number; messageIndex: number; start?: number; end?: number } {
+    const allTurns = turns();
+    const anchorStart = turnStartFromKey(q.anchor?.key);
+    const focusStart = turnStartFromKey(q.focus?.key);
+    const candidates = [anchorStart, focusStart]
+      .filter((v): v is number => v !== undefined)
+      .map((s) => allTurns.find((t) => t.start === s))
+      .filter((t): t is Turn => !!t);
+    const searchTurns = candidates.length ? candidates : allTurns;
+    for (const turn of searchTurns) {
+      if (turn.user && turn.user.text.includes(q.text)) {
+        const range = locateQuoteRange(turn.user.text, { text: q.text, start: q.start });
+        return { turnStart: turn.start, messageIndex: turn.start, start: range?.start, end: range?.end };
+      }
+      for (const item of turn.body) {
+        if (item.message.kind !== "reply") continue;
+        const plain = TextView.plainText(TextView.parse(item.message.text, { html: false, images: false }));
+        if (plain.includes(q.text)) {
+          const range = locateQuoteRange(plain, { text: q.text, start: q.start });
+          return { turnStart: turn.start, messageIndex: item.index, start: range?.start, end: range?.end };
+        }
+      }
+    }
+    const fallbackTurn = candidates[0]?.start ?? -1;
+    return { turnStart: fallbackTurn, messageIndex: -1 };
+  }
+  function numberedQuotes() {
+    return p.chat.quotes().map((item, i) => ({ quote: item, number: i + 1 }));
+  }
+  function quotesForMessage(index: number) {
+    return numberedQuotes().filter((entry) => entry.quote.messageIndex === index);
+  }
+  function fallbackPinsForTurn(turn: Turn) {
+    return numberedQuotes().filter((entry) => {
+      if (entry.quote.turnStart !== turn.start) return false;
+      if (entry.quote.messageIndex < 0) return true;
+      if (entry.quote.messageIndex === turn.start && turn.user) {
+        return !locateQuoteRange(turn.user.text, entry.quote);
+      }
+      const bodyItem = turn.body.find((b) => b.index === entry.quote.messageIndex);
+      if (!bodyItem || bodyItem.message.kind !== "reply") return true;
+      const info = answerMatches(bodyItem.message.text, [entry]);
+      return !info?.placedIds.has(entry.quote.id);
+    });
+  }
+  function openComment(id: string, bounds: Bounds) {
+    if (p.blocked || p.app.chat() !== p.chat) return;
+    userScrolling = false;
+    p.onEditQuote?.({ id, anchor: bounds, scrollY: liveY });
+  }
+  let quoteSerial = 0;
+  function addQuote() {
+    const q = quote();
+    if (!q || !q.text || p.app.chat() !== p.chat || p.blocked) return;
+    const target = resolveTarget(q);
+    const id = "q-" + Date.now().toString(36) + "-" + (++quoteSerial);
+    p.chat.quotes.update((list) => [
+      ...list,
+      {
+        id,
+        turnStart: target.turnStart,
+        messageIndex: target.messageIndex,
+        text: q.text,
+        start: target.start,
+        end: target.end,
+        comment: "",
+      },
+    ]);
+    dismissBar();
+    scroll.clearSelection();
+    openComment(id, q.bounds);
+  }
   function end() {
     returning = !reduceMotion();
     reading++;
@@ -198,208 +465,250 @@ export function Conversation(p: Props) {
   }
   return (
     <View class="flex-1 min-h-0" testID="conversation">
-      <List
-        each={turns()}
-        keyExtractor={(turn) => p.chat.id + ":" + turn.start}
-        class="flex-1"
-        testID="transcript"
-        ref={(v) => (scroll = v)}
-        estimatedItemSize={180}
-        initialScrollAtEnd={p.chat.follow}
-        initialScrollIndex={saved?.index}
-        maintainVisibleContentPosition={{
-          autoscrollToBottomThreshold: followDistance,
-          animated: !reduceMotion(),
-        }}
-        contentStyle={{
-          paddingTop: compact() ? 10 : 22,
-          paddingBottom: compact() ? 15 : 28,
-        }}
-        onLayout={() => {
-          if (!restoring) return;
-          restoring = false;
-          if (saved && saved.index < turns().length) {
-            scroll.scrollToIndex({ index: saved.index, viewOffset: -saved.offset, animated: false });
-          } else scroll.scrollTo({ y: p.chat.scrollY, animated: false });
-        }}
-        onScrollDragStart={() => { returning = false; }}
-        onScrollEnd={() => { returning = false; }}
-        onScroll={({ offset, contentSize, size }) => {
-          if (restoring) return;
-          if (offset.y < p.chat.scrollY) returning = false;
-          p.chat.scrollY = offset.y;
-          p.chat.follow = returning || contentSize.height - offset.y - size.height < followDistance;
-          following.set(p.chat.follow);
-          if (!p.chat.follow) remember();
-        }}
-        footer={
-          <View class="w-full self-center" style={conversationColumn(p.height, prefs().wideChat)}>
-            <If when={p.chat.busy()}>
-              <If when={statusLabel()} else={<ReplyProgress />}>
-                {(label) => <Label color={muted} size={12}>{label()}</Label>}
-              </If>
-            </If>
-          </View>
-        }
-      >
-        {(turn, i) => (
-          <View
-            class="w-full self-center"
-            style={{
-              ...conversationColumn(p.height, prefs().wideChat),
-              paddingTop: i() ? (compact() ? 14 : 18) : 0,
-            }}
-          >
-            <If when={turn().user?.handoff}>
-              <View class="flex-row items-center gap-3 mb-4">
-                <View class="flex-1 h-px bg-[#FFFFFF12]" />
-                <Label color={muted} size={12}>{turn().user?.handoff}</Label>
-                <View class="flex-1 h-px bg-[#FFFFFF12]" />
-              </View>
-            </If>
-            <If when={turn().user?.text === "/compact" ? undefined : turn().user}>
-              {(user) => (
-                <View
-                  testID={"message-" + turn().start}
-                  class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
-                  style={{
-                    paddingHorizontal: compact() ? 16 : 17,
-                    paddingVertical: compact() ? 10 : 11,
-                    marginBottom: compact() ? 12 : 18,
-                  }}
-                  selectable
-                >
-                  <Attachments app={p.app} files={user().attachments ?? []} />
-                  <Text
-                    style={{
-                      fontFamily: font.regular,
-                      color: "#F3F3F3",
-                      fontSize: textSize(),
-                      lineHeight: textSize() + 10,
-                    }}
-                  >
-                    <Each of={skillParts(user().text, user().skills ?? [])} key="index">
-                      {(part) => (
-                        <Text style={part().skill ? {
-                          fontWeight: 500, color: "#B8D9FF", backgroundColor: "#27374A",
-                        } : {}}>{part().text}</Text>
-                      )}
-                    </Each>
-                  </Text>
-                </View>
-              )}
-            </If>
-            <View
-              class={compact() ? "gap-[7px]" : "gap-2"}
-              onMouseEnter={() => {
-                if (fading() === turn().start) fading.set(undefined);
-                hovered.set(turn);
-              }}
-              onMouseLeave={() => {
-                if (hovered() !== turn) return;
-                fading.set(turn().start);
-                hovered.set(undefined);
-              }}
-            >
-              <If when={turn().tools.length}>
-                <Tools
-                  group={turn().tools}
-                  defaultOpen={prefs().expandTools}
-                  approvals={p.chat.codex.approvals()}
-                  turnActive={i() === turns().length - 1 && p.chat.codex.busy()}
-                />
-              </If>
-              <Each of={turn().body} key="index">
-                {(item) => (
-                  <>
-                    <If when={item().message.kind === "reply"}>
-                      <Answer
-                        size={textSize()}
-                        index={item().index}
-                        text={item().message.text}
-                        streaming={p.chat.codex.busy() && item().index === p.chat.messages().length - 1}
-                        onLink={(url) => link(p, url)}
-                      />
-                    </If>
-                    <If when={item().message.kind === "status" && compactionTime(item().message.text) !== undefined}>
-                      <View testID="context-compacted" class="flex-row items-center gap-3 py-1">
-                        <View class="flex-1 h-px bg-[#FFFFFF18]" />
-                        <Label size={12} color={muted}>上下文已压缩</Label>
-                        <View class="flex-1 h-px bg-[#FFFFFF18]" />
-                      </View>
-                    </If>
-                    <If when={item().message.kind === "error" ||
-                      (item().message.kind === "status" && compactionTime(item().message.text) === undefined)}>
-                      <Attachments app={p.app} files={unsentAttachments(item().message)} />
-                      <Text
-                        testID={"message-" + item().index}
-                        style={{
-                          fontFamily: font.regular,
-                          fontSize: 13,
-                          lineHeight: 21,
-                          color:
-                            item().message.kind === "error" ? tones().error : tones().muted,
-                        }}
-                      >
-                        {statusText(item().message.text, turn())}
-                      </Text>
-                    </If>
-                  </>
-                )}
-              </Each>
-              <If when={turn().tools.length && p.onFile}>
-                <ChangedFiles
-                  groups={turn().tools}
-                  root={p.chat.project.path}
-                  compact={compact()}
-                  onFile={p.onFile!}
-                />
-              </If>
-              <If when={turn().answer && !(p.chat.codex.busy() && i() === turns().length - 1)}>
-                <View
-                  class="h-[26px] flex-row gap-px items-center"
-                  style={{
-                    marginLeft: -5,
-                    opacity: hovered() === turn ? 1 : 0,
-                    transitionProperty: "opacity",
-                    transitionDuration: motion.hover,
-                    transitionTimingFunction: "ease",
-                  }}
-                >
-                  <If
-                    when={hovered() === turn}
-                    else={
-                      <If when={fading() === turn().start}>
-                        <View
-                          testID="reply-action-fade"
-                          class="flex-row px-[6px] gap-[13px]"
-                          accessibilityElementsHidden
-                          style={{ pointerEvents: "none" }}
-                        >
-                          <Icon name="copy" size={14} />
-                        </View>
-                      </If>
-                    }
-                  >
-                    <Action
-                      label="复制回复"
-                      size={26}
-                      glyphSize={14}
-                      icon="copy"
-                      onPress={() => void copy(turn())}
-                    />
-                    <If when={copied()?.start === turn().start}>
-                      <Label size={11.5} color="#929292">
-                        {copied()?.text}
-                      </Label>
-                    </If>
-                  </If>
-                </View>
+      {/* NSH 0.11.1 rejects `selectable` on `<List>` itself; opt chrome out with `select-none` (userSelect), as View `selectable={false}` does not reach child texts. */}
+      <View class="flex-1 min-h-0" selectable onSelectionChange={onSelectionChange}>
+        <List
+          each={turns()}
+          keyExtractor={(turn) => p.chat.id + ":" + turn.start}
+          class="flex-1"
+          testID="transcript"
+          ref={(v) => (scroll = v)}
+          estimatedItemSize={180}
+          initialScrollAtEnd={p.chat.follow}
+          initialScrollIndex={saved?.index}
+          maintainVisibleContentPosition={{
+            autoscrollToBottomThreshold: followDistance,
+            animated: !reduceMotion(),
+          }}
+          contentStyle={{
+            paddingTop: compact() ? 10 : 22,
+            paddingBottom: compact() ? 15 : 28,
+          }}
+          onLayout={() => {
+            if (!restoring) return;
+            restoring = false;
+            if (saved && saved.index < turns().length) {
+              scroll.scrollToIndex({ index: saved.index, viewOffset: -saved.offset, animated: false });
+            } else scroll.scrollTo({ y: p.chat.scrollY, animated: false });
+          }}
+          onWheel={() => { userScrolling = true; }}
+          onScrollDragStart={() => { returning = false; userScrolling = true; }}
+          onScrollEnd={() => { returning = false; userScrolling = false; }}
+          onScroll={({ offset, contentSize, size }) => {
+            liveY = offset.y;
+            const q = quote();
+            if (q && Math.abs(offset.y - q.scrollY) > 1) dismissBar();
+            const editing = p.editingQuote;
+            if (userScrolling && editing?.scrollY !== undefined && Math.abs(offset.y - editing.scrollY) > 1) {
+              p.onEditQuote?.(undefined);
+            }
+            if (restoring) return;
+            if (offset.y < p.chat.scrollY) returning = false;
+            p.chat.scrollY = offset.y;
+            p.chat.follow = returning || contentSize.height - offset.y - size.height < followDistance;
+            following.set(p.chat.follow);
+            if (!p.chat.follow) remember();
+          }}
+          footer={
+            <View class="select-none w-full self-center" style={conversationColumn(p.height, prefs().wideChat)}>
+              <If when={p.chat.busy()}>
+                <If when={statusLabel()} else={<ReplyProgress />}>
+                  {(label) => <Label color={muted} size={12}>{label()}</Label>}
+                </If>
               </If>
             </View>
-          </View>
+          }
+        >
+          {(turn, i) => (
+            <View
+              class="w-full self-center"
+              style={{
+                ...conversationColumn(p.height, prefs().wideChat),
+                paddingTop: i() ? (compact() ? 14 : 18) : 0,
+              }}
+            >
+              <If when={turn().user?.handoff}>
+                <View class="select-none flex-row items-center gap-3 mb-4">
+                  <View class="flex-1 h-px bg-[#FFFFFF12]" />
+                  <Label color={muted} size={12}>{turn().user?.handoff}</Label>
+                  <View class="flex-1 h-px bg-[#FFFFFF12]" />
+                </View>
+              </If>
+              <If when={turn().user?.text === "/compact" ? undefined : turn().user}>
+                {(user) => (
+                  <View
+                    testID={"message-" + turn().start}
+                    class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
+                    style={{
+                      paddingHorizontal: compact() ? 16 : 17,
+                      paddingVertical: compact() ? 10 : 11,
+                      marginBottom: compact() ? 12 : 18,
+                    }}
+                    selectable
+                  >
+                    <Attachments app={p.app} files={user().attachments ?? []} />
+                    <UserText
+                      text={user().text}
+                      skills={user().skills ?? []}
+                      size={textSize()}
+                      quotes={quotesForMessage(turn().start)}
+                      onPin={openComment}
+                    />
+                  </View>
+                )}
+              </If>
+              <View
+                class={compact() ? "gap-[7px]" : "gap-2"}
+                onMouseEnter={() => {
+                  if (fading() === turn().start) fading.set(undefined);
+                  hovered.set(turn);
+                }}
+                onMouseLeave={() => {
+                  if (hovered() !== turn) return;
+                  fading.set(turn().start);
+                  hovered.set(undefined);
+                }}
+              >
+                <If when={turn().tools.length}>
+                  <Tools
+                    group={turn().tools}
+                    defaultOpen={prefs().expandTools}
+                    approvals={p.chat.codex.approvals()}
+                    turnActive={i() === turns().length - 1 && p.chat.codex.busy()}
+                  />
+                </If>
+                <Each of={turn().body} key="index">
+                  {(item) => (
+                    <>
+                      <If when={item().message.kind === "reply"}>
+                        <Answer
+                          size={textSize()}
+                          index={item().index}
+                          text={item().message.text}
+                          streaming={p.chat.codex.busy() && item().index === p.chat.messages().length - 1}
+                          quotes={quotesForMessage(item().index)}
+                          onPin={openComment}
+                          onLink={(url) => link(p, url)}
+                        />
+                      </If>
+                      <If when={item().message.kind === "status" && compactionTime(item().message.text) !== undefined}>
+                        <View testID="context-compacted" class="select-none flex-row items-center gap-3 py-1">
+                          <View class="flex-1 h-px bg-[#FFFFFF18]" />
+                          <Label size={12} color={muted}>上下文已压缩</Label>
+                          <View class="flex-1 h-px bg-[#FFFFFF18]" />
+                        </View>
+                      </If>
+                      <If when={item().message.kind === "error" ||
+                        (item().message.kind === "status" && compactionTime(item().message.text) === undefined)}>
+                        <Attachments app={p.app} files={unsentAttachments(item().message)} />
+                        <Text
+                          testID={"message-" + item().index}
+                          style={{
+                            fontFamily: font.regular,
+                            fontSize: 13,
+                            lineHeight: 21,
+                            color:
+                              item().message.kind === "error" ? tones().error : tones().muted,
+                          }}
+                        >
+                          {statusText(item().message.text, turn())}
+                        </Text>
+                      </If>
+                    </>
+                  )}
+                </Each>
+                <If when={turn().tools.length && p.onFile}>
+                  <ChangedFiles
+                    groups={turn().tools}
+                    root={p.chat.project.path}
+                    compact={compact()}
+                    onFile={p.onFile!}
+                  />
+                </If>
+                <If when={fallbackPinsForTurn(turn()).length}>
+                  <View class="select-none flex-row items-center gap-1.5">
+                    <Each of={fallbackPinsForTurn(turn())} key={(entry) => entry.quote.id}>
+                      {(entry) => (
+                        <QuotePin
+                          number={entry().number}
+                          comment={entry().quote.comment}
+                          onPress={(bounds) => openComment(entry().quote.id, bounds)}
+                        />
+                      )}
+                    </Each>
+                  </View>
+                </If>
+                <If when={turn().answer && !(p.chat.codex.busy() && i() === turns().length - 1)}>
+                  <View
+                    class="select-none h-[26px] flex-row gap-px items-center"
+                    style={{
+                      marginLeft: -5,
+                      opacity: hovered() === turn ? 1 : 0,
+                      transitionProperty: "opacity",
+                      transitionDuration: motion.hover,
+                      transitionTimingFunction: "ease",
+                    }}
+                  >
+                    <If
+                      when={hovered() === turn}
+                      else={
+                        <If when={fading() === turn().start}>
+                          <View
+                            testID="reply-action-fade"
+                            class="flex-row px-[6px] gap-[13px]"
+                            accessibilityElementsHidden
+                            style={{ pointerEvents: "none" }}
+                          >
+                            <Icon name="copy" size={14} />
+                          </View>
+                        </If>
+                      }
+                    >
+                      <Action
+                        label="复制回复"
+                        size={26}
+                        glyphSize={14}
+                        icon="copy"
+                        onPress={() => void copy(turn())}
+                      />
+                      <If when={copied()?.start === turn().start}>
+                        <Label size={11.5} color="#929292">
+                          {copied()?.text}
+                        </Label>
+                      </If>
+                    </If>
+                  </View>
+                </If>
+              </View>
+            </View>
+          )}
+        </List>
+      </View>
+      <If when={p.blocked ? undefined : quote()}>
+        {(q) => (
+          <Overlay
+            anchor={q().bounds}
+            placement="top"
+            align="center"
+            offset={8}
+            margin={10}
+            testID="selection-quote-bar"
+            onPressOutside={dismissBar}
+            onCancel={cancelSelection}
+            class="select-none bg-[#262626] border border-[#FFFFFF1F] rounded-[10px] p-0.5 shadow-xl"
+          >
+            <Button
+              testID="selection-quote"
+              accessibilityLabel="添加到对话"
+              class={"select-none flex-row items-center justify-center h-7 px-2.5 rounded-[8px] hover:bg-[#FFFFFF14] " + pressClass}
+              style={pressTransition}
+              onPress={addQuote}
+            >
+              <Label size={12.5} color="#EAEAEA">添加到对话</Label>
+            </Button>
+          </Overlay>
         )}
-      </List>
+      </If>
       <If when={!following()}>
         <Button
           class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-[#272727] hover:bg-[#333333] border border-[#444444] shadow-lg " + pressClass}

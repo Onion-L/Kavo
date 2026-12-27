@@ -420,6 +420,44 @@ test("recovery: copying an offline answer keeps the draft and references untouch
   expect(lookups).toEqual([]);
 });
 
+test("recovery: quoting selected markdown into a skill draft adds chip and preserves skills", async () => {
+  const history = fixture("finished", "$demo 未提交");
+  const session = history.snapshot!.sessions[0];
+  session.draft.skills = [{ name: "demo", key: "demo-key" }];
+  const answer = "recorded answer with enough detail for direct markdown selection in tests";
+  session.turns[0].items[1] = { id: "k/1", nativeId: "answer", kind: "reply", text: answer };
+  const { app, saves } = await boot(history);
+  await app.waitFor("skill-demo");
+  await app.keyboard.press("tab");
+
+  await app.drag("message-1", { x: -60, y: 0 });
+  expect(app.shows("selection-quote-bar")).toBe(true);
+  await app.keyboard.press("mod+c");
+  const selected = (app.clipboard() ?? "").trim();
+  expect(selected.length).toBeGreaterThan(0);
+  expect(answer).toContain(selected);
+
+  await app.press("selection-quote");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(app.shows("quote-comment-popover")).toBe(true);
+  await app.type("quote-comment-input", "核对这一段");
+  await app.press("quote-comment-save");
+  expect(app.shows("quote-comment-popover")).toBe(false);
+  expect(app.value("message")).toBe("$demo 未提交");
+  expect(app.shows("skill-demo")).toBe(true);
+
+  await app.paste("message", { text: "X" });
+  await app.wait(300);
+  expect(app.value("message")).toBe("$demo 未提交X");
+  expect(app.shows("message-2")).toBe(false);
+  const saved = saves.at(-1)!;
+  expect(saved.sessions[0].draft.text).toBe("$demo 未提交X");
+  expect(saved.sessions[0].draft.skills?.map((s) => s.name)).toEqual(["demo"]);
+  expect(saved.sessions[0].turns.length).toBe(1);
+});
+
 test("recovery: switching models remembers the restored unsent effort over an older turn", async () => {
   const history = fixture("finished", "draft with high effort");
   const previous = history.snapshot!.sessions[0].turns[0];

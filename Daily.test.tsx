@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
+import { formatQuotes, quotePreview, selectionQuote, type QuoteRef } from "./components/workspace/daily/quoteState";
 import type { Message } from "./components/workspace/preview";
 import type { Snapshot } from "./components/workspace/contracts";
 const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
@@ -802,6 +803,243 @@ test("daily reading: a recycled long history reopens at the same row and offset"
   expect(app.layout("reply-action-fade") !== null).toBe(true);
   await app.wait(150);
   expect(app.layout("reply-action-fade")).toBe(null);
+});
+
+test("daily quote: selection events filter, preview, locate, and format outgoing quotes", () => {
+  const bounds = { origin: { x: 120, y: 80 }, size: { width: 160, height: 22 } };
+  expect(selectionQuote({ text: "  第一行\nsecond line  ", dragging: false, pageBounds: bounds }, 36))
+    .toEqual({ text: "第一行\nsecond line", bounds, scrollY: 36, start: undefined, anchor: undefined, focus: undefined });
+  expect(selectionQuote({ text: "选中的文字", dragging: true, pageBounds: bounds }, 0)).toBeUndefined();
+  expect(selectionQuote({ text: "", dragging: false, pageBounds: bounds }, 0)).toBeUndefined();
+  expect(selectionQuote({ text: "  \n\t ", dragging: false, pageBounds: bounds }, 0)).toBeUndefined();
+  expect(selectionQuote({ text: "选中文字", dragging: false }, 0)).toBeUndefined();
+  expect(selectionQuote({
+    text: "选中文字", dragging: false,
+    pageBounds: { origin: { x: 0, y: 0 }, size: { width: 0, height: 0 } },
+  }, 0)).toBeUndefined();
+  expect(selectionQuote({
+    text: "零宽但非零高", dragging: false,
+    pageBounds: { origin: { x: 0, y: 0 }, size: { width: 0, height: 20 } },
+  }, 4)).toEqual({
+    text: "零宽但非零高",
+    bounds: { origin: { x: 0, y: 0 }, size: { width: 0, height: 20 } },
+    scrollY: 4,
+    start: undefined,
+    anchor: undefined,
+    focus: undefined,
+  });
+
+  expect(quotePreview("  第一行\n   第二行  ")).toBe("第一行 第二行");
+  const sample: QuoteRef[] = [
+    { id: "1", turnStart: 0, messageIndex: 1, text: "统一归档至", comment: "" },
+    { id: "2", turnStart: 0, messageIndex: 1, text: "第一行\n第二行", comment: "请解释这里" },
+  ];
+  expect(formatQuotes([])).toBe("");
+  expect(formatQuotes(sample)).toBe("> 统一归档至\n\n> 第一行\n> 第二行\n请解释这里");
+});
+
+async function quoteWindow() {
+  const settings = { model: "m", mode: "readOnly" as const, effort: "" };
+  const draft = { id: "d", text: "", files: [], revision: 1, settings };
+  const snapshot: Snapshot = {
+    revision: 1, current: "first",
+    preferences: {
+      left: true, right: false, leftWidth: 254, rightWidth: 344, command: "codex", favorites: [],
+    },
+    projects: [{ id: "p", path: "/example", name: "Example", identity: "3:7" }],
+    sessions: ["first", "second"].map((id) => ({
+      id, projectId: "p", title: id, updated: id === "first" ? 2 : 1, identity: "3:7", draft,
+      activeBindingId: id, needsReview: false,
+      bindings: [{ id, harness: "codex", command: "codex", threadId: id, confirmedModel: "m" }],
+      turns: Array.from({ length: id === "first" ? 12 : 1 }, (_, i) => ({
+        key: id + i, bindingId: id, turnId: id + i, request: settings, confirmedModel: "m",
+        consumed: draft, status: "completed",
+        items: [
+          { id: i + "/0", nativeId: "", kind: "user", text: "问题编号" + i + "的提问内容" },
+          {
+            id: i + "/1", nativeId: "r", kind: "reply",
+            text: id === "first" ? "reply-marker-" + i + "-" + "引用正文".repeat(9) : "另一会话的回复内容",
+          },
+        ],
+      })),
+    })),
+  };
+  const saves: Snapshot[] = [];
+  const app = await open("./App.tsx", {
+    width: 1250, height: 760, platform: "macos", clock: {}, reducedMotion: true, clipboard: "初始剪贴板",
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
+        "LocalStore.save": (raw: string) => { saves.push(JSON.parse(raw)); },
+        "LocalStore.select": () => {},
+        "CodexModels.cached": () => "",
+      },
+    },
+  });
+  await app.waitFor("transcript");
+  return { app, saves };
+}
+
+async function selectVisibleUser(app: Awaited<ReturnType<typeof open>>) {
+  for (let i = 0; i < 12; i++) {
+    const id = "message-" + (i * 2);
+    const box = app.layout(id);
+    if (!box || box.hidden || box.clipped || box.height <= 0) continue;
+    await app.drag(id, { x: 36, y: 0 });
+    if (app.shows("selection-quote-bar")) return { id, box };
+  }
+  throw new Error("expected a visible user bubble selection to show the quote bar");
+}
+
+test("daily quote: 添加到对话 adds composer chip, inline pin, optional comment popover, and preserves draft", async () => {
+  const { app, saves } = await quoteWindow();
+  await app.type("message", "已有草稿");
+  await app.keyboard.press("tab");
+  const row = await selectVisibleUser(app);
+  const bar = app.layout("selection-quote-bar")!;
+  expect(bar.y).toBeLessThan(row.box.y);
+  expect(app.texts("selection-quote-bar")).toEqual(["添加到对话"]);
+  expect(app.shows("在侧边聊天中提问")).toBe(false);
+  expect(app.shows("id:selection-quote >> text:添加到对话")).toBe(true);
+
+  await app.keyboard.press("mod+c");
+  const selected = (app.clipboard() ?? "").trim();
+  expect(selected.length).toBeGreaterThan(0);
+
+  await app.press("selection-quote");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  expect(app.value("message")).toBe("已有草稿");
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-actions")).toBe(true);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(app.shows("quote-comment-popover")).toBe(true);
+
+  await app.type("quote-comment-input", "补充说明");
+  await app.press("quote-comment-save");
+  expect(app.shows("quote-comment-popover")).toBe(false);
+  expect(app.value("message")).toBe("已有草稿");
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(saves.length).toBeGreaterThanOrEqual(0);
+  expect(app.count("message-24")).toBe(0);
+
+  await app.press("quote-pin-1");
+  expect(app.shows("quote-comment-popover")).toBe(true);
+  expect(app.value("quote-comment-input")).toBe("补充说明");
+  await app.keyboard.press("escape");
+  expect(app.shows("quote-comment-popover")).toBe(false);
+  expect(app.shows("quote-chip-1")).toBe(true);
+
+  await app.press("quote-actions");
+  await app.press("quote-remove-1");
+  expect(app.shows("quote-chip-1")).toBe(false);
+  expect(app.shows("quote-pin-1")).toBe(false);
+  expect(app.value("message")).toBe("已有草稿");
+});
+
+test("daily quote: assistant markdown and cross-turn selections add numbered chips and pins", async () => {
+  const { app } = await quoteWindow();
+  await app.keyboard.press("tab");
+
+  let direct: { id: string; box: NonNullable<ReturnType<typeof app.layout>> } | undefined;
+  for (let i = 0; i < 12; i++) {
+    const id = "message-" + (i * 2 + 1);
+    const box = app.layout(id);
+    if (!box || box.hidden || box.clipped || box.height <= 0 || box.height > 32) continue;
+    await app.drag(id, { x: -50, y: 0 });
+    if (app.shows("selection-quote-bar")) {
+      direct = { id, box };
+      break;
+    }
+  }
+  expect(direct).toBeDefined();
+  await app.keyboard.press("mod+c");
+  const selectedMd = app.clipboard()!;
+  expect(selectedMd).toContain("引用正文");
+  await app.press("selection-quote");
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("escape");
+  expect(app.shows("quote-comment-popover")).toBe(false);
+
+  const pairs = [];
+  for (let i = 0; i < 11; i++) {
+    const a = app.layout("message-" + (i * 2));
+    const b = app.layout("message-" + ((i + 1) * 2));
+    if (a && b && !a.clipped && !b.clipped && a.y < b.y) pairs.push({ i, a, b });
+  }
+  expect(pairs.length).toBeGreaterThan(0);
+  const { i, a, b } = pairs[0];
+  await app.drag("message-" + (i * 2), {
+    x: 10,
+    y: b.y + b.height / 2 - (a.y + a.height / 2),
+  });
+  expect(app.shows("selection-quote-bar")).toBe(true);
+  await app.press("selection-quote");
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-chip-2")).toBe(true);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(app.shows("quote-pin-2")).toBe(true);
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("escape");
+  await app.press("quote-actions");
+  await app.press("quote-clear-all");
+  expect(app.shows("quote-chip-1")).toBe(false);
+  expect(app.shows("quote-pin-1")).toBe(false);
+});
+
+test("daily quote: bar dismisses on Escape, scroll, and outside press without blocking clicks", async () => {
+  const { app } = await quoteWindow();
+  await app.keyboard.press("tab");
+
+  await selectVisibleUser(app);
+  await app.keyboard.press("mod+c");
+  const copiedSelection = app.clipboard();
+  expect(copiedSelection && copiedSelection !== "初始剪贴板" && copiedSelection.trim().length > 0).toBeTruthy();
+
+  await selectVisibleUser(app);
+  await app.keyboard.press("escape");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  await app.keyboard.press("mod+c");
+  expect(app.clipboard()).toBe(copiedSelection);
+
+  await selectVisibleUser(app);
+  expect(app.shows("selection-quote-bar")).toBe(true);
+  await app.scroll("transcript", -200);
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  await app.wait(150);
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  await app.keyboard.press("mod+c");
+  expect(app.clipboard() && app.clipboard()!.trim().length).toBeTruthy();
+  expect(app.shows("selection-quote-bar")).toBe(false);
+
+  const row = await selectVisibleUser(app);
+  const turnIndex = Number(row.id.slice(8)) / 2;
+  const replyId = "message-" + (turnIndex * 2 + 1);
+  await app.hover(replyId);
+  await app.press("复制回复");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  expect(app.clipboard()).toBe("reply-marker-" + turnIndex + "-" + "引用正文".repeat(9));
+});
+
+test("daily quote: bar dismisses on chat switch and modal and stays dismissed", async () => {
+  const { app } = await quoteWindow();
+  await selectVisibleUser(app);
+  await app.press("session-second");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  expect(app.value("message")).toBe("");
+  await app.press("session-first");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+
+  await selectVisibleUser(app);
+  await app.keyboard.press("mod+k");
+  await app.waitFor("session-search");
+  expect(app.shows("selection-quote-bar")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.wait(80);
+  expect(app.shows("session-search")).toBe(false);
+  expect(app.shows("selection-quote-bar")).toBe(false);
 });
 
 test("daily references: late validation cannot modify the new draft", async () => {

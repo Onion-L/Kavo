@@ -21,6 +21,7 @@ import { createDaily, isStandalone, type Chat, type Daily } from "./components/w
 import { Conversation, Decision } from "./components/workspace/Conversation";
 import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
 import { Composer } from "./components/workspace/daily/Composer";
+import { QuoteCommentPopover, type EditingQuote } from "./components/workspace/daily/Quotes";
 import { Inspector } from "./components/workspace/daily/Inspector";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
 import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./components/workspace/daily/Navigation";
@@ -147,6 +148,7 @@ function sessionView(chat: Chat, reader: object) {
     requested: signal<{ path: string; changes: boolean }>(),
     inspected: signal(false),
     rightPreview: signal<number>(),
+    editingQuote: signal<EditingQuote | undefined>(),
   };
 }
 
@@ -157,6 +159,7 @@ function Session(
     toggleRight: () => void;
     editor: (ref: ComposerRef) => void;
     session: ReturnType<typeof sessionView>;
+    onQuote: () => void;
     blocked: boolean;
     capture: (active: boolean) => void;
   },
@@ -164,6 +167,13 @@ function Session(
   const { nav } = p;
   const { app } = nav;
   const empty = computed(() => !p.session.chat.messages().length);
+  const blocked = () => p.blocked;
+  const editingQuote = () => {
+    const active = p.session.editingQuote();
+    if (!active || blocked()) return undefined;
+    const item = p.session.chat.quotes().find((q) => q.id === active.id);
+    return item ? { item, anchor: active.anchor } : undefined;
+  };
   function showFile(path: string, changes = false) {
     p.session.requested.set({ path, changes });
     if (!app.right()) p.toggleRight();
@@ -232,6 +242,7 @@ function Session(
             branch={branch()}
             configure={nav.configure}
             onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
+            onEditQuote={(id, anchor) => p.session.editingQuote.set({ id, anchor })}
             blocked={p.blocked || chat.terminal.focused()}
             capture={p.capture}
           />
@@ -250,7 +261,28 @@ function Session(
           chat={p.session.chat}
           height={p.height}
           onFile={showFile}
+          onEditQuote={(editing) => p.session.editingQuote.set(editing)}
+          editingQuote={p.session.editingQuote()}
+          blocked={p.blocked}
         />
+      </If>
+      <If when={editingQuote()}>
+        {(active) => (
+          <QuoteCommentPopover
+            quote={active().item}
+            anchor={active().anchor}
+            onSave={(comment) => {
+              const id = active().item.id;
+              p.session.chat.quotes.update((list) =>
+                list.map((q) => (q.id === id ? { ...q, comment } : q)),
+              );
+            }}
+            onClose={() => {
+              p.session.editingQuote.set(undefined);
+              p.onQuote();
+            }}
+          />
+        )}
       </If>
       <Each of={[p.session]}>
         {(session) => <Controls session={session()} />}
@@ -339,9 +371,10 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     app.right.update((open) => !open);
     drawer.set(false);
   }
+  const quoteOpen = () => !!current()[0]?.editingQuote();
   effect(() => {
     if (!compact()) drawer.set(false);
-    if (!app.ready() || quit.pending() || nav.modal() || captured()) return;
+    if (!app.ready() || quit.pending() || nav.modal() || captured() || quoteOpen()) return;
     return keymap.bind({
       "ctrl+`": () => toggleTerminal(app.chat()),
       "mod+b": () => toggleLeft(false),
@@ -353,7 +386,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     });
   });
   effect(() => {
-    if (quit.pending() || nav.modal() || captured() || app.chat()?.terminal.focused()) return;
+    if (quit.pending() || nav.modal() || captured() || quoteOpen() || app.chat()?.terminal.focused()) return;
     if (overlay()) return keymap.bind("escape", resume, { when: "always", overFocused: true });
     if (right()) return keymap.bind("escape", () => toggleRight(false), { when: "always" });
   });
@@ -405,6 +438,15 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   height={height() - terminalHeight(c().chat)}
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay()}
                   capture={captured.set}
+                  onQuote={() => {
+                    const chat = c().chat;
+                    cancelAnimationFrame(frame);
+                    frame = requestAnimationFrame(() => {
+                      if (app.chat() !== chat || app.managing() || nav.modal() || overlay() || captured() || quit.pending()) return;
+                      editor?.focus();
+                      editor?.setSelection(chat.draft().length);
+                    });
+                  }}
                 />
               )}
             </Each>

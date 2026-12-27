@@ -1,0 +1,271 @@
+import type { Bounds, TextSelectionEndpoint } from "nsh";
+import type { TextViewBlock, TextViewDocument, TextViewInline, TextViewRange } from "nsh/base";
+
+export type QuoteRef = {
+  id: string;
+  turnStart: number;
+  messageIndex: number;
+  text: string;
+  start?: number;
+  end?: number;
+  comment: string;
+};
+
+export type SelectionQuote = {
+  text: string;
+  bounds: Bounds;
+  scrollY: number;
+  start?: number;
+  anchor?: TextSelectionEndpoint;
+  focus?: TextSelectionEndpoint;
+};
+
+export function selectionQuote(
+  e: {
+    text: string;
+    dragging: boolean;
+    pageBounds?: Bounds;
+    start?: number;
+    anchor?: TextSelectionEndpoint;
+    focus?: TextSelectionEndpoint;
+  },
+  scrollY: number,
+): SelectionQuote | undefined {
+  const text = e.text.trim();
+  if (e.dragging || !text || !e.pageBounds) return undefined;
+  if (e.pageBounds.size.width <= 0 && e.pageBounds.size.height <= 0) return undefined;
+  return {
+    text,
+    bounds: e.pageBounds,
+    scrollY,
+    start: e.start,
+    anchor: e.anchor,
+    focus: e.focus,
+  };
+}
+
+export function quotePreview(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+export function formatQuotes(quotes: readonly QuoteRef[]): string {
+  if (!quotes.length) return "";
+  return quotes
+    .map((q) => {
+      const quoted = q.text
+        .split("\n")
+        .map((line) => "> " + line)
+        .join("\n");
+      const comment = q.comment.trim();
+      return comment ? quoted + "\n" + comment : quoted;
+    })
+    .join("\n\n");
+}
+
+export function locateQuoteRange(
+  plain: string,
+  q: Pick<QuoteRef, "text" | "start" | "end">,
+): TextViewRange | undefined {
+  if (!q.text) return undefined;
+  if (
+    q.start !== undefined &&
+    q.end !== undefined &&
+    q.start >= 0 &&
+    q.end <= plain.length &&
+    plain.slice(q.start, q.end) === q.text
+  ) {
+    return { start: q.start, end: q.end };
+  }
+  const first = plain.indexOf(q.text);
+  if (first < 0) return undefined;
+  if (q.start === undefined) return { start: first, end: first + q.text.length };
+  let best = first;
+  let bestDist = Math.abs(first - q.start);
+  let from = first + 1;
+  while (from < plain.length) {
+    const next = plain.indexOf(q.text, from);
+    if (next < 0) break;
+    const dist = Math.abs(next - q.start);
+    if (dist < bestDist) {
+      best = next;
+      bestDist = dist;
+    }
+    from = next + 1;
+  }
+  return { start: best, end: best + q.text.length };
+}
+
+export type MatchedQuote = { quote: QuoteRef; number: number; range: TextViewRange };
+
+function inlinePlain(nodes: TextViewInline[]): string {
+  let out = "";
+  for (const n of nodes) {
+    if (n.type === "text" || n.type === "keyboard") out += n.text;
+    else if (n.type === "code") out += n.code;
+    else if (n.type === "break") out += "\n";
+    else if (
+      n.type === "strong" ||
+      n.type === "emphasis" ||
+      n.type === "strikethrough" ||
+      n.type === "underline" ||
+      n.type === "superscript" ||
+      n.type === "subscript" ||
+      n.type === "small" ||
+      n.type === "highlight" ||
+      n.type === "textStyle" ||
+      n.type === "link"
+    ) {
+      out += inlinePlain(n.content);
+    }
+  }
+  return out;
+}
+
+// Insert a zero-width custom pin node immediately after each target offset within a container's inline tree.
+function insertPinsInInline(
+  nodes: TextViewInline[],
+  targets: { offset: number; quote: QuoteRef; number: number }[],
+  cursor: { pos: number },
+  placed: Set<string>,
+): TextViewInline[] {
+  const sorted = [...targets].sort((a, b) => a.offset - b.offset);
+  const result: TextViewInline[] = [];
+  const flushPins = () => {
+    for (const t of sorted) {
+      if (!placed.has(t.quote.id) && cursor.pos >= t.offset) {
+        placed.add(t.quote.id);
+        result.push({
+          type: "custom",
+          name: "quotePin",
+          data: { id: t.quote.id, number: t.number, comment: t.quote.comment },
+        });
+      }
+    }
+  };
+  for (const node of nodes) {
+    if (node.type === "text") {
+      const text = node.text;
+      const start = cursor.pos;
+      const end = start + text.length;
+      const splits = sorted.filter(
+        (t) => !placed.has(t.quote.id) && t.offset > start && t.offset < end,
+      );
+      if (!splits.length) {
+        result.push(node);
+        cursor.pos = end;
+        flushPins();
+      } else {
+        let local = 0;
+        for (const t of splits) {
+          const cut = t.offset - start;
+          if (cut > local) {
+            result.push({ type: "text", text: text.slice(local, cut) });
+            local = cut;
+          }
+          placed.add(t.quote.id);
+          result.push({
+            type: "custom",
+            name: "quotePin",
+            data: { id: t.quote.id, number: t.number, comment: t.quote.comment },
+          });
+        }
+        if (local < text.length) result.push({ type: "text", text: text.slice(local) });
+        cursor.pos = end;
+        flushPins();
+      }
+    } else if (node.type === "keyboard") {
+      result.push(node);
+      cursor.pos += node.text.length;
+      flushPins();
+    } else if (node.type === "code") {
+      result.push(node);
+      cursor.pos += node.code.length;
+      flushPins();
+    } else if (node.type === "break") {
+      result.push(node);
+      cursor.pos += 1;
+      flushPins();
+    } else if (
+      node.type === "strong" ||
+      node.type === "emphasis" ||
+      node.type === "strikethrough" ||
+      node.type === "underline" ||
+      node.type === "superscript" ||
+      node.type === "subscript" ||
+      node.type === "small" ||
+      node.type === "highlight" ||
+      node.type === "textStyle" ||
+      node.type === "link"
+    ) {
+      result.push({
+        ...node,
+        content: insertPinsInInline(node.content, targets, cursor, placed),
+      });
+      flushPins();
+    } else {
+      result.push(node);
+    }
+  }
+  return result;
+}
+
+// Inject quote pins into a parsed TextViewDocument by matching quote substrings in each block's inline text.
+export function annotateDocument(
+  doc: TextViewDocument,
+  matches: MatchedQuote[],
+): { doc: TextViewDocument; ranges: TextViewRange[]; placedIds: Set<string> } {
+  const placedIds = new Set<string>();
+  const ranges = matches.map((m) => m.range);
+  if (!matches.length) return { doc, ranges, placedIds };
+
+  const handleInline = (nodes: TextViewInline[]): TextViewInline[] => {
+    const text = inlinePlain(nodes);
+    if (!text) return nodes;
+    const targets: { offset: number; quote: QuoteRef; number: number }[] = [];
+    for (const m of matches) {
+      if (placedIds.has(m.quote.id)) continue;
+      const needle = m.quote.text;
+      // Match single-line or intra-block substring directly; fallback handles unmatched pins.
+      const idx = text.indexOf(needle);
+      if (idx >= 0) targets.push({ offset: idx + needle.length, quote: m.quote, number: m.number });
+    }
+    if (!targets.length) return nodes;
+    return insertPinsInInline(nodes, targets, { pos: 0 }, placedIds);
+  };
+
+  const handleBlock = (block: TextViewBlock): TextViewBlock => {
+    if (block.type === "paragraph" || block.type === "heading") {
+      return { ...block, content: handleInline(block.content) };
+    }
+    if (block.type === "blockquote") {
+      return { ...block, children: block.children.map(handleBlock) };
+    }
+    if (block.type === "list") {
+      return {
+        ...block,
+        items: block.items.map((item) => ({ ...item, children: item.children.map(handleBlock) })),
+      };
+    }
+    if (block.type === "details") {
+      return {
+        ...block,
+        summary: handleInline(block.summary),
+        children: block.children.map(handleBlock),
+      };
+    }
+    if (block.type === "table") {
+      return {
+        ...block,
+        head: block.head.map((cell) => ({ ...cell, content: handleInline(cell.content) })),
+        rows: block.rows?.map((row) =>
+          row.map((cell) => ({ ...cell, content: handleInline(cell.content) })),
+        ),
+      };
+    }
+    return block;
+  };
+
+  const blocks = doc.blocks.map(handleBlock);
+  const footnotes = doc.footnotes?.map((fn) => ({ ...fn, children: fn.children.map(handleBlock) }));
+  return { doc: footnotes ? { ...doc, blocks, footnotes } : { ...doc, blocks }, ranges, placedIds };
+}

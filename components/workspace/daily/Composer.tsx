@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, Picker, Scroll, signal, View, type ViewRef } from "nsh";
+import { cleanup, effect, keymap, Picker, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "../controls";
@@ -13,6 +13,7 @@ import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
+import { QuoteChips } from "./Quotes";
 import { ReferencePicker, References, references } from "./References";
 
 const fileLimit = 12 * 1024 * 1024;
@@ -202,6 +203,7 @@ export function Composer(p: {
   branch: string;
   onProject: () => void;
   configure: (h: Harness) => void;
+  onEditQuote?: (id: string, anchor: Bounds) => void;
   blocked: boolean;
   capture: (active: boolean) => void;
 }) {
@@ -323,7 +325,7 @@ export function Composer(p: {
     !menu() &&
     !files.active() && !slash.active() &&
     !chat.importing() &&
-    !!(chat.draft().trim() || chat.files().length || chat.attachments().length);
+    !!(chat.draft().trim() || chat.files().length || chat.quotes().length || chat.attachments().length);
   function send() {
     if (!canSend() || app.chat() !== chat) return;
     void app.send(chat);
@@ -437,6 +439,12 @@ export function Composer(p: {
         <If when={chat.importing()}>
           <View class="px-2 mb-2"><Label color={muted} size={12}>正在处理附件…</Label></View>
         </If>
+        <QuoteChips
+          chat={chat}
+          blocked={p.blocked}
+          onEdit={(id, anchor) => p.onEditQuote?.(id, anchor)}
+          focus={focus}
+        />
         <Attachments app={app} files={chat.attachments()} remove={(file) => {
           chat.attachments.update((list) => list.filter((f) => f !== file));
           chat.error.set("");
