@@ -141,6 +141,7 @@ export function Item(p: {
   meta?: string;
   icon?: Glyph;
   detail?: string;
+  hint?: string;
   tint?: string;
   onHover?: () => void;
   hideCheck?: boolean;
@@ -162,11 +163,12 @@ export function Item(p: {
       }}
       testID={p.id}
       tooltip={
-        p.path || (p.literal && p.name.length > 18) ? (
-          <Tooltip>{p.path || p.name}</Tooltip>
+        p.hint || p.path || (p.literal && p.name.length > 18) ? (
+          <Tooltip>{p.hint || p.path || p.name}</Tooltip>
         ) : undefined
       }
       onMouseEnter={p.onHover}
+      selected={p.selected}
       accessibilityLabel={p.name}
       onPress={p.onPress}
     >

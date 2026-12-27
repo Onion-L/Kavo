@@ -1,4 +1,5 @@
 use super::{Connection, INVALID, Result};
+use crate::Mode;
 use crate::codex::{Answer, ApprovalInfo, Request, ToolInfo};
 use serde_json::{Value, json};
 use std::{
@@ -15,12 +16,16 @@ struct Tool {
     title: String,
     patch: String,
     proposed: Option<String>,
+    command: Option<Shell>,
     state: String,
     allowed: bool,
 }
 
 impl Tool {
     fn consistent(&self, cwd: &str, u: &Value) -> bool {
+        if let Some(shell) = &self.command {
+            return u.get("kind").is_none_or(|k| k == "execute") && shell.matches(u, cwd);
+        }
         let check_path = |path: &Value| {
             path.as_str()
                 .is_some_and(|p| Path::new(cwd).join(p) == Path::new(&self.target))
@@ -68,7 +73,10 @@ impl Tool {
             Some(ToolInfo {
                 action: action.into(),
                 target: self.target.clone(),
-                cwd: cwd.into(),
+                cwd: self.command.as_ref().map_or_else(
+                    || cwd.into(),
+                    |s| s.directory.to_string_lossy().into_owned(),
+                ),
                 state: self.state.clone(),
                 invocation: if !self.patch.is_empty() {
                     self.patch.clone()
@@ -91,10 +99,84 @@ struct Pending {
     rpc: Value,
     token: String,
     item: String,
-    path: PathBuf,
-    old: String,
+    action: Action,
     once: String,
     reject: String,
+}
+
+enum Action {
+    Edit { path: PathBuf, old: Option<String> },
+    Run(Shell),
+}
+
+#[derive(Clone, PartialEq)]
+struct Shell {
+    command: String,
+    directory: PathBuf,
+}
+
+impl Shell {
+    fn parse(u: &Value, cwd: &str) -> Option<Self> {
+        let input = &u["rawInput"];
+        let command = input["command"].as_str()?;
+        if command.trim().is_empty()
+            || command.len() > LIMIT
+            || command
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
+        {
+            return None;
+        }
+        let directory = Path::new(cwd).join(
+            input
+                .get("workdir")
+                .or_else(|| input.get("cwd"))?
+                .as_str()?,
+        );
+        let shell = Self {
+            command: command.into(),
+            directory,
+        };
+        (shell.matches(u, cwd) && shell.valid(cwd)).then_some(shell)
+    }
+
+    fn valid(&self, cwd: &str) -> bool {
+        self.directory.starts_with(cwd)
+            && self.directory.is_dir()
+            && self.directory.canonicalize().ok().as_ref() == Some(&self.directory)
+    }
+
+    fn matches(&self, u: &Value, cwd: &str) -> bool {
+        let check = |v: &Value| {
+            v.as_str()
+                .is_some_and(|p| Path::new(cwd).join(p) == self.directory)
+        };
+        let input = &u["rawInput"];
+        input
+            .get("command")
+            .is_none_or(|v| v.as_str() == Some(&self.command))
+            && input.get("workdir").is_none_or(check)
+            && input.get("cwd").is_none_or(check)
+            && input.get("directories").is_none()
+            && u.get("locations").is_none_or(|v| {
+                v.as_array()
+                    .is_some_and(|a| a.iter().all(|l| check(&l["path"])))
+            })
+    }
+}
+
+// A missing destination is different from an existing empty file.
+fn absent(path: &Path) -> bool {
+    path.is_absolute()
+        && !path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir)
+        && path
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        && path
+            .parent()
+            .is_some_and(|p| p.is_dir() && p.canonicalize().ok().as_deref() == Some(p))
 }
 
 fn unchanged(path: &Path, old: &str) -> bool {
@@ -132,7 +214,7 @@ fn options(input: &Value) -> Option<(String, String)> {
     Some((once?, reject?))
 }
 
-fn proposal(cwd: &str, call: &Value, tool: &Tool) -> Option<(PathBuf, String, String)> {
+fn proposal(cwd: &str, call: &Value, tool: &Tool) -> Option<(PathBuf, Option<String>, String)> {
     if !matches!(call["status"].as_str(), Some("pending" | "in_progress"))
         || call["kind"] != "edit"
         || tool.kind != "edit"
@@ -159,18 +241,27 @@ fn proposal(cwd: &str, call: &Value, tool: &Tool) -> Option<(PathBuf, String, St
     if name.contains(['\r', '\n']) || !path.starts_with(root) || root.join(&tool.target) != path {
         return None;
     }
-    let old = diff["oldText"].as_str()?;
+    let old = match diff.get("oldText") {
+        Some(Value::String(s)) => s.as_str(),
+        Some(Value::Null) if absent(path) => "",
+        _ => return None,
+    };
+    let create = old.is_empty() && absent(path);
     let new = diff["newText"].as_str()?;
-    if old == new
+    if (!create && old == new)
         || old.len() + new.len() > LIMIT
         || old.contains('\0')
         || new.contains('\0')
         || tool.proposed.as_ref().is_some_and(|s| s != new)
-        || !unchanged(path, old)
+        || (!create && !unchanged(path, old))
     {
         return None;
     }
-    Some((path.to_owned(), old.into(), new.into()))
+    Some((
+        path.to_owned(),
+        (!create).then(|| old.to_owned()),
+        new.into(),
+    ))
 }
 
 // Derive the preview from the exact two versions supplied by the permission
@@ -212,8 +303,11 @@ impl Tools {
         if !tool.state.is_empty() && tool.state != "running" {
             return Ok(());
         }
+        if tool.command.is_some() && u.get("kind").is_some_and(|kind| kind != "execute") {
+            return Err(INVALID.into());
+        }
         if tool.allowed && !tool.consistent(cwd, u) {
-            return Err("工具更新与批准的文件或内容不符，请核对实际修改。".into());
+            return Err("工具更新与批准的操作不符，请核对执行结果。".into());
         }
         if !tool.allowed {
             if let Some(kind) = u["kind"].as_str() {
@@ -232,8 +326,11 @@ impl Tools {
             if let Some(body) = input["content"].as_str() {
                 tool.proposed = Some(body.into())
             }
-            if let Some(cmd) = input["command"].as_str() {
-                tool.title = cmd.into()
+            if tool.kind == "execute" && u.get("rawInput").is_some() {
+                tool.command = Shell::parse(u, cwd);
+                if let Some(cmd) = input["command"].as_str() {
+                    tool.title = cmd.into()
+                }
             }
             if tool.kind == "execute" || tool.kind == "search" {
                 tool.target = tool.title.clone()
@@ -247,7 +344,24 @@ impl Tools {
             .collect::<Vec<_>>()
             .join("\n");
         tool.state = match u["status"].as_str() {
-            Some("completed") if tool.kind == "edit" && !tool.allowed => "unknown",
+            Some("completed") if tool.kind == "edit" && !tool.allowed => {
+                let path = Path::new(cwd).join(&tool.target);
+                if matches!(req.mode, Mode::AutoEdit | Mode::FullAccess)
+                    && (req.mode == Mode::FullAccess || path.starts_with(cwd))
+                    && path.is_file()
+                    && path.canonicalize().ok().as_ref() == Some(&path)
+                    && tool.proposed.as_deref().is_none_or(|s| unchanged(&path, s))
+                {
+                    "done"
+                } else {
+                    "unknown"
+                }
+            }
+            Some("completed")
+                if tool.kind == "execute" && !tool.allowed && req.mode != Mode::FullAccess =>
+            {
+                "unknown"
+            }
             Some("completed") => "done",
             Some("failed") => "failed",
             Some("pending" | "in_progress") | None => "running",
@@ -270,7 +384,7 @@ impl Tools {
             return Err("OpenCode 重复使用了待答请求编号。".into());
         }
         if self.pending.is_some()
-            || !req.confirm
+            || !req.mode.asks()
             || !(rpc.is_string() || rpc.is_i64())
             || self.seen.len() >= 512
             || rpc.as_str().is_some_and(|id| id.len() > 512)
@@ -289,13 +403,44 @@ impl Tools {
         let Some((once, reject)) = options(&p["options"]) else {
             return Ok(false);
         };
-        let Some((path, old, new)) = proposal(cwd, call, tool) else {
+        if tool.allowed || tool.state != "running" {
             return Ok(false);
+        }
+        let (action, title, directory) = if call["kind"] == "execute" && tool.kind == "execute" {
+            let Some(shell) = &tool.command else {
+                return Ok(false);
+            };
+            if !matches!(call["status"].as_str(), Some("pending" | "in_progress"))
+                || call["rawInput"]["command"] != shell.command
+                || !shell.matches(call, cwd)
+                || !shell.valid(cwd)
+            {
+                return Ok(false);
+            }
+            tool.target = shell.command.clone();
+            (
+                Action::Run(shell.clone()),
+                "执行命令",
+                shell.directory.to_string_lossy().into_owned(),
+            )
+        } else {
+            if req.mode != Mode::Confirm {
+                return Ok(false);
+            }
+            let Some((path, old, new)) = proposal(cwd, call, tool) else {
+                return Ok(false);
+            };
+            tool.patch = preview(old.as_deref().unwrap_or(""), &new);
+            tool.proposed = Some(new);
+            tool.target = path.to_string_lossy().into_owned();
+            let title = if old.is_none() {
+                "新建文件"
+            } else {
+                "修改文件"
+            };
+            (Action::Edit { path, old }, title, cwd.into())
         };
         let token = format!("{turn}/approval/{}", self.seen.len());
-        tool.patch = preview(&old, &new);
-        tool.proposed = Some(new);
-        tool.target = path.to_string_lossy().into_owned();
         req.flush_text()?;
         tool.emit(req, item, cwd, String::new())?;
         req.send(
@@ -305,9 +450,9 @@ impl Tools {
             None,
             Some(ApprovalInfo {
                 item_id: item.into(),
-                title: "修改文件".into(),
+                title: title.into(),
                 target: tool.target.clone(),
-                cwd: cwd.into(),
+                cwd: directory,
                 reason: String::new(),
                 choices: vec!["deny".into(), "allow".into()],
             }),
@@ -316,8 +461,7 @@ impl Tools {
             rpc: rpc.clone(),
             token,
             item: item.into(),
-            path,
-            old,
+            action,
             once,
             reject,
         });
@@ -351,15 +495,23 @@ impl Tools {
             .unwrap_or("cancel");
         let tool = self.calls.get_mut(&p.item).ok_or(INVALID)?;
         let valid = choice != "allow"
-            || (req.confirm
+            || (req.mode.asks()
                 && !req.cancellation_pending()
                 && tool.state == "running"
-                && tool.target == p.path.to_string_lossy()
                 && req
                     .dispatch
                     .as_ref()
                     .is_some_and(|d| crate::projects::verify(cwd, &d.identity).is_ok())
-                && unchanged(&p.path, &p.old));
+                && match &p.action {
+                    Action::Edit { path, old } => {
+                        req.mode == Mode::Confirm
+                            && tool.target == path.to_string_lossy()
+                            && old
+                                .as_ref()
+                                .map_or_else(|| absent(path), |s| unchanged(path, s))
+                    }
+                    Action::Run(shell) => tool.command.as_ref() == Some(shell) && shell.valid(cwd),
+                });
         let outcome = match choice {
             "allow" if valid => json!({"outcome":"selected","optionId":p.once}),
             "deny" => json!({"outcome":"selected","optionId":p.reject}),
@@ -411,6 +563,35 @@ mod tests {
     }
 
     #[test]
+    fn acp_approval_binds_command_and_directory_without_trusting_titles() {
+        let root = std::env::temp_dir().canonicalize().unwrap();
+        let cwd = root.to_str().unwrap();
+        let update = json!({"kind":"execute","title":"description",
+            "rawInput":{"cwd":cwd,"command":"bun test"},"locations":[{"path":cwd}]});
+        let shell = Shell::parse(&update, cwd).unwrap();
+        assert!(shell.matches(
+            &json!({"rawInput":{"command":"bun test"},"locations":[]}),
+            cwd
+        ));
+        for invalid in [
+            json!({"rawInput":{"command":"other"}}),
+            json!({"rawInput":{"workdir":"/"}}),
+            json!({"locations":[{"path":"/"}]}),
+            json!({"rawInput":{"directories":["/"]}}),
+        ] {
+            assert!(!shell.matches(&invalid, cwd));
+        }
+        for invalid in [
+            json!({"title":"bun test"}),
+            json!({"rawInput":{"cwd":"/","command":"bun test"}}),
+            json!({"rawInput":{"cwd":cwd,"command":"a\rb"}}),
+            json!({"rawInput":{"command":"bun test"}}),
+        ] {
+            assert!(Shell::parse(&invalid, cwd).is_none());
+        }
+    }
+
+    #[test]
     fn acp_approval_checks_contents_location_and_file_aliases() {
         let root = std::env::temp_dir()
             .canonicalize()
@@ -443,7 +624,16 @@ mod tests {
         fs::hard_link(&path, &alias).unwrap();
         assert!(!check(&call));
         fs::remove_file(&path).unwrap();
+        assert!(!check(&call));
+        call["content"][0]["oldText"] = json!("");
+        assert!(check(&call));
+        assert!(!absent(&root.join("../missing")));
+        fs::write(&path, "").unwrap();
+        assert!(!absent(&path));
+        fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&alias, &path).unwrap();
+        assert!(!check(&call));
+        fs::remove_file(&alias).unwrap();
         assert!(!check(&call));
         fs::remove_dir_all(root).unwrap();
         assert!(options(&json!([{"kind":"allow_always","optionId":"a"},{"kind":"reject_once","optionId":"d"}])).is_none());

@@ -55,17 +55,51 @@ def cancel_turn(tail):
     sys.exit()
 
 
-def edit_flag(forged, stopping):
+def command_request():
+    # Verify the protocol only. Never run a shell command.
+    assert permission['edit'] == 'allow' and permission['bash'] == 'ask'
+    assert permission['external_directory'] == 'deny'
+    flag = fixture_flag()
+    if flag.is_symlink() or flag.stat().st_nlink != 1 or flag.read_text() != 'apple\n':
+        raise RuntimeError('unexpected auto-edit file')
+    send(method='session/update', params=dict(sessionId=sid, update=dict(
+        sessionUpdate='tool_call', toolCallId='edit', kind='edit', status='in_progress',
+        rawInput=dict(filePath='flag.txt', content='pear\n'))))
+    flag.write_text('pear\n')
+    send(method='session/update', params=dict(sessionId=sid, update=dict(
+        sessionUpdate='tool_call_update', toolCallId='edit', status='completed')))
+    command = 'bun test'
+    send(method='session/update', params=dict(sessionId=sid, update=dict(
+        sessionUpdate='tool_call', toolCallId='cmd', kind='execute', status='in_progress',
+        title='Run tests', rawInput=dict(command=command, cwd=str(Path.cwd())))))
+    call = dict(kind='execute', toolCallId='cmd', status='pending', locations=[],
+                rawInput=dict(command=command))
+    options = [dict(kind='allow_once', optionId='once'), dict(kind='reject_once', optionId='reject')]
+    send(method='session/request_permission', id=42,
+         params=dict(sessionId=sid, toolCall=call, options=options))
+    answer = json.loads(sys.stdin.readline())
+    assert answer['id'] == 42
+    assert answer['result']['outcome'] == dict(outcome='selected', optionId='once')
+    send(method='session/update', params=dict(sessionId=sid, update=dict(
+        sessionUpdate='tool_call_update', toolCallId='cmd', status='completed')))
+
+
+def fixture_flag():
     # Only the fresh standalone workspaces allocated by tests/test.sh may be edited.
     root = Path(os.environ['KAVO_LAUNCH_LOG']).resolve().parent / 'kavo-test' / 'Workspaces'
     folder = Path.cwd()
     if folder.parent != root or folder.parent != home.resolve().parent / 'Workspaces':
         raise RuntimeError('approval fixture requires a temporary standalone workspace')
-    flag = folder / 'flag.txt'
-    if not resumed:
+    return folder / 'flag.txt'
+
+
+def edit_flag(forged, stopping):
+    flag = fixture_flag()
+    create = text == 'create-flag'
+    if not resumed and not create:
         with flag.open('x') as f:
             f.write('orange\n')
-    if flag.is_symlink() or flag.stat().st_nlink != 1 or flag.read_text() != 'orange\n':
+    if flag.is_symlink() or (not create and (flag.stat().st_nlink != 1 or flag.read_text() != 'orange\n')):
         raise RuntimeError('unexpected fixture file')
     path = str(flag)
 
@@ -78,6 +112,9 @@ def edit_flag(forged, stopping):
     call = dict(kind='edit', toolCallId='c', status='pending', locations=[dict(path=path)],
                 rawInput=dict(filepath=path, diff=f'--- {path}\n+++ {path}\n@@ -1 +1 @@\n-orange\n+apple\n'),
                 content=[dict(type='diff', path=path, oldText='orange\n', newText='apple\n')])
+    if create:
+        call['content'][0]['oldText'] = ''
+        call['rawInput']['diff'] = f'--- {path}\n+++ {path}\n@@ -0,0 +1 @@\n+apple\n'
     options = [dict(kind='allow_always' if forged else 'allow_once', optionId='once'),
                dict(kind='allow_always', optionId='always'), dict(kind='reject_once', optionId='reject')]
     # Reuse both wire IDs across turns. Only the current one may be answered.
@@ -95,10 +132,11 @@ def edit_flag(forged, stopping):
             cancel_turn('approval-tail')
         decision = 'cancelled'
     else:
-        decision = 'once' if resumed else 'reject'
+        decision = 'once' if resumed or create else 'reject'
         assert outcome == dict(outcome='selected', optionId=decision)
     if decision == 'once':
-        flag.write_text('apple\n')
+        with flag.open('x' if create else 'w') as f:
+            f.write('apple\n')
     update('tool_call_update', 'completed' if decision == 'once' else 'failed')
     return decision
 
@@ -174,12 +212,16 @@ for line in sys.stdin:
             else:
                 send(id=rid, error=dict(code=-32000, message='login'), result=dict(stopReason='end_turn'))
             continue
-        if text in ('edit-flag', 'forged-option', 'quit-edit', 'cut-edit'):
+        if text == 'auto-command':
+            command_request()
+        elif text == 'full-access':
+            assert permission['edit'] == permission['bash'] == permission['external_directory'] == 'allow'
+        elif text in ('edit-flag', 'forged-option', 'quit-edit', 'cut-edit', 'create-flag'):
             assert permission['edit'] == 'ask'
-            assert permission['bash'] == permission['external_directory'] == 'deny'
+            assert permission['bash'] == 'ask' and permission['external_directory'] == 'deny'
             text = edit_flag(text == 'forged-option', text == 'quit-edit')
         else:
-            assert permission['edit'] == 'deny'
+            assert permission['edit'] == permission['bash'] == permission['external_directory'] == 'deny'
         if text == '第二轮':
             assert resumed and model == 'local/smart' and effort == 'high'
         if text == '你好':

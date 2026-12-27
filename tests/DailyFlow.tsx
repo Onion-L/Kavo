@@ -109,6 +109,18 @@ function Flow() {
               {command("acp-read-flag", async () => {
                 disk.set("flag=" + JSON.stringify(await app.read(c(), "flag.txt")));
               })}
+              {command("auto", () => {
+                c().codex.mode.set("autoEdit");
+                send("auto-command");
+              })}
+              {command("full", () => {
+                c().codex.mode.set("fullAccess");
+                send("full-access");
+              })}
+              {command("create", () => {
+                c().codex.mode.set("confirm");
+                send("create-flag");
+              })}
               {command("acp-remember", () => {
                 previousApproval = c().codex.approvals()[0].id;
               })}

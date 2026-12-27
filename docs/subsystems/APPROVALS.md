@@ -1,6 +1,17 @@
-# Codex 审批与停止
+# 会话权限、审批与停止
 
-Codex 请求只读沙箱、禁网。只读使用 never，逐次确认使用 untrusted。Codex 自身仍连接模型服务。程序只提供经验证的单次决定，不提供会话、目录或整轮授权。带额外权限或缺少明确补丁时不得批准。拒绝写入以后，即使整轮 completed，文件也可能没有改变。以磁盘结果为准。
+[权限菜单](../../components/workspace/daily/Composer.tsx)只设置当前会话的下一轮。新会话和更换执行端后的草稿从只读开始。每次开启完全访问都要确认，重启后回到只读。Codex 开启自动编辑时会提示沙箱内命令也可直接运行。
+
+| 档位 | Codex 沙箱和审批策略 | OpenCode 1.19.6 |
+| --- | --- | --- |
+| 只读 | `read-only` + `never`，不能提权 | 可读和搜索，禁用编辑与命令 |
+| 逐次确认 | `read-only` + `untrusted`，编辑和非可信命令需确认 | 单个文件的新建或修改、命令分别询问 |
+| 自动编辑 | `workspace-write` + `on-request`，可写项目和执行沙箱内命令，禁网，排除临时目录 | 自动编辑项目文件，执行命令前询问 |
+| 完全访问 | `danger-full-access` + `never`，关闭沙箱 | 允许编辑、命令和访问外部目录 |
+
+发送时固定档位，Rust 对照本地待发送记录核验。三个可写档位共用工作区写入限制。[Codex](../../ext/kavo-native/src/codex.rs) 在建线程和恢复时验证沙箱及审批策略，逐次确认和自动编辑指定由用户审批，拒绝返回自动审批的执行端。自动编辑拒绝额外可写目录。每轮再次指定策略。[OpenCode](../../ext/kavo-native/src/acp.rs) 按本轮选择启动，模型发现和历史核对仍用只读。自动放行由执行端策略决定，Kavo 不代答审批。收到审批时只提供经验证的单次决定。拒绝写入后，即使整轮 completed，文件也可能没有改变。
+
+Codex 前三档限制工具联网，CLI 自身仍连接模型服务。获批的命令可能在沙箱外运行。OpenCode 使用 CLI 工具规则，无法隔离不可信程序，批准的命令也可能影响项目外文件。完全访问允许直接执行命令、联网、修改项目外文件。
 
 [Decision](../../components/workspace/Conversation.tsx) 只展示当前会话的队首和本轮绑定的补丁快照。切后台、重复点击或复用工具编号均不能改换审批对象。旧 ApprovalBar 的数字快捷键仅用于预览夹具。跨会话验证见 [Daily.test.tsx](../../Daily.test.tsx)。
 
@@ -22,9 +33,11 @@ Codex 请求只读沙箱、禁网。只读使用 never，逐次确认使用 untr
 - `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml stale_approval` 验证断线复用编号。[其他用例](../../ext/kavo-native/src/codex/tests.rs)用 `interrupt_is_available` 检查审批中停止，`refuses_an_unexpected_sandbox` 检查沙箱不符。
 - 同一命令用 `cancelled_or_abandoned` 和 `interrupt_targets` 区分派发前后停止，用 `incomplete_file_completion` 和 `only_active_items` 检查旧点击与迟到请求。`blocked_approval_write` 验证对端不读答复时不会误报已提交。
 
-## OpenCode 单文件编辑
+## OpenCode 编辑与命令
 
-[请求校验](../../ext/kavo-native/src/acp/tools.rs) 仅对已核对的 OpenCode 1.19.6 生效。只读禁止编辑，逐次确认只接受已开始的项目内单文件修改。要求路径、文件原文、差异、选项 ID 与该工具一致。文件必须存在，禁止链接及超出预览上限的修改。确认时重查目录与文件内容。拒绝和允许一次均回原请求，永久选项不显示。工具实际状态单独记录，收到允许不能推断写入已完成。禁止执行命令。此规则由 CLI 权限与客户端复核共同执行，不能隔离不可信的可执行文件。
+[请求校验](../../ext/kavo-native/src/acp/tools.rs) 要求工具已开始，审批携带相同的工具编号。编辑须提供单个项目内文件的路径、原文和差异。新建时父目录必须存在，目标在确认前仍须不存在。已有文件需核对原文，拒绝链接和超出预览上限的修改。命令按原始输入核对完整命令和项目内工作目录，标题不能作为授权依据。确认时重查目录与文件。批准或拒绝只回原请求，永久选项不显示。工具结果单独记录。
+
+用 `sh tests/test.sh DailyUI.test.tsx --filter 'daily permissions'` 检查菜单和确认。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml writable_modes` 检查 Codex 握手、每轮策略和过宽授权。新档位使用本地协议替身验证，未使用真实账号或实际开放完全访问。
 
 用 `sh tests/test.sh Daily.test.tsx --filter 'daily OpenCode approval'` 检查跨会话、重复编号和伪造选项。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp_approval` 验证过期文件、权限和链接。真实模型与本地替身的验证边界见 [OpenCode 实测记录](../OPENCODE-RESULTS.md)。
 

@@ -31,6 +31,8 @@ import { noProject, codexModel, type Preview, type ChatModel } from "./preview";
 const modeLabels = {
   readOnly: "Read only",
   confirm: "Confirm changes",
+  autoEdit: "自动编辑",
+  fullAccess: "Full access",
   auto: "Auto review",
   full: "Full access",
 };
@@ -68,7 +70,7 @@ function Permissions(p: { app: Preview; compact: boolean }) {
       if (chat().running() || (mode !== "readOnly" && mode !== "confirm")) return;
       chat().codex.mode.set(mode);
     } else {
-      if (mode === "readOnly") return;
+      if (mode === "readOnly" || mode === "autoEdit" || mode === "fullAccess") return;
       chat().mode.set(mode);
       p.app.defaultMode.set(mode);
     }

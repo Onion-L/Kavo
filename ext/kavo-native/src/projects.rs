@@ -74,7 +74,7 @@ fn list(path: &str) -> io::Result<(String, Vec<String>)> {
 pub struct Dispatch {
     pub(crate) harness: crate::Harness,
     #[serde(skip)]
-    pub(crate) confirm: bool,
+    pub(crate) mode: crate::Mode,
     pub session_id: String,
     pub binding_id: String,
     pub turn_key: String,

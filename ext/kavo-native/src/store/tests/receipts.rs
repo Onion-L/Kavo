@@ -722,7 +722,10 @@ fn reservations_follow_the_workspace_and_survive_reopening_until_reviewed() {
     next["turns"][0]["consumed"]["harness"] = json!("opencode");
     data["sessions"][1] = next;
     let mut both = data.clone();
-    assert!(matches!(commit(dir, &both), Err(StoreError::WriterBusy(_))));
+    for mode in ["confirm", "autoEdit", "fullAccess"] {
+        both["sessions"][1]["turns"][0]["request"]["mode"] = json!(mode);
+        assert!(matches!(commit(dir, &both), Err(StoreError::WriterBusy(_))));
+    }
     both["sessions"][1]["turns"][0]["request"]["mode"] = json!("readOnly");
     assert!(
         Snapshot::parse(&both.to_string())
@@ -751,8 +754,15 @@ fn reservations_follow_the_workspace_and_survive_reopening_until_reviewed() {
     let second = data["sessions"].as_array_mut().unwrap().pop().unwrap();
     commit(dir, &data).unwrap();
     let mut req = dispatch(&data["sessions"][0]);
-    assert!(verify(&mut open(dir).unwrap(), &req, "codex").is_err());
-    req.confirm = true;
+    for mode in [
+        crate::Mode::ReadOnly,
+        crate::Mode::AutoEdit,
+        crate::Mode::FullAccess,
+    ] {
+        req.mode = mode;
+        assert!(verify(&mut open(dir).unwrap(), &req, "codex").is_err());
+    }
+    req.mode = crate::Mode::Confirm;
     let mut db = open(dir).unwrap();
     record(&mut db, &req, "codex", "first", Phase::Bound).unwrap();
     record(&mut db, &req, "codex", "first", Phase::Possible).unwrap();

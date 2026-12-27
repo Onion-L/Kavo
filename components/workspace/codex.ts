@@ -207,7 +207,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     client?.acknowledgeReview();
     needsReview.set(false);
   }
-  const mode = signal<"readOnly" | "confirm">("readOnly");
+  const mode = signal<Settings["mode"]>("readOnly");
   const threadId = signal("");
   const turnId = signal("");
   const approvals = signal<Approval[]>([]);
@@ -241,7 +241,7 @@ export function createHarnessChat(initial: Harness = "codex") {
       client ??= new CodexSession(cwd, executable);
       const result = await client.sendMessage(
         text,
-        sent.mode === "confirm",
+        sent.mode,
         sent.model,
         sent.effort,
         dispatch ? JSON.stringify(dispatch) : "",

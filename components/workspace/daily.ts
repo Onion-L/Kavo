@@ -339,7 +339,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         return false;
       }
       c.error.set("");
-      if (h === "opencode") c.codex.mode.set("readOnly");
+      c.codex.mode.set("readOnly");
       c.codex.harness.set(h);
     }
     lastHarness.set(h);
@@ -673,7 +673,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     stopAll,
     answer,
     acknowledge,
-    canConfirm: () => true,
     folders: (path: string) => Projects.folders(path),
     entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
     references: (c: Chat) => Projects.references(c.project.path, c.project.identity),

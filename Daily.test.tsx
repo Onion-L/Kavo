@@ -830,6 +830,38 @@ test("daily OpenCode: project references and multiline text commit with the stre
   await app.waitFor("disk=completed/echo:@acp.py\n读取\n文件");
 });
 
+test("daily OpenCode approval: create, approve a command, grant full access then return to read only", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1440, 1060);
+  await app.press("create");
+  await app.waitFor("decide-allow");
+  expect(app.shows("新建文件")).toBe(true);
+  expect(app.shows("id:approval-patch >> text:+apple\n")).toBe(true);
+  await app.press("decide-allow");
+  await app.waitFor("text:echo:once");
+  await app.waitFor("idle");
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="apple\\n"');
+  await app.press("auto");
+  await app.waitFor("decide-allow");
+  expect(app.shows("policy=autoEdit")).toBe(true);
+  await app.press("acp-read-flag");
+  await app.waitFor('flag="pear\\n"');
+  expect(app.shows("id:approval-bar >> text:bun test")).toBe(true);
+  expect(app.shows("approval-patch")).toBe(false);
+  await app.press("decide-allow");
+  await app.waitFor("text:echo:auto-command");
+  await app.waitFor("idle");
+  await app.press("full");
+  await app.waitFor("text:echo:full-access");
+  await app.waitFor("idle");
+  expect(app.shows("policy=fullAccess")).toBe(true);
+  await app.press("acp-next");
+  await app.waitFor("text:echo:第二轮");
+  await app.waitFor("idle");
+  expect(app.shows("policy=readOnly")).toBe(true);
+});
+
 test("daily OpenCode approval: reused wire IDs need a new decision and only allow once edits the file", async () => {
   const app = await openCodeBridge("standalone");
   await app.setViewport(1000, 1060);

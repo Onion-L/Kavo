@@ -46,7 +46,7 @@ impl Approvals {
         let id = &msg["id"];
         let p = &msg["params"];
         let item = string(&p["itemId"]);
-        if !request.confirm
+        if !request.mode.asks()
             || item.is_empty()
             || self.finished(item)
             || !(id.is_string() || id.is_i64())

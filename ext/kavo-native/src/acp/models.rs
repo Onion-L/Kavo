@@ -12,11 +12,11 @@ pub(crate) async fn list_models(
     dir: &Path,
 ) -> Result<Vec<Value>> {
     let home = dir.join("opencode");
-    Connection::start(exe, &home, cwd, false)
+    Connection::start(exe, &home, cwd, crate::Mode::ReadOnly)
         .await?
         .close()
         .await;
-    let mut c = command(exe, &home, false)?;
+    let mut c = command(exe, &home, crate::Mode::ReadOnly)?;
     c.args(["models", "--pure", "--verbose"]);
     if refresh {
         c.arg("--refresh");

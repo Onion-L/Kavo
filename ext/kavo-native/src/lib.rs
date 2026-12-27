@@ -15,6 +15,22 @@ pub(crate) enum Harness {
     Opencode,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Mode {
+    #[default]
+    ReadOnly,
+    Confirm,
+    AutoEdit,
+    FullAccess,
+}
+
+impl Mode {
+    fn asks(self) -> bool {
+        matches!(self, Self::Confirm | Self::AutoEdit)
+    }
+}
+
 #[native_module("kavo-native")]
 fn native(registry: &mut Registry) {
     registry
@@ -266,7 +282,7 @@ impl CodexSession {
     fn begin(
         &mut self,
         text: String,
-        confirm: bool,
+        mode: Mode,
         model: String,
         effort: String,
         dispatch: String,
@@ -289,11 +305,14 @@ impl CodexSession {
         if source == Harness::Gemini || self.harness.is_some_and(|h| h != source) {
             return Err("Unsupported harness".into());
         }
-        if dispatch.is_none() && confirm && !isolation::active() {
+        if dispatch.is_none()
+            && mode != Mode::ReadOnly
+            && !(mode == Mode::Confirm && isolation::active())
+        {
             return Err("修改项目需要可核对的本地会话绑定。".into());
         }
         if let Some(d) = &mut dispatch {
-            d.confirm = confirm;
+            d.mode = mode;
         }
         let worker = match &self.worker {
             Some(worker) => worker,
@@ -315,7 +334,7 @@ impl CodexSession {
             dispatch,
             pending_text: None,
             delivery: codex::Delivery::NotSent,
-            confirm,
+            mode,
             model,
             effort,
             answers,
@@ -356,13 +375,15 @@ impl CodexSession {
     pub async fn send_message(
         this: Instance<Self>,
         text: String,
-        confirm: bool,
+        mode: String,
         model: String,
         effort: String,
         dispatch: String,
         on_event: Callback<CodexEvent>,
     ) -> Result<TurnOutcome, String> {
-        let mut events = this.with_mut(|s| s.begin(text, confirm, model, effort, dispatch))?;
+        let mode = serde_json::from_value(serde_json::Value::String(mode))
+            .map_err(|_| "Invalid permission mode".to_string())?;
+        let mut events = this.with_mut(|s| s.begin(text, mode, model, effort, dispatch))?;
         let result = loop {
             match events.recv().await {
                 Some(codex::Update::Event(event)) => {

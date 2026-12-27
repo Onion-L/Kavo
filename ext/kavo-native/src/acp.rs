@@ -1,5 +1,6 @@
 // The first supported ACP profile is OpenCode. Never infer the protocol from a
 // filename or share a live pipe between bindings.
+use crate::Mode;
 use serde_json::{Value, json};
 use std::{
     env,
@@ -72,11 +73,17 @@ pub(crate) fn data_home() -> Result<PathBuf> {
         .ok_or_else(|| MISSING.into())
 }
 
-fn command(exe: &Path, home: &Path, confirm: bool) -> Result<Command> {
+fn command(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
     crate::isolation::check(exe.to_str().ok_or(MISSING)?)?;
     std::fs::create_dir_all(home).map_err(|_| "无法准备 OpenCode 数据目录。")?;
+    let (edit, bash, external) = match mode {
+        Mode::ReadOnly => ("deny", "deny", "deny"),
+        Mode::Confirm => ("ask", "ask", "deny"),
+        Mode::AutoEdit => ("allow", "ask", "deny"),
+        Mode::FullAccess => ("allow", "allow", "allow"),
+    };
     let permissions = json!({"*":"deny","read":"allow","glob":"allow","grep":"allow","list":"allow",
-        "edit":if confirm{"ask"}else{"deny"},"bash":"deny","external_directory":"deny"});
+        "edit":edit,"bash":bash,"external_directory":external});
     let mut c = Command::new(exe);
     // Load credentials through OpenCode's own data directory. Leave global
     // agents, project instructions, formatters and extensions out of this profile.
@@ -144,13 +151,13 @@ async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>> {
     .map_err(|_| "OpenCode 启动超时。")?
 }
 
-async fn checked(exe: &Path, home: &Path, confirm: bool) -> Result<Command> {
-    let mut version = command(exe, home, false)?;
+async fn checked(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
+    let mut version = command(exe, home, Mode::ReadOnly)?;
     version.arg("--version");
     if output(version, 256).await?.trim_ascii() != b"1.19.6" {
         return Err(INCOMPATIBLE.into());
     }
-    command(exe, home, confirm)
+    command(exe, home, mode)
 }
 
 fn response_error(msg: &Value) -> Result<Option<&Value>> {
@@ -202,18 +209,18 @@ struct Connection {
 }
 
 impl Connection {
-    async fn start(exe: &Path, home: &Path, cwd: &str, confirm: bool) -> Result<Self> {
-        Self::connect(exe, home, cwd, confirm, STARTUP).await
+    async fn start(exe: &Path, home: &Path, cwd: &str, mode: Mode) -> Result<Self> {
+        Self::connect(exe, home, cwd, mode, STARTUP).await
     }
 
     async fn connect(
         exe: &Path,
         home: &Path,
         cwd: &str,
-        confirm: bool,
+        mode: Mode,
         deadline: Duration,
     ) -> Result<Self> {
-        let mut c = checked(exe, home, confirm).await?;
+        let mut c = checked(exe, home, mode).await?;
         let mut child = c
             .args(["acp", "--pure"])
             .current_dir(cwd)
@@ -420,7 +427,7 @@ mod tests {
             ("invalid", INVALID),
             ("exit", CLOSED),
         ] {
-            let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), false)
+            let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), Mode::ReadOnly)
                 .await
                 .unwrap();
             let err = c
@@ -431,7 +438,7 @@ mod tests {
             c.close().await;
         }
         std::fs::write(home.join("bad-version"), "").unwrap();
-        let error = Connection::start(&exe, &home, home.to_str().unwrap(), false)
+        let error = Connection::start(&exe, &home, home.to_str().unwrap(), Mode::ReadOnly)
             .await
             .err()
             .unwrap();
@@ -442,7 +449,7 @@ mod tests {
             &exe,
             &home,
             home.to_str().unwrap(),
-            false,
+            Mode::ReadOnly,
             Duration::from_millis(300),
         )
         .await
@@ -465,7 +472,7 @@ mod tests {
     async fn acp_uses_its_own_peer_and_pins_session_identity() {
         let exe = executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
         let home = env::temp_dir().join(format!("kavo acp {}", std::process::id()));
-        let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), false)
+        let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), Mode::ReadOnly)
             .await
             .unwrap();
         let (id, config) = c.session(home.to_str().unwrap(), "", None).await.unwrap();

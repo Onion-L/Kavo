@@ -993,6 +993,46 @@ test("daily models: browsing and favorites only move the preview, choices commit
   expect(setup.commands.length).toBe(1);
 });
 
+test("daily permissions: four compact rows, cancel by default and explicit access per chat", async () => {
+  const setup = workspace(false, catalog);
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.setViewport(800, 600);
+  await app.type("message", "草稿");
+  const before = setup.calls.length;
+  await app.press("permissions");
+  for (const id of ["readOnly", "confirm", "autoEdit", "fullAccess"]) {
+    const row = app.layout("mode-" + id)!;
+    expect(app.accessibility("mode-" + id)?.selected).toBe(id === "readOnly");
+    expect(row.clipped).toBe(false);
+    expect(row.height).toBeLessThan(40);
+  }
+  expect(app.shows("仅限当前会话，从下一轮开始生效")).toBe(false);
+  await app.press("mode-autoEdit");
+  await app.press("allow-permission");
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.press("permissions");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  expect(app.shows("允许完全访问？")).toBe(true);
+  await app.keyboard.press("enter");
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.press("permissions");
+  await app.press("mode-fullAccess");
+  await app.keyboard.press("escape");
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.press("permissions");
+  await app.press("mode-fullAccess");
+  expect(app.layout("allow-permission")?.clipped).toBe(false);
+  await app.press("allow-permission");
+  expect(app.shows("完全访问")).toBe(true);
+  expect(app.value("message")).toBe("草稿");
+  expect(setup.calls.length).toBe(before);
+  await app.press("permissions");
+  await app.press("mode-readOnly");
+  expect(app.shows("只读")).toBe(true);
+});
+
 test("daily models: keyboard selection and Escape in a compact split never send", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;

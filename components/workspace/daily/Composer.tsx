@@ -6,9 +6,30 @@ import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
 import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
-import type { Harness } from "../contracts";
+import type { Harness, Settings } from "../contracts";
 import { ModelPicker } from "./ModelPicker";
 import { ReferencePicker, References, references } from "./References";
+
+const modes = ["readOnly", "confirm", "autoEdit", "fullAccess"] as const;
+const permissions = {
+  readOnly: { label: "只读", icon: "eye" },
+  confirm: { label: "逐次确认", icon: "shield" },
+  autoEdit: { label: "自动编辑", icon: "pen" },
+  fullAccess: { label: "完全访问", icon: "terminal" },
+} as const;
+
+function permissionHint(mode: Settings["mode"], source: Harness) {
+  switch (mode) {
+    case "readOnly":
+      return source === "opencode" ? "仅读取文件，不执行命令" : "只读沙箱，禁止提权";
+    case "confirm":
+      return source === "opencode" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
+    case "autoEdit":
+      return source === "opencode" ? "自动编辑项目文件，执行命令前询问" : "可自动编辑项目文件并在沙箱内执行命令";
+    case "fullAccess":
+      return "可修改项目外文件、执行命令，无需确认";
+  }
+}
 
 function Permissions(p: {
   app: Daily;
@@ -18,65 +39,109 @@ function Permissions(p: {
 }) {
   const { app, chat } = p;
   const focus = returnToComposer();
-  const options = () =>
-    app.canConfirm() ? (["readOnly", "confirm"] as const) : (["readOnly"] as const);
-  function choose(index: number) {
-    const mode = options()[index];
-    if (!mode || app.chat() !== chat) return;
-    chat.codex.mode.set(mode);
+  const warning = signal<"autoEdit" | "fullAccess">();
+  const selected = () => chat.codex.mode();
+  const current = () => permissions[selected()];
+  function close() {
     p.change(false);
     focus();
   }
+  function apply(mode: Settings["mode"]) {
+    if (!p.active || app.chat() !== chat) return;
+    chat.codex.mode.set(mode);
+    close();
+  }
+  function choose(index: number) {
+    const mode = modes[index];
+    if (!mode || warning()) return;
+    const currentMode = selected();
+    if (
+      currentMode !== mode && currentMode !== "fullAccess" &&
+      (mode === "fullAccess" || (mode === "autoEdit" && chat.codex.harness() === "codex"))
+    ) {
+      cursor.active.set(0);
+      warning.set(mode);
+      return;
+    }
+    apply(mode);
+  }
   const cursor = menuCursor(
     () => p.active,
-    () => options().length,
-    () => options().findIndex((mode) => mode === chat.codex.mode()),
-    choose,
+    () => warning() ? 2 : modes.length,
+    () => modes.indexOf(selected()),
+    (i) => {
+      const mode = warning();
+      if (!mode) choose(i);
+      else if (i === 1) apply(mode);
+      else close();
+    },
     false,
   );
-  const title = (mode: string) => (mode === "confirm" ? "Confirm each request" : "Read only");
   return (
     <Popup
       animate
       label="permissions"
       above
       end
-      width={304}
+      width={warning() ? 264 : 180}
       class="px-1.5 h-7 gap-1.5"
       open={p.active}
-      change={p.change}
+      change={(open) => {
+        if (open) warning.set(undefined);
+        p.change(open);
+      }}
       trigger={
         <>
-          <Icon name={chat.codex.mode() === "confirm" ? "shield" : "eye"} size={14} />
-          <Label color={muted} size={12}>
-            {title(chat.codex.mode())}
-          </Label>
+          <Icon name={current().icon} size={14} />
+          <Label color={muted} size={12}>{current().label}</Label>
         </>
       }
     >
-      <Each of={options()}>
-        {(mode, i) => (
-          <Item
-            id={"mode-" + mode()}
-            name={title(mode())}
-            icon="shield"
-            active={cursor.active() === i()}
-            selected={chat.codex.mode() === mode()}
-            onHover={() => cursor.active.set(i())}
-            onPress={() => choose(i())}
-            detail={
-              chat.codex.harness() === "opencode"
-                ? mode() === "confirm" ? "逐次确认项目内单文件修改，禁用命令。" : "允许读取项目，禁止编辑和执行命令。"
-                : mode() === "confirm"
-                ? "Confirm requested operations one at a time."
-                : "Run in a read-only sandbox without escalation."
-            }
-          />
+      <If when={!warning()}>
+        <Each of={modes}>
+          {(mode, i) => (
+            <Item
+              id={"mode-" + mode()}
+              name={permissions[mode()].label}
+              icon={permissions[mode()].icon}
+              hint={permissionHint(mode(), chat.codex.harness())}
+              active={cursor.active() === i()}
+              selected={selected() === mode()}
+              onHover={() => cursor.active.set(i())}
+              onPress={() => choose(i())}
+            />
+          )}
+        </Each>
+      </If>
+      <If when={warning()}>
+        {(mode) => (
+          <>
+            <View class="p-2 gap-1">
+              <Label weight={500}>{"允许" + permissions[mode()].label + "？"}</Label>
+              <Body>
+                {mode() === "fullAccess"
+                  ? "从下一轮起，本会话可直接修改项目外的文件、执行命令和联网。"
+                  : "从下一轮起，Codex 可以修改项目文件，也可以在沙箱内直接执行命令。"}
+              </Body>
+            </View>
+            <Item
+              id="cancel-permission"
+              name="取消"
+              active={cursor.active() === 0}
+              onHover={() => cursor.active.set(0)}
+              onPress={close}
+            />
+            <Item
+              id="allow-permission"
+              name={"允许" + permissions[mode()].label}
+              danger={mode() === "fullAccess"}
+              active={cursor.active() === 1}
+              onHover={() => cursor.active.set(1)}
+              onPress={() => apply(mode())}
+            />
+          </>
         )}
-      </Each>
-      <View class="px-2 py-1">
-        <Body>This chat only · applies from the next turn</Body>
-      </View>
+      </If>
     </Popup>
   );
 }

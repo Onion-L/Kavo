@@ -108,7 +108,7 @@ fn pending_history<'a>(
         || binding.harness != dispatch.harness
         || binding.id != dispatch.binding_id
         || binding.command != command
-        || (turn.request.mode == super::Mode::Confirm) != dispatch.confirm
+        || turn.request.mode != dispatch.mode
         || turn.key != dispatch.turn_key
         || turn.status != Status::Pending
         || !turn.turn_id.is_empty()

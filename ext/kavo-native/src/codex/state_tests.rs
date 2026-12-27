@@ -9,7 +9,7 @@ pub(super) fn request(model: &str) -> (Request, mpsc::Sender<()>, mpsc::Receiver
         effort: String::new(),
         delivery: Delivery::NotSent,
         text: "hello".into(),
-        confirm: false,
+        mode: crate::Mode::ReadOnly,
         model: model.into(),
         answers: mpsc::channel(8).1,
         cancelled,
@@ -21,7 +21,7 @@ pub(super) fn request(model: &str) -> (Request, mpsc::Sender<()>, mpsc::Receiver
 #[test]
 fn request_and_terminal_are_bound_to_the_current_turn() {
     let (mut req, _cancel, mut events) = request("");
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     let mut state = Turn::new("a", "t", "/");
     let mut ask = json!({"id":42,"method":"item/commandExecution/requestApproval",
         "params":{"threadId":"a","turnId":"old","itemId":"c","command":"test"}});
@@ -202,7 +202,7 @@ json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","stat
 #[test]
 fn command_cancel_does_not_persist_a_suggested_policy() {
     let (mut req, _cancel, mut rx) = request("");
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     let mut state = Turn::new("a", "t", "/");
     let msg = json!({"id":0,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"c","command":"touch x","availableDecisions":["accept",{"acceptWithExecpolicyAmendment":{"execpolicy_amendment":["touch"]}},"cancel"]}});
     state.receive(&mut req, &msg, None).unwrap();
@@ -225,7 +225,7 @@ fn command_cancel_does_not_persist_a_suggested_policy() {
 #[test]
 fn only_requested_permissions_can_be_granted_for_one_turn() {
     let (mut req, _cancel, mut rx) = request("");
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     let mut state = Turn::new("a", "t", "/");
     let msg = json!({"id":"p","method":"item/permissions/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"p","permissions":{"network":{"enabled":true}}}});
     state.receive(&mut req, &msg, None).unwrap();
@@ -269,10 +269,10 @@ fn disconnect_is_only_uncertain_after_dispatch_without_confirmation() {
 #[test]
 fn daily_grants_are_limited_to_single_actions_and_bound_to_the_original_request() {
     let (mut req, _cancel, mut events) = request("");
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     req.dispatch = Some(crate::projects::Dispatch {
         harness: crate::Harness::Codex,
-        confirm: false,
+        mode: crate::Mode::ReadOnly,
         session_id: "s".into(),
         binding_id: "b".into(),
         turn_key: "k".into(),
@@ -373,7 +373,7 @@ fn daily_grants_are_limited_to_single_actions_and_bound_to_the_original_request(
 #[test]
 fn a_late_resolution_with_a_different_turn_cannot_clear_the_live_request() {
     let (mut req, _cancel, _events) = request("");
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     let mut state = Turn::new("a", "t", "/");
     let ask = json!({"id":42,"method":"item/commandExecution/requestApproval",
         "params":{"threadId":"a","turnId":"t","itemId":"c","command":"echo x"}});

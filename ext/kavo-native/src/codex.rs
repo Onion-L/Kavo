@@ -5,7 +5,7 @@ mod models;
 mod tools;
 mod turn;
 
-use crate::store::PriorTurns;
+use crate::{Mode, store::PriorTurns};
 pub use approvals::Answer;
 pub(super) use catalog::Catalog;
 pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
@@ -54,7 +54,7 @@ pub struct Request {
     pub pending_text: Option<(String, String)>,
     pub delivery: Delivery,
     pub text: String,
-    pub confirm: bool,
+    pub mode: Mode,
     pub model: String,
     pub effort: String,
     pub answers: mpsc::Receiver<Answer>,
@@ -85,6 +85,9 @@ impl Request {
         let Some(dispatch) = &self.dispatch else {
             return Ok(PriorTurns::new());
         };
+        if dispatch.mode != self.mode {
+            return Err("本轮权限与会话记录不一致。".into());
+        }
         let original = (!dispatch.thread_id.is_empty()).then_some(dispatch.thread_id.as_str());
         if thread.is_some() && thread.as_deref() != original {
             return Err("已连接线程与原会话不匹配。".into());
@@ -283,7 +286,7 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
         // Reconfirm the sandbox and effective model before applying a mode change.
         if server
             .as_ref()
-            .is_some_and(|s| s.confirm != request.confirm || s.selected != request.model)
+            .is_some_and(|s| s.mode != request.mode || s.selected != request.model)
         {
             server = None;
         }
@@ -296,7 +299,7 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                     request.end(status);
                     continue;
                 }
-                result = timeout(STARTUP, Server::open(&directory, &command, resume, request.confirm, &request.model)) => {
+                result = timeout(STARTUP, Server::open(&directory, &command, resume, request.mode, &request.model)) => {
                     result.unwrap_or_else(|_| Err("Codex startup timed out".into()))
                 }
             };
@@ -433,7 +436,7 @@ struct Server {
     thread: String,
     model: String,
     selected: String,
-    confirm: bool,
+    mode: Mode,
     cwd: String,
 }
 
@@ -444,8 +447,50 @@ fn field<'a>(data: &'a Value, path: &str) -> Result<&'a str> {
         .ok_or_else(|| format!("Invalid Codex response: missing {path}"))
 }
 
-fn policy(confirm: bool) -> &'static str {
-    if confirm { "untrusted" } else { "never" }
+fn policy(mode: Mode) -> &'static str {
+    match mode {
+        Mode::ReadOnly | Mode::FullAccess => "never",
+        Mode::Confirm => "untrusted",
+        Mode::AutoEdit => "on-request",
+    }
+}
+
+fn sandbox(mode: Mode) -> &'static str {
+    match mode {
+        Mode::ReadOnly | Mode::Confirm => "read-only",
+        Mode::AutoEdit => "workspace-write",
+        Mode::FullAccess => "danger-full-access",
+    }
+}
+
+fn sandbox_policy(mode: Mode, cwd: &str) -> Value {
+    match mode {
+        Mode::ReadOnly | Mode::Confirm => json!({"type":"readOnly","networkAccess":false}),
+        Mode::AutoEdit => json!({
+            "type":"workspaceWrite","writableRoots":[cwd],"networkAccess":false,
+            "excludeTmpdirEnvVar":true,"excludeSlashTmp":true
+        }),
+        Mode::FullAccess => json!({"type":"dangerFullAccess"}),
+    }
+}
+
+fn matches_policy(result: &Value, mode: Mode, cwd: &Path) -> bool {
+    let actual = &result["sandbox"];
+    let expected = sandbox_policy(mode, &cwd.to_string_lossy());
+    result["approvalPolicy"] == policy(mode)
+        && (!mode.asks() || result.get("approvalsReviewer").is_none_or(|v| v == "user"))
+        && expected.as_object().unwrap().iter().all(|(key, value)| {
+            if key == "writableRoots" {
+                // Codex implicitly adds cwd. Reject additional configured write roots.
+                actual[key].as_array().is_some_and(|roots| {
+                    roots
+                        .iter()
+                        .all(|v| v.as_str().is_some_and(|p| Path::new(p) == cwd))
+                })
+            } else {
+                actual[key] == *value
+            }
+        })
 }
 
 // The local history is authoritative. Compare completed replies by native
@@ -504,11 +549,11 @@ impl Server {
         directory: &SessionDirectory<'_>,
         command: &str,
         resume: Option<(&str, &PriorTurns)>,
-        confirm: bool,
+        mode: Mode,
         selected: &str,
     ) -> Result<Self> {
         directory.verify()?;
-        Self::launch(cli(command)?, directory, resume, confirm, selected).await
+        Self::launch(cli(command)?, directory, resume, mode, selected).await
     }
 
     async fn initialize(mut command: Command, cwd: &Path) -> Result<Self> {
@@ -529,7 +574,7 @@ impl Server {
             thread: String::new(),
             model: String::new(),
             selected: String::new(),
-            confirm: false,
+            mode: Mode::ReadOnly,
             cwd: cwd.to_string_lossy().into_owned(),
         };
         let hello = server
@@ -551,15 +596,24 @@ impl Server {
         command: Command,
         directory: &SessionDirectory<'_>,
         resume: Option<(&str, &PriorTurns)>,
-        confirm: bool,
+        mode: Mode,
         selected: &str,
     ) -> Result<Self> {
         let cwd = directory.path.as_path();
         let mut server = Self::initialize(command, cwd).await?;
         directory.verify()?;
-        server.confirm = confirm;
+        server.mode = mode;
         server.selected = selected.to_owned();
-        let mut params = json!({"cwd":cwd,"sandbox":"read-only","approvalPolicy":policy(confirm)});
+        let mut params = json!({"cwd":cwd,"sandbox":sandbox(mode),"approvalPolicy":policy(mode)});
+        if mode.asks() {
+            params["approvalsReviewer"] = json!("user");
+        }
+        if mode == Mode::AutoEdit {
+            params["config"] = json!({"sandbox_workspace_write":{
+                "writable_roots":[cwd],"network_access":false,
+                "exclude_tmpdir_env_var":true,"exclude_slash_tmp":true
+            }});
+        }
         if !selected.is_empty() {
             params["model"] = json!(selected);
         }
@@ -583,13 +637,11 @@ impl Server {
         {
             return Err("Codex returned a different thread or working directory".into());
         }
-        if result["sandbox"]["type"] != "readOnly"
-            || result["sandbox"]["networkAccess"] != false
-            || result["approvalPolicy"] != policy(confirm)
-        {
-            return Err(
-                "Codex did not confirm the requested read-only sandbox and approval policy".into(),
-            );
+        if !matches_policy(&result, mode, cwd) {
+            return Err(format!(
+                "Codex did not confirm the requested {} sandbox and approval policy",
+                sandbox(mode)
+            ));
         }
         if let Some((_, history)) = resume {
             verify_replay(&result["thread"]["turns"], history)?;
@@ -705,7 +757,10 @@ impl Server {
         prior_turns: &HashSet<String>,
     ) -> Result<String> {
         let mut params = json!({"threadId":self.thread,"input":[{"type":"text","text":request.text,"text_elements":[]}],
-            "approvalPolicy":policy(self.confirm), "sandboxPolicy":{"type":"readOnly","networkAccess":false}});
+            "approvalPolicy":policy(self.mode), "sandboxPolicy":sandbox_policy(self.mode, &self.cwd)});
+        if self.mode.asks() {
+            params["approvalsReviewer"] = json!("user");
+        }
         if !request.model.is_empty() {
             params["model"] = json!(request.model);
         }

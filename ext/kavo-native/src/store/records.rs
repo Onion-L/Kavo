@@ -4,7 +4,7 @@ pub(super) mod receipts;
 mod v1;
 
 use super::{StoreError, StoreResult};
-use crate::Harness;
+use crate::{Harness, Mode};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
@@ -97,13 +97,6 @@ struct Settings {
     model: String,
     effort: String,
     mode: Mode,
-}
-
-#[derive(Deserialize, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-enum Mode {
-    ReadOnly,
-    Confirm,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -271,7 +264,7 @@ impl Snapshot {
             let Some(turn) = candidate.turns.last() else {
                 continue;
             };
-            if turn.status != Status::Pending || turn.request.mode != Mode::Confirm {
+            if turn.status != Status::Pending || turn.request.mode == Mode::ReadOnly {
                 continue;
             }
             if let Some(old) = previous {
@@ -291,7 +284,7 @@ impl Snapshot {
         for session in &self.sessions {
             if session.id == id
                 || !session.turns.last().is_some_and(|t| {
-                    t.request.mode == Mode::Confirm
+                    t.request.mode != Mode::ReadOnly
                         && (t.status == Status::Pending || session.needs_review)
                 })
             {

@@ -169,7 +169,9 @@ export function hydrate(c: Chat, row: RecordRow) {
   const t = c.codex;
   t.selected.set(row.draft.settings.model);
   t.effort.set(row.draft.settings.effort);
-  t.mode.set(row.draft.settings.mode);
+  // Full access requires a fresh decision after reopening the app.
+  const mode = row.draft.settings.mode;
+  t.mode.set(mode === "fullAccess" ? "readOnly" : mode);
   t.needsReview.set(row.needsReview);
   const binding = activeBinding(row);
   if (binding) {

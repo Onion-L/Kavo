@@ -288,6 +288,16 @@ test("recovery: a writer conflict opens the exact same-title owner and leaves th
   expect(lookups).toEqual(["project", "source opencode"]);
 });
 
+test("recovery: full access is never silently restored from a draft", async () => {
+  const history = fixture("finished", "draft");
+  history.snapshot!.sessions[0].draft.settings = { ...settings, mode: "fullAccess" };
+  const { app, lookups } = await boot(history);
+  expect(app.shows("只读")).toBe(true);
+  expect(app.shows("完全访问")).toBe(false);
+  expect(app.value("message")).toBe("draft");
+  expect(lookups).toEqual([]);
+});
+
 test("recovery: browsing and searching restored answers never launch Codex", async () => {
   const { app, lookups } = await boot(fixture("finished", "unsubmitted"));
   await app.keyboard.press("mod+k");

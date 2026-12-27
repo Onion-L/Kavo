@@ -8,7 +8,7 @@ export type ModelOption = {
   efforts: { id: string; description: string }[];
   defaultEffort: string;
 };
-export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" };
+export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" | "autoEdit" | "fullAccess" };
 export type Project = { id: string; path: string; name: string; identity: string };
 export type Draft = {
   harness?: Harness;

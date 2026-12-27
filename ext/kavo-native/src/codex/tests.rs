@@ -11,7 +11,7 @@ fn explicit_cli_does_not_fall_back_to_a_different_installation() {
 }
 
 // A local stdio peer, never the user's CLI or account.
-async fn peer(script: &str, confirm: bool) -> Result<Server> {
+async fn peer(script: &str, mode: Mode) -> Result<Server> {
     let mut cmd = Command::new("/bin/sh");
     let init = r#"
         set -eu
@@ -23,12 +23,14 @@ async fn peer(script: &str, confirm: bool) -> Result<Server> {
         echo '{"id":1,"result":{"userAgent":"test"}}'
         expect '"method":"initialized"'
         expect '"method":"thread/start"'
-        case "$line" in *'"sandbox":"read-only"'*) ;; *) exit 11 ;; esac
+        case "$line" in *'"sandbox":"'"$SANDBOX"'"'*) ;; *) exit 11 ;; esac
     "#;
-    cmd.arg("-c").arg(format!("{init}\n{script}"));
+    cmd.env("SANDBOX", sandbox(mode))
+        .arg("-c")
+        .arg(format!("{init}\n{script}"));
     timeout(
         Duration::from_secs(3),
-        Server::launch(cmd, &SessionDirectory::bind("/")?, None, confirm, ""),
+        Server::launch(cmd, &SessionDirectory::bind("/")?, None, mode, ""),
     )
     .await
     .unwrap()
@@ -43,7 +45,7 @@ const STARTED: &str = r#"
 "#;
 
 async fn run(script: &str) -> Result<(String, Vec<CodexEvent>)> {
-    let mut server = peer(&format!("{READY}{STARTED}{script}"), false).await?;
+    let mut server = peer(&format!("{READY}{STARTED}{script}"), Mode::ReadOnly).await?;
     let (mut request, _cancel, mut rx) = request("");
     let status = timeout(Duration::from_secs(3), server.turn(&mut request))
         .await
@@ -78,8 +80,66 @@ async fn interrupt_targets_the_bound_turn_and_waits_for_confirmation() {
 }
 
 #[tokio::test]
+async fn writable_modes_verify_handshake_and_send_the_same_turn_policy() {
+    for (mode, name, approval, settings) in [
+        (
+            Mode::AutoEdit,
+            "workspace-write",
+            "on-request",
+            json!({"type":"workspaceWrite","writableRoots":["/"],"networkAccess":false,
+                "excludeTmpdirEnvVar":true,"excludeSlashTmp":true}),
+        ),
+        (
+            Mode::FullAccess,
+            "danger-full-access",
+            "never",
+            json!({"type":"dangerFullAccess"}),
+        ),
+    ] {
+        assert_eq!(sandbox(mode), name);
+        let ready = json!({"id":2,"result":{"thread":{"id":"a"},"model":"local","cwd":"/",
+            "sandbox":settings,"approvalPolicy":approval}});
+        let script = format!(
+            r#"
+            case "$line" in *'"approvalPolicy":"{approval}"'*) ;; *) exit 12 ;; esac
+            echo '{ready}'
+            {STARTED}
+            case "$line" in *'"sandboxPolicy":{settings}'*) ;; *) exit 13 ;; esac
+            case "$line" in *'"approvalPolicy":"{approval}"'*) ;; *) exit 14 ;; esac
+            echo '{{"method":"turn/completed","params":{{"threadId":"a","turn":{{"id":"t","status":"completed"}}}}}}'
+        "#
+        );
+        let mut server = peer(&script, mode).await.unwrap();
+        let (mut req, _cancel, _events) = request("");
+        req.mode = mode;
+        assert_eq!(server.turn(&mut req).await.unwrap(), "completed");
+        assert!(peer(READY, mode).await.is_err());
+    }
+    let mut reply = json!({"approvalPolicy":"on-request",
+        "sandbox":sandbox_policy(Mode::AutoEdit, "/work")});
+    reply["approvalsReviewer"] = json!("auto_review");
+    assert!(!matches_policy(&reply, Mode::AutoEdit, Path::new("/work")));
+    reply["approvalsReviewer"] = json!("user");
+    assert!(matches_policy(&reply, Mode::AutoEdit, Path::new("/work")));
+    for (key, value) in [
+        ("writableRoots", json!(["/work", "/other"])),
+        ("networkAccess", json!(true)),
+        ("excludeTmpdirEnvVar", json!(false)),
+        ("excludeSlashTmp", json!(false)),
+    ] {
+        reply["sandbox"] = sandbox_policy(Mode::AutoEdit, "/work");
+        reply["sandbox"][key] = value;
+        assert!(!matches_policy(&reply, Mode::AutoEdit, Path::new("/work")));
+    }
+}
+
+#[tokio::test]
 async fn refuses_an_unexpected_sandbox() {
-    let result = peer(&READY.replace("readOnly", "dangerFullAccess"), false).await;
+    let result = peer(
+        &READY.replace("readOnly", "dangerFullAccess"),
+        Mode::ReadOnly,
+    )
+    .await;
     assert!(matches!(result,Err(e) if e.contains("read-only")));
 }
 
@@ -99,7 +159,7 @@ async fn with_approvals(
     mut handle: impl FnMut(&CodexEvent, &mpsc::Sender<Answer>, &mpsc::Sender<()>),
 ) -> Result<String> {
     let ready = READY.replace("never", "untrusted");
-    let mut server = peer(&format!("{ready}{STARTED}{script}"), true).await?;
+    let mut server = peer(&format!("{ready}{STARTED}{script}"), Mode::Confirm).await?;
     let (tx, cancelled) = mpsc::channel(1);
     let (send, answers) = mpsc::channel(8);
     let (events, mut rx) = mpsc::channel(EVENTS);
@@ -110,7 +170,7 @@ async fn with_approvals(
         delivery: Delivery::NotSent,
         text: "test".into(),
         model: String::new(),
-        confirm: true,
+        mode: crate::Mode::Confirm,
         events,
         answers,
         cancelled,
@@ -235,7 +295,7 @@ async fn interrupt_is_available_while_waiting_on_the_user() {
 
 #[tokio::test]
 async fn cannot_escalate_an_unconfirmed_policy() {
-    assert!(peer(READY, true).await.is_err());
+    assert!(peer(READY, Mode::Confirm).await.is_err());
     let (status,events)=run(r#"
         echo '{"id":5,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t","itemId":"c","command":"test"}}'
         expect '"error"'
@@ -344,7 +404,7 @@ fn daily_dispatch(cwd: &str, thread: &str) -> crate::projects::Dispatch {
     let directory = std::fs::metadata(cwd).unwrap();
     crate::projects::Dispatch {
         harness: crate::Harness::Codex,
-        confirm: false,
+        mode: crate::Mode::ReadOnly,
         session_id: "s".into(),
         binding_id: "b".into(),
         turn_key: "k".into(),
@@ -376,7 +436,9 @@ async fn cancelled_or_abandoned_before_dispatch_sends_nothing() {
         expect '"method":"test/ping"'
         echo '{"id":3,"result":"pong"}'
     "#;
-    let mut server = peer(&format!("{READY}{probe}"), false).await.unwrap();
+    let mut server = peer(&format!("{READY}{probe}"), Mode::ReadOnly)
+        .await
+        .unwrap();
     for abandoned in [false, true] {
         let (mut request, cancel, mut events) = request("");
         if abandoned {
@@ -489,11 +551,11 @@ async fn slow_consumer_keeps_approval_and_terminal_events_after_output_flood() {
         echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}'
     "#;
     let ready = READY.replace("never", "untrusted");
-    let mut server = peer(&format!("{ready}{STARTED}{script}"), true)
+    let mut server = peer(&format!("{ready}{STARTED}{script}"), Mode::Confirm)
         .await
         .unwrap();
     let (mut request, _cancel, mut rx) = request("");
-    request.confirm = true;
+    request.mode = crate::Mode::Confirm;
     // The consumer does not poll until the peer has finished the turn.
     let result = timeout(Duration::from_secs(10), server.turn(&mut request))
         .await
@@ -526,7 +588,9 @@ async fn slow_consumer_keeps_approval_and_terminal_events_after_output_flood() {
 #[tokio::test]
 async fn stop_when_peer_does_not_read_or_return_a_turn_id() {
     for script in ["exec sleep 30", "read -r start; exec sleep 30"] {
-        let mut server = peer(&format!("{READY}{script}"), false).await.unwrap();
+        let mut server = peer(&format!("{READY}{script}"), Mode::ReadOnly)
+            .await
+            .unwrap();
         let (mut req, cancel, _rx) = request("");
         req.text = "x".repeat(512 * 1024);
         let stop = async {
@@ -561,7 +625,7 @@ async fn oversized_frame_disconnects_before_parsing_or_sending() {
         "{:?}",
         result.err()
     );
-    let mut server = peer(READY, false).await.unwrap();
+    let mut server = peer(READY, Mode::ReadOnly).await.unwrap();
     let (mut req, _cancel, _rx) = request("");
     req.text = "x".repeat(1024 * 1024);
     assert!(server.turn(&mut req).await.unwrap_err().contains("frame"));
@@ -595,11 +659,11 @@ async fn control_overload_reserves_a_visible_unknown_outcome() {
         exit 0
     "#;
     let ready = READY.replace("never", "untrusted");
-    let mut server = peer(&format!("{ready}{STARTED}{script}"), true)
+    let mut server = peer(&format!("{ready}{STARTED}{script}"), Mode::Confirm)
         .await
         .unwrap();
     let (mut req, _cancel, mut rx) = request("");
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     let result = timeout(Duration::from_secs(3), server.turn(&mut req))
         .await
         .unwrap();
@@ -745,13 +809,13 @@ async fn stopping_at_approval_without_a_terminal_event_keeps_the_outcome_unknown
         # A duplicate stop or stale answer would make this read complete early.
         read -r unexpected
     "#;
-    let mut server = peer(&format!("{ready}{STARTED}{script}"), true)
+    let mut server = peer(&format!("{ready}{STARTED}{script}"), Mode::Confirm)
         .await
         .unwrap();
     let (mut req, cancel, mut rx) = request("");
     let (tx, answers) = mpsc::channel(2);
     req.answers = answers;
-    req.confirm = true;
+    req.mode = crate::Mode::Confirm;
     let stop = async {
         while let Some(Update::Event(event)) = rx.recv().await {
             if event.approval.is_some() {
@@ -799,7 +863,7 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
         command
     };
     let model = "other-folder";
-    let mut first = Server::launch(peer("normal"), &directory, None, false, model)
+    let mut first = Server::launch(peer("normal"), &directory, None, Mode::ReadOnly, model)
         .await
         .unwrap();
     let original = first.thread.clone();
@@ -828,11 +892,11 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
         ("conflict-id", "本地记录不一致"),
         ("conflict-text", "本地记录不一致"),
     ] {
-        let result = Server::launch(peer(mode), &directory, resume, false, model).await;
+        let result = Server::launch(peer(mode), &directory, resume, Mode::ReadOnly, model).await;
         assert!(matches!(result,Err(e) if e.contains(expected)), "{mode}");
     }
     for mode in ["duplicate", "reuse-turn"] {
-        let mut server = Server::launch(peer(mode), &directory, resume, false, model)
+        let mut server = Server::launch(peer(mode), &directory, resume, Mode::ReadOnly, model)
             .await
             .unwrap();
         let (mut req, _cancel, mut events) = request(model);

@@ -72,7 +72,7 @@ async fn load_only_checks_the_full_transcript_and_never_answers_old_approvals() 
         ("missing", false),
         ("extra", false),
     ] {
-        let mut conn = super::Connection::start(&exe, &home, cwd, false)
+        let mut conn = super::Connection::start(&exe, &home, cwd, crate::Mode::ReadOnly)
             .await
             .unwrap();
         let history = Transcript::from([

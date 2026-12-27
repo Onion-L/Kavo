@@ -50,7 +50,7 @@ async fn run(
     let mut conn = tokio::select! {
         biased;
         _=req.cancelled.recv()=>return Err(CANCELLED.into()),
-        c=Connection::start(Path::new(command),&home,cwd,req.confirm)=>c?,
+        c=Connection::start(Path::new(command),&home,cwd,req.mode)=>c?,
     };
     let result = conn.dispatch(req, cwd, command, thread, &catalog).await;
     conn.close().await;
@@ -224,9 +224,10 @@ async fn acp_slow_consumer_preserves_tail_and_cancel_timeout_stays_unknown() {
     let exe =
         super::executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
     for case in ["fixture/flood", "fixture/hang"] {
-        let mut conn = Connection::start(&exe, &home, home.to_str().unwrap(), false)
-            .await
-            .unwrap();
+        let mut conn =
+            Connection::start(&exe, &home, home.to_str().unwrap(), crate::Mode::ReadOnly)
+                .await
+                .unwrap();
         let (stop, cancelled) = mpsc::channel(2);
         let (_answer, answers) = mpsc::channel(1);
         let (events, mut rx) = mpsc::channel(codex::EVENTS);
@@ -235,7 +236,7 @@ async fn acp_slow_consumer_preserves_tail_and_cancel_timeout_stays_unknown() {
             pending_text: None,
             delivery: Delivery::InFlight,
             text: String::new(),
-            confirm: false,
+            mode: crate::Mode::ReadOnly,
             model: String::new(),
             effort: String::new(),
             answers,
