@@ -49,3 +49,7 @@
 | 项目搜索、选目录、回退后草稿归属 | `pickers:`、`folder picker`、`drafts with their chats` |
 | 重新添加、批量操作、待审批时隐藏 | `hidden`、`background approval` |
 | 搜索后删除、归档与恢复 | `search clears bulk selection`、`archive and restore` |
+
+## 会话可见性与删除
+
+[快照](../../ext/kavo-native/src/store/records.rs)的会话 `archived` 和项目 `removed` 缺省为 false。不可见会话保留原绑定，不进入快速切换索引。普通保存不能丢弃旧会话。仅删除操作在本次写入携带单个 `deleteSession`，与快照和索引一并提交，指令本身不落库。未完成和待核对的记录不能删除或隐藏。见[事务测试](../../ext/kavo-native/src/store/tests.rs)的 `lifecycle_`。

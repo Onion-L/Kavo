@@ -45,6 +45,7 @@ impl Snapshot {
                 return Err(StoreError::Incompatible);
             }
             sessions.push(Session {
+                archived: false,
                 id: session.id,
                 project_id: session.project_id,
                 identity: session.identity,
@@ -58,6 +59,7 @@ impl Snapshot {
             });
         }
         let value = Snapshot {
+            delete_session: None,
             revision: old.revision,
             projects: old.projects,
             sessions,

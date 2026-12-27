@@ -524,3 +524,48 @@ fn first_snapshot_checks_active_binding_and_the_source_of_every_draft() {
     commit(&root.0, &defaults).unwrap();
     assert_eq!(persisted(&root.0)["snapshot"], data);
 }
+
+#[test]
+fn lifecycle_changes_selection_and_only_deletes_the_named_idle_session() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = workspace(&root.0);
+    save(&mut db, &data.to_string()).unwrap();
+    data["revision"] = json!(2);
+    data["sessions"][1]["archived"] = json!(true);
+    save(&mut db, &data.to_string()).unwrap();
+    assert_eq!(select(&mut db, "s2", 3), Err(StoreError::Invalid));
+    data["revision"] = json!(3);
+    data["sessions"][1]["archived"] = json!(false);
+    data["projects"][1]["removed"] = json!(true);
+    save(&mut db, &data.to_string()).unwrap();
+    assert_eq!(select(&mut db, "s2", 4), Err(StoreError::Invalid));
+    data["revision"] = json!(4);
+    data["projects"][1]["removed"] = json!(false);
+    save(&mut db, &data.to_string()).unwrap();
+    select(&mut db, "s2", 5).unwrap();
+    data["revision"] = json!(6);
+    data["sessions"].as_array_mut().unwrap().pop();
+    assert_eq!(save(&mut db, &data.to_string()), Err(StoreError::Invalid));
+    data["deleteSession"] = json!("s1");
+    assert_eq!(save(&mut db, &data.to_string()), Err(StoreError::Invalid));
+    data["deleteSession"] = json!("s2");
+    save(&mut db, &data.to_string()).unwrap();
+    assert_eq!(select(&mut db, "s2", 7), Err(StoreError::Invalid));
+    assert!(read(&root.0).unwrap().get("deleteSession").is_none());
+}
+
+#[test]
+fn lifecycle_never_hides_an_unresolved_session() {
+    let root = Temp::new();
+    let mut data = workspace(&root.0);
+    data["sessions"][1]["needsReview"] = json!(true);
+    commit(&root.0, &data).unwrap();
+    data["revision"] = json!(2);
+    data["sessions"][1]["needsReview"] = json!(false);
+    data["sessions"][1]["archived"] = json!(true);
+    assert_eq!(commit(&root.0, &data), Err(StoreError::Invalid));
+    data["sessions"].as_array_mut().unwrap().pop();
+    data["deleteSession"] = json!("s2");
+    assert_eq!(commit(&root.0, &data), Err(StoreError::Invalid));
+}

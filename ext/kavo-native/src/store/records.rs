@@ -17,6 +17,9 @@ pub(super) const MAX_REVISION: u64 = (1 << 53) - 1;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Snapshot {
     pub(super) revision: u64,
+    // Only the explicit delete action may drop a record. Never persist this instruction.
+    #[serde(default, skip_serializing)]
+    pub(super) delete_session: Option<String>,
     projects: Vec<Project>,
     sessions: Vec<Session>,
     pub(super) current: String,
@@ -26,6 +29,8 @@ pub(super) struct Snapshot {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Project {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    removed: bool,
     id: String,
     path: String,
     name: String,
@@ -52,6 +57,8 @@ struct Preferences {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Session {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    archived: bool,
     id: String,
     project_id: String,
     identity: String,
@@ -193,6 +200,14 @@ impl Draft {
 }
 
 impl Session {
+    fn protected(&self) -> bool {
+        self.needs_review
+            || self
+                .turns
+                .last()
+                .is_some_and(|t| t.status == Status::Pending)
+    }
+
     fn binding(&self, id: &str) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.id == id)
     }
@@ -211,8 +226,17 @@ impl Snapshot {
         })
     }
 
-    pub(super) fn session_ids(&self) -> impl ExactSizeIterator<Item = &str> {
-        self.sessions.iter().map(|s| s.id.as_str())
+    pub(super) fn session_ids(&self) -> impl Iterator<Item = &str> {
+        let removed: HashSet<_> = self
+            .projects
+            .iter()
+            .filter(|p| p.removed)
+            .map(|p| &p.id)
+            .collect();
+        self.sessions
+            .iter()
+            .filter(move |s| !s.archived && !removed.contains(&s.project_id))
+            .map(|s| s.id.as_str())
     }
 
     pub(super) fn opencode_threads(&self) -> impl Iterator<Item = &str> {
@@ -247,6 +271,8 @@ impl Snapshot {
         let mut bindings = HashSet::new();
         for s in &self.sessions {
             if s.id.is_empty()
+                || ((s.archived || projects.get(&s.project_id).is_some_and(|p| p.removed))
+                    && (s.id == self.current || s.protected()))
                 || !sessions.insert(&s.id)
                 || projects
                     .get(&s.project_id)
@@ -367,21 +393,43 @@ impl Snapshot {
         if self.revision != previous.map_or(0, |old| old.revision) + 1 {
             return Err(StoreError::StaleRevision);
         }
+        if let Some(id) = &self.delete_session
+            && (previous.is_none_or(|s| !s.sessions.iter().any(|row| row.id == *id))
+                || self.sessions.iter().any(|row| row.id == *id))
+        {
+            return Err(StoreError::Invalid);
+        }
         let Some(previous) = previous else {
             return Ok(());
         };
-        // Daily retains existing records. Re-adding a replaced directory must
-        // allocate a new project, never redirect an existing conversation.
+        // A missing directory never redirects an existing conversation.
         let projects: HashMap<_, _> = self.projects.iter().map(|p| (&p.id, p)).collect();
         for old in &previous.projects {
-            let new = projects.get(&old.id).ok_or(StoreError::Invalid)?;
+            let Some(new) = projects.get(&old.id) else {
+                if old.id.starts_with("solo:")
+                    && previous.sessions.iter().any(|s| {
+                        s.project_id == old.id && Some(&s.id) == self.delete_session.as_ref()
+                    })
+                {
+                    continue;
+                }
+                return Err(StoreError::Invalid);
+            };
             if new.path != old.path || new.identity != old.identity {
                 return Err(StoreError::Invalid);
             }
         }
         let sessions: HashMap<_, _> = self.sessions.iter().map(|s| (&s.id, s)).collect();
         for old in &previous.sessions {
-            let new = sessions.get(&old.id).ok_or(StoreError::Invalid)?;
+            let Some(new) = sessions.get(&old.id) else {
+                if Some(&old.id) == self.delete_session.as_ref() && !old.protected() {
+                    continue;
+                }
+                return Err(StoreError::Invalid);
+            };
+            if old.protected() && (new.archived || projects[&new.project_id].removed) {
+                return Err(StoreError::Invalid);
+            }
             if new.project_id != old.project_id || new.draft.id != old.draft.id {
                 return Err(StoreError::Invalid);
             }

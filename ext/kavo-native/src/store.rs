@@ -213,8 +213,9 @@ fn write_selection(
     data: &Snapshot,
     old: Option<&Snapshot>,
 ) -> StoreResult<()> {
-    // check_update forbids removing or replacing sessions. Only creation grows the index.
-    if old.is_none_or(|s| s.session_ids().len() != data.session_ids().len()) {
+    // The fast selection path only indexes visible sessions.
+    if old.is_none_or(|s| !s.session_ids().eq(data.session_ids())) {
+        tx.execute("DELETE FROM session_ids", [])?;
         let mut insert = tx.prepare("INSERT OR IGNORE INTO session_ids VALUES (?1)")?;
         for id in data.session_ids() {
             insert.execute([id])?;
@@ -322,6 +323,11 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     incoming.check_update(old.as_ref())?;
     incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
+    if let Some(id) = &incoming.delete_session
+        && tx.table_exists(None, "opencode_sources")?
+    {
+        tx.execute("DELETE FROM opencode_sources WHERE session_id=?1", [id])?;
+    }
     let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
     write_snapshot(&tx, &updated)?;
     write_selection(&tx, &incoming, old.as_ref())?;
