@@ -29,4 +29,20 @@
 
 `sh tests/test.sh Daily.test.tsx --filter 'daily Claude:'` 另用替身覆盖三端来回交接、编辑摘录隔离、重启续聊、窄窗模型收藏、只读权限和手动压缩被拒。原生协议替身用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude` 覆盖缺失终态、错误轮次、登录失败与停止。
 
-**范围**　只读试用。未验云端登录和推理、真实跨端接力、项目文件引用或审批写入。切回其他提供商或撤销交接即可停止使用 Claude Code。浏览历史无需调用 CLI。
+## 云端技能调用
+
+2026-12-27 · Kavo `be3b67c` · Claude Code 2.1.358。用独立的 Kavo 数据目录和临时项目启动原生窗口，直接运行 PATH 中的 Claude Code，沿用本机[个人配置](subsystems/APP-SERVER.md#claude-code-模型来源)。未额外设置认证变量，未修改用户配置。保留旧版生成的模型缓存后启动新版，选择器自动显示配置中的三个 5.5 模型。
+
+在项目 `.agents/skills` 下为每轮生成独立技能。随机校验值只写入对应的 `SKILL.md` 正文，要求模型原样返回。每轮只从候选选中一个技能并发送，不附加提示。
+
+| CLI 确认的模型 | 会话 | 校验值 | 工具调用 |
+| --- | --- | --- | --- |
+| `claude-opus-5-5` | 新建 | 完全匹配 | 0 |
+| `claude-haiku-5-5` | 另建 | 完全匹配 | 0 |
+| `claude-sonnet-5-5` | 退出并重启 Kavo，在 Haiku 的原线程切换模型 | 完全匹配 | 0 |
+
+三轮均完成，Kavo 保存的用户消息只含技能标签。重启前后核对了原生线程 ID。隔离的 Kavo 数据库和启动日志中未发现明文凭据或服务地址。模型名以 CLI 回报为准，未独立核实云服务内部路由。
+
+`sh tests/test.sh Daily.test.tsx --filter 'daily commands: claude'` 用替身检查列模型、发送和续聊读取个人配置，忽略项目同名配置和无关环境变量。
+
+**范围**　只读试用。未验真实跨端接力、项目文件引用或审批写入。切回其他提供商或撤销交接即可停止使用 Claude Code。浏览历史无需调用 CLI。

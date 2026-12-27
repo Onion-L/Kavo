@@ -16,6 +16,13 @@ assert all(flag in args for flag in ["-p", "--verbose", "--safe-mode", "--restri
 assert option("--tools") == "Read,Glob,Grep"
 assert option("--permission-mode") == "dontAsk" and option("--permission-prompts") == "none"
 assert option("--input-format") == option("--output-format") == "stream-json"
+if Path.cwd().name == "skills-claude" and "KAVO_LAUNCH_LOG" in os.environ:
+    # Check both discovery and real turns, including --resume.
+    assert os.getenv("ANTHROPIC_BASE_URL") == "https://fixture.invalid"
+    assert os.getenv("ANTHROPIC_AUTH_TOKEN") == "test-only"
+    assert os.getenv("ANTHROPIC_MODEL") == "local/basic"
+    assert os.getenv("ANTHROPIC_DEFAULT_SONNET_MODEL") == "claude-sonnet-5-6"
+    assert "KAVO_UNRELATED" not in os.environ and "test-only" not in args
 if "KAVO_LAUNCH_LOG" in os.environ:
     with open(os.environ["KAVO_LAUNCH_LOG"], "a") as log:
         print("claude", file=log)

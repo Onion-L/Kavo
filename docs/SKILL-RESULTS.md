@@ -1,6 +1,6 @@
 # 技能标签发送验证
 
-2026-12-27，macOS，Kavo `48d9a1f` 和 `d616fc6`。用 `nsh run --headless` 启动正式入口，`nsh test --attach` 操作原生窗口。两个版本分别使用临时库、临时 HOME 和新生成的测试文件。三个真实 CLI 均保留 Kavo 的只读权限，通过回环转发接入本机 Ollama 的 Qwen 3.5 9B。未验证厂商云端模型。
+2026-12-27，macOS，Kavo `48d9a1f` 和 `d616fc6`。用 `nsh run --headless` 启动正式入口，`nsh test --attach` 操作原生窗口。两个版本分别使用临时库、临时 HOME 和新生成的测试文件。三个真实 CLI 均保留 Kavo 的只读权限，通过回环转发接入本机 Ollama 的 Qwen 3.5 9B。另见 [Claude Code 云端技能调用](CLAUDE-RESULTS.md#云端技能调用)。
 
 ## 逐端结果
 

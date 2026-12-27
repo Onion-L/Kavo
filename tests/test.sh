@@ -12,6 +12,7 @@ export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache" XDG_STATE_HOME="$HOME/.local/state"
 export CODEX_HOME="$HOME/.codex" OPENCODE_CONFIG_DIR="$HOME/.config/opencode"
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL
+unset ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTENT
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
@@ -22,6 +23,11 @@ for provider in opencode claude; do
   mkdir -p "$skill"
   printf '%s\n' '---' 'name: inline-check' 'description: Verify inline skills' '---' 'fixture-body-only' >"$skill/SKILL.md"
 done
+mkdir -p "$CLAUDE_CONFIG_DIR" "$HOME/skills-claude/.claude"
+cat >"$CLAUDE_CONFIG_DIR/settings.json" <<'SETTINGS'
+{"env":{"ANTHROPIC_BASE_URL":"https://fixture.invalid","ANTHROPIC_AUTH_TOKEN":"test-only","ANTHROPIC_MODEL":"local/basic","ANTHROPIC_DEFAULT_SONNET_MODEL":"claude-sonnet-5-6","KAVO_UNRELATED":"ignored"}}
+SETTINGS
+echo '{"env":{"ANTHROPIC_BASE_URL":"https://project.invalid","ANTHROPIC_AUTH_TOKEN":"project"}}' >"$HOME/skills-claude/.claude/settings.json"
 touch "$KAVO_LAUNCH_LOG"
 for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin"; do
   for name in codex opencode claude; do
