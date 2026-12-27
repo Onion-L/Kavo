@@ -20,7 +20,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
 }
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "projects" | "search" | "settings" | Chat | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | Chat | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
   function configure(h: Harness) {
@@ -60,6 +60,9 @@ export function navigation(app: Daily, resume: () => void) {
   function chooseProject() {
     if (!app.projects().length) return add();
     if (app.ready() && !creating() && !modal()) modal.set("projects");
+  }
+  function newSession() {
+    if (app.ready() && !creating() && !modal()) modal.set("new");
   }
   async function start(action: () => Promise<boolean>, fromFolders = false) {
     if (creating() || !app.ready() || modal() !== (fromFolders ? "folders" : undefined))
@@ -104,6 +107,7 @@ export function navigation(app: Daily, resume: () => void) {
     add,
     addFolder,
     chooseProject,
+    newSession,
     standalone,
     create,
   };
@@ -200,6 +204,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
 
 function ProjectGroup(p: { nav: Navigation; project: Project }) {
   const { nav, project } = p;
+  const newLabel = t("New session in {project}").replace("{project}", () => project.path);
   const collapsed = () => nav.collapsed().includes(project.id);
   const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
   const pending = () => chats().filter((c) => c.codex.approvals().length).length;
@@ -212,9 +217,12 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   }
   return (
     <View class="mb-3">
-      <View class="flex-row items-center">
+      <View
+        class={row + " group h-[34px] focus-within:bg-[#FFFFFF0E]"}
+        testID={"project-row-" + project.path}
+      >
         <Button
-          class={row + " flex-1 h-[34px] pl-[9px] gap-2"}
+          class="flex-1 flex-row items-center h-full pl-[9px] pr-[34px] gap-2"
           accessibilityState={{ expanded: !collapsed() }}
           testID={"project-" + project.path}
           accessibilityLabel={project.path}
@@ -234,12 +242,21 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
             </Label>
           </If>
         </Button>
-        <Action
-          icon="plus"
-          label={t("New session in {project}").replace("{project}", () => project.path)}
+        <Button
+          class={
+            "absolute right-1 top-1 size-[26px] items-center justify-center rounded-md " +
+            "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto " +
+            "focus-visible:opacity-100 hover:bg-[#FFFFFF14] " +
+            pressClass
+          }
+          style={pressTransition}
+          accessibilityLabel={newLabel}
+          tooltip={<Tooltip>{newLabel}</Tooltip>}
           onPress={() => nav.create(project)}
           disabled={nav.creating()}
-        />
+        >
+          <Icon name="plus" size={15} />
+        </Button>
       </View>
       <If when={duplicate()}>
         <View class="pl-[34px] pr-2.5 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
@@ -295,7 +312,7 @@ export function Sidebar(p: { nav: Navigation }) {
           label="New session"
           icon="compose"
           disabled={!app.ready() || nav.creating()}
-          onPress={() => nav.create()}
+          onPress={nav.newSession}
         />
       </View>
       <If when={nav.filter() !== "All"}>
@@ -311,7 +328,7 @@ export function Sidebar(p: { nav: Navigation }) {
       </If>
       <Scroll class="flex-1 my-2" testID="projects">
         <Button
-          class={row + " h-[34px] pl-2.5 pr-1.5 gap-2"}
+          class={row + " group h-[34px] pl-2.5 pr-1.5 gap-2"}
           testID="new-standalone"
           accessibilityLabel={t("New standalone chat")}
           disabled={!app.ready() || nav.creating()}
@@ -320,10 +337,12 @@ export function Sidebar(p: { nav: Navigation }) {
           <Label flex size={12} color="#929292">
             Standalone chats
           </Label>
-          <Label literal color="#929292" size={12}>
-            {keymap.label("mod+alt+n")}
-          </Label>
-          <Icon name="plus" />
+          <View class="flex-row items-center gap-2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+            <Label literal color="#929292" size={12}>
+              {keymap.label("mod+alt+n")}
+            </Label>
+            <Icon name="plus" />
+          </View>
         </Button>
         <Each of={independent()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
         <View class="flex-row items-center mt-3 h-[34px] pl-2.5">
@@ -400,7 +419,7 @@ export function SidebarControls(p: {
             <Action
               label="New session"
               icon="compose"
-              onPress={() => nav.create()}
+              onPress={nav.newSession}
               disabled={nav.creating()}
             />
           </If>
@@ -512,17 +531,28 @@ export function Header(p: {
 
 function Projects(p: { nav: Navigation; height: number }) {
   const { nav } = p;
+  const fresh = nav.modal() === "new";
   const query = signal("");
-  const matches = computed(() =>
-    ranked(nav.app.projects(), query(), (project) => project.name + "\n" + project.path),
-  );
-  function open(project: Project) {
-    const current = nav.app.chat();
-    if (current?.project.id === project.id) return nav.close();
-    const target = nav.app.sessions().find((c) => c.project.id === project.id);
-    if (target) return nav.select(target);
+  const matches = computed(() => {
+    const projects = nav.app.projects();
+    return ranked(fresh ? [null, ...projects] : projects, query(), (project) =>
+      project ? project.name + "\n" + project.path : t("No project") + "\n" + t("Standalone chats"),
+    );
+  });
+  function open(project: Project | null) {
+    if (!fresh && project) {
+      if (nav.app.chat()?.project.id === project.id) return nav.close();
+      const target = nav.app.sessions().find((c) => c.project.id === project.id);
+      if (target) return nav.select(target);
+    }
     nav.modal.set(undefined);
-    void nav.create(project);
+    if (project) void nav.create(project);
+    else void nav.standalone();
+  }
+  function shortcut(project: Project | null) {
+    if (!fresh) return;
+    if (!project) return keymap.label("mod+alt+n");
+    if (project === nav.app.chat()?.project) return keymap.label("mod+n");
   }
   const cursor = menuCursor(
     () => true,
@@ -536,8 +566,17 @@ function Projects(p: { nav: Navigation; height: number }) {
   );
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
   return (
-    <PickerDialog title="Choose project" height={p.height} close={nav.close}>
+    <PickerDialog
+      title={fresh ? "Start new session" : "Choose project"}
+      height={p.height}
+      close={nav.close}
+    >
       <View class={pickerHeader}>
+        <If when={fresh}>
+          <View class="pl-2.5">
+            <Label weight={500}>Start new session</Label>
+          </View>
+        </If>
         <View class="flex-1">
           <Find
             id="project-search"
@@ -557,14 +596,16 @@ function Projects(p: { nav: Navigation; height: number }) {
           <Each of={matches()} key="index">
             {(project, i) => (
               <Item
-                id={"jump-project-" + project().path}
-                name={project().name}
+                id={project() ? (fresh ? "new-project-" : "jump-project-") + project()?.path : "new-no-project"}
+                name={project()?.name ?? t("No project")}
                 literal
-                path={project().path}
-                icon="folder"
+                path={project()?.path}
+                icon={project() ? "folder" : "compose"}
+                meta={shortcut(project())}
+                hideCheck={fresh}
                 rowRef={(node) => cursor.row(i(), node)}
                 active={cursor.active() === i()}
-                selected={project().id === nav.app.chat()?.project.id}
+                selected={!fresh && project()?.id === nav.app.chat()?.project.id}
                 onHover={() => cursor.active.set(i())}
                 onPress={() => open(project())}
               />
@@ -906,7 +947,7 @@ export function Dialogs(p: { nav: Navigation; height: number }) {
           close={nav.close}
         />
       </If>
-      <If when={nav.modal() === "projects"}>
+      <If when={nav.modal() === "projects" || nav.modal() === "new"}>
         <Projects nav={nav} height={p.height} />
       </If>
       <If when={nav.modal() === "search"}>

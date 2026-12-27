@@ -255,6 +255,7 @@ test("daily: toolbar filters apply to both kinds of chat without limiting search
   await add(app, "/project");
   await app.type("message", "项目草稿");
   await app.press("New session");
+  await app.press("new-project-/project");
   await rename(app, "无草稿的会话");
   const before = setup.calls.length;
   await app.press("筛选会话");
@@ -309,6 +310,85 @@ test("daily: toolbar actions only expose supported panels and preserve the draft
   expect(app.shows("right-panel")).toBe(false);
   expect(app.value("message")).toBe("保留草稿");
   expect(setup.commands).toEqual([]);
+});
+
+test("daily: project row reveals its shortcut without moving or toggling the project", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/project");
+  await app.type("message", "保留原稿");
+  await add(app, "/other");
+  const row = "project-/project";
+  const header = "project-row-/project";
+  const shortcut = "在 /project 中新建会话";
+  const before = app.layout(row)!;
+  const idle = app.viewStyle(header)?.backgroundColor;
+  expect(app.viewStyle(shortcut)?.opacity).toBe(0);
+  await app.hover(row);
+  const highlight = app.viewStyle(header)?.backgroundColor;
+  expect(highlight === idle).toBe(false);
+  expect(app.viewStyle(shortcut)?.opacity).toBe(1);
+  expect(app.layout(row)).toEqual(before);
+  expect(app.layout(row)?.width).toBe(app.layout(header)?.width);
+  await app.hover(shortcut);
+  expect(app.viewStyle(header)?.backgroundColor).toBe(highlight);
+  expect(app.viewStyle(shortcut)?.opacity).toBe(1);
+  await app.press(shortcut);
+  await app.waitFor("要在 project 中构建什么？");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("保留原稿")).toBe(true);
+  await app.hover("message");
+  expect(app.viewStyle(shortcut)?.opacity).toBe(0);
+  await app.press(row);
+  expect(app.shows("保留原稿")).toBe(false);
+  await app.hover(row);
+  await app.press(shortcut);
+  expect(app.shows("保留原稿")).toBe(true);
+  expect(app.value("message")).toBe("");
+});
+
+test("daily: new session can start without a project in a narrow window", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await app.setViewport(780, 520);
+  await app.type("message", "独立草稿");
+  await app.press("New session");
+  expect(app.layout("new-no-project")?.clipped).toBe(false);
+  expect(app.layout("browse-project")?.clipped).toBe(false);
+  await app.submit("project-search");
+  expect(app.shows("project-search")).toBe(false);
+  expect(app.value("message")).toBe("");
+  expect(setup.calls).toEqual([]);
+});
+
+test("daily: new session picks a new project chat or no project without touching old drafts", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/first/work");
+  await app.type("message", "甲原稿");
+  await add(app, "/other/work");
+  await app.type("message", "乙原稿");
+  const before = setup.calls.length;
+  await app.press("New session");
+  expect(app.shows("new-no-project")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("乙原稿");
+  expect(setup.calls.length).toBe(before);
+  await app.press("New session");
+  await app.type("project-search", "first");
+  await app.submit("project-search");
+  expect(app.accessibility("composer-project")?.name).toBe("/first/work");
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("mod+b");
+  await app.press("New session");
+  await app.press("new-no-project");
+  await app.waitFor("greeting");
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("mod+b");
+  await app.press("甲原稿");
+  expect(app.value("message")).toBe("甲原稿");
+  await app.press("乙原稿");
+  expect(app.value("message")).toBe("乙原稿");
 });
 
 test("daily: duplicate folder names, search and rename preserve each local draft", async () => {
@@ -384,6 +464,7 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   expect(app.value("message")).toBe("甲的草稿");
   expect(setup.calls.length).toBe(before);
   await app.press("New session");
+  await app.submit("project-search");
   expect(app.value("message")).toBe("");
   expect(app.accessibility("composer-project")?.name).toBe("/first/work");
   await app.press("乙的草稿");
