@@ -1663,6 +1663,10 @@ test("daily lifecycle: archive, restore, confirm deletion and re-add a removed p
   expect(app.value("message")).toBe("项目原稿");
   await app.press("Session menu");
   await app.press("移除当前项目");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("项目原稿");
+  await app.hover("project-/work");
+  await app.press("移除项目 /work");
   await app.press("confirm");
   await app.waitFor("project-/work", { state: "gone" });
   expect(app.value("message")).toBe("独立原稿");
