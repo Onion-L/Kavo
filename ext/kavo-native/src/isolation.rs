@@ -15,8 +15,16 @@ impl nsh_core::fake::Fake for Headless {
         HEADLESS.store(true, Ordering::Relaxed);
     }
 
-    fn call(&self, _: &str, _: &[serde_json::Value]) -> Result<serde_json::Value, String> {
-        Err("No test commands".into())
+    fn call(&self, method: &str, args: &[serde_json::Value]) -> Result<serde_json::Value, String> {
+        if method != "finishAcpCancel"
+            || !args.is_empty()
+            || !crate::store::LocalStore::is_test_store()
+        {
+            return Err("Unsupported test command".into());
+        }
+        let pending = crate::store::data_directory()?.join("opencode/cancel-pending");
+        fs::remove_file(pending).map_err(|e| format!("No pending ACP cancellation: {e}"))?;
+        Ok(serde_json::Value::Null)
     }
 }
 

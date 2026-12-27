@@ -1177,6 +1177,8 @@ test("daily OpenCode: equal model, thread, tool and approval IDs stay with their
   expect(app.shows("decide-deny")).toBe(true);
   await app.press("A");
   await app.press("stop");
+  await app.waitFor("approval-tail");
+  await app.fake("kavo/tests", "finishAcpCancel");
   await app.waitFor("Stopped");
   await app.press("acp-read-flag");
   await app.waitFor('flag="orange\\n"');
@@ -1221,6 +1223,7 @@ test("quit: OpenCode stops only the selected approval and saves both interrupted
   expect(app.shows("stopping")).toBe(true);
   expect(app.shows("pending=0")).toBe(true);
   expect(app.shows("approval-bar")).toBe(false);
+  await app.fake("kavo/tests", "finishAcpCancel");
   await app.waitFor("Stopped");
   await app.waitFor("idle");
   await app.press("acp-read-flag");
@@ -1236,6 +1239,7 @@ test("quit: OpenCode stops only the selected approval and saves both interrupted
   await app.quitRequest();
   await app.waitFor("text:echo:quit-stream-tail");
   expect(app.quit()).toBe(false);
+  await app.fake("kavo/tests", "finishAcpCancel");
   await app.waitUntil(() => app.quit());
   const restored = await launch();
   await restored.waitFor("ready");

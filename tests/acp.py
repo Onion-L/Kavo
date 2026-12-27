@@ -5,7 +5,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from threading import Timer
+from threading import Thread
 
 home = Path(os.environ['HOME'])
 if 'KAVO_LAUNCH_LOG' in os.environ:
@@ -68,10 +68,19 @@ def config():
 def cancel_turn(tail):
     cancel = json.loads(sys.stdin.readline())
     assert cancel == dict(jsonrpc='2.0', method='session/cancel', params=dict(sessionId=sid))
+    pending = home / 'cancel-pending'
+    pending.touch(exist_ok=False)
     send(method='session/update', params=dict(sessionId=sid, update=dict(
         sessionUpdate='agent_message_chunk', content=dict(type='text', text=tail))))
-    # Keep reading until the client closes the connection, including during the delayed terminal.
-    Timer(0.5, send, kwargs=dict(id=rid, result=dict(stopReason='cancelled'))).start()
+
+    # The test releases the terminal reply after checking the tail and the stopping state.
+    def finish():
+        while pending.exists():
+            time.sleep(0.01)
+        send(id=rid, result=dict(stopReason='cancelled'))
+
+    # Keep detecting duplicate requests even while the terminal reply is held.
+    Thread(target=finish, daemon=True).start()
     for _ in sys.stdin:
         with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
             print('unexpected', file=f)

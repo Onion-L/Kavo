@@ -48,3 +48,5 @@ Codex 前三档限制工具联网，CLI 自身仍连接模型服务。获批的�
 ### OpenCode 停止
 
 派发前收到停止时保留原草稿。派发后先取消待答审批，再向该连接发送一次 `session/cancel`，继续读取本轮尾部消息。只把原 prompt 的 `cancelled` 记为已停止。等待超过 8 秒仍无终态时标记结果未知，检查线程和文件后才能继续。正常流空闲上限为 180 秒，等待用户确认时暂停空闲计时。进程关闭后才上报终态，退出时等待保存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp_slow_consumer` 检查慢消费、长输出与取消超时。
+
+用 `sh tests/test.sh Daily.test.tsx --filter 'quit: OpenCode'` 验证退出和重开。[ACP 替身](../../tests/acp.py)发出尾部消息后，等[测试](../../Daily.test.tsx)核对停止状态或确认应用仍在等待退出，再由 `finishAcpCancel` 放行本轮终态。等待期间仍检查是否收到重复取消或迟到的审批答复。
