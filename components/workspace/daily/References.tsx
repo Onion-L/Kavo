@@ -186,6 +186,7 @@ export function ReferencePicker(p: {
   picker: ReturnType<typeof references>;
   anchor: ViewRef;
   height: number;
+  pick: () => void;
 }) {
   const r = p.picker;
   const attached = () => r.trigger() === "attachment";
@@ -227,6 +228,17 @@ export function ReferencePicker(p: {
         <Label flex literal middle color={muted} size={12}>
           {r.dir() || t("Reference a project file")}
         </Label>
+        <If when={attached()}>
+          <Button
+            testID="pick-attachment"
+            class="flex-row gap-1 items-center px-2 h-7 rounded-md hover:bg-[#FFFFFF12]"
+            tooltip={<Tooltip>图片或 UTF-8 文本，将发送文件内容</Tooltip>}
+            onPress={() => { r.close(); p.pick(); }}
+          >
+            <Icon name="plus" size={13} />
+            <Label size={12}>添加本机附件</Label>
+          </Button>
+        </If>
         <Action label="Close" icon="close" glyphSize={14} onPress={r.dismiss} />
       </View>
       <Scroll

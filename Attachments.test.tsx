@@ -1,0 +1,117 @@
+import { expect, open, test } from "nsh/test";
+
+const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+const png = project + "/pixel.png";
+const window = { platform: "macos" as const, width: 1120, height: 740 };
+
+async function editor(source: "codex" | "opencode", model: string) {
+  const app = await open("./App.tsx", window);
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  for (const [field, file] of [["codex-command", "app-server.sh"], ["opencode-command", "acp.py"]]) {
+    await app.clear(field);
+    await app.paste(field, { text: project + "/" + file });
+  }
+  await app.press("confirm");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  await app.keyboard.press("alt+m");
+  await app.press(source + "-filter");
+  await app.waitFor("model-" + model);
+  await app.press("model-" + model);
+  await app.keyboard.press("escape");
+  return app;
+}
+
+test("daily attachments: paste, preview, remove and persist only the original draft", async () => {
+  const app = await editor("codex", "other-folder");
+  await app.setViewport(780, 520);
+  await app.paste("message", { text: "mixed paste", files: [png] });
+  await app.waitFor("attachment-draft-0");
+  expect(app.value("message")).toBe("mixed paste");
+  expect(app.layout("attachment-draft-0")?.clipped).toBe(false);
+  await app.press("attachment-draft-0");
+  await app.waitFor("关闭附件预览");
+  await app.keyboard.press("escape");
+  await app.press("remove-attachment-0");
+  expect(app.shows("attachment-draft-0")).toBe(false);
+  await app.paste("message", { files: [png] });
+  await app.waitFor("attachment-draft-0");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitUntil(() => app.value("message") === "");
+  expect(app.shows("attachment-draft-0")).toBe(false);
+  await app.keyboard.press("mod+b");
+  await app.press("mixed paste");
+  await app.waitFor("attachment-draft-0");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await open("./App.tsx", window);
+  await again.waitFor("attachment-draft-0");
+  expect(again.value("message")).toBe("mixed paste");
+  await again.waitUntil(() => again.accessibility("attachment-draft-0")?.disabled === false);
+  await again.press("attachment-draft-0");
+  await again.waitFor("关闭附件预览");
+  expect(again.shows("stop")).toBe(false);
+});
+
+test("daily attachments: Codex receives the selected text and image only on their own turn", async () => {
+  const app = await editor("codex", "other-folder");
+  app.onPick(() => [{ name: "sample.txt", type: "text/plain", data: new TextEncoder().encode("quoted-example") }]);
+  await app.press("attachment");
+  await app.press("pick-attachment");
+  await app.waitFor("attachment-draft-0");
+  await app.paste("message", { files: [png] });
+  await app.waitFor("attachment-draft-1");
+  await app.type("message", "attachment-probe");
+  await app.press("send");
+  await app.waitFor("final3");
+  await app.waitFor("send");
+  expect(app.shows("attachment-draft-0")).toBe(false);
+  await app.waitFor("attachment-sent-1");
+  await app.press("attachment-sent-0");
+  await app.waitFor("quoted-example");
+  await app.press("关闭附件预览");
+  await app.type("message", "attachment-followup");
+  await app.press("send");
+  await app.waitFor("final4");
+  await app.waitFor("send");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await open("./App.tsx", window);
+  await again.waitFor("attachment-sent-1");
+  await again.waitUntil(() => again.accessibility("attachment-sent-0")?.disabled === false);
+  await again.press("attachment-sent-0");
+  await again.waitFor("quoted-example");
+});
+
+test("daily attachments: OpenCode uses an image block and resumes without repeating the image", async () => {
+  const app = await editor("opencode", "local/basic");
+  await app.paste("message", { files: [png] });
+  await app.waitFor("attachment-draft-0");
+  expect(app.accessibility("send")?.disabled).toBe(false);
+  await app.type("message", "attachment-image");
+  await app.press("send");
+  await app.waitFor("echo:image-received");
+  await app.waitFor("send");
+  await app.type("message", "attachment-followup");
+  await app.press("send");
+  await app.waitFor("echo:attachment-followup");
+});
+
+test("daily attachments: invalid files and text-only models preserve the draft", async () => {
+  const app = await editor("codex", "no-effort");
+  await app.type("message", "保留内容");
+  app.onPick(() => [{ name: "bad.png", type: "image/png", data: new Uint8Array([1, 2]) }]);
+  await app.press("attachment");
+  await app.press("pick-attachment");
+  await app.waitFor("无法读取图片，请使用有效的 PNG、JPEG 或 WebP。");
+  expect(app.shows("attachment-draft-0")).toBe(false);
+  await app.paste("message", { files: [png] });
+  await app.waitFor("attachment-draft-0");
+  await app.press("send");
+  await app.waitFor("当前模型未声明支持图片，请刷新模型或选择其他模型。");
+  expect(app.value("message")).toBe("保留内容");
+  expect(app.shows("attachment-draft-0")).toBe(true);
+  expect(app.shows("attachment-sent-0")).toBe(false);
+});
