@@ -524,3 +524,84 @@ fn first_snapshot_checks_active_binding_and_the_source_of_every_draft() {
     commit(&root.0, &defaults).unwrap();
     assert_eq!(persisted(&root.0)["snapshot"], data);
 }
+
+#[test]
+fn attachment_blobs_are_shared_and_removed_only_with_the_last_reference() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let text = "示例\n".as_bytes().to_vec();
+    let mut file: Value =
+        serde_json::from_str(&attachments::prepare("sample.txt", text.clone(), false).unwrap())
+            .unwrap();
+    let mut data = workspace(&root.0);
+    data["sessions"][0]["draft"]["attachments"] = json!([file]);
+    data["sessions"][1]["draft"]["attachments"] = json!([file]);
+    save(&mut db, &data.to_string()).unwrap();
+    let count = |db: &Connection| {
+        db.query_one("SELECT COUNT(*) FROM attachments", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(count(&db), 1);
+    file.as_object_mut().unwrap().remove("data");
+    data = persisted(&root.0)["snapshot"].take();
+    assert_eq!(data["sessions"][0]["draft"]["attachments"], json!([file]));
+    let entry = serde_json::from_value::<attachments::Attachment>(file.clone()).unwrap();
+    assert_eq!(entry.read(&db).unwrap(), text);
+    data["revision"] = json!(2);
+    data["sessions"][0]["draft"]["attachments"] = json!([]);
+    assert_eq!(
+        save(&mut db, &data.to_string()),
+        Err(StoreError::StaleDraft)
+    );
+    data["sessions"][0]["draft"]["revision"] = json!(2);
+    save(&mut db, &data.to_string()).unwrap();
+    assert_eq!(count(&db), 1);
+    db.execute("UPDATE attachments SET data = zeroblob(length(data))", [])
+        .unwrap();
+    assert!(entry.read(&db).is_err());
+    data["revision"] = json!(3);
+    data["sessions"][1]["draft"]["attachments"] = json!([]);
+    data["sessions"][1]["draft"]["revision"] = json!(2);
+    save(&mut db, &data.to_string()).unwrap();
+    assert_eq!(count(&db), 0);
+    data["revision"] = json!(4);
+    data["sessions"][1]["draft"]["attachments"] = json!([file]);
+    data["sessions"][1]["draft"]["revision"] = json!(3);
+    assert!(save(&mut db, &data.to_string()).is_err());
+    assert_eq!(persisted(&root.0)["snapshot"]["revision"], 3);
+}
+
+#[test]
+fn attachment_import_limits_input_and_reencodes_images() {
+    use image::{DynamicImage, ImageFormat};
+    for (name, data, image) in [
+        ("fake.png", b"bad".to_vec(), true),
+        ("../other", vec![1], false),
+        ("raw.dat", vec![0, 1], false),
+        ("large.log", vec![b'a'; 32769], false),
+        ("invalid.txt", vec![0xff], false),
+    ] {
+        assert!(attachments::prepare(name, data, image).is_err());
+    }
+    let mut bytes = io::Cursor::new(Vec::new());
+    DynamicImage::new_rgb8(2150, 25)
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    let mut bytes = bytes.into_inner();
+    bytes.extend_from_slice(b"hidden tail");
+    let mut img: attachments::Attachment =
+        serde_json::from_str(&attachments::prepare("截图.png", bytes, true).unwrap()).unwrap();
+    let db = Connection::open_in_memory().unwrap();
+    img.save(&db).unwrap();
+    assert!(img.data.is_none());
+    let decoded = img.read(&db).unwrap();
+    assert!(!decoded.ends_with(b"hidden tail"));
+    assert_eq!(image::load_from_memory(&decoded).unwrap().width(), 1920);
+    assert!(
+        img.preview(&db)
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+}

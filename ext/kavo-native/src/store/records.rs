@@ -3,7 +3,10 @@
 pub(super) mod receipts;
 mod v1;
 
-use super::{StoreError, StoreResult};
+use super::{
+    StoreError, StoreResult,
+    attachments::{self, Attachment},
+};
 use crate::{Harness, Mode};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -84,6 +87,8 @@ struct Draft {
     revision: u64,
     text: String,
     files: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<Attachment>,
     settings: Settings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     handoff: Option<Handoff>,
@@ -183,6 +188,7 @@ impl Draft {
                     && h.context.len() <= 64_000
             })
             && self.revision <= MAX_REVISION
+            && attachments::valid(&self.attachments)
             && self.files.iter().all(|path| {
                 !path.is_empty()
                     && Path::new(path)
@@ -203,6 +209,56 @@ impl Session {
 }
 
 impl Snapshot {
+    fn attachments(&self) -> impl Iterator<Item = &Attachment> {
+        self.sessions.iter().flat_map(|s| {
+            s.draft
+                .attachments
+                .iter()
+                .chain(s.turns.iter().flat_map(|t| &t.consumed.attachments))
+        })
+    }
+
+    // Reference counts are derived from the exact image committed in this
+    // transaction. Removing a draft must not break a sent turn or another chat.
+    pub(super) fn sync_attachments(
+        &mut self,
+        tx: &rusqlite::Transaction<'_>,
+        old: Option<&Self>,
+    ) -> StoreResult<()> {
+        let mut removed: HashSet<_> = old
+            .into_iter()
+            .flat_map(Self::attachments)
+            .map(|f| &f.id)
+            .collect();
+        for file in self.sessions.iter_mut().flat_map(|s| {
+            s.draft
+                .attachments
+                .iter_mut()
+                .chain(s.turns.iter_mut().flat_map(|t| &mut t.consumed.attachments))
+        }) {
+            if file.data.is_some() {
+                file.save(tx)?;
+            }
+            removed.remove(&file.id);
+        }
+        // New references require a committed blob. Existing history is only
+        // decoded for display or dispatch, never for unrelated draft saves.
+        let mut known: HashSet<_> = old
+            .into_iter()
+            .flat_map(Self::attachments)
+            .map(|f| (&f.id, &f.mime, f.size))
+            .collect();
+        for file in self.attachments() {
+            if known.insert((&file.id, &file.mime, file.size)) {
+                file.read(tx)?;
+            }
+        }
+        for id in removed {
+            tx.execute("DELETE FROM attachments WHERE id=?1", [id])?;
+        }
+        Ok(())
+    }
+
     pub(super) fn legacy_bindings(&self) -> bool {
         self.sessions.iter().all(|s| {
             s.bindings.len() <= 1
