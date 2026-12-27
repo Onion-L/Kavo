@@ -122,11 +122,13 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.layout("workspace")?.x).toBe(254);
   expect(app.layout("workspace")?.y).toBe(7);
   // macOS places the 14pt traffic lights 15pt below the top edge.
-  const sidebarCenter = () => {
-    const button = app.layout("Toggle left sidebar");
-    return button && button.y + button.height / 2;
+  const expectTitleBarAligned = () => {
+    for (const id of ["Toggle left sidebar", "chat-title", "Session menu", "Toggle right sidebar"]) {
+      const item = app.layout(id)!;
+      expect(item.y + item.height / 2).toBe(22);
+    }
   };
-  expect(sidebarCenter()).toBe(22);
+  expectTitleBarAligned();
   expect(app.shows("project-holt")).toBe(false);
   expect(app.shows("搭建 NSH 主窗口")).toBe(false);
   expect(app.shows("message")).toBe(true);
@@ -138,7 +140,7 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   await app.setViewport(800, 600);
   expect(app.layout("workspace")?.x).toBe(7);
   expect(app.layout("add-project")?.clipped).toBe(false);
-  expect(sidebarCenter()).toBe(22);
+  expectTitleBarAligned();
   await app.keyboard.press("1");
   expect(app.value("message")).toBe("a1");
   expect(app.accessibility("send")?.disabled).toBe(false);

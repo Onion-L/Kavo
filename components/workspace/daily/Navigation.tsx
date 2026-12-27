@@ -378,7 +378,8 @@ export function Header(p: {
       class="flex-row items-center pr-[14px] gap-1"
       style={{
         paddingLeft: besideWindowControls() ? 80 : 20,
-        paddingBottom: besideWindowControls() ? height() - 28 : 0,
+        // The 8pt panel inset plus half the 28pt row matches the macOS controls at y=22.
+        paddingBottom: platform.os === "macos" ? height() - 28 : 0,
         height: height(),
       }}
       onLayout={(e) => width.set(e.bounds.size.width)}
