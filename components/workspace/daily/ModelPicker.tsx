@@ -8,7 +8,7 @@ import type { Chat, Daily } from "../daily";
 import { popupMotion, pressClass, pressTransition } from "../motion";
 import { menuKeys, step } from "../menu";
 import { Body, Pill } from "../overlays";
-import { effortLabel, modelLabel } from "./modelLabels";
+import { effortLabel, modelLabel, shortModelLabel } from "./modelLabels";
 import { composerMenuRoom } from "./layout";
 
 type Props = {
@@ -482,11 +482,17 @@ function Catalog(p: Props) {
 export function ModelPicker(p: Props) {
   const models = () => p.chat.codex.models(p.chat.nextHarness());
   const provider = () => title(p.chat.nextHarness());
-  const label = () =>
-    modelLabel(models().selected(), models().choices().find((o) => o.id === models().selected())?.name) ||
-    (p.loading ? t("Loading models…") : p.chat.nextHarness() === "opencode" ? t("Choose a model") : provider());
+  const selectedModel = () => models().choices().find((o) => o.id === models().selected());
+  const emptyLabel = () =>
+    p.loading ? t("Loading models…") : p.chat.nextHarness() === "opencode" ? t("Choose a model") : provider();
+  const label = () => shortModelLabel(models().selected(), selectedModel()?.name) || emptyLabel();
+  const fullLabel = () => modelLabel(models().selected(), selectedModel()?.name) || emptyLabel();
   const summary = () =>
     [label() === provider() ? "" : provider(), label(), effortLabel(models().effort())]
+      .filter(Boolean)
+      .join(" · ");
+  const tip = () =>
+    [fullLabel() === provider() ? "" : provider(), fullLabel(), effortLabel(models().effort())]
       .filter(Boolean)
       .join(" · ");
   return (
@@ -496,7 +502,7 @@ export function ModelPicker(p: Props) {
         style={pressTransition}
         testID="model-picker"
         accessibilityLabel={summary()}
-        tooltip={p.active ? undefined : <Tooltip>{summary() + "  ⌥M"}</Tooltip>}
+        tooltip={p.active ? undefined : <Tooltip>{tip() + "  ⌥M"}</Tooltip>}
         hasPopup
         expanded={p.active}
         selected={p.active}

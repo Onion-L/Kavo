@@ -30,6 +30,7 @@ test("daily context: OpenCode without usage can compact the bound thread and kee
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
   await app.keyboard.press("escape");
+  expect(app.texts("model-picker").join("")).toBe("basic");
   await app.type("message", "empty-acp");
   await app.press("send");
   await app.waitFor("OpenCode 未返回文字。请检查当前模型是否可用，或切换模型。");
