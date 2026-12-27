@@ -189,23 +189,30 @@ impl Drop for Pty {
         if !matches!(self.child.try_wait(), Ok(None)) {
             return;
         }
-        // Signal only this PTY's foreground job and its session leader. The
-        // shell may be waiting on a job in a different process group.
+        // Signal only this PTY's foreground job and its session leader. A
+        // foreground program may ignore SIGHUP and outlive its shell.
+        let shell = self.child.id() as i32;
+        let group = unsafe { libc::tcgetpgrp(self.file.as_ref().unwrap().as_raw_fd()) };
+        let owns_job = || group > 1 && group != shell && unsafe { libc::getsid(group) == shell };
         unsafe {
-            let group = libc::tcgetpgrp(self.file.as_ref().unwrap().as_raw_fd());
-            if group > 1 {
+            if owns_job() {
                 libc::killpg(group, libc::SIGHUP);
             }
-            libc::kill(self.child.id() as i32, libc::SIGHUP);
+            libc::kill(shell, libc::SIGHUP);
         }
         // macOS can keep an exiting child in ttywait until pending output
         // is consumed or the master is closed. Close it before waiting.
         drop(self.file.take());
         for _ in 0..15 {
-            if !matches!(self.child.try_wait(), Ok(None)) {
+            if !matches!(self.child.try_wait(), Ok(None)) && !owns_job() {
                 return;
             }
             thread::sleep(Duration::from_millis(10));
+        }
+        if owns_job() {
+            unsafe {
+                libc::killpg(group, libc::SIGKILL);
+            }
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -235,6 +242,26 @@ mod tests {
             }
         }
 
+        fn interactive(&self) -> Pty {
+            let mut command = Command::new("/bin/sh");
+            command
+                .env_clear()
+                .arg("-i")
+                .env("HOME", self.path())
+                .env("PS1", "shell> ");
+            let mut pty = Pty::spawn(
+                command,
+                self.path(),
+                &self.identity,
+                12,
+                92,
+                &AtomicBool::new(false),
+            )
+            .unwrap();
+            until(&mut pty, "shell> ");
+            pty
+        }
+
         fn path(&self) -> &str {
             self.dir.to_str().unwrap()
         }
@@ -261,22 +288,7 @@ mod tests {
     #[test]
     fn shell_has_a_real_tty_pinned_cwd_and_job_control() {
         let root = Root::new("interactive");
-        let mut command = Command::new("/bin/sh");
-        command
-            .env_clear()
-            .arg("-i")
-            .env("HOME", root.path())
-            .env("PS1", "shell> ");
-        let mut pty = Pty::spawn(
-            command,
-            root.path(),
-            &root.identity,
-            12,
-            80,
-            &AtomicBool::new(false),
-        )
-        .unwrap();
-        until(&mut pty, "shell> ");
+        let mut pty = root.interactive();
         pty.resize(20, 75).unwrap();
         pty.write(b"test -t 0 && test -t 1 && pwd && stty size\r")
             .unwrap();
@@ -298,6 +310,37 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(3));
             thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn closing_reaps_a_foreground_job_that_ignores_hangup() {
+        let root = Root::new("foreground");
+        let mut pty = root.interactive();
+        pty.write(b"sh -c 'trap \"\" HUP; echo pid-$$ ready-$0; exec sleep 5' fg\r")
+            .unwrap();
+        let text = until(&mut pty, "ready-fg");
+        let id: i32 = text
+            .split("pid-")
+            .last()
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert_eq!(unsafe { libc::getsid(id) }, pty.child.id() as i32);
+        assert_eq!(
+            unsafe { libc::tcgetpgrp(pty.file.as_ref().unwrap().as_raw_fd()) },
+            id
+        );
+        drop(pty);
+        for _ in 0..50 {
+            if unsafe { libc::kill(id, 0) } == -1 {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("foreground job outlived the PTY");
     }
 
     #[test]
