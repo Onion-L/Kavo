@@ -12,6 +12,16 @@ function workspace(
   const calls: string[] = [];
   const commands: string[] = [];
   const references: string[][] = [];
+  const files = new Map<string, string>();
+  const folders = new Map<string, () => { name: string; directory: boolean }[]>([
+    ["", () => [
+      { name: "docs", directory: true },
+      { name: "read me.md", directory: false },
+      { name: "api.ts", directory: false },
+      { name: "app.ts", directory: false },
+    ]],
+    ["docs", () => [{ name: "说明.md", directory: false }]],
+  ]);
   let missingFile = false;
   let readOnly = false;
   const app = open(entry, {
@@ -61,19 +71,12 @@ function workspace(
         },
         "Projects.entries": (path: string, _identity: string, dir: string) => {
           calls.push("entries " + path + "/" + dir);
-          return dir
-            ? [{ name: "说明.md", directory: false }]
-            : [
-                { name: "docs", directory: true },
-                { name: "read me.md", directory: false },
-                { name: "api.ts", directory: false },
-                { name: "app.ts", directory: false },
-              ];
+          return folders.get(dir)?.() ?? [];
         },
         "Projects.read": (path: string, _identity: string, file: string) => {
           calls.push("read " + path + "/" + file);
           if (file === "removed.txt") throw new Error("文件已删除");
-          return "文档内容 · " + path;
+          return files.get(file) ?? "文档内容 · " + path;
         },
         "Projects.patch": (path: string, _identity: string, file: string, staged: boolean, full: boolean) => {
           calls.push("patch " + path + "/" + file + " " + staged + " " + full);
@@ -109,6 +112,8 @@ function workspace(
     calls,
     commands,
     references,
+    folders,
+    files,
     setReadOnly: (value: boolean) => { readOnly = value; },
     removeFile: () => {
       missingFile = true;
@@ -907,6 +912,43 @@ test("daily: both dividers and the narrow drawer preserve the focused draft", as
   expect(setup.commands.length).toBe(1);
 });
 
+test("daily: narrow file preview highlights source and can render Markdown without reading again", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  const path = "docs/说明.md";
+  const markdown = "# Changelog\n\n- 使用 `bun run check` 验证。\n[说明](guide.md)\n" + "长行".repeat(50);
+  setup.files.set(path, markdown);
+  setup.files.set("api.ts", 'const title = "Kavo";');
+  await add(app, "/work");
+  await app.setViewport(800, 600);
+  await app.press("Toggle right sidebar");
+  await app.press("file-docs");
+  await app.press("file-" + path);
+  await app.waitFor("file-preview");
+  expect(app.layout("file-preview")?.clipped).toBe(false);
+  const color = (token: string) => app.spanStyle("id:file-source >> text:" + token).color;
+  await app.waitUntil(() => color("# Changelog") !== color("使用"));
+  expect(color("bun run check") === color("使用")).toBe(false);
+  expect(color("guide.md") === color("使用")).toBe(false);
+  expect(app.value("file-source")).toBe(markdown);
+  await app.press("预览 Markdown");
+  await app.waitFor("text:Changelog");
+  expect(app.layout("file-markdown")!.width).toBeLessThan(app.layout("file-preview")!.width);
+  expect(app.shows("file-source")).toBe(false);
+  expect(app.shows("text:# Changelog")).toBe(false);
+  await app.press("查看 Markdown 源码");
+  expect(app.value("file-source")).toBe(markdown);
+  expect(setup.calls.filter((s) => s.startsWith("read "))).toEqual(["read /work/" + path]);
+  await app.press("Back");
+  await app.press("file-api.ts");
+  await app.waitFor("file-preview");
+  expect(app.shows("预览 Markdown")).toBe(false);
+  expect(app.shows("查看 Markdown 源码")).toBe(false);
+  await app.waitUntil(() => color("const") !== color('"Kavo"'));
+  await expect(app.type("file-source", "x")).rejects.toThrow("not editable");
+  expect(app.value("file-source")).toBe(setup.files.get("api.ts"));
+});
+
 test("daily: refreshing the same file keeps its content until a result arrives", async () => {
   const app = await workspace(false, undefined, false, "", { entry: "./tests/InspectorMotion.tsx" }).app;
   await app.waitFor("file-api.ts");
@@ -933,6 +975,92 @@ test("daily: refreshing the same file keeps its content until a result arrives",
   expect(app.shows("app.ts-4")).toBe(false);
 });
 
+test("daily: file rows fill the panel and folders expand in place", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.press("Toggle right sidebar");
+  await app.waitFor("file-docs");
+  const lists = () => setup.calls.filter((s) => s.startsWith("entries "));
+  expect(lists()).toEqual(["entries /work/"]);
+  for (const width of [1512, 800]) {
+    await app.setViewport(width, width === 800 ? 600 : 949);
+    const panel = app.layout("inspector-content")!;
+    const row = app.layout("file-docs")!;
+    expect(row.width).toBeGreaterThanOrEqual(panel.width - 24);
+    expect(app.layout("text:docs")!.x).toBe(app.layout("text:api.ts")!.x);
+  }
+  const docs = app.layout("file-docs")!;
+  await app.press("file-docs", { position: { x: docs.width - 5, y: docs.height / 2 } });
+  await app.waitFor("file-docs/说明.md");
+  expect(app.accessibility("role:treeitem[docs]")?.expanded).toBe(true);
+  expect(lists()).toEqual(["entries /work/", "entries /work/docs"]);
+  expect(app.shows("Back")).toBe(false);
+  expect(app.layout("text:说明.md")!.x).toBeGreaterThan(app.layout("text:docs")!.x);
+  expect(app.layout("file-docs/说明.md")!.y).toBeLessThan(app.layout("file-read me.md")!.y);
+  await app.press("file-docs/说明.md");
+  await app.waitFor("文档内容 · /work");
+  await app.press("Back");
+  await app.waitFor("file-docs/说明.md");
+  await app.press("file-docs");
+  expect(app.shows("file-docs/说明.md")).toBe(false);
+  expect(app.accessibility("role:treeitem[docs]")?.expanded).toBe(false);
+  expect(app.shows("file-api.ts")).toBe(true);
+});
+
+test("daily: keyboard file preview returns to the selected row in a long folder", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  const last = "文件列表中名称很长需要看清最后一段的中文文件名-使用说明.md";
+  setup.folders.set("docs", () => [
+    ...Array.from({ length: 60 }, (_, i) => ({ name: i + ".md", directory: false })),
+    { name: last, directory: false },
+  ]);
+  await add(app, "/work");
+  await app.setViewport(800, 600);
+  await app.press("Toggle right sidebar");
+  await app.press("file-docs");
+  await app.keyboard.press("end");
+  for (let i = 0; i < 3; i++) await app.keyboard.press("up");
+  const id = "file-docs/" + last;
+  expect(app.layout(id)?.clipped).toBe(false);
+  expect(setup.calls.some((s) => s.startsWith("read "))).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitFor("file-preview");
+  expect(setup.calls.filter((s) => s.startsWith("read "))).toEqual(["read /work/docs/" + last]);
+  await app.press("Back");
+  await app.waitUntil(() => app.layout(id)?.clipped === false);
+  expect(app.accessibility("role:treeitem[" + last + "]")?.selected).toBe(true);
+});
+
+test("daily: refreshing expanded folders removes stale children without hiding siblings", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  setup.folders.set("", () => ["docs", "tests"].map((name) => ({ name, directory: true })));
+  setup.folders.set("tests", () => [{ name: "说明.md", directory: false }]);
+  await add(app, "/work");
+  await app.press("Toggle right sidebar");
+  await app.press("file-docs");
+  await app.press("file-tests");
+  expect(app.count("text:说明.md")).toBe(2);
+  setup.folders.set("docs", () => { throw new Error("无法读取目录"); });
+  await app.press("Refresh");
+  await app.waitFor("无法读取目录");
+  expect(app.shows("file-docs/说明.md")).toBe(false);
+  expect(app.shows("file-tests/说明.md")).toBe(true);
+  setup.folders.set("docs", () => []);
+  await app.press("Refresh");
+  await app.waitFor("空文件夹");
+  expect(app.shows("无法读取目录")).toBe(false);
+  setup.folders.set("", () => [{ name: "tests", directory: true }]);
+  setup.calls.length = 0;
+  await app.press("Refresh");
+  expect(app.shows("file-docs")).toBe(false);
+  expect(setup.calls).toEqual(["entries /work/", "entries /work/tests"]);
+  await app.press("file-tests/说明.md");
+  expect(setup.calls.at(-1)).toBe("read /work/tests/说明.md");
+});
+
 test("daily: the inspector reads the selected project only and distinguishes deleted files", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -949,7 +1077,7 @@ test("daily: the inspector reads the selected project only and distinguishes del
   expect(app.layout("inspector-content")!.y - 1 - tab.y - tab.height).toBe(8);
   expect(app.layout("file-docs")!.y).toBe(app.layout("Search sessions")!.y);
   await app.press("file-docs");
-  await app.press("file-说明.md");
+  await app.press("file-docs/说明.md");
   expect(app.shows("文档内容 · /other")).toBe(true);
   await app.press("Close panel");
   await app.press("Toggle right sidebar");

@@ -5,6 +5,8 @@ import { Action, font, Icon, Label, muted, row, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { Body, Pill } from "../overlays";
 import { DiffReview } from "./DiffReview";
+import { FilePreview, isMarkdown } from "./FilePreview";
+import { fileTree } from "./FileTree";
 import { panelHeader } from "./layout";
 
 // Middle truncation can hide the only difference between two paths.
@@ -41,10 +43,12 @@ export function Inspector(p: {
   const { app, chat } = p;
   const standalone = isStandalone(chat.project);
   const tab = signal<"Files" | "Changes">(!standalone && app.device.values().changesFirst ? "Changes" : "Files");
-  const dir = signal(""),
-    file = signal(""),
+  const file = signal(""),
     content = signal("");
-  const entries = signal<{ name: string; directory: boolean }[]>([]);
+  const tree = fileTree(app, chat, (path) => {
+    file.set(path);
+    void load();
+  });
   const branch = signal(""),
     changes = signal<ReturnType<typeof changeRows>>([]);
   const staged = signal(false), full = signal(false);
@@ -61,9 +65,14 @@ export function Inspector(p: {
   const loading = signal(false),
     error = signal("");
   // Only a successful read of this exact target can stay visible during refresh.
-  const target = () => JSON.stringify([tab(), dir(), file(), staged()]);
+  const target = () => JSON.stringify([tab(), file(), staged()]);
   const displayed = signal("");
   const ready = () => displayed() === target();
+  const browsing = () => ready() && !file() && tab() === "Files";
+  const previewing = () => ready() && !!file() && tab() === "Files";
+  const markdown = () => previewing() && isMarkdown(file()) && !!content();
+  const rendered = signal(false);
+  const toggleLabel = () => rendered() ? "查看 Markdown 源码" : "预览 Markdown";
   let generation = 0;
   cleanup(() => {
     generation++;
@@ -86,8 +95,8 @@ export function Inspector(p: {
         p.onBranch(result.branch);
         changes.set(changeRows(result.files, result.originals));
       } else {
-        const result = await app.entries(chat, dir());
-        if (generation === id) entries.set(result);
+        const result = await app.entries(chat, "");
+        if (generation === id) tree.setRoot(result);
       }
       if (generation === id) displayed.set(key);
     } catch (e) {
@@ -100,14 +109,8 @@ export function Inspector(p: {
       if (generation === id) loading.set(false);
     }
   }
-  function open(path: string, directory: boolean) {
-    if (directory) dir.set(path);
-    else file.set(path);
-    void load();
-  }
   function back() {
-    if (file()) file.set("");
-    else dir.set(dir().split("/").slice(0, -1).join("/"));
+    file.set("");
     void load();
   }
   effect(() => {
@@ -115,7 +118,7 @@ export function Inspector(p: {
     untracked(() => {
       if (request) {
         tab.set(request.changes && !standalone ? "Changes" : "Files");
-        dir.set(request.path.split("/").slice(0, -1).join("/"));
+        if (tab() === "Files") tree.select(request.path);
         file.set(request.path);
       }
       void load();
@@ -149,14 +152,24 @@ export function Inspector(p: {
         <Action label="Close panel" icon="close" onPress={p.close} />
       </View>
       <View class="h-px bg-[#FFFFFF14]" />
-      <If when={file() || (tab() === "Files" && dir())}>
+      <If when={file()}>
         <View class="flex-row items-center gap-1 px-3 h-[38px]">
           <Action label="Back" icon="back" onPress={back} />
-          <View class="flex-1" tooltip={<Tooltip>{file() || dir()}</Tooltip>}>
+          <View class="flex-1" tooltip={<Tooltip>{file()}</Tooltip>}>
             <Label literal middle color={muted} size={12}>
-              {file() || dir()}
+              {file()}
             </Label>
           </View>
+          <If when={markdown()}>
+            <Button
+              class={row + " size-7 justify-center"}
+              accessibilityLabel={toggleLabel()}
+              tooltip={<Tooltip align="end">{toggleLabel()}</Tooltip>}
+              onPress={() => rendered.update((v) => !v)}
+            >
+              <Icon name={rendered() ? "vscode" : "eye"} />
+            </Button>
+          </If>
           <If when={reviewing()}>
             <Action label="上一个文件" icon="left" disabled={index() <= 0} onPress={() => review(index() - 1)} />
             <Action label="下一个文件" icon="right" disabled={index() + 1 >= changes().length} onPress={() => review(index() + 1)} />
@@ -167,7 +180,14 @@ export function Inspector(p: {
         <DiffReview chat={chat} patch={content()} path={file()} stage={changes()[index()]?.label ?? ""}
           full={full()} context={() => { full.update((v) => !v); void load(); }} />
       </If>
-      <Scroll class="flex-1" testID="inspector-content" style={{ display: reviewing() && ready() ? "none" : "flex" }}>
+      <If when={browsing()}>
+        <tree.Browser />
+      </If>
+      <If when={previewing()}>
+        <FilePreview path={file()} text={content()} rendered={rendered()} />
+      </If>
+      <Scroll class="flex-1" testID={browsing() ? undefined : "inspector-content"}
+        style={{ display: ready() && (file() || tab() === "Files") ? "none" : "flex" }}>
         <View class="px-3 pt-[7px] pb-4">
           <If when={loading() && !ready()}>
             <Body>Loading…</Body>
@@ -182,51 +202,6 @@ export function Inspector(p: {
             </View>
           </If>
           <If when={ready()}>
-            <If when={file() && !reviewing()}>
-              <View
-                selectable
-                class="p-2.5 rounded-lg bg-[#111111] border border-[#FFFFFF14]"
-                testID="file-preview"
-              >
-                <If when={content()} else={<Body>Empty file</Body>}>
-                  <Text
-                    style={{
-                      fontFamily: font.mono,
-                      fontSize: 12.5,
-                      lineHeight: 19,
-                      color: "#CCCCCC",
-                    }}
-                  >
-                    {content()}
-                  </Text>
-                </If>
-              </View>
-            </If>
-            <If when={!file() && tab() === "Files"}>
-              <Each of={entries()}>
-                {(e) => (
-                  <Button
-                    class={row + " h-8 px-2 gap-2"}
-                    testID={"file-" + e().name}
-                    tooltip={<Tooltip>{e().name}</Tooltip>}
-                    onPress={() => open((dir() ? dir() + "/" : "") + e().name, e().directory)}
-                  >
-                    <Icon name={e().directory ? "folder" : "document"} size={15} />
-                    <Label literal middle flex size={12.5} color="#C4C4C4">
-                      {e().name}
-                    </Label>
-                    <If when={e().directory}>
-                      <Icon name="right" size={13} />
-                    </If>
-                  </Button>
-                )}
-              </Each>
-              <If when={!entries().length}>
-                <View class="px-2 py-2">
-                  <Body>Empty folder</Body>
-                </View>
-              </If>
-            </If>
             <If when={!file() && tab() === "Changes"}>
               <If when={branch()}>
                 <View class="flex-row h-8 px-2 items-center gap-2" tooltip={<Tooltip>{branch()}</Tooltip>}>
