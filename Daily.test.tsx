@@ -1319,8 +1319,7 @@ test("daily Claude: narrow model picker, favorites, read-only access and unsuppo
   expect(save?.sessions[0].turns).toEqual([]);
 });
 
-test("daily commands: Escape closes suggestions before it can stop an active turn", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+async function startCommandChat(app: Awaited<ReturnType<typeof open>>) {
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -1334,6 +1333,11 @@ test("daily commands: Escape closes suggestions before it can stop an active tur
   await app.waitFor("model-other-folder");
   await app.press("model-other-folder");
   await app.keyboard.press("escape");
+}
+
+test("daily commands: Escape closes suggestions before it can stop an active turn", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await startCommandChat(app);
   await app.type("message", "wait-for-stop");
   await app.press("send");
   await app.waitFor("waiting-for-stop");
@@ -1348,4 +1352,36 @@ test("daily commands: Escape closes suggestions before it can stop an active tur
   expect(app.value("message")).toBe("/plan");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
+});
+
+test("daily commands: only a short skill mention is saved, reopened and sent", async () => {
+  const launch = () => open("./App.tsx", {
+    platform: "macos", width: 1120, height: 740,
+    modules: { "kavo-native": {
+      "Projects.prompts": () => [
+        { key: "./.agents/skills/check/SKILL.md", name: "check", description: "检查改动", skill: true },
+      ],
+      "Projects.expand": () => { throw new Error("技能不应展开为正文"); },
+    } },
+  });
+  const app = await launch();
+  await startCommandChat(app);
+  await app.type("message", "$che");
+  await app.waitFor("command-check");
+  await app.keyboard.press("enter");
+  await app.waitFor("skill-check");
+  await app.paste("message", { text: "skill-wire" });
+  expect(app.value("message")).toBe("$check skill-wire");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await launch();
+  await again.waitFor("skill-check");
+  expect(again.value("message")).toBe("$check skill-wire");
+  await again.keyboard.press("enter");
+  await again.waitFor("final3");
+  await again.waitFor("send");
+  expect(again.value("message")).toBe("");
+  expect(again.shows("skill-check")).toBe(false);
+  await again.quitRequest();
+  await again.waitUntil(() => again.quit());
 });

@@ -182,6 +182,8 @@ while IFS= read -r msg; do
     *expect-default*) case "$msg" in *'"effort":'*) exit 16 ;; esac ;;
   esac
   case "$msg" in
+    *skill-wire*)
+      case "$msg" in *'"text":"$check skill-wire"'*) ;; *) exit 36 ;; esac ;;
     *attachment-probe*)
       case "$msg" in *"sample.txt"*"quoted-example"*'"type":"image","url":"data:image/png;base64,iVBOR'*) ;; *) exit 34 ;; esac ;;
     *attachment-followup*)
