@@ -84,6 +84,15 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const opencodeCommand = signal("opencode");
   const opencodeFavorites = signal<string[]>([]);
   const lastHarness = signal<Harness>("codex");
+  // OpenCode has no catalog default. Independent chats share a catalog, projects do not.
+  const openCodeScope = (p: Project) => isStandalone(p) ? "" : p.id;
+  const lastOpenCode = new Map<string, { model: string; effort: string; command: string; updated: number }>();
+  function rememberOpenCode(c: Chat, restoring = false) {
+    const scope = openCodeScope(c.project);
+    const updated = c.updated();
+    if (restoring && (lastOpenCode.get(scope)?.updated ?? -1) >= updated) return;
+    lastOpenCode.set(scope, { model: c.codex.selected(), effort: c.codex.effort(), command: c.command, updated });
+  }
   const providerCommand = (h: Harness) => h === "codex" ? command : opencodeCommand;
   const providerFavorites = (h: Harness) => h === "codex" ? favorites : opencodeFavorites;
   const providerModels = (c: Chat, h: Harness) => c.codex.models(h);
@@ -164,6 +173,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           recover(row, receipts);
           const c = conversation(project, row.draft.harness);
           hydrate(c, row);
+          if (row.draft.harness === "opencode" && row.draft.settings.model) rememberOpenCode(c, true);
           return c;
         });
         roots.set(snapshot.projects);
@@ -278,8 +288,14 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const preferred = options.find((o) => o.isDefault);
     return h === "opencode" || isStandalone(c.project) ? preferred : (preferred ?? options[0]);
   }
+  // Resolve the old picker placeholder for the next turn only. Keep recorded requests intact.
+  function resolveEffort(c: Chat, h: Harness, model: string, effort: string) {
+    if (h !== "opencode" || effort !== "default") return effort;
+    return providerModels(c, h).options().find((o) => o.id === model)?.defaultEffort || effort;
+  }
   function reconcileModels(c: Chat, h: Harness) {
     const models = providerModels(c, h);
+    models.effort.set(resolveEffort(c, h, models.selected(), models.effort()));
     if (!models.selected() && !models.effort()) {
       if (h === "opencode") return;
       const option = defaultModel(c, h);
@@ -298,7 +314,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (models.loading() || models.error()) return;
     const generation = ++c.lookup[h];
     const { path, identity } = c.project;
-    const options = await models.cached(path, sourceOf(c, h), identity).catch(() => undefined);
+    const source = sourceOf(c, h);
+    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length;
+    let choice = h === "opencode" && empty && !models.selected()
+      ? lastOpenCode.get(openCodeScope(c.project)) : undefined;
+    const options = await models.cached(path, source, identity).catch(() => undefined);
+    // A saved binding uses an absolute path even if the preference is just "opencode".
+    if (options?.length && choice?.command && choice.command !== source) {
+      const resolved = await models.source(source).catch(() => undefined);
+      if (resolved !== choice.command) choice = undefined;
+    }
     if (disposed || generation !== c.lookup[h] || models.loading()) return;
     if (!options?.length) {
       if (discoverIfMissing && c.codex.harness() === h) await loadProvider(c, h);
@@ -306,6 +331,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     batch(() => {
       models.setModels(options);
+      if (choice && c.codex.harness() === h && !models.selected()) {
+        const effort = resolveEffort(c, h, choice.model, choice.effort);
+        if (valid(c, choice.model, effort, h)) {
+          models.selected.set(choice.model);
+          models.effort.set(effort);
+        }
+      }
       reconcileModels(c, h);
     });
   }
@@ -391,6 +423,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       models.selected.set(model);
       models.effort.set(effort);
       models.error.set("");
+      if (!transfer && h === "opencode") rememberOpenCode(c);
       applied = true;
     });
     return applied;
@@ -399,6 +432,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const source = value.trim() || h;
     if (source === providerCommand(h)()) return;
     providerCommand(h).set(source);
+    if (h === "opencode") lastOpenCode.clear();
     for (const c of sessions()) {
       if (pinnedSource(c, h)) continue;
       ++c.lookup[h];
@@ -526,6 +560,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
       }
       if (c.modelError()) return;
+      settings.effort = resolveEffort(c, harness, settings.model, settings.effort);
       if (models.loading() || !valid(c, settings.model, settings.effort, harness)) {
         c.error.set(
           settings.model && !models.loading()
@@ -649,6 +684,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           });
         } else {
           lastHarness.set(harness);
+          if (harness === "opencode") rememberOpenCode(c);
         }
       }
       await flush();

@@ -433,6 +433,7 @@ export const translations: Record<string, string> = {
   Search: "搜索",
   "CLI default model": "使用 CLI 默认模型",
   "Load Codex models": "加载 Codex 模型",
+  "Choose a model": "选择模型",
   "Loading models…": "正在加载模型…",
   "Refresh Codex models": "刷新 Codex 模型",
   "Next turn": "下一轮",

@@ -473,6 +473,54 @@ test("recovery: OpenCode history stays with its own provider while offline", asy
   expect(saved.draft.harness).toBe("opencode");
 });
 
+test("recovery: OpenCode resolves the old default for the draft without rewriting history", async () => {
+  const history = fixture("finished", "draft", "opencode");
+  const row = history.snapshot!.sessions[0];
+  row.draft.settings = { ...settings, effort: "default" };
+  row.turns[0].request = { ...settings, effort: "default" };
+  const { app, saves, lookups } = await boot(history);
+  await app.press("model-picker");
+  await app.waitFor("effort-high");
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  expect(app.shows("id:effort-high >> text:默认")).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · saved · High");
+  await app.keyboard.press("escape");
+  await app.type("message", " updated");
+  await app.wait(250);
+  const saved = saves.at(-1)!.sessions[0];
+  expect(saved.draft.settings.effort).toBe("high");
+  expect(saved.turns[0].request.effort).toBe("default");
+  expect(lookups).toEqual([]);
+});
+
+test("recovery: new OpenCode project chats only reuse a valid choice from the same source", async () => {
+  for (const variant of ["same", "other-cli", "removed", "other-project"]) {
+    const history = fixture("finished", "original", "opencode");
+    const snapshot = history.snapshot!;
+    snapshot.preferences.lastHarness = "opencode";
+    snapshot.preferences.opencodeCommand = variant === "other-cli" ? "/other/opencode" : "/missing/opencode";
+    const row = snapshot.sessions[0];
+    if (variant === "removed") row.draft.settings = { ...settings, model: "removed" };
+    if (variant === "other-project") {
+      snapshot.projects.push({ id: "other", name: "other", path: "/other", identity: "2:3" });
+      snapshot.sessions.push({
+        ...row, id: "other", projectId: "other", identity: "2:3", bindings: [], activeBindingId: null, turns: [],
+        draft: { ...row.draft, id: "other", text: "separate", settings: { ...settings, model: "", effort: "" } },
+      });
+      snapshot.current = "other";
+    }
+    const { app, saves, lookups } = await boot(history);
+    await app.keyboard.press("mod+n");
+    await app.wait(250);
+    expect(app.value("message")).toBe("");
+    expect(app.accessibility("model-picker")?.name).toBe(
+      variant === "same" ? "OpenCode · saved · High" : "OpenCode · 选择模型",
+    );
+    expect(saves.at(-1)!.sessions[0].bindings).toEqual([]);
+    expect(lookups).toEqual(variant === "other-cli" ? ["project", "source /other/opencode"] : ["project"]);
+  }
+});
+
 test("recovery: OpenCode preserves the draft when validation or the pre-dispatch write fails", async () => {
   for (const fault of ["directory", "write"] as const) {
     const history = fixture("finished", "second", "opencode");

@@ -5,6 +5,8 @@ import type { Snapshot } from "./components/workspace/contracts";
 const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
 
 async function openCodeDraft(failFirst = false, compact = false) {
+  let solo = 0;
+  let cached = "";
   const paths: string[] = [];
   const queries: string[] = [];
   const writes: Snapshot[] = [];
@@ -22,19 +24,22 @@ async function openCodeDraft(failFirst = false, compact = false) {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: initial, receipts: [] }),
         "LocalStore.save": (raw: string) => { writes.push(JSON.parse(raw)); },
-        "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
+        "Projects.standalone": () => ({ path: "/isolated/" + ++solo, identity: "solo:3:" + solo }),
         "Projects.validate": () => {},
         "CodexModels.cached": () => { paths.push("codex"); return ""; },
         "CodexModels.list": () => { queries.push("codex"); return "[]"; },
-        "OpenCodeModels.cached": (_: string, command: string) => { paths.push(command); return ""; },
+        "OpenCodeModels.cached": (_: string, command: string) => { paths.push(command); return cached; },
         "OpenCodeModels.list": (_: string, command: string, _id: string, _binding: string, refresh: boolean) => {
           queries.push(command + (refresh ? " refresh" : ""));
           if (failFirst && queries.length === 1) throw new Error("请登录 OpenCode");
-          return JSON.stringify([
+          cached = JSON.stringify([
             { id: "plain", name: "Plain", isDefault: false, defaultEffort: "", efforts: [] },
-            { id: "shared", name: "Shared", isDefault: false, defaultEffort: "default",
-              efforts: [{ id: "default", description: "" }, { id: "high", description: "" }] },
+            { id: "shared", name: "Shared", isDefault: false, defaultEffort: "medium",
+              efforts: ["default", "low", "medium", "high"].map((id) => ({ id, description: "" })) },
+            { id: "auto", name: "Auto", isDefault: false, defaultEffort: "default",
+              efforts: ["default", "low", "high"].map((id) => ({ id, description: "" })) },
           ]);
+          return cached;
         },
       },
     },
@@ -59,7 +64,16 @@ test("daily providers: narrow picker previews OpenCode without Codex and commits
   await app.waitFor("model-shared");
   await app.type("model-search", "shared");
   await app.submit("model-search");
+  expect(app.accessibility("effort-medium")?.selected).toBe(true);
+  expect(app.shows("id:effort-medium >> text:默认")).toBe(true);
+  expect(app.layout("effort-medium")?.clipped).toBe(false);
   await app.keyboard.press("down");
+  await app.submit("model-search");
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  await app.keyboard.press("down");
+  await app.submit("model-search");
+  expect(app.accessibility("effort-low")?.selected).toBe(true);
+  await app.keyboard.press("up");
   await app.submit("model-search");
   await app.keyboard.press("escape");
   await app.wait(250);
@@ -75,6 +89,7 @@ test("daily providers: new OpenCode drafts use the last explicit provider and ke
   const { app, paths, queries, saved } = await openCodeDraft();
   expect(paths).toEqual(["/tools with space/opencode"]);
   expect(queries).toEqual([]);
+  expect(app.shows("id:model-picker >> text:选择模型")).toBe(true);
   await app.press("model-picker");
   await app.waitFor("model-shared");
   await app.wait(250);
@@ -84,12 +99,15 @@ test("daily providers: new OpenCode drafts use the last explicit provider and ke
   expect(app.accessibility("favorite-shared")?.selected).toBe(false);
   await app.press("favorite-shared");
   await app.press("model-shared");
-  await app.waitFor("effort-default");
-  expect(app.accessibility("effort-default")?.selected).toBe(true);
-  expect(app.shows("id:effort-default >> text:默认")).toBe(true);
-  expect(app.shows("id:effort-default >> text:Default")).toBe(false);
-  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · 默认");
+  await app.waitFor("effort-medium");
+  expect(app.shows("effort-default")).toBe(false);
+  expect(app.accessibility("effort-medium")?.selected).toBe(true);
+  expect(app.shows("id:effort-medium >> text:默认")).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · Medium");
   await app.press("effort-high");
+  expect(app.shows("id:effort-medium >> text:默认")).toBe(true);
+  expect(app.accessibility("effort-medium")?.selected).toBe(false);
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
   await app.keyboard.press("escape");
   await app.wait(250);
   expect(saved().preferences.favorites).toEqual(["shared"]);
@@ -102,6 +120,41 @@ test("daily providers: new OpenCode drafts use the last explicit provider and ke
   expect(saved().sessions[0].draft.settings.effort).toBe("");
   expect(saved().sessions[0].bindings).toEqual([]);
   expect(app.value("message")).toBe("未发草稿");
+  expect(queries).toEqual(["/tools with space/opencode"]);
+});
+
+test("daily providers: an unspecified OpenCode default does not imply a particular level", async () => {
+  const { app, saved } = await openCodeDraft();
+  await app.press("model-picker");
+  await app.waitFor("model-auto");
+  await app.press("model-auto");
+  expect(app.shows("effort-default")).toBe(false);
+  expect(app.shows("id:effort-low >> text:默认")).toBe(false);
+  expect(app.shows("id:effort-high >> text:默认")).toBe(false);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Auto");
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(saved().sessions[0].draft.settings.effort).toBe("default");
+});
+
+test("daily providers: a new chat shows the last explicit OpenCode model and effort", async () => {
+  const { app, queries, paths, saved } = await openCodeDraft();
+  await app.press("model-picker");
+  await app.waitFor("model-shared");
+  await app.press("model-shared");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
+  await app.press("new-standalone");
+  await app.wait(250);
+  expect(app.value("message")).toBe("");
+  expect(paths).toEqual(["/tools with space/opencode", "/tools with space/opencode"]);
+  expect(app.shows("id:model-picker >> text:Shared")).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
+  const [fresh, original] = saved().sessions;
+  expect(fresh.draft.settings).toEqual({ model: "shared", effort: "high", mode: "readOnly" });
+  expect(fresh.bindings).toEqual([]);
+  expect(original.draft.text).toBe("未发草稿");
   expect(queries).toEqual(["/tools with space/opencode"]);
 });
 
@@ -803,6 +856,13 @@ test("daily OpenCode: two read-only turns keep the original binding and apply a 
   expect(app.shows("local/smart requested high")).toBe(true);
   await app.press("acp-inspect");
   await app.waitFor("acp=opencode|a|completed|completed");
+  await app.press("B");
+  await app.waitFor("unbound");
+  await app.waitFor("local/smart/high");
+  await app.press("again");
+  await app.waitFor("messages=expect-default|echo:expect-default");
+  await app.waitFor("idle");
+  expect(app.shows("local/smart requested high")).toBe(true);
 });
 
 test("daily OpenCode: binding mismatches block discovery before the replacement CLI starts", async () => {

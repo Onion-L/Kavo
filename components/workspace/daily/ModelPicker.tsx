@@ -27,6 +27,9 @@ type Props = {
 const recent = new WeakMap<object, Map<string, string>>();
 const sources: Harness[] = ["codex", "opencode"];
 
+// ACP also accepts "default" to clear a previous override. It isn't a level.
+const levelsOf = (model: ModelOption) => model.efforts.filter((e) => e.id !== "default");
+
 function lastEffort(c: Chat, h: Harness, model: ModelOption) {
   const options = c.codex.models(h);
   if (!model.efforts.length) return "";
@@ -41,7 +44,7 @@ function lastEffort(c: Chat, h: Harness, model: ModelOption) {
       }
     }
   }
-  return value && model.efforts.some((e) => e.id === value) ? value : model.defaultEffort;
+  return value && levelsOf(model).some((e) => e.id === value) ? value : model.defaultEffort;
 }
 
 function Meter(p: { index: number; count: number }) {
@@ -116,7 +119,10 @@ function Catalog(p: Props) {
     const id = activeId() ?? (query() ? undefined : models().selected());
     return matches().find((o) => o.id === id) ?? matches()[0];
   });
-  const levels = () => candidate()?.efforts ?? [];
+  const levels = computed(() => {
+    const model = candidate();
+    return model ? levelsOf(model) : [];
+  });
   const effortIndex = signal(-1);
   const inLevels = () => effortIndex() >= 0;
   const modelRows = new Map<string, ViewRef>();
@@ -158,7 +164,8 @@ function Catalog(p: Props) {
   }
   function choose(o: ModelOption | undefined, enterLevels = false, index?: number) {
     if (!o || loading() || app.chat() !== chat || !matches().includes(o)) return;
-    const value = index === undefined ? lastEffort(chat, source(), o) : o.efforts[index]?.id;
+    const choices = levelsOf(o);
+    const value = index === undefined ? lastEffort(chat, source(), o) : choices[index]?.id;
     if (value === undefined) return;
     // A restored draft may have an unsent choice newer than the last turn.
     const previous = models().selected();
@@ -170,7 +177,7 @@ function Catalog(p: Props) {
     recent.set(models(), saved);
     activeId.set(o.id);
     effortIndex.set(
-      enterLevels && o.efforts.length ? Math.max(0, o.efforts.findIndex((e) => e.id === value)) : -1,
+      enterLevels && choices.length ? Math.max(0, choices.findIndex((e) => e.id === value)) : -1,
     );
     input.focus();
   }
@@ -213,7 +220,7 @@ function Catalog(p: Props) {
   const rows = computed(() => {
     const choices = models().choices();
     if (choices.length >= 9) return 9;
-    return Math.max(4, choices.length, ...choices.map((model) => model.efforts.length));
+    return Math.max(4, choices.length, ...choices.map((model) => levelsOf(model).length));
   });
   const height = () => {
     const fixed = header() + subheader() + gutter() * 2 + 2;
@@ -450,7 +457,7 @@ function Catalog(p: Props) {
                   <Label flex literal color="#DDDDDD" size={compact() ? 12 : 13}>
                     {effortLabel(e().id)}
                   </Label>
-                  <If when={e().id !== "default" && e().id === candidate()?.defaultEffort}>
+                  <If when={e().id === candidate()?.defaultEffort}>
                     <Label size={11.5} color="#999999">Default</Label>
                   </If>
                   <If when={candidate()?.id === models().selected() && e().id === models().effort()}>
@@ -471,7 +478,7 @@ export function ModelPicker(p: Props) {
   const provider = () => title(p.chat.nextHarness());
   const label = () =>
     modelLabel(models().selected(), models().choices().find((o) => o.id === models().selected())?.name) ||
-    (p.loading ? t("Loading models…") : provider());
+    (p.loading ? t("Loading models…") : p.chat.nextHarness() === "opencode" ? t("Choose a model") : provider());
   const summary = () =>
     [label() === provider() ? "" : provider(), label(), effortLabel(models().effort())]
       .filter(Boolean)
@@ -494,7 +501,7 @@ export function ModelPicker(p: Props) {
         <View class="shrink min-w-0">
           <Label size={14} literal middle color="#FAFAFA">{label()}</Label>
         </View>
-        <If when={models().effort()}>
+        <If when={effortLabel(models().effort())}>
           <View class="max-w-[40%] shrink">
             <Label literal size={14} color="#A4A4A4">{effortLabel(models().effort())}</Label>
           </View>

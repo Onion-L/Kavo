@@ -83,6 +83,16 @@ impl Catalog {
         &self.key
     }
 
+    // The old OpenCode cache lost provider order. Expire only the list, not
+    // the source used to verify existing conversation bindings.
+    fn cache_key(&self) -> String {
+        if self.opencode {
+            format!("effort-v2:{}", self.key)
+        } else {
+            self.key.clone()
+        }
+    }
+
     pub(crate) fn read(&self) -> Option<String> {
         self.entry().map(|(raw, _)| raw)
     }
@@ -91,7 +101,7 @@ impl Catalog {
         let db = crate::store::model_cache(&self.path, true).ok()?;
         let raw: String = db.query_row(
             "SELECT options FROM catalogs WHERE provider=?1 AND length(CAST(options AS BLOB))<=?2",
-            params![self.key, MAX_FRAME as i64], |row| row.get(0),
+            params![self.cache_key(), MAX_FRAME as i64], |row| row.get(0),
         ).ok()?;
         let items: Vec<Value> = serde_json::from_str(&raw).ok()?;
         (!items.is_empty() && items.iter().all(valid)).then_some((raw, items))
@@ -107,7 +117,7 @@ impl Catalog {
             .map_err(|_| UNAVAILABLE)?;
         tx.execute(
             "INSERT OR REPLACE INTO catalogs(provider,options) VALUES(?1,?2)",
-            params![self.key, raw],
+            params![self.cache_key(), raw],
         )
         .map_err(|_| UNAVAILABLE)?;
         tx.execute("DELETE FROM catalogs WHERE rowid NOT IN (SELECT rowid FROM catalogs ORDER BY rowid DESC LIMIT 32)", [])
@@ -310,7 +320,12 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
     let (a, b) = tokio::join!(catalog.load(cwd, &id, false), catalog.load(cwd, &id, false));
     let raw = a.unwrap();
     assert_eq!(raw, b.unwrap());
-    assert!(raw.contains("local/smart"));
+    assert_eq!(catalog.source(), "isolated");
+    assert_ne!(catalog.cache_key(), catalog.source());
+    let models: Vec<Value> = serde_json::from_str(&raw).unwrap();
+    let smart = models.iter().find(|m| m["id"] == "local/smart").unwrap();
+    assert_eq!(smart["defaultEffort"], "high");
+    assert_eq!(smart["efforts"][0]["id"], "low");
     let (a, b) = tokio::join!(catalog.load(cwd, &id, true), catalog.load(cwd, &id, true));
     assert_eq!(a.unwrap(), raw);
     assert_eq!(b.unwrap(), raw);

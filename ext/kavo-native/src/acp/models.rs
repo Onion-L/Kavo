@@ -1,4 +1,6 @@
 use super::{Connection, Result, command, output};
+use indexmap::IndexMap;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
 
@@ -25,23 +27,38 @@ pub(crate) async fn list_models(
     parse(std::str::from_utf8(&bytes).map_err(|_| BAD)?)
 }
 
-// The verbose listing also contains arbitrary provider config. Only extract
-// the public labels and variant keys, never cache or display the original.
+// ACP 1.19.6 selects the first variant in provider order unless it has a
+// named default. A serde_json::Value map would reorder the keys alphabetically.
+#[derive(Deserialize)]
+struct ListedModel {
+    #[serde(rename = "providerID")]
+    provider: String,
+    id: String,
+    name: Option<String>,
+    status: Option<String>,
+    #[serde(default)]
+    disabled: bool,
+    #[serde(default)]
+    variants: IndexMap<String, Value>,
+}
+
+// Never cache or display the provider options inside the variants.
 fn parse(mut rest: &str) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     while !rest.trim().is_empty() {
         let (line, tail) = rest.trim_start().split_once('\n').ok_or(BAD)?;
         let id = line.trim();
-        let mut stream = serde_json::Deserializer::from_str(tail).into_iter::<Value>();
+        let mut stream = serde_json::Deserializer::from_str(tail).into_iter::<ListedModel>();
         let v = stream.next().ok_or(BAD)?.map_err(|_| BAD)?;
         rest = &tail[stream.byte_offset()..];
-        let provider = v["providerID"].as_str().ok_or(BAD)?;
-        let model = v["id"].as_str().ok_or(BAD)?;
-        let name = v["name"]
-            .as_str()
+        let provider = v.provider;
+        let model = v.id;
+        let name = v
+            .name
+            .as_deref()
             .filter(|s| !s.is_empty())
-            .unwrap_or(model);
+            .unwrap_or(&model);
         if provider.is_empty()
             || model.is_empty()
             || id != format!("{provider}/{model}")
@@ -49,29 +66,36 @@ fn parse(mut rest: &str) -> Result<Vec<Value>> {
         {
             return Err(BAD.into());
         }
-        if v["status"] == "deprecated" || v["disabled"] == true {
+        if v.status.as_deref() == Some("deprecated") || v.disabled {
             continue;
         }
         let mut levels = Vec::new();
-        if let Some(variants) = v.get("variants") {
-            for (key, option) in variants.as_object().ok_or(BAD)? {
-                if !key.is_empty() && key != "default" && option["disabled"] != true {
-                    levels.push(key.as_str())
-                }
+        let mut named_default = false;
+        for (key, option) in &v.variants {
+            if key.is_empty() || option["disabled"] == true {
+                continue;
+            }
+            if key == "default" {
+                named_default = true;
+            } else {
+                levels.push(key.as_str());
             }
         }
-        let default = if levels.is_empty() {
-            ""
+        let default = if named_default {
+            "default"
         } else {
+            levels.first().copied().unwrap_or("")
+        };
+        if !default.is_empty() {
             levels.sort_by_key(|s| {
                 ["minimal", "low", "medium", "high", "xhigh", "max"]
                     .iter()
                     .position(|x| x == s)
                     .unwrap_or(99)
             });
+            // Keep ACP's no-override value valid for already saved requests.
             levels.push("default");
-            "default"
-        };
+        }
         let efforts: Vec<_> = levels
             .into_iter()
             .map(|id| json!({"id":id,"description":""}))
@@ -152,10 +176,24 @@ fn minimal_catalog_only() {
     let raw = "p/a\n{\"providerID\":\"p\",\"id\":\"a\",\"options\":{\"token\":\"private\"}}\np/b\n{\"providerID\":\"p\",\"id\":\"b\",\"variants\":{\"low\":{},\"high\":{},\"off\":{\"disabled\":true}}}";
     let rows = parse(raw).unwrap();
     assert_eq!(rows[0]["defaultEffort"], "");
-    assert_eq!(rows[1]["defaultEffort"], "default");
+    assert_eq!(rows[1]["defaultEffort"], "low");
     assert_eq!(rows[1]["efforts"][0]["id"], "low");
     assert_eq!(rows[1]["efforts"].as_array().unwrap().len(), 3);
     assert!(!serde_json::to_string(&rows).unwrap().contains("private"));
     assert!(parse(&format!("{raw}\n{raw}")).is_err());
     assert!(parse("empty").is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn default_effort_precedes_display_sorting() {
+    let raw = r#"p/a
+{"providerID":"p","id":"a","variants":{"off":{"disabled":true},"medium":{"token":"private"},"low":{},"high":{}}}
+p/b
+{"providerID":"p","id":"b","variants":{"low":{},"default":{},"max":{}}}"#;
+    let rows = parse(raw).unwrap();
+    assert_eq!(rows[0]["defaultEffort"], "medium");
+    assert_eq!(rows[0]["efforts"][0]["id"], "low");
+    assert_eq!(rows[1]["defaultEffort"], "default");
+    assert!(!serde_json::to_string(&rows).unwrap().contains("private"));
 }

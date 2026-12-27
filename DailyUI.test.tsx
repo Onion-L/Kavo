@@ -1053,6 +1053,8 @@ test("daily models: keyboard selection and Escape in a compact split never send"
   expect(app.accessibility("effort-low")?.selected).toBe(true);
   await app.keyboard.press("enter");
   expect(app.accessibility("effort-high")?.selected).toBe(true);
+  expect(app.shows("id:effort-low >> text:默认")).toBe(true);
+  expect(app.shows("id:effort-high >> text:默认")).toBe(false);
   await app.keyboard.press("left");
   await app.clear("model-search");
   await app.keyboard.press("down");

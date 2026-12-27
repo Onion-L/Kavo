@@ -73,7 +73,11 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 
 [模型发现](../../ext/kavo-native/src/acp/models.rs) 先握手，再执行 `models --pure --verbose`。只允许通过权限试验的 OpenCode 1.19.6。读取模型不创建对话。登录由原 CLI 管理，列出模型不能证明密钥或余额可用。Kavo 使用独立配置与线程库，忽略项目和全局自定义 Agent、插件与模型覆盖。
 
-缓存按 OpenCode、规范命令路径、CLI 数据目录及项目身份分开，独立对话复用同一份。容量沿用上面的限制，同一来源的并发刷新只执行一次。首选模型需用户明确指定。档位按模型重新计算，无档位时省略，明确选择默认时传 `default`。原始提供商配置和认证信息不进入缓存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp` 核对配置、握手、缓存和协议异常。
+缓存按 OpenCode、规范命令路径、CLI 数据目录及项目身份分开，独立对话复用同一份。容量沿用上面的限制，同一来源的并发刷新只执行一次。旧列表未保留档位顺序，升级后按需重读，原线程来源标识保持不变。原始提供商配置和认证信息不进入缓存。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp` 核对配置、握手、缓存和协议异常。
+
+依照 [OpenCode 1.19.6 的模型切换规则](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/service.ts#L909-L932)，没有具名 `default` 时，按提供商原始顺序取首个可用档位，再按强度排列。用锁文件已有的 `indexmap` 在读取 `variants` 时保留顺序，避免改变其他 JSON 的处理方式。ACP 的 `default` 不单列，无法对应具体档位时不标注。旧草稿的 `default` 在已知具体等级时解析为下一轮的请求值，已发送记录保持原样。无档位时省略强度。见 [模型选择](../../Daily.test.tsx) 和[草稿恢复](../../Recovery.test.tsx)。
+
+首次使用 OpenCode 需手动选模型。[新会话](../../components/workspace/daily.ts)沿用同一项目内上次明确选择的模型和强度，独立对话之间也可沿用。重启后从该范围内最近更新且已选模型的会话读取。只有当前来源的本地列表仍支持这组选择时才填入，否则显示「选择模型」。新会话始终从只读开始，不继承线程。见[新建对话测试](../../Daily.test.tsx)和[重启后的项目测试](../../Recovery.test.tsx)。
 
 ## 跨端交接
 
