@@ -1,11 +1,13 @@
 import { Clipboard, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Dialog, DiffView, type DiffLine, type DiffViewRef } from "nsh/base";
-import { Action, font, Label, muted, tones } from "../controls";
+import { Action, font, Label, muted, tc, tones, foreground } from "../controls";
+import { fontSizes } from "../themeBridge";
 import type { Chat } from "../daily";
 import { Body } from "../overlays";
 
 export function DiffReview(p: {
   chat: Chat;
+  wrap?: boolean;
   path: string;
   patch: string;
   full: boolean;
@@ -70,7 +72,7 @@ export function DiffReview(p: {
               <Body>{!p.patch ? "没有可显示的差异，请刷新变更列表。" :
                 unresolved() ? "冲突尚未解决，工作区与 ours 没有可显示的差异。" :
                 /^Binary files /m.test(p.patch) ? "二进制文件，无法逐行比较" : "文件或权限变更"}</Body>
-              <Text style={{ fontFamily: font.mono, color: muted, fontSize: 12 }}>{p.patch}</Text>
+              <Text style={{ fontFamily: font.mono, color: foreground(tc("#A1A1A1")), fontSize: fontSizes().code() }}>{p.patch}</Text>
             </View>
           </Scroll>
         }>
@@ -81,10 +83,10 @@ export function DiffReview(p: {
             patch={p.patch}
             layout={split() ? "split" : "unified"}
             inline="word"
-            softWrap
+            softWrap={p.wrap ?? true}
             indicators="classic"
-            fontFamily={font.mono}
-            fontSize={12}
+            fontFamily={font.code}
+            fontSize={fontSizes().code()}
             lineHeight={20}
             onStatsChange={(e) => measured.set(e.stats)}
             onLineNumberPress={(e) => selected.set(e.line)}
@@ -104,7 +106,7 @@ export function DiffReview(p: {
   return (
     <If when={wide()} else={body()}>
       <Dialog open accessibilityLabel="审查差异" backdropClass="bg-black/60"
-        class="m-auto w-[94%] h-[90%] rounded-xl overflow-hidden bg-[#161616] border border-[#383838]"
+        class="m-auto w-[94%] h-[90%] rounded-xl overflow-hidden bg-canvas border border-line-strong"
         onOpenChange={(e) => { if (!e.open) wide.set(false); }}>
         {body()}
       </Dialog>

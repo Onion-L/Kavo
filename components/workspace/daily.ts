@@ -1,4 +1,4 @@
-import { LocalStore, Projects, Usage as NativeUsage } from "kavo-native";
+import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
@@ -9,6 +9,9 @@ import type { Message } from "./preview";
 import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
 import { createUsageLoader } from "./daily/usageData";
+import { createAppearance } from "./daily/appearance";
+
+export type InstalledFont = { family: string; monospace: boolean };
 
 function key() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -101,6 +104,24 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   // Private workspaces belong in the snapshot, never in the user's project picker.
   const roots = signal<Project[]>([]);
   const device = devicePreferences();
+  const appearance = createAppearance(device);
+  const installedFonts = signal<InstalledFont[]>([]);
+  let fontsPromise: Promise<InstalledFont[]> | null = null;
+  function loadFonts(): Promise<InstalledFont[]> {
+    if (!fontsPromise) {
+      fontsPromise = NativeFonts.installed()
+        .then((json: string) => {
+          const list = JSON.parse(json) as InstalledFont[];
+          installedFonts.set(Array.isArray(list) ? list : []);
+          return installedFonts();
+        })
+        .catch(() => {
+          fontsPromise = null;
+          return installedFonts();
+        });
+    }
+    return fontsPromise;
+  }
   const sessions = signal<Chat[]>([]);
   const managing = signal(false);
   const available = (c: Chat) => !c.project.removed && !c.archived();
@@ -954,6 +975,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   return {
     ready,
     device,
+    appearance,
+    installedFonts,
+    loadFonts,
     initialized,
     async flush() {
       // A close or quit can arrive while a paste is being decoded.

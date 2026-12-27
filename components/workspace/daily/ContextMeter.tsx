@@ -1,7 +1,7 @@
 import { Canvas, cleanup, reduceMotion, signal, View } from "nsh";
 import { Button, Popover } from "nsh/base";
 import type { Chat } from "../daily";
-import { Label, muted } from "../controls";
+import { Label, muted, tc } from "../controls";
 import { motion, popupMotion, popupStart, pressClass, pressTransition } from "../motion";
 
 function tokens(n: number) {
@@ -75,7 +75,7 @@ export function ContextMeter(p: {
         pinned.set(open);
         p.change(open);
       }}
-      popupClass="rounded-xl border border-[#383838] bg-[#1E1E1E] shadow-xl"
+      popupClass="rounded-xl border border-line-strong bg-elevated shadow-xl"
       popupStyle={[{ width: 238 }, popup.style()]}
       popupStartingStyle={popupStart()}
       onPosition={popup.position}
@@ -83,8 +83,8 @@ export function ContextMeter(p: {
         <View
           testID="context-meter"
           accessibilityLabel={usage() ? "上下文使用量 " + percent() + "%" : "上下文使用量"}
-          class={"size-7 items-center justify-center rounded-[7px] hover:bg-[#FFFFFF0C] " + pressClass}
-          style={{ ...pressTransition, backgroundColor: p.active ? "#FFFFFF12" : undefined }}
+          class={"size-7 items-center justify-center rounded-[7px] hover:bg-hover " + pressClass}
+          style={{ ...pressTransition, backgroundColor: p.active ? tc("#FFFFFF12") : undefined }}
           onMouseEnter={enter}
           onMouseLeave={leave}
         >
@@ -123,7 +123,7 @@ export function ContextMeter(p: {
           }>
             {(u) => (
               <>
-                <View class="h-1 rounded-full overflow-hidden bg-[#414141]">
+                <View class="h-1 rounded-full overflow-hidden bg-selected">
                   <View
                     class="h-full"
                     style={{
@@ -144,11 +144,11 @@ export function ContextMeter(p: {
             <Label size={12} color={muted}>{"上次压缩 · " + elapsed(codex.lastCompact()!)}</Label>
           </If>
         </View>
-        <View class="border-t border-[#FFFFFF14] p-1">
+        <View class="border-t border-line p-1">
           <Button
             testID="compact-context"
             disabled={disabled()}
-            class="h-8 px-2 rounded-lg justify-center hover:bg-[#FFFFFF0F] disabled:opacity-50"
+            class="h-8 px-2 rounded-lg justify-center hover:bg-hover disabled:opacity-50"
             onPress={() => { if (!disabled()) p.compact(); }}
           >
             <Label>{codex.compacting() ? "正在压缩上下文…" : "手动压缩上下文"}</Label>

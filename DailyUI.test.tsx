@@ -674,7 +674,8 @@ test("daily settings: search across pages, keep device preferences on restart an
   await app.keyboard.press("escape");
   expect(app.value("settings-search")).toBe("");
   await app.press("settings-Appearance");
-  await app.press("preference-wideChat");
+  await app.press("preference-chatWidth");
+  await app.press("宽屏 · 960");
   await app.keyboard.press("escape");
   expect(app.layout("composer")?.width).toBe(960);
   expect(app.value("message")).toBe("保留草稿");

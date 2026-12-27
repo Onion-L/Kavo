@@ -1,6 +1,8 @@
-import { Scroll, View } from "nsh";
+import { Scroll, View, computed } from "nsh";
 import { Editor, TextView, type EditorDecoration } from "nsh/base";
-import { font } from "../controls";
+import { font, themePalette } from "../controls";
+import { withCodeWrap } from "../appearanceTheme";
+import { fontSizes } from "../themeBridge";
 import { Body } from "../overlays";
 
 export const isMarkdown = (path: string) => /\.(md|mdx|markdown|mdown|mkd|mkdn)$/i.test(path);
@@ -30,14 +32,19 @@ function markdownMarks(text: string) {
   return marks;
 }
 
-export function FilePreview(p: { path: string; text: string; rendered: boolean }) {
+export function FilePreview(p: { path: string; text: string; rendered: boolean; wrap?: boolean; math?: boolean }) {
+  const wrap = () => p.wrap ?? true;
+  const doc = computed(() => withCodeWrap(
+    TextView.parse(p.text, { html: false, images: false, math: p.math ?? true }),
+    wrap(),
+  ));
   return (
     <View testID="file-preview" class="flex-1 min-h-0">
       <If when={p.text} else={<View class="p-4"><Body>Empty file</Body></View>}>
         <If when={isMarkdown(p.path) && p.rendered} else={
           <Editor
             testID="file-source"
-            class="flex-1 min-h-0 bg-[#161616] text-[#DEDEDE]"
+            class="flex-1 min-h-0 bg-canvas text-code-ink"
             accessibilityLabel={p.path}
             value={p.text}
             language={p.path}
@@ -45,34 +52,33 @@ export function FilePreview(p: { path: string; text: string; rendered: boolean }
             readOnly
             highlighting
             lineNumbers
-            softWrap
+            softWrap={wrap()}
             activeLine={false}
             folding={false}
             scrollBeyondLastLine={false}
-            fontFamily={font.mono}
-            fontSize={12.5}
-            lineHeight={20}
+            fontFamily={font.code}
+            fontSize={fontSizes().code()}
+            lineHeight={Math.round(fontSizes().code() * 1.6)}
             classes={{
-              gutter: "bg-[#161616]",
-              lineNumber: "text-[#858585]",
-              content: "text-[#DEDEDE]",
+              gutter: "bg-canvas text-muted-fg",
+              lineNumber: "text-muted-fg",
+              content: "text-code-ink",
             }}
           />
         }>
           <Scroll class="flex-1" contentClass="w-full px-4 pb-4">
             <TextView
               testID="file-markdown"
-              markdown={p.text}
+              document={doc()}
               selectable
               links="report"
-              options={{ html: false, images: false }}
               codeBlockActions={[{ id: "copy", label: "复制代码" }]}
               styles={{
-                root: { fontFamily: font.regular, fontSize: 14, lineHeight: 23, color: "#DEDEDE" },
-                code: { fontFamily: font.mono, fontSize: 12, backgroundColor: "#FFFFFF12" },
-                codeBlock: { backgroundColor: "#101010", borderRadius: 8, padding: 10 },
-                codeBlockCode: { fontFamily: font.mono, fontSize: 12, lineHeight: 19 },
-                link: { color: "#ACC3FC" },
+                root: { fontFamily: font.regular, fontSize: 14, lineHeight: 23, color: themePalette().codeInk },
+                code: { fontFamily: font.code, fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
+                codeBlock: { backgroundColor: themePalette().codeBg, borderRadius: 8, padding: 10 },
+                codeBlockCode: { fontFamily: font.code, fontSize: fontSizes().code(), lineHeight: Math.round(fontSizes().code() * 1.6), color: themePalette().codeInk },
+                link: { color: themePalette().link },
               }}
             />
           </Scroll>

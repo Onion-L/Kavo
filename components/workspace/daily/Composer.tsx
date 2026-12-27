@@ -1,7 +1,8 @@
 import { cleanup, effect, keymap, Picker, Scroll, signal, View, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, t, tc, tones, foreground } from "../controls";
+import { fontSizes } from "../themeBridge";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
@@ -47,7 +48,7 @@ function HandoffEditor(p: { chat: Chat; close: () => void }) {
       accessibilityLabel="交接内容"
       onOpenChange={(e) => { if (!e.open) p.close(); }}
       backdropClass="bg-black/60"
-      class="m-auto w-[500px] max-w-[92%] p-4 gap-3 rounded-2xl bg-[#1E1E1E] border border-[#373737]"
+      class="m-auto w-[500px] max-w-[92%] p-4 gap-3 rounded-2xl bg-elevated border border-line-strong"
     >
       <Label size={15} weight={500}>{"随下条消息发给 " + harnessLabel(staged.target)}</Label>
       <Input
@@ -56,8 +57,8 @@ function HandoffEditor(p: { chat: Chat; close: () => void }) {
         testID="handoff-context"
         accessibilityLabel="交接内容"
         placeholder="留空则不附带历史摘录"
-        class="rounded-lg bg-[#141414] p-3 h-[200px]"
-        style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: "#EEEEEE" }}
+        class="rounded-lg bg-surface p-3 h-[200px]"
+        style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: foreground("#EEEEEE") }}
         value={value()}
         onChange={(e) => value.set(e.value)}
       />
@@ -403,12 +404,12 @@ export function Composer(p: {
           <Label flex size={13} color={muted}>{harnessLabel(codex.harness()) + " → " + harnessLabel(chat.nextHarness())}</Label>
           <Button
             testID="handoff-preview"
-            class={"h-7 px-2 justify-center rounded-md hover:bg-[#FFFFFF0C] " + pressClass}
+            class={"h-7 px-2 justify-center rounded-md hover:bg-hover " + pressClass}
             style={pressTransition}
             disabled={chat.busy()}
             onPress={() => setMenu("handoff", true)}
           >
-            <Label size={13} color="#CBCBCB">{chat.handoff()?.context.trim() ? "查看交接内容" : "添加交接内容"}</Label>
+            <Label size={13} color={tc("#CBCBCB")}>{chat.handoff()?.context.trim() ? "查看交接内容" : "添加交接内容"}</Label>
           </Button>
           <Action label="取消交接" icon="close" disabled={chat.busy()} onPress={() => {
             app.cancelHandoff(chat);
@@ -420,13 +421,13 @@ export function Composer(p: {
         </If>
       </If>
       <View
-        class="bg-[#242424] border rounded-2xl px-[7px]"
+        class="bg-elevated border rounded-2xl px-[7px]"
         testID="composer"
         ref={(node) => (composer = node)}
         style={{
-          borderColor: "#373737",
-          borderTopColor: focused() || menu() || files.active() ? "#464646" : "#373737",
-          borderBottomColor: "#343434",
+          borderColor: tc("#373737"),
+          borderTopColor: focused() || menu() || files.active() ? tc("#464646") : tc("#373737"),
+          borderBottomColor: tc("#343434"),
           boxShadow: "0 2px 4px #00000055, 0 1px 2px #00000040",
           paddingTop: compact() ? 8 : 15,
           paddingBottom: 8,
@@ -461,11 +462,11 @@ export function Composer(p: {
             class="mx-2"
             style={{
               height: textHeight(),
-              fontFamily: font.regular,
-              fontSize: 14,
-              lineHeight: 24,
-              color: "#FAFAFA",
-              placeholderColor: "#929292",
+              fontFamily: font.prompt,
+              fontSize: fontSizes().prompt(),
+              lineHeight: fontSizes().promptLine(),
+              color: foreground(tc("#FAFAFA")),
+              placeholderColor: foreground(tc("#929292")),
             }}
             pasteMaxSize={fileLimit}
             onPaste={(e) => paste(e.files, e.tooLarge.length, e.uris.length)}
@@ -503,14 +504,14 @@ export function Composer(p: {
             style={pressTransition}
             accessibilityLabel="引用项目文件或添加本机附件"
             tooltip={<Tooltip>{"引用项目文件或添加本机附件  " + keymap.label("mod+shift+o")}</Tooltip>}
-            class={"size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF12] " + pressClass}
+            class={"size-8 items-center justify-center rounded-lg hover:bg-hover " + pressClass}
             onPress={() => {
               menu.set(undefined);
               slash.close();
               files.browse();
             }}
           >
-            <Icon name="clip" size={16} color="#808080" />
+            <Icon name="clip" size={16} color={tc("#808080")} />
           </Button>
           <View class="flex-1" />
           <ModelPicker
@@ -532,7 +533,7 @@ export function Composer(p: {
                 testID="send"
                 accessibilityLabel={t("Send")}
                 disabled={!canSend()}
-                class={"size-8 items-center justify-center rounded-full bg-[#EEEEEE] hover:bg-white active:opacity-80 disabled:bg-[#808080] " + pressClass}
+                class={"size-8 items-center justify-center rounded-full active:opacity-80 " + (canSend() ? "bg-primary" : "bg-[#808080]") + " " + pressClass}
                 style={{
                   ...pressTransition,
                   backgroundImage: canSend() ? undefined : "linear-gradient(to bottom, #909090, #6E6E6E)",
@@ -548,10 +549,10 @@ export function Composer(p: {
               style={pressTransition}
               accessibilityLabel={t("Stop")}
               disabled={codex.stopping()}
-              class={"size-8 items-center justify-center rounded-full bg-[#EEEEEE] active:opacity-80 disabled:opacity-40 " + pressClass}
+              class={"size-8 items-center justify-center rounded-full bg-primary active:opacity-80 disabled:opacity-40 " + pressClass}
               onPress={() => app.cancel(chat)}
             >
-              <View class="size-3 rounded-[2px] bg-[#171717]" />
+              <View class="size-3 rounded-[2px] bg-primary-foreground" />
             </Button>
           </If>
         </View>
@@ -562,7 +563,7 @@ export function Composer(p: {
             testID="composer-project"
             onPress={p.onProject}
             accessibilityLabel={chat.project.path}
-            class={"flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C] " + pressClass}
+            class={"flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-hover " + pressClass}
             style={pressTransition}
             tooltip={<Tooltip>{chat.project.path}</Tooltip>}
           >

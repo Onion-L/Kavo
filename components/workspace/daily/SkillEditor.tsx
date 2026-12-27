@@ -4,7 +4,8 @@ import {
   RichEditor, type RichEditorPastedFiles, type RichNodeJSON,
 } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { font, Icon, Label } from "../controls";
+import { font, Icon, Label, themePalette, tc } from "../controls";
+import { fontSizes } from "../themeBridge";
 import type { Daily } from "../daily";
 import { skillMentions } from "./mention";
 
@@ -52,10 +53,10 @@ export function SkillEditor(p: {
       const name = String(node.node.attrs.name);
       const item = p.skills.find((s) => s.name === name);
       return (
-        <View testID={"skill-" + name} class="flex-row items-center px-1.5 gap-1 rounded-md h-[21px] bg-[#27374A]"
+        <View testID={"skill-" + name} class="flex-row items-center px-1.5 gap-1 rounded-md h-[21px] bg-brand-soft"
           tooltip={<Tooltip>{[item?.description, item?.key].filter(Boolean).join("\n")}</Tooltip>}>
-          <Icon name="prompt" size={13} color="#9BC9FF" />
-          <Label literal size={13} weight={500} color="#B8D9FF">{name}</Label>
+          <Icon name="prompt" size={13} color={tc("#9BC9FF")} />
+          <Label literal size={13} weight={500} color={tc("#B8D9FF")}>{name}</Label>
         </View>
       );
     },
@@ -93,7 +94,7 @@ export function SkillEditor(p: {
       class="mx-2"
       style={{ height: p.height }}
       styles={{
-        content: { fontFamily: font.regular, fontSize: 14, lineHeight: 24, color: "#FAFAFA" },
+        content: { fontFamily: font.prompt, fontSize: fontSizes().prompt(), lineHeight: fontSizes().promptLine(), color: themePalette().ink },
         nodes: { paragraph: { margin: 0 } },
       }}
       pasteMaxSize={p.maxSize}

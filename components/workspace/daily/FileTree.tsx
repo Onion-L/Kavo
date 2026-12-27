@@ -1,7 +1,7 @@
 import { cleanup, computed, effect, reduceMotion, signal, Text, View } from "nsh";
 import { Tree, type TreeEntry, type TreeItem, type TreeRef } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { font, hover, Icon, muted, t, tones } from "../controls";
+import { font, hover, Icon, muted, t, tones, tc } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { motion } from "../motion";
 import { Body } from "../overlays";
@@ -25,7 +25,7 @@ function fileRow(item: TreeEntry) {
       style={{ paddingLeft: 6 + Math.min(item.depth, 8) * 16 }}
       testID={item.disabled ? undefined : "file-" + path}
       tooltip={
-        <Tooltip disabled={!clipped()} delay={650} class="max-w-[232px] bg-[#262626] text-[#EDEDED] shadow-lg">
+        <Tooltip disabled={!clipped()} delay={650} class="max-w-[232px] bg-selected text-ink shadow-lg">
           {item.disabled ? item.label : path}
         </Tooltip>
       }
@@ -48,7 +48,7 @@ function fileRow(item: TreeEntry) {
       <Text
         style={{
           flex: 1, fontFamily: font.regular, fontSize: 12,
-          color: error ? tones().error : item.disabled ? muted : "#C4C4C4",
+          color: error ? tones().error : item.disabled ? muted : tc("#C4C4C4"),
           numberOfLines: 1, textOverflow: "ellipsis-middle",
         }}
         onTextLayout={({ lines }) => clipped.set(lines[0]?.text !== item.label)}
@@ -142,7 +142,7 @@ export function fileTree(app: Daily, chat: Chat, open: (path: string) => void) {
           accessibilityLabel={t("Files")}
           class="flex-1 min-h-0"
           listClass="px-3 pt-[7px] pb-4"
-          itemClass={hover + " group h-6 selected:bg-[#FFFFFF1C] focus-visible:bg-[#FFFFFF24]"}
+          itemClass={hover + " group h-6 selected:bg-hover focus-visible:bg-active"}
           items={items()}
           expanded={expanded()}
           selected={selected()}

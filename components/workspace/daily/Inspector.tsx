@@ -1,7 +1,7 @@
 import { cleanup, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, tones, tc } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { Body, Pill } from "../overlays";
@@ -126,18 +126,18 @@ export function Inspector(p: {
     });
   });
   return (
-    <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">
+    <View class="flex-1 min-h-0 bg-canvas border border-line rounded-[13px] overflow-hidden">
       <View class="flex-row items-center gap-1 pl-3 pr-[14px]" style={panelHeader()} desktop={{ windowDrag: true }}>
         <Tabs
           orientation="horizontal"
           accessibilityLabel={t("Inspector views")}
           class="flex-row items-center gap-1"
-          indicatorClass="inset-y-0 rounded-[7px] bg-[#2A2A2A]"
+          indicatorClass="inset-y-0 rounded-[7px] bg-elevated"
         >
           <Each of={standalone ? (["Files"] as const) : (["Files", "Changes"] as const)}>
             {(name) => (
               <Tab
-                class={row + " h-7 px-2 focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
+                class={row + " h-7 px-2 focus-visible:ring-1 focus-visible:ring-focus"}
                 accessibilityLabel={name()}
                 selected={name() === tab()}
                 onPress={() => {
@@ -159,7 +159,7 @@ export function Inspector(p: {
         <Action label="Refresh" icon="refresh" onPress={load} />
         <Action label="Close panel" icon="close" onPress={p.close} />
       </View>
-      <View class="h-px bg-[#FFFFFF14]" />
+      <View class="h-px bg-hover" />
       <If when={file()}>
         <View class="flex-row items-center gap-1 px-3 h-[38px]">
           <Action label="Back" icon="back" onPress={back} />
@@ -186,14 +186,14 @@ export function Inspector(p: {
         </View>
       </If>
       <If when={reviewing() && ready()}>
-        <DiffReview chat={chat} patch={content()} path={file()} stage={changes()[index()]?.label ?? ""}
+        <DiffReview chat={chat} wrap={app.device.values().wordWrap} patch={content()} path={file()} stage={changes()[index()]?.label ?? ""}
           full={full()} context={() => { full.update((v) => !v); void load(); }} />
       </If>
       <If when={browsing()}>
         <tree.Browser />
       </If>
       <If when={previewing()}>
-        <FilePreview path={file()} text={content()} rendered={rendered()} />
+        <FilePreview path={file()} text={content()} rendered={rendered()} wrap={app.device.values().wordWrap} math={app.device.values().mathRendering} />
       </If>
       <Scroll class="flex-1" testID={browsing() ? undefined : "inspector-content"}
         style={{ display: ready() && (file() || tab() === "Files") ? "none" : "flex" }}>
@@ -241,13 +241,13 @@ export function Inspector(p: {
                         width: 16,
                         fontFamily: font.mono,
                         fontSize: 12,
-                        color: change().status.includes("D") ? "#E6A699" : "#ADC68A",
+                        color: change().status.includes("D") ? tc("#E6A699") : tc("#ADC68A"),
                       }}
                     >
                       {change().status}
                     </Text>
                     <View class="flex-1 min-w-0 gap-0.5">
-                      <Label literal middle size={12.5} color="#C4C4C4">{change().title}</Label>
+                      <Label literal middle size={12.5} color={tc("#C4C4C4")}>{change().title}</Label>
                       <If when={change().parent}>
                         <Label literal middle size={12} color={muted}>{change().parent}</Label>
                       </If>

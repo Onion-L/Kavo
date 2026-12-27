@@ -1,13 +1,15 @@
 import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
 import { Button, Dialog, Input, Select, Switch, Tab, Tabs } from "nsh/base";
-import { Action, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, Icon, Label, muted, row, t, tones, tc } from "../controls";
 import { harnesses, type Harness } from "../contracts";
 import { harnessLabel } from "../handoff";
 import type { Daily } from "../daily";
 import { motion, popupMotion, popupStart } from "../motion";
 import { Body, field, Pill } from "../overlays";
 import type { Navigation } from "./Navigation";
-import { choices, defaults, type Preference } from "./preferences";
+import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
+import { AppearanceSettings, appearanceHasMatches } from "./AppearanceSettings";
+import { ThemeStudio, type StudioMode } from "./ThemeStudio";
 
 function Provider(p: {
   app: Daily;
@@ -91,11 +93,11 @@ function Provider(p: {
         />
       </View>
       <View class="flex-row items-center gap-3">
-        <Label size={12.5} color="#BDBDBD">CLI 路径</Label>
+        <Label size={12.5} color={tc("#BDBDBD")}>CLI 路径</Label>
         <Input
           testID={harness + "-command"}
           accessibilityLabel={name + " CLI 路径"}
-          class={field + " flex-1 border border-[#FFFFFF12]"}
+          class={field + " flex-1 border border-line"}
           autoFocus={p.focus}
           selectTextOnFocus
           placeholder={harness}
@@ -173,18 +175,6 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
     ],
   },
   {
-    page: "Appearance", title: "文字", rows: [
-      ["systemFont", "使用系统字体", "界面和正文使用系统字体，代码保留等宽字体。"],
-      ["textSize", "对话字号", "同时调整消息、回复和代码块的文字大小。"],
-    ],
-  },
-  {
-    page: "Appearance", title: "布局", rows: [
-      ["wideChat", "加宽对话区", "把消息和输入框的最大宽度从 736 调到 960 点。"],
-      ["compactRows", "紧凑侧边栏", "减小会话行高，显示更多会话。"],
-    ],
-  },
-  {
     page: "Chat", title: "输入", rows: [
       ["commandEnter", "使用 " + keymap.label("mod+enter") + " 发送", "开启后，单按 Enter 换行。"],
       ["hints", "输入提示", "在空白输入框内显示引用文件和选择模型的快捷键。"],
@@ -221,8 +211,8 @@ const shortcuts = [
   ["设置", [["搜索设置", "mod+f"], ["清空搜索或关闭设置", "escape"]]],
 ] as const;
 
-const box = "rounded-xl bg-[#151515] border border-[#FFFFFF10] overflow-hidden";
-const line = "border-t border-[#FFFFFF0D]";
+const box = "rounded-xl bg-surface border border-line overflow-hidden";
+const line = "border-t border-line";
 const pageName = (id: Page) => pages.find(([key]) => key === id)![1];
 
 function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: boolean }) {
@@ -240,7 +230,7 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
       style={{ paddingVertical: p.narrow ? 11 : 15 }}>
       <View class="flex-1 min-w-0 gap-1">
         <Label size={13.5} weight={500}>{p.setting[1]}</Label>
-        <Body color="#979797">{p.setting[2]}</Body>
+        <Body color={tc("#979797")}>{p.setting[2]}</Body>
       </View>
       <If when={options} else={
         <Switch
@@ -248,15 +238,15 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
           accessibilityLabel={p.setting[1]}
           checked={value() === true}
           disabled={id === "notifications" && device.requesting()}
-          class="rounded-full focus-visible:ring-2 focus-visible:ring-[#91B5FF] disabled:opacity-50"
+          class="rounded-full focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
           hitSlop={5}
-          trackClass="h-[18px] w-[32px] rounded-full p-[2px] bg-[#383838] checked:bg-[#397AF6]"
+          trackClass="h-[18px] w-[32px] rounded-full p-[2px] bg-selected checked:bg-brand"
           trackStyle={{
             transitionProperty: reduceMotion() ? "none" : "background-color",
             transitionDuration: motion.popup,
             transitionTimingFunction: motion.out,
           }}
-          thumbClass="size-[14px] rounded-full bg-[#B4B4B4] origin-left motion-safe:active:scale-x-115 checked:origin-right checked:bg-white checked:translate-x-[14px]"
+          thumbClass="size-[14px] rounded-full bg-muted-fg origin-left motion-safe:active:scale-x-115 checked:origin-right checked:bg-white checked:translate-x-[14px]"
           thumbStyle={{
             transitionProperty: reduceMotion() ? "none" : "transform, background-color",
             transitionDuration: motion.popup,
@@ -274,13 +264,13 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
             align="end"
             offset={5}
             onChange={(e) => { if (e.value !== null) update(e.value); }}
-            popupClass="min-w-[148px] gap-0.5 rounded-xl border border-[#323232] bg-[#191919] p-1.5 shadow-lg"
+            popupClass="min-w-[148px] gap-0.5 rounded-xl border border-line bg-surface p-1.5 shadow-lg"
             popupStyle={popup.style()}
             popupStartingStyle={popupStart()}
             onPosition={popup.position}
-            itemClass={row + " h-8 justify-between px-2 text-[13px] text-[#EDEDED] focus:bg-[#2B2B2B] selected:bg-[#FFFFFF14] selected:font-medium"}
+            itemClass={row + " h-8 justify-between px-2 text-[13px] text-ink focus:bg-hover selected:bg-hover selected:font-medium"}
             trigger={
-              <View class={row + " w-[148px] h-[30px] px-2.5 gap-2 bg-[#1C1C1C] border border-[#FFFFFF18] focus-visible:ring-2 focus-visible:ring-[#91B5FF]"}>
+              <View class={row + " w-[148px] h-[30px] px-2.5 gap-2 bg-elevated border border-line-strong focus-visible:ring-2 focus-visible:ring-focus"}>
                 <Label literal flex>{items()[String(value())]}</Label>
                 <Icon name="down" size={13} />
               </View>
@@ -306,6 +296,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const { app } = nav;
   const device = app.device;
   const section = signal<Page>(nav.modal() === "projectSettings" ? "Projects" : nav.configuring() ? "Providers" : "General");
+  const studio = signal<StudioMode | null>(null);
   const query = signal("");
   const search = () => query().trim().toLowerCase();
   const narrow = () => p.width < 990 || p.height < 675;
@@ -315,7 +306,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
     claude: signal(app.providerCommand("claude")()),
   };
   let input: InputRef;
-  let content: ScrollRef;
+  let content: ScrollRef | undefined;
   const matches = (page: Page, ...terms: string[]) => search()
     ? [pageName(page), page, ...terms].join(" ").toLowerCase().includes(search())
     : section() === page;
@@ -341,23 +332,39 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
     for (const h of harnesses) app.setCommand(commands[h](), h);
     nav.close();
   }
+  function closeStudio() {
+    app.appearance.stopPreview();
+    studio.set(null);
+  }
   function reset() {
+    if (!search() && section() === "Appearance") {
+      app.appearance.stopPreview();
+      void device.update(appearanceDefaultsPatch());
+      return;
+    }
     const patch: Partial<typeof defaults> = {};
     for (const group of fields())
       for (const [id] of group.rows) Object.assign(patch, { [id]: defaults[id] });
     void device.update(patch);
   }
   function go(page: Page) {
+    closeStudio();
     section.set(page);
     filter("");
   }
   function filter(text: string) {
+    if (studio()) closeStudio();
     query.set(text);
-    content.scrollTo({ y: 0, animated: false });
+    content?.scrollTo({ y: 0, animated: false });
   }
-  keymap.bind("escape", () => query() ? filter("") : nav.close(), { when: "always", overFocused: true });
-  keymap.bind("mod+f", () => input.focus(), { when: "always", overFocused: true });
-  keymap.bind("/", () => input.focus());
+  const showAppearance = () => search() ? appearanceHasMatches(search()) : section() === "Appearance";
+  keymap.bind("escape", () => {
+    if (studio()) closeStudio();
+    else if (query()) filter("");
+    else nav.close();
+  }, { when: "always", overFocused: true });
+  keymap.bind("mod+f", () => { if (!studio()) input.focus(); }, { when: "always", overFocused: true });
+  keymap.bind("/", () => { if (!studio()) input.focus(); });
   return (
     <Dialog
       open
@@ -365,7 +372,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
       accessibilityLabel={t("Settings")}
       backdropClass="bg-black/65"
       onOpenChange={(e) => { if (!e.open) nav.close(); }}
-      class="m-auto flex-row overflow-hidden rounded-2xl border border-[#FFFFFF18] bg-[#0D0D0D]"
+      class="m-auto flex-row overflow-hidden rounded-2xl border border-line-strong bg-surface"
       style={{
         width: Math.min(1232, Math.floor(p.width * (narrow() ? 0.95 : 0.86))),
         // Keep the search field below the native macOS window controls.
@@ -373,20 +380,20 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
       }}
       testID="settings-dialog"
     >
-      <View class="bg-[#151515] border-r border-[#FFFFFF0F]" style={{ width: narrow() ? 174 : 224 }}>
+      <View class="bg-surface border-r border-line" style={{ width: narrow() ? 174 : 224 }}>
         <View class="flex-row items-center px-3.5 h-12 gap-2">
           <Icon name="search" size={15} />
           <Input
             ref={(node) => (input = node)}
             testID="settings-search"
             accessibilityLabel="搜索设置"
-            class="flex-1 text-[13px] text-[#EEEEEE] placeholder:text-[#999999] h-8"
+            class="flex-1 text-[13px] text-ink placeholder:text-muted-fg h-8"
             value={query()}
             placeholder="搜索设置"
             onChange={(e) => filter(e.value)}
           />
           <If when={query()} else={
-            <View class="rounded bg-[#FFFFFF10] px-1.5 py-0.5"><Label size={11} color={muted}>/</Label></View>
+            <View class="rounded bg-hover px-1.5 py-0.5"><Label size={11} color={muted}>/</Label></View>
           }>
             <Action label="清除搜索" icon="close" size={21} glyphSize={13} onPress={() => { filter(""); input.focus(); }} />
           </If>
@@ -396,19 +403,19 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
             orientation="vertical"
             accessibilityLabel="设置分类"
             class="px-2 pb-3 gap-0.5"
-            indicatorClass="inset-x-2 rounded-[7px] bg-[#262626]"
+            indicatorClass="inset-x-2 rounded-[7px] bg-selected"
           >
             <Each of={pages}>
               {(page, i) => (
                 <>
                   <If when={i() === 4}>
-                    <View class="px-2.5 pt-4 pb-1.5"><Label color="#898989" size={11.5}>工作区</Label></View>
+                    <View class="px-2.5 pt-4 pb-1.5"><Label color={tc("#898989")} size={11.5}>工作区</Label></View>
                   </If>
                   <Tab
                     testID={"settings-" + page()[0]}
                     accessibilityLabel={page()[1]}
                     selected={!search() && section() === page()[0]}
-                    class={row + " h-[34px] gap-2.5 px-2.5 focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
+                    class={row + " h-[34px] gap-2.5 px-2.5 focus-visible:ring-1 focus-visible:ring-focus"}
                     onPress={() => go(page()[0])}
                   >
                     <Icon name={page()[2]} size={15} color={!search() && section() === page()[0] ? "#EFEFEF" : muted} />
@@ -421,14 +428,16 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
         </Scroll>
       </View>
       <View class="flex-1 min-w-0">
-        <View class="flex-row h-12 items-center gap-3 pl-5 pr-3.5 border-b border-[#FFFFFF12]">
+        <If when={!studio()}>
+          <View class="flex-1 min-w-0">
+        <View class="flex-row h-12 items-center gap-3 pl-5 pr-3.5 border-b border-line">
           <Label color={muted}>设置</Label>
-          <Label color="#686868">/</Label>
+          <Label color={tc("#686868")}>/</Label>
           <Label flex weight={500}>{search() ? "搜索结果" : pageName(section())}</Label>
-          <If when={!search() && fields().length}>
+          <If when={!search() && (fields().length || section() === "Appearance")}>
             <Button class={row + " gap-1.5 h-7 px-2"} testID="reset-settings" onPress={reset}>
               <Icon name="undo" size={13} />
-              <Label color="#BDBDBD" size={12}>恢复本页默认设置</Label>
+              <Label color={tc("#BDBDBD")} size={12}>恢复本页默认设置</Label>
             </Button>
           </If>
           <Action label="Close settings" icon="close" onPress={nav.close} />
@@ -437,9 +446,13 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
           <View class="px-5 pt-3"><Body color={tones().error}>{device.error()}</Body></View>
         </If>
         <Scroll ref={(node) => (content = node)} class="flex-1" testID="settings-content">
-          <View class="w-full self-center max-w-[850px]" style={{
+          <View class="w-full self-center" style={{
+            maxWidth: !search() && section() === "Appearance" ? 980 : 850,
             paddingHorizontal: narrow() ? 18 : 32, paddingVertical: narrow() ? 16 : 28, gap: narrow() ? 22 : 32,
           }}>
+            <If when={showAppearance()}>
+              <AppearanceSettings app={app} query={search()} narrow={narrow()} openStudio={(m) => studio.set(m)} />
+            </If>
             <Each of={fields()}>
               {(group) => (
                 <Section title={(search() ? pageName(group().page) + "  /  " : "") + group().title}>
@@ -470,8 +483,8 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
                     {(shortcut, i) => (
                       <View class={"flex-row items-center h-[43px] px-4 " + (i() ? line : "")}>
                         <Label flex>{shortcut()[0]}</Label>
-                        <View class="px-2 min-w-6 h-6 rounded-md justify-center items-center bg-[#FFFFFF09] border border-[#FFFFFF14]">
-                          <Label literal size={12} color="#C9C9C9">{keyboardLabel(shortcut()[1])}</Label>
+                        <View class="px-2 min-w-6 h-6 rounded-md justify-center items-center bg-hover border border-line">
+                          <Label literal size={12} color={tc("#C9C9C9")}>{keyboardLabel(shortcut()[1])}</Label>
                         </View>
                       </View>
                     )}
@@ -479,7 +492,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
                 </Section>
               )}
             </Each>
-            <If when={!fields().length && !keys().length && !sources().length}>
+            <If when={!fields().length && !keys().length && !sources().length && !showAppearance()}>
               <View class="items-center gap-3 pt-16">
                 <Icon name="search" size={22} />
                 <Label color={muted}>没有找到匹配的设置</Label>
@@ -489,11 +502,16 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
           </View>
         </Scroll>
         <If when={sources().length || dirty()}>
-          <View class="flex-row items-center justify-end gap-2 px-5 h-14 border-t border-[#FFFFFF12]">
+          <View class="flex-row items-center justify-end gap-2 px-5 h-14 border-t border-line">
             <Label flex size={12} color={muted}>{dirty() ? "CLI 路径尚未应用" : ""}</Label>
             <Pill label="Cancel" onPress={nav.close} />
             <Pill id="confirm" label="Apply" primary onPress={apply} />
           </View>
+        </If>
+          </View>
+        </If>
+        <If when={studio()}>
+          {(m) => <ThemeStudio app={app} mode={m()!} narrow={narrow()} onClose={closeStudio} />}
         </If>
       </View>
     </Dialog>

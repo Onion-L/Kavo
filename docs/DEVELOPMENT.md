@@ -43,6 +43,7 @@
 | 项目与草稿 | [正式会话](../components/workspace/daily.ts)、[目录选择](../components/workspace/daily/Folders.tsx)、[项目核对](../ext/kavo-native/src/projects.rs) | 预览只用测试夹具。改名或更换目录后核对[项目归属](subsystems/PROJECTS.md) |
 | 发送、模型和消息 | [会话操作](../components/workspace/codex.ts)、[原生入口](../ext/kavo-native/src/lib.rs) | 生效值取自[执行端回执](subsystems/APP-SERVER.md)，不能从界面选项推断 |
 | [本机终端](subsystems/WORKSPACE.md#本机终端) | [会话状态](../components/workspace/daily/terminalState.ts)、[LocalTerminal](../ext/kavo-native/src/terminal.rs) | 检查目录被替换、收起和退出时的进程状态 |
+| [外观与主题](subsystems/WORKSPACE.md#外观与主题) | [外观面板](../components/workspace/daily/AppearanceSettings.tsx)、[主题运行时](../components/workspace/daily/appearance.ts)、[纯色彩模型](../components/workspace/appearanceTheme.ts)、[字体扫描](../ext/kavo-native/src/fonts.rs) | 标量偏好在 `kavo.device.v1`，自定义主题库在 `kavo.themes.v1`；原生 `Fonts` 只经 `daily.ts` 调用；新增语义 token 同时写 `nsh.json` `theme.cssVars` 与 `appearanceCssVars` |
 | 连接、轮次、审批与停止 | [Codex](../ext/kavo-native/src/codex.rs)、[审批记录](../ext/kavo-native/src/codex/approvals.rs)、[工具事件](../ext/kavo-native/src/codex/tools.rs) | 协议字段留在 Rust，按[审批与停止](subsystems/APPROVALS.md)核对请求归属和终态 |
 
 生产界面不直接访问存储。[DailyFlow](../tests/DailyFlow.tsx) 只在隔离库中读取真实写入结果。移动入口时同步检查[导入规则](#依赖检查)，间接转发、动态加载和执行时序仍需人工核对。

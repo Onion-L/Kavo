@@ -14,9 +14,22 @@
 
 ### 设置与通知
 
-⌘, 打开[设置](../../components/workspace/daily/Settings.tsx)，⌘F 跨页查找。恢复本页默认值只影响[本机偏好](../../components/workspace/daily/preferences.ts)，不会重置 CLI 路径、收藏或会话权限。
+⌘, 打开[设置](../../components/workspace/daily/Settings.tsx)，⌘F 跨页查找。恢复本页默认值只重置[本机偏好](../../components/workspace/daily/preferences.ts)（「外观」页同时重置主题选择与配色模式），不会重置 CLI 路径、收藏、其他页偏好或会话权限。
 
 [系统通知](../../components/workspace/daily/SessionNotices.tsx)需要受支持的 macOS 应用包和授权。默认关闭，用户开启后才申请权限。后台通知只发状态，避免在锁屏上暴露项目、标题或正文。
+
+### 外观与主题
+
+「设置 → 外观」由[外观面板](../../components/workspace/daily/AppearanceSettings.tsx)渲染，顶部是配色模式胶囊分段控件与当前配色标本，下方依次为主题库、界面与材质、字体排版和折叠的高级设置。配色模式、主题选择与排版状态都会实时作用于整个工作区和设置弹窗本身。
+
+- **色板与生效方式**　可编辑色板有 11 个角色（`THEME_ROLES`：画布、侧边栏、卡片、浮起控件、正文、次要文字、边框、强调色、主按钮底色、气泡、代码背景）。[主题运行时](../../components/workspace/daily/appearance.ts)把解析后的[调色板](../../components/workspace/appearanceTheme.ts)映射为 `nsh.json` `theme.cssVars` 里声明的语义 token 和 shadcn token，经 `setTheme` 下发，同时调用 `setColorScheme` 与 `setFontScale`。类名颜色用 token 类，内联颜色经[颜色桥接](../../components/workspace/themeBridge.ts)的 `tc`（背景/边框）与 `foreground`（文字/图标）读取当前 `palette()`；新增界面颜色沿用这两类入口，不写死深色 hex。
+- **明暗模式与分别指定**　`appearanceMode` 支持 `system`、`light`、`dark`（默认 `dark`）。主题色板按 `lightTheme` 与 `darkTheme` 分别存储，因此浅色和深色可以使用不同主题；主题有对应 half 时用该 half，单 half 自定义主题回退到它自己的另一套色板。`appearanceMode` 为 `system` 时随系统明暗切换。
+- **主题库与持久化**　内置 6 套双模式主题（Graphite 为默认，另有 Paper、Abyss、Moss、Dusk、Ember），全部通过正文 ≥ 7∶1、次要文字 ≥ 4.5∶1 的对比度基线。标量外观偏好存 `Storage` 键 `kavo.device.v1`（旧键 `wideChat: true` 迁移为 `chatWidth: "wide"`，`systemFont: true` 迁移为 `uiFont: "System"`）；自定义主题库存 `kavo.themes.v1`。删除正在使用的自定义主题时，对应的明暗 half 自动回退到 Graphite。存储校验与迁移集中在 `sanitizePreferences` 和 `parseStoredThemes`。
+- **创建、复制与编辑主题**　[主题工作台](../../components/workspace/daily/ThemeStudio.tsx)支持新建、复制内置/自定义主题、编辑已有自定义主题。简单模式用背景色与强调色两个种子经 `deriveThemeColors` 派生整套色板（WCAG 亮度二分求对比度，中间调背景达不到 7∶1 时取该背景可达的最大对比度）；高级模式逐项编辑 11 个角色，显示关键文字对比度比值并支持按种子重新派生。取色弹层使用 NSH 原生 `ColorPicker`（色域、色相条、Hex 输入、屏幕取色器与预设色板）。浅色/深色两套可分别勾选包含（至少保留一套）。打开或改色时经 `startPreview` 在整窗实时预览，保存才写 `kavo.themes.v1` 并应用；取消、返回或按 Esc 关闭时 `stopPreview` 恢复原主题，不写存储。
+- **导入与导出格式**　`parseThemeImport` 支持：Kavo `version: 1` JSON（`light`/`dark` 对象，或 t3code 的 `appearance` + `colors` + `variants` 结构，后者把 `surfaceRaised`、`textMuted`、`messageSurface`、`codeBackground` 等角色映射到 Kavo 角色并忽略额外角色）；以及 VS Code 主题 JSON（`editor.background` 等 workbench 颜色映射，`type` 或画布相对亮度 `0.179` 判定明暗）。颜色接受 hex、`rgb()`/`rgba()` 和 `oklch()`；JSONC 注释与尾逗号可解析。单文件上限 256 KB（`MAX_THEME_JSON_BYTES`），`name` 限 1–48 字符，`id` 限小写字母数字连字符（最长 48 位）且不能是内置或 `system`/`light`/`dark` 保留标识。与已有自定义主题重名或同 `id` 时给出冲突选择：「保留两者」生成唯一 `id` 与名称，「覆盖已有」只替换匹配的已有自定义主题、不覆盖内置主题。导出可复制 JSON 或通过 `FileDialog.saveFile` 保存为 `.json` 文件。
+- **对比度与窗口材质**　`contrast`（50–200，默认 100）：低于 100 向画布混色，高于 100 向白（深色）/黑（浅色）混色，边框只按四分之一幅度增强。`glassEnabled` 开启且 `glassOpacity`（40–100，默认 85）小于 100 时，窗口设为 `transparent` 并使用所选 `windowMaterial` 系统 `backdrop`（`sidebar`/`window`/`popover`/`hud`），画布与侧边栏背景带上对应 alpha；`glassOpacity` 为 100 或关闭毛玻璃时恢复不透明窗口并设 `backdrop: "none"`。弹窗与设置外壳使用不透明 `surface`，避免后方文字透过影响阅读。
+- **字体与排版**　[原生字体枚举](../../ext/kavo-native/src/fonts.rs) `Fonts.installed()` 在后台线程只读解析系统字体目录的 TTF/OTF/TTC/OTC 表头（`name` 表优先取 `nameID 16` 回退 `1`，跳过 `.` 开头与 `LastResort`；`post` 表 `isFixedPitch` 判定等宽），结果在进程内缓存一次，不启动外部进程，隔离测试下也可读取。原生调用只经 `daily.ts` 的 `Fonts` 入口，字体选择器支持搜索、等宽过滤和手输字体名。`uiFont` 空串为 Geist、`"System"` 为系统默认字体；`monoFont` 空串为 Geist Mono，作用于代码、差异和文件预览。`uiScale`（85–120）经 `setFontScale` 缩放全部文字；`codeFontSize`（10–18，默认 12）作用于代码块、工具代码、差异与文件预览；`separateFonts` 开启后 `promptFont`/`promptFontSize` 作用于提示词输入框，`terminalFont`/`terminalFontSize` 作用于本机终端（未单独设置时终端跟随代码字体和字号）。
+- **内容与阅读选项**　`wordWrap`（默认 `true`）控制对话代码块（`TextView` document `codeBlock.wrap`）、Git 差异和文件预览的默认换行。`mathRendering` 默认 `true`（与 Kavo 的 `TextView` 解析默认一致），关闭后回复与 Markdown 预览显示 TeX 源码，输入框始终保留可编辑源码。`effortDisplay` 为 `label` 或 `bars`：条形按 `low`/`minimal` 1、`medium` 2、`high` 3、`xhigh`/`max` 4 映射，`default` 与未知档位仍显示文字名，模型按钮可访问名称始终带强度文字。`fontSmoothing` 开启时文字使用 `antialiased`（macOS 灰度平滑）。`panelDurationMs`（0–400，默认 200）控制左右侧栏开合过渡时长，0 表示立即切换。`sidebarStatusText` 控制侧栏会话行的状态文字显隐，状态图标保留。`chatWidth` 支持 `comfortable`（736）、`wide`（960）与 `full`（全宽自适应）。
 
 ### 用量统计
 
@@ -103,6 +116,7 @@
 | Git 审查 | [DiffReview.test.tsx](../../DiffReview.test.tsx) 与[临时仓库](../../tests/diff-fixture.sh) |
 | 终端 | [Terminal.test.tsx](../../Terminal.test.tsx) 用固定回显脚本。真实 PTY 另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml terminal::`，见[原生测试](../../ext/kavo-native/src/terminal.rs) |
 | 用量统计 | [Usage.test.tsx](../../Usage.test.tsx) 与 [原生解析单测](../../ext/kavo-native/src/usage/tests.rs) |
+| 外观与主题 | [Appearance.test.tsx](../../Appearance.test.tsx)、[DailyUI.test.tsx](../../DailyUI.test.tsx) 设置用例与[字体解析单测](../../ext/kavo-native/src/fonts.rs)。原生窗口可用隔离环境加 `nsh test --target macos` 跑临时截图用例核对浅色、毛玻璃和取色弹层 |
 
 ## 旧工作区测试夹具
 

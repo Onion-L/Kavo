@@ -3,13 +3,15 @@ import {
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
-import { Action, font, Icon, Label, muted, t, tones } from "./controls";
+import { Action, font, Icon, Label, muted, t, themePalette, tones, tc, foreground } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
 import { Attachments } from "./daily/Attachments";
 import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
+import { withCodeWrap } from "./appearanceTheme";
+import { fontSizes } from "./themeBridge";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { harnessLabel } from "./handoff";
@@ -57,14 +59,20 @@ function link(p: Props, url: string) {
   }
 }
 
-function Answer(p: { index: number; text: string; size: number; streaming: boolean; onLink: (url: string) => void }) {
+function Answer(p: { app: Daily; index: number; text: string; size: number; streaming: boolean; onLink: (url: string) => void }) {
+  const prefs = p.app.device.values;
+  const doc = computed(() =>
+    withCodeWrap(
+      TextView.parse(p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
+      prefs().wordWrap,
+    ),
+  );
   return (
     <TextView
       testID={"message-" + p.index}
-      markdown={p.text}
+      document={doc()}
       selectable
       links="report"
-      options={{ html: false, images: false, streaming: p.streaming }}
       onLinkPress={({ url }) => p.onLink(url)}
       codeBlockActions={[{ id: "copy", label: "复制代码" }]}
       styles={{
@@ -72,18 +80,19 @@ function Answer(p: { index: number; text: string; size: number; streaming: boole
           fontFamily: font.regular,
           fontSize: p.size,
           lineHeight: p.size + 11,
-          color: "#DEDEDE",
+          color: themePalette().inkSoft,
+          fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
         },
-        strong: { color: "#F5F5F5", fontWeight: 600 },
-        code: { fontFamily: font.mono, fontSize: p.size - 2, backgroundColor: "#FFFFFF12" },
-        codeBlock: { backgroundColor: "#101010", borderRadius: 10, padding: 12 },
+        strong: { color: themePalette().ink, fontWeight: 600 },
+        code: { fontFamily: font.code, fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
+        codeBlock: { backgroundColor: themePalette().codeBg, borderRadius: 10, padding: 12 },
         codeBlockCode: {
-          fontFamily: font.mono,
-          fontSize: p.size - 2.5,
-          lineHeight: p.size + 4,
-          color: "#E9E9E9",
+          fontFamily: font.code,
+          fontSize: fontSizes().code(),
+          lineHeight: Math.round(fontSizes().code() * 1.6),
+          color: themePalette().codeInk,
         },
-        link: { color: "#ACC3FC" },
+        link: { color: themePalette().link },
       }}
     />
   );
@@ -241,7 +250,7 @@ export function Conversation(p: Props) {
           if (!p.chat.follow) remember();
         }}
         footer={
-          <View class="w-full self-center" style={conversationColumn(p.height, prefs().wideChat)}>
+          <View class="w-full self-center" style={conversationColumn(p.height, prefs().chatWidth)}>
             <If when={p.chat.busy()}>
               <If when={statusLabel()} else={<ReplyProgress />}>
                 {(label) => <Label color={muted} size={12}>{label()}</Label>}
@@ -254,22 +263,22 @@ export function Conversation(p: Props) {
           <View
             class="w-full self-center"
             style={{
-              ...conversationColumn(p.height, prefs().wideChat),
+              ...conversationColumn(p.height, prefs().chatWidth),
               paddingTop: i() ? (compact() ? 14 : 18) : 0,
             }}
           >
             <If when={turn().user?.handoff}>
               <View class="flex-row items-center gap-3 mb-4">
-                <View class="flex-1 h-px bg-[#FFFFFF12]" />
+                <View class="flex-1 h-px bg-hover" />
                 <Label color={muted} size={12}>{turn().user?.handoff}</Label>
-                <View class="flex-1 h-px bg-[#FFFFFF12]" />
+                <View class="flex-1 h-px bg-hover" />
               </View>
             </If>
             <If when={turn().user?.text === "/compact" ? undefined : turn().user}>
               {(user) => (
                 <View
                   testID={"message-" + turn().start}
-                  class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
+                  class="self-end max-w-[89%] rounded-2xl bg-bubble"
                   style={{
                     paddingHorizontal: compact() ? 16 : 17,
                     paddingVertical: compact() ? 10 : 11,
@@ -281,15 +290,16 @@ export function Conversation(p: Props) {
                   <Text
                     style={{
                       fontFamily: font.regular,
-                      color: "#F3F3F3",
+                      color: themePalette().bubbleInk,
                       fontSize: textSize(),
                       lineHeight: textSize() + 10,
+                      fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
                     }}
                   >
                     <Each of={skillParts(user().text, user().skills ?? [])} key="index">
                       {(part) => (
                         <Text style={part().skill ? {
-                          fontWeight: 500, color: "#B8D9FF", backgroundColor: "#27374A",
+                          fontWeight: 500, color: themePalette().skillInk, backgroundColor: themePalette().skillBg,
                         } : {}}>{part().text}</Text>
                       )}
                     </Each>
@@ -322,6 +332,7 @@ export function Conversation(p: Props) {
                   <>
                     <If when={item().message.kind === "reply"}>
                       <Answer
+                        app={p.app}
                         size={textSize()}
                         index={item().index}
                         text={item().message.text}
@@ -331,9 +342,9 @@ export function Conversation(p: Props) {
                     </If>
                     <If when={item().message.kind === "status" && compactionTime(item().message.text) !== undefined}>
                       <View testID="context-compacted" class="flex-row items-center gap-3 py-1">
-                        <View class="flex-1 h-px bg-[#FFFFFF18]" />
+                        <View class="flex-1 h-px bg-active" />
                         <Label size={12} color={muted}>上下文已压缩</Label>
-                        <View class="flex-1 h-px bg-[#FFFFFF18]" />
+                        <View class="flex-1 h-px bg-active" />
                       </View>
                     </If>
                     <If when={item().message.kind === "error" ||
@@ -405,7 +416,7 @@ export function Conversation(p: Props) {
                       onPress={() => quote(turn().answer)}
                     />
                     <If when={copied()?.start === turn().start}>
-                      <Label size={11.5} color="#929292">
+                      <Label size={11.5} color={tc("#929292")}>
                         {copied()?.text}
                       </Label>
                     </If>
@@ -418,13 +429,13 @@ export function Conversation(p: Props) {
       </List>
       <If when={!following()}>
         <Button
-          class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-[#272727] hover:bg-[#333333] border border-[#444444] shadow-lg " + pressClass}
+          class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-elevated hover:bg-selected border border-line-strong shadow-lg " + pressClass}
           style={pressTransition}
           accessibilityLabel="回到底部"
           tooltip={<Tooltip>回到底部</Tooltip>}
           onPress={end}
         >
-          <Icon name="bottom" size={17} color="#DDDDDD" />
+          <Icon name="bottom" size={17} color={tc("#DDDDDD")} />
         </Button>
       </If>
     </View>
@@ -444,7 +455,7 @@ function Request(p: Props & { request: Approval }) {
   return (
     <View
       testID="approval-bar"
-      class="bg-[#222222] border border-[#474747] rounded-xl mb-2"
+      class="bg-selected border border-line-strong rounded-xl mb-2"
       style={{ padding: compact() ? 10 : 12, gap: compact() ? 6 : 8 }}
     >
       <View class="flex-row items-center gap-2">
@@ -460,7 +471,7 @@ function Request(p: Props & { request: Approval }) {
         <View selectable class="gap-1">
           <Text testID="approval-target" style={code}>{request.target}</Text>
           <If when={request.reason}>
-            <Text style={{ fontFamily: font.regular, fontSize: 12, lineHeight: 17, color: "#C4C4C4" }}>
+            <Text style={{ fontFamily: font.regular, fontSize: 12, lineHeight: 17, color: foreground("#C4C4C4") }}>
               {request.reason}
             </Text>
           </If>
@@ -468,7 +479,7 @@ function Request(p: Props & { request: Approval }) {
       </Scroll>
       <If when={request.patch}>
         {(patch) => (
-          <View class="rounded-lg bg-[#161616] px-2.5 py-1.5">
+          <View class="rounded-lg bg-canvas px-2.5 py-1.5">
             <Scroll testID="approval-patch" style={{ maxHeight: compact() ? 76 : 114 }}>
               <View selectable>
                 <Text style={code}>{patch()}</Text>
@@ -492,7 +503,7 @@ function Request(p: Props & { request: Approval }) {
         <Each of={request.choices.filter((option) => labels[option])}>
           {(choice) => (
             <Button
-              class={"px-3 py-2 bg-[#333333] hover:bg-[#444444] rounded-lg disabled:opacity-40 " + pressClass}
+              class={"px-3 py-2 bg-selected hover:bg-hover rounded-lg disabled:opacity-40 " + pressClass}
               style={pressTransition}
               testID={"decide-" + choice()}
               disabled={!!chat.codex.answering()}
@@ -519,9 +530,9 @@ export function Decision(p: Props) {
         {(request) => <Request app={p.app} chat={c} height={p.height} request={request()} />}
       </Each>
       <If when={c.codex.needsReview()}>
-        <View class="bg-[#30291E] rounded-xl px-4 py-3 mb-2 gap-2">
+        <View class="bg-hover rounded-xl px-4 py-3 mb-2 gap-2">
           <Text
-            style={{ fontFamily: font.regular, fontSize: 13, lineHeight: 20, color: "#F3CE99" }}
+            style={{ fontFamily: font.regular, fontSize: 13, lineHeight: 20, color: foreground("#F3CE99") }}
           >
             {"结果未知，已暂停发送。先核对原线程及项目文件，避免重复执行。\n" +
               c.project.path +

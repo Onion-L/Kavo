@@ -1,7 +1,7 @@
 import { batch, cleanup, computed, effect, keymap, linkedSignal, Overlay, Scroll, signal, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Icon, Label, muted, tones, type Glyph } from "../controls";
+import { Icon, Label, muted, tones, type Glyph, tc } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
 import { editedEnd } from "./mention";
@@ -153,7 +153,7 @@ export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: 
       offset={6}
       margin={10}
       testID="command-picker"
-      class="rounded-[14px] border border-[#FFFFFF14] bg-[#181818] shadow-xl overflow-hidden"
+      class="rounded-[14px] border border-line bg-hover shadow-xl overflow-hidden"
       onPosition={() => void room.measure()}
       style={[{ width: p.width }, room.pending()]}
       onPressOutside={c.close}
@@ -172,9 +172,9 @@ export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: 
             {(entry, i) => (
               <Button
                 ref={(node) => c.cursor.row(i(), node)}
-                class="flex-row items-center h-[34px] px-2.5 gap-2.5 rounded-[8px] active:bg-[#FFFFFF18]"
+                class="flex-row items-center h-[34px] px-2.5 gap-2.5 rounded-[8px] active:bg-active"
                 selected={c.cursor.active() === i()}
-                selectedStyle={{ backgroundColor: "#FFFFFF12" }}
+                selectedStyle={{ backgroundColor: tc("#FFFFFF12") }}
                 onMouseEnter={() => c.cursor.active.set(i())}
                 onPress={() => c.choose(entry())}
                 testID={"command-" + entry().name}
@@ -195,12 +195,12 @@ export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: 
                       {entry().name}
                     </Label>
                   </View>
-                  <Label literal flex size={12.5} color="#8A8A8A">
+                  <Label literal flex size={12.5} color={tc("#8A8A8A")}>
                     {entry().description}
                   </Label>
                 </View>
                 <View class="shrink-0 pl-2">
-                  <Label size={12} color="#828282">
+                  <Label size={12} color={tc("#828282")}>
                     {!entry().key ? "内置" : entry().key.startsWith("~/") ? "个人" : "项目"}
                   </Label>
                 </View>

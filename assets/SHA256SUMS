@@ -26,6 +26,7 @@ d16105209b0de08e0ef3f0cb4e1c1acad25512e499016cf79a0657c2a78fcac1  ./icons/clock.
 738cda5d56f8316149c4f3a939e4d06051b2c06c4f3c3348055f5fd1c13302c2  ./icons/code-xml.svg
 861d2b9ca2cc8692346a29e455e129ba9cc5b1b109a719ab31a8be9ddb1af6dd  ./icons/columns-2.svg
 3c3bc6e9e9f06d585cd24e805d92350f0a3372d39abfcde2dbc526a375beb9e7  ./icons/copy.svg
+267c1d16d9522c3dbaec72c4c13f1e5f7d808e25a9fcc4c7abce8059a9bc1e8c  ./icons/download.svg
 58b1b24cf65c0f5bde524a5573a58c2de4a57748a53be24eaf1295942587b88f  ./icons/ellipsis.svg
 b218b203cd5a53c9814167cf97c1efeaf373795c5ec62d1f4d315b6af3bd7ae5  ./icons/eye.svg
 a9b6bc14a20f48d12f521ec2f5714ad7f97ab234f75fa8c1742a20ef38963b4b  ./icons/file-code.svg
@@ -51,6 +52,8 @@ a5bc46e5209b4d3aeb210e8e5329dd9ff60088fc0c72999977e18aa9b080ae61  ./icons/list.s
 edd9c0dc919f5a27216643ba8a5c3d80bf4d4e6352f9577d515b3e65576c6e9c  ./icons/message-circle.svg
 bee777ce0ce6d465ac26401a394d2773ac442ec91cd6a84eecc442cf801b1b4f  ./icons/minimize-2.svg
 d4341c977a02422c57d1913c81cab112ee99d744be027aac91905cbd9df4a7fc  ./icons/minus.svg
+5b3e39dd699e0d7f3cb5c83f0b77baeaa418f943886d1a3ee63dd0ebf7ea39ef  ./icons/monitor.svg
+d7c020ae163d3aa3e06324d86cc7cff9a24efb169ae78d1c2001d2b8cf8bd61e  ./icons/moon.svg
 d3e466df78803e25463e40c8dc819678904b6e5a56ee9c7ed802ffa922c1b266  ./icons/mouse-pointer-2.svg
 72229f3404100bfe30a3dd2ada740c7fbcc3555529bc4915b8ca2fb284750bb2  ./icons/panel-left.svg
 3baae47b3910eb79e0a7ff8ec6968fbec0c70856946d2b5617f19292185e2c5b  ./icons/panel-right.svg
@@ -70,10 +73,12 @@ e97e17c0a3628e1d662d2dac73d7c5d31564e233dd3ef73b1b43124d0941a041  ./icons/square
 ab5d1f7e6fccfa19c764c00946c4791e1493a4ae7fc700272aea1f56753b045e  ./icons/square-pen.svg
 cde327a36d65cd58aa33492425f1b113e6f5f7c0cd68919885b3a579dd6d5617  ./icons/square-terminal.svg
 ee084d3ba388aa782625cc40cbcd558ebdecd72213e5a44d0ab15bf8b7c471e0  ./icons/square.svg
+fef37fa5573a78e8cd4d81f8d93f7245ea0591252f50d249ae8e3ce9bf5e49f1  ./icons/sun.svg
 1f9d906f1088c1f0068734784bb00808c97a0a1ae7fe62b19b355f93207f9d3e  ./icons/tag.svg
 31cd45ca8fa7d4e72c522c173bf2a799a30ae85c44d041ead5e69b57fc3d320a  ./icons/terminal.svg
 ddc6c75dda15b011116cd569b6fb3123241229489697466394384edf1d0f5a2b  ./icons/trash-2.svg
 65e5c4b6e7a0dcd416a35033a703b66f26153c0587b358c14ed23228350452d8  ./icons/undo-2.svg
+e00db983a63f2c13dffeec411ab043cdc6cb6171844a80e5c5c276290de3afed  ./icons/upload.svg
 6307defa7e3d0f8d3aaddade7b25862d90629c01eedf1ce1c5dbf4c33f8035bb  ./icons/x.svg
 eb3808374074f08fafb5b705613827067c1003265c36b56ec371eac626489ac1  ./icons/zap.svg
 b8d8d7f0fd1bcd0e7c8a987ffd7a8c6358d327530e1f584fb050526193d98c09  ./kavo/commands/compact.svg

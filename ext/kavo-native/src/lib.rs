@@ -1,6 +1,7 @@
 mod acp;
 mod claude;
 mod codex;
+mod fonts;
 mod isolation;
 mod projects;
 mod store;
@@ -48,7 +49,8 @@ fn native(registry: &mut Registry) {
         .module::<ClaudeModels>()
         .module::<store::LocalStore>()
         .module::<projects::Projects>()
-        .module::<usage::Usage>();
+        .module::<usage::Usage>()
+        .module::<fonts::Fonts>();
 }
 
 #[derive(JsObject)]

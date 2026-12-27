@@ -16,7 +16,7 @@ import {
 import { Button } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
 import { Tooltip } from "./components/ui";
-import { appearance, Icon, Label, row, t, tones } from "./components/workspace/controls";
+import { appearance, Icon, Label, row, t, tones, tc } from "./components/workspace/controls";
 import { createDaily, isStandalone, type Chat, type Daily } from "./components/workspace/daily";
 import { Conversation, Decision } from "./components/workspace/Conversation";
 import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
@@ -91,7 +91,7 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
           </View>
         </Button>
         <Button testID="start-without-project" class={row + " h-7 px-2"} onPress={nav.standalone}>
-          <Label size={14} color="#A1A1A1">或不使用项目开始</Label>
+          <Label size={14} color={tc("#A1A1A1")}>或不使用项目开始</Label>
         </Button>
       </If>
     </View>
@@ -110,7 +110,7 @@ function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
   const { app } = p.nav;
   return (
     <View
-      class="flex-1 min-w-0 bg-[#161616] border border-[#FFFFFF16] rounded-[13px] overflow-hidden"
+      class="flex-1 min-w-0 bg-canvas border border-line-strong rounded-[13px] overflow-hidden"
       testID="workspace"
       style={{ marginRight: p.rightInset ?? 0 }}
     >
@@ -207,7 +207,7 @@ function Session(
             }}
             style={{
               opacity,
-              ...conversationColumn(p.height, app.device.values().wideChat),
+              ...conversationColumn(p.height, app.device.values().chatWidth),
               position: empty() ? "relative" : "absolute",
               top: empty() ? undefined : greetingY,
               pointerEvents: empty() ? "auto" : "none",
@@ -220,7 +220,7 @@ function Session(
           class="w-full self-center"
           ref={(node) => (composer = node)}
           style={{
-            ...conversationColumn(p.height, app.device.values().wideChat),
+            ...conversationColumn(p.height, app.device.values().chatWidth),
             paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
           }}
         >
@@ -274,8 +274,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const pinned = () => app.left() && !compact();
   const overlay = () => compact() && drawer();
   const leftOpen = () => pinned() || overlay();
-  const leftPanel = panelMotion(leftOpen, "left");
-  const rightPanel = panelMotion(right, "right");
+  const leftPanel = panelMotion(leftOpen, "left", () => app.device.values().panelDurationMs);
+  const rightPanel = panelMotion(right, "right", () => app.device.values().panelDurationMs);
   let body: ViewRef;
   const maxLeft = () => (compact() ? 358 : Math.min(358, available() - (right() ? 248 : 0)));
   const leftPreview = signal<number>();
@@ -313,10 +313,19 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   void app.initialized.then(() => {
     if (app.ready() && !app.chat() && !quit.pending()) void nav.standalone();
   });
+  const win = currentWindow();
+  effect(() => {
+    const attrs = app.appearance.windowAttributes();
+    try {
+      win.set(attrs);
+    } catch {
+      void 0;
+    }
+  });
   function slide(panel: ReturnType<typeof panelMotion>) {
-    if (reduceMotion()) return;
+    if (reduceMotion() || app.device.values().panelDurationMs <= 0) return;
     panel.prepare();
-    body.animateLayout({ type: "bezier", duration: motion.panel, bezier: motion.drawerBezier });
+    body.animateLayout({ type: "bezier", duration: app.device.values().panelDurationMs, bezier: motion.drawerBezier });
   }
   function toggleLeft(animate = true) {
     if (animate) slide(leftPanel);
@@ -362,7 +371,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
 
   return (
     <View
-      class="flex-1 bg-[#0A0A0A]"
+      class="flex-1 bg-chrome"
       onLayout={(e) => {
         width.set(e.bounds.size.width);
         height.set(e.bounds.size.height);
@@ -504,7 +513,7 @@ function App() {
   setColorScheme("dark");
   // The application owns the connections even when its last window is gone.
   const app = createDaily();
-  const appearanceSettings = { ...display, font: () => app.device.values().systemFont ? "System" : "Geist" };
+  const appearanceSettings = { ...display, font: () => (app.device.values().uiFont === "System" ? "System" : "Geist") };
   const quit = createQuit(app);
   return (
     <Window
