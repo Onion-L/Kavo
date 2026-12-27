@@ -2,7 +2,7 @@ use super::approvals::{Actions, Call};
 use super::{Connection, FRAME, INVALID, Result};
 use crate::codex::{Delivery, Request};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 use tokio::time::{Instant, sleep_until};
 
 const UNKNOWN: &str = "Claude Code 未确认本轮结果，请核对原线程。";
@@ -117,6 +117,7 @@ struct Stream {
     message: String,
     text: String,
     actions: Actions,
+    items: HashSet<String>,
 }
 
 impl Stream {
@@ -154,7 +155,12 @@ impl Stream {
                         .ok_or(INVALID)?;
                     let name = block["name"].as_str().ok_or(INVALID)?;
                     let call = Call::new(cwd, name, block["input"].clone());
-                    if self.actions.calls.len() >= 128 || self.actions.calls.contains_key(key) {
+                    // The UI retains finished tool records for the whole turn.
+                    if key.len() > 512
+                        || self.items.len() >= 4096
+                        || !self.items.insert(key.into())
+                        || self.actions.calls.len() >= 128
+                    {
                         return Err(INVALID.into());
                     }
                     call.emit(req, key)?;
@@ -254,32 +260,40 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
     let id = "63f9b048-edf8-4a3b-98af-20ed75ff12c0";
     for (case, expected) in [
         ("read", "completed"),
+        ("reuse-id", "unknown"),
+        ("stop-at-approval", "interrupted"),
         ("interrupt", "interrupted"),
         ("missing-result", "unknown"),
         ("wrong-turn", "unknown"),
         ("auth", "failed"),
         ("mismatch", "unknown"),
     ] {
+        let mode = if case == "stop-at-approval" {
+            Mode::Confirm
+        } else {
+            Mode::ReadOnly
+        };
         let mut conn = Connection::start(
             cwd,
             command.to_str().unwrap(),
             &["--session-id", id, "--model", "local/basic"],
             &super::Settings::default(),
-            Mode::ReadOnly,
+            mode,
         )
         .unwrap();
         let models = conn.initialize(Some(id)).await.unwrap();
         assert!(models.iter().any(|m| m["id"] == "local/basic"));
         let (events, mut rx) = mpsc::channel(codex::EVENTS);
         let (stop, cancelled) = mpsc::channel(2);
+        let (_answers, answers) = mpsc::channel(1);
         let mut req = Request {
             dispatch: None,
             pending_text: None,
             delivery: Delivery::InFlight,
-            mode: Mode::ReadOnly,
+            mode,
             model: "local/basic".into(),
             effort: String::new(),
-            answers: mpsc::channel(1).1,
+            answers,
             text: case.into(),
             events,
             cancelled,
@@ -290,7 +304,27 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
             stop.try_send(()).unwrap();
             stop.try_send(()).unwrap();
         }
-        let result = conn.stream(&mut req, cwd, id, "turn").await;
+        let run = conn.stream(&mut req, cwd, id, "turn");
+        let result = if case == "stop-at-approval" {
+            let watch = async {
+                while let Some(update) = rx.recv().await {
+                    if let Update::Event(e) = update
+                        && e.kind == "approval"
+                    {
+                        assert_eq!(e.id, "turn/approval/1");
+                        stop.try_send(()).unwrap();
+                        return;
+                    }
+                }
+                panic!("missing approval");
+            };
+            tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(run, watch) })
+                .await
+                .unwrap()
+                .0
+        } else {
+            run.await
+        };
         req.end(result);
         conn.close().await;
         let mut complete = false;

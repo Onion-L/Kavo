@@ -100,7 +100,19 @@ if text.endswith("missing-result"):
     sys.exit()
 if text.endswith("wrong-turn"):
     uid = "wrong"
-if text=="auth":
+if text == "stop-at-approval":
+    assert mode == "default"
+    payload = dict(command="pwd")
+    frame("assistant", message=dict(model=model, id="m1", content=[dict(type="tool_use", name="Bash", id="item", input=payload)]))
+    emit(type="control_request", request_id="rpc", request=dict(subtype="can_use_tool", tool_name="Bash",
+         tool_use_id="item", input=payload))
+    stop = json.loads(input())
+    assert stop["request"]["subtype"] == "interrupt"
+    emit(type="control_cancel_request", request_id="rpc")
+    emit(type="control_response", response=dict(request_id=stop["request_id"],subtype="success"))
+    frame("user",message=dict(content=[dict(type="tool_result",tool_use_id="item",is_error=True,content="cancelled")]))
+    frame("result",user_message_uuid=uid,subtype="error_during_execution",is_error=True,terminal_reason="aborted_tools")
+elif text=="auth":
     frame("assistant", error="authentication_failed", message=dict(model="<synthetic>"))
     frame("result",user_message_uuid=uid,subtype="success",is_error=True,terminal_reason="api_error")
 elif text.endswith("interrupt"):
@@ -112,6 +124,10 @@ else:
     answer = "Claude resumed" if resume else "Claude first"
     if "--effort" in args:
         answer += " " + option("--effort")
+    if text == "reuse-id":
+        for path in ["a","b"]:
+            frame("assistant",message=dict(model=model,id=path,content=[dict(type="tool_use",name="Read",id="item",input=dict(file_path=path))]))
+            frame("user",message=dict(content=[dict(type="tool_result",tool_use_id="item",content=path)]))
     if text.endswith("read"):
         frame("assistant",message=dict(model="local/basic",id="read",content=[dict(type="tool_use",name="Read",id="item",input=dict(file_path="a.txt"))]))
         frame("user",message=dict(content=[dict(type="tool_result", tool_use_id="item", content="apple")]))
