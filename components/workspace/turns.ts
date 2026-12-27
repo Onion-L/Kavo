@@ -3,7 +3,7 @@ import type { Message } from "./preview";
 
 export type Turn = {
   start: number;
-  user?: Message;
+  user?: Extract<Message, { kind: "user" | "reply" | "bullet" }>;
   tools: ToolGroup[];
   body: { index: number; message: Message }[];
   answer: string;

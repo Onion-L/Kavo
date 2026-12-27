@@ -500,6 +500,48 @@ fn failed_first_save_and_failed_draft_consumption_block_dispatch() {
 }
 
 #[test]
+fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = pending(&root.0, "same-native-id");
+    let row = &mut data["sessions"][0];
+    let mut request = dispatch(row);
+    request.harness = crate::Harness::Opencode;
+    let prior = history(&root.0)["sessions"][0]["turns"][0].clone();
+    let mut other = row["bindings"][0].clone();
+    other["id"] = json!("other");
+    row["bindings"][0]["harness"] = json!("opencode");
+    row["bindings"][0]["command"] = json!("opencode");
+    row["bindings"].as_array_mut().unwrap().push(other);
+    row["draft"]["harness"] = json!("opencode");
+    let mut source = prior.clone();
+    source["bindingId"] = json!("other");
+    source["key"] = json!("source");
+    source["items"][2]["text"] = json!("private");
+    let mut switched = prior;
+    switched["key"] = json!("switched");
+    switched["consumed"]["handoff"] = json!({
+        "target":"opencode", "settings":switched["request"], "context":"edited\nonly"
+    });
+    let mut last = row["turns"][0].clone();
+    last["consumed"]["harness"] = json!("opencode");
+    row["turns"] = json!([source, switched, last]);
+    save_data(&mut db, &data).unwrap();
+    let (history, prefix) = verify(&mut db, &request, "opencode").unwrap();
+    assert!(prefix.is_none());
+    assert_eq!(history["same-native-id"].as_ref().unwrap()["r2"], "已读。");
+    let replay = records::receipts::transcript(&mut db, &request, "opencode").unwrap();
+    assert_eq!(replay.len(), 2);
+    assert_eq!(replay[0].0, None);
+    assert!(
+        replay[0]
+            .1
+            .ends_with("\"edited\\nonly\"\n\nCurrent user request:\n你好")
+    );
+    assert_eq!(replay[1], (Some("r2".into()), "已读。".into()));
+}
+
+#[test]
 fn preflight_returns_only_prior_nonempty_turn_ids_in_the_same_session() {
     let root = Temp::new();
     let mut db = open(&root.0).unwrap();
@@ -520,7 +562,7 @@ fn preflight_returns_only_prior_nonempty_turn_ids_in_the_same_session() {
     let active = data["sessions"][0]["turns"][0].clone();
     data["sessions"][0]["turns"] = json!([previous, unsent, active]);
     save_data(&mut db, &data).unwrap();
-    let prior = verify(&mut db, &request, "codex").unwrap();
+    let (prior, _) = verify(&mut db, &request, "codex").unwrap();
     assert_eq!(prior.len(), 1);
     assert_eq!(prior["own"].as_ref().unwrap()["r2"], "已读。");
 }
@@ -643,7 +685,7 @@ fn replay_uses_only_complete_unambiguous_replies_but_reserves_every_turn_id() {
     data["sessions"][0]["turns"] = json!(turns);
     save_data(&mut db, &data).unwrap();
 
-    let history = verify(&mut db, &request, "codex").unwrap();
+    let (history, _) = verify(&mut db, &request, "codex").unwrap();
     assert_eq!(history.len(), 10);
     assert_eq!(
         history["other"].as_ref().unwrap()["r2"],

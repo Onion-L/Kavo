@@ -1,3 +1,4 @@
+import { handoffLabel } from "./handoff";
 import type { Chat } from "./daily";
 import type { Draft, Harness, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
 import type { Message } from "./preview";
@@ -5,11 +6,13 @@ import { restoreTools } from "./codex";
 
 export function draftOf(c: Chat): Draft {
   const prev = c.log.draft;
+  const handoff = c.handoff();
   const text = c.draft();
   const files = c.files();
   const settings = { model: c.codex.selected(), effort: c.codex.effort(), mode: c.codex.mode() };
   if (
     (prev.harness ?? "codex") !== c.codex.harness() ||
+    prev.handoff !== handoff ||
     prev.text !== text ||
     prev.files.length !== files.length ||
     files.some((f, i) => f !== prev.files[i]) ||
@@ -17,7 +20,7 @@ export function draftOf(c: Chat): Draft {
     prev.settings.effort !== settings.effort ||
     prev.settings.mode !== settings.mode
   ) {
-    c.log.draft = { harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, settings };
+    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, settings };
   }
   return c.log.draft;
 }
@@ -68,7 +71,7 @@ export function rowOf(c: Chat): RecordRow {
     turns,
     activeBindingId: bound ? c.bindingId : null,
     bindings: bound
-      ? [{
+      ? [...c.log.bindings.filter((b) => b.id !== c.bindingId), {
           id: c.bindingId,
           harness: c.codex.harness(),
           command: c.command || c.log.lastCommand,
@@ -102,22 +105,27 @@ export function prepare(
     items: [{ id: key + "/0", kind: "user", text, nativeId: "" }],
   };
   row.turns = [...row.turns, turn];
-  const previous = activeBinding(row);
+  const previous = row.bindings.find((b) => b.id === bindingId);
   row.activeBindingId = bindingId;
-  row.bindings = [{
+  row.bindings = [...row.bindings.filter((b) => b.id !== bindingId), {
     id: bindingId,
     harness,
     command,
     threadId: previous?.threadId ?? "",
     confirmedModel: previous?.confirmedModel ?? "",
   }];
-  row.draft = { ...consumed, text: "", files: [], revision: consumed.revision + 1 };
+  row.draft = {
+    ...row.draft,
+    revision: consumed.revision + 1,
+    ...(consumed.handoff && { harness, settings, handoff: undefined }),
+    text: "", files: [],
+  };
   return turn;
 }
 
 function activeBinding(row: RecordRow) {
   const binding = row.bindings.find((b) => b.id === row.activeBindingId);
-  if (row.bindings.length !== (binding ? 1 : 0) || (binding?.id ?? null) !== row.activeBindingId)
+  if ((row.bindings.length > 0 && !binding) || (binding?.id ?? null) !== row.activeBindingId)
     throw new Error("会话绑定与历史记录不一致");
   return binding;
 }
@@ -156,6 +164,13 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
   ) {
     row.draft = { ...turn.consumed, revision: row.draft.revision + 1 };
   }
+  if (turn.consumed.handoff) {
+    const { harness, settings } = turn.consumed;
+    const source = row.bindings.find((b) => b.harness === harness);
+    if (!source) throw new Error("找不到交接前的会话");
+    row.activeBindingId = source.id;
+    row.draft = { ...row.draft, harness, settings, handoff: undefined, revision: row.draft.revision + 1 };
+  }
 }
 
 export function hydrate(c: Chat, row: RecordRow) {
@@ -164,6 +179,7 @@ export function hydrate(c: Chat, row: RecordRow) {
   c.updated.set(row.updated);
   c.log.draft = row.draft;
   c.log.turns = row.turns;
+  c.log.bindings = row.bindings;
   c.files.set(row.draft.files);
   c.draft.set(row.draft.text);
   const t = c.codex;
@@ -178,10 +194,26 @@ export function hydrate(c: Chat, row: RecordRow) {
     if (binding.harness !== t.harness()) throw new Error("不支持此执行端");
     c.bindingId = binding.id;
     c.log.lastCommand = binding.command;
-    if (binding.threadId || row.turns.some((v) => v.status !== "notSent"))
+    if (binding.threadId || row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent"))
       c.command = binding.command;
     t.threadId.set(binding.threadId);
     t.model.set(binding.confirmedModel);
+  }
+  const staged = row.draft.handoff;
+  for (const b of row.bindings) {
+    if (b === binding) continue;
+    const prior = row.turns.slice().reverse().find((v) => v.bindingId === b.id);
+    if (prior) {
+      t.models(b.harness).selected.set(prior.request.model);
+      t.models(b.harness).effort.set(prior.request.effort);
+    }
+  }
+  if (staged) {
+    const { settings, target } = staged;
+    t.models(target).selected.set(settings.model);
+    t.models(target).effort.set(settings.effort);
+    c.handoff.set(settings.mode === "fullAccess"
+      ? { ...staged, settings: { ...settings, mode: "readOnly" } } : staged);
   }
   const messages: Message[] = [];
   for (const turn of row.turns) {
@@ -199,10 +231,12 @@ export function hydrate(c: Chat, row: RecordRow) {
       continue;
     }
     c.error.set("");
-    t.turnId.set(turn.turnId);
-    t.applied.set(turn.confirmedModel);
-    t.appliedEffort.set(turn.request.effort);
-    t.appliedMode.set(turn.request.mode);
+    if (turn.bindingId === binding?.id) {
+      t.turnId.set(turn.turnId);
+      t.applied.set(turn.confirmedModel);
+      t.appliedEffort.set(turn.request.effort);
+      t.appliedMode.set(turn.request.mode);
+    }
     for (const item of turn.items) {
       if (item.kind === "tools") {
         if (item.calls.length) messages.push(restoreTools(item.calls));
@@ -210,6 +244,7 @@ export function hydrate(c: Chat, row: RecordRow) {
         messages.push({
           kind: "user",
           text: item.text,
+          handoff: handoffLabel(turn.consumed),
           requested: turn.request,
           confirmed: turn.confirmedModel,
         });

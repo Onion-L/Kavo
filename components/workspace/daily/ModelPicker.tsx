@@ -3,6 +3,7 @@ import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, ModelOption } from "../contracts";
+import { harnessLabel as title } from "../handoff";
 import type { Chat, Daily } from "../daily";
 import { popupMotion } from "../motion";
 import { menuKeys, step } from "../menu";
@@ -25,16 +26,17 @@ type Props = {
 
 const recent = new WeakMap<object, Map<string, string>>();
 const sources: Harness[] = ["codex", "opencode"];
-const title = (h: Harness) => h === "codex" ? "Codex" : "OpenCode";
 
 function lastEffort(c: Chat, h: Harness, model: ModelOption) {
   const options = c.codex.models(h);
   if (!model.efforts.length) return "";
   let value = model.id === options.selected() ? options.effort() : recent.get(options)?.get(model.id);
-  if (value === undefined && c.codex.harness() === h) {
-    for (const m of c.messages().slice().reverse()) {
-      if (m.kind === "user" && m.requested?.model === model.id) {
-        value = m.requested.effort;
+  if (value === undefined) {
+    for (let i = c.log.turns.length - 1; i >= 0; i--) {
+      const turn = c.log.turns[i];
+      const source = turn.consumed.handoff?.target ?? turn.consumed.harness ?? "codex";
+      if (source === h && turn.request.model === model.id && turn.status !== "notSent") {
+        value = turn.request.effort;
         break;
       }
     }
@@ -67,23 +69,15 @@ function normalize(text: string) {
 
 function Catalog(p: Props) {
   const { app, chat } = p;
-  const source = signal<Harness>(chat.codex.harness());
+  const source = signal<Harness>(chat.nextHarness());
   const models = () => app.providerModels(chat, source());
-  const loading = () => models().loading() || (source() === chat.codex.harness() && p.loading);
+  const loading = () => models().loading() || (source() === chat.nextHarness() && p.loading);
   const locked = () => source() !== chat.codex.harness() &&
-    !!(chat.command || chat.log.lastCommand || chat.log.turns.length || chat.busy() || chat.codex.needsReview());
+    !!(chat.busy() || chat.codex.needsReview() || chat.codex.approvals().length);
   function browse(h: Harness) {
     source.set(h);
     group(false);
     if (!locked() && !models().error() && !models().choices().length) void app.loadProvider(chat, h);
-  }
-  async function startHere() {
-    const target = source();
-    p.change(false);
-    if (await app.create(chat.project)) {
-      const fresh = app.chat();
-      if (fresh && app.switchHarness(fresh, target)) await app.loadProvider(fresh, target);
-    }
   }
   let input!: InputRef;
   const popup = popupMotion("right", p.animate);
@@ -268,7 +262,7 @@ function Catalog(p: Props) {
                 selectedStyle={{ backgroundColor: "#FFFFFF13" }}
                 onPress={() => browse(h())}
               >
-                <If when={chat.codex.harness() === h()}>
+                <If when={chat.nextHarness() === h()}>
                   <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
                 </If>
                 <Icon name={h()} size={20} />
@@ -331,10 +325,7 @@ function Catalog(p: Props) {
           <View class="px-1.5">
             <If when={locked()}>
               <View class="p-2 gap-2">
-                <Body>{"当前对话已绑定 " + title(chat.codex.harness()) + "。要使用 " + title(source()) + "，请新建对话。"}</Body>
-                <View class="self-start">
-                  <Pill id="new-provider-chat" label="新建对话" icon="compose" onPress={startHere} />
-                </View>
+                <Body>{chat.codex.needsReview() ? "请先核对上轮结果" : "本轮结束后可交接"}</Body>
               </View>
             </If>
             <If when={loading() && !locked()}>
@@ -476,13 +467,13 @@ function Catalog(p: Props) {
 }
 
 export function ModelPicker(p: Props) {
-  const { codex } = p.chat;
-  const provider = () => title(codex.harness());
+  const models = () => p.chat.codex.models(p.chat.nextHarness());
+  const provider = () => title(p.chat.nextHarness());
   const label = () =>
-    modelLabel(codex.selected(), codex.options().find((o) => o.id === codex.selected())?.name) ||
+    modelLabel(models().selected(), models().choices().find((o) => o.id === models().selected())?.name) ||
     (p.loading ? t("Loading models…") : provider());
   const summary = () =>
-    [label() === provider() ? "" : provider(), label(), effortLabel(codex.effort())]
+    [label() === provider() ? "" : provider(), label(), effortLabel(models().effort())]
       .filter(Boolean)
       .join(" · ");
   return (
@@ -499,13 +490,13 @@ export function ModelPicker(p: Props) {
           if (!open) p.focus();
         }}
       >
-        <Icon name={codex.harness()} size={16} />
+        <Icon name={p.chat.nextHarness()} size={16} />
         <View class="shrink min-w-0">
           <Label size={14} literal middle color="#FAFAFA">{label()}</Label>
         </View>
-        <If when={codex.effort()}>
+        <If when={models().effort()}>
           <View class="max-w-[40%] shrink">
-            <Label literal size={14} color="#A4A4A4">{effortLabel(codex.effort())}</Label>
+            <Label literal size={14} color="#A4A4A4">{effortLabel(models().effort())}</Label>
           </View>
         </If>
       </Button>

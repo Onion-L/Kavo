@@ -203,6 +203,14 @@ for line in sys.stdin:
     elif method == 'session/prompt':
         assert p['sessionId'] == sid
         text = p['prompt'][0]['text']
+        if text.endswith('new-opencode'):
+            assert not resumed and 'edited excerpt' in text and 'final3' not in text
+            assert 'expect-high' not in text and text.endswith('Current user request:\nnew-opencode')
+            text = 'new-acp'
+        if text.endswith('handoff-opencode'):
+            assert resumed and 'handoff-codex' in text and 'final3' in text
+            assert '你好' not in text and text.endswith('Current user request:\nhandoff-opencode')
+            text = 'received'
         if text.endswith('login-expired'):
             send(id=rid, error=dict(code=-32603, message='API key expired'))
             continue

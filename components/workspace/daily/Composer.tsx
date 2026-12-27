@@ -1,5 +1,5 @@
 import { cleanup, effect, keymap, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
@@ -7,6 +7,7 @@ import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
 import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
 import type { Harness, Settings } from "../contracts";
+import { contextLimit, harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
 import { ReferencePicker, References, references } from "./References";
 
@@ -31,6 +32,46 @@ function permissionHint(mode: Settings["mode"], source: Harness) {
   }
 }
 
+function HandoffEditor(p: { chat: Chat; close: () => void }) {
+  const staged = p.chat.handoff()!;
+  const value = signal(staged.context);
+  keymap.bind("escape", p.close, { when: "always", overFocused: true });
+  return (
+    <Dialog
+      open
+      accessibilityLabel="交接内容"
+      onOpenChange={(e) => { if (!e.open) p.close(); }}
+      backdropClass="bg-black/60"
+      class="m-auto w-[500px] max-w-[92%] p-4 gap-3 rounded-2xl bg-[#1E1E1E] border border-[#373737]"
+    >
+      <Label size={15} weight={500}>{"随下条消息发给 " + harnessLabel(staged.target)}</Label>
+      <Input
+        multiline
+        autoFocus
+        testID="handoff-context"
+        accessibilityLabel="交接内容"
+        placeholder="留空则不附带历史摘录"
+        class="rounded-lg bg-[#141414] p-3 h-[200px]"
+        style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: "#EEEEEE" }}
+        value={value()}
+        onChange={(e) => value.set(e.value)}
+      />
+      <View class="flex-row gap-2 items-center">
+        <Pill label="清空" onPress={() => value.set("")} />
+        <View class="flex-1" />
+        <If when={value().length > contextLimit}>
+          <Label size={12} color={tones().error}>请缩短至 16000 字以内</Label>
+        </If>
+        <Pill label="Cancel" onPress={p.close} />
+        <Pill label="完成" primary id="handoff-save" disabled={value().length > contextLimit} onPress={() => {
+          if (p.chat.handoff() === staged && !p.chat.busy()) p.chat.handoff.set({ ...staged, context: value() });
+          p.close();
+        }} />
+      </View>
+    </Dialog>
+  );
+}
+
 function Permissions(p: {
   app: Daily;
   chat: Chat;
@@ -40,7 +81,7 @@ function Permissions(p: {
   const { app, chat } = p;
   const focus = returnToComposer();
   const warning = signal<"autoEdit" | "fullAccess">();
-  const selected = () => chat.codex.mode();
+  const selected = () => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const current = () => permissions[selected()];
   function close() {
     p.change(false);
@@ -48,7 +89,9 @@ function Permissions(p: {
   }
   function apply(mode: Settings["mode"]) {
     if (!p.active || app.chat() !== chat) return;
-    chat.codex.mode.set(mode);
+    const staged = chat.handoff();
+    if (staged) chat.handoff.set({ ...staged, settings: { ...staged.settings, mode } });
+    else chat.codex.mode.set(mode);
     close();
   }
   function choose(index: number) {
@@ -57,7 +100,7 @@ function Permissions(p: {
     const currentMode = selected();
     if (
       currentMode !== mode && currentMode !== "fullAccess" &&
-      (mode === "fullAccess" || (mode === "autoEdit" && chat.codex.harness() === "codex"))
+      (mode === "fullAccess" || (mode === "autoEdit" && chat.nextHarness() === "codex"))
     ) {
       cursor.active.set(0);
       warning.set(mode);
@@ -104,7 +147,7 @@ function Permissions(p: {
               id={"mode-" + mode()}
               name={permissions[mode()].label}
               icon={permissions[mode()].icon}
-              hint={permissionHint(mode(), chat.codex.harness())}
+              hint={permissionHint(mode(), chat.nextHarness())}
               active={cursor.active() === i()}
               selected={selected() === mode()}
               onHover={() => cursor.active.set(i())}
@@ -175,8 +218,10 @@ export function Composer(p: {
   const content = signal(24);
   const focused = signal(false);
   const refreshing = signal<Harness>();
-  const loading = () => refreshing() === codex.harness() || codex.loading();
-  const menu = signal<"model" | "permissions">();
+  const models = () => codex.models(chat.nextHarness());
+  const loading = () => refreshing() === chat.nextHarness() || models().loading();
+  type Menu = "model" | "permissions" | "handoff";
+  const menu = signal<Menu>();
   const modelByButton = signal(false);
   const composing = signal(false);
   let committed = -Infinity;
@@ -198,12 +243,12 @@ export function Composer(p: {
     cancelAnimationFrame(frame);
     p.capture(false);
   });
-  function setMenu(name: "model" | "permissions", open: boolean, byButton = false) {
+  function setMenu(name: Menu, open: boolean, byButton = false) {
     if (open) {
       files.close();
       modelByButton.set(byButton);
       menu.set(name);
-      if (name === "model" && !codex.options().length && !chat.modelError()) void discover(false);
+      if (name === "model" && !models().choices().length && !chat.modelError()) void discover(false);
     } else if (menu() === name) menu.set(undefined);
   }
   effect(() => {
@@ -246,7 +291,7 @@ export function Composer(p: {
   async function discover(refresh: boolean) {
     if (loading()) return;
     // The directory check runs before the native catalog starts loading.
-    const source = codex.harness();
+    const source = chat.nextHarness();
     refreshing.set(source);
     try {
       await app.loadModels(chat, refresh);
@@ -297,6 +342,26 @@ export function Composer(p: {
             }} />
           </If>
         </View>
+      </If>
+      <If when={chat.handoff()}>
+        <View class="flex-row items-center gap-2 px-2 mb-1">
+          <Label flex size={13} color={muted}>{harnessLabel(codex.harness()) + " → " + harnessLabel(chat.nextHarness())}</Label>
+          <Button
+            testID="handoff-preview"
+            class="h-7 px-2 justify-center rounded-md hover:bg-[#FFFFFF0C]"
+            disabled={chat.busy()}
+            onPress={() => setMenu("handoff", true)}
+          >
+            <Label size={13} color="#CBCBCB">{chat.handoff()?.context.trim() ? "查看交接内容" : "添加交接内容"}</Label>
+          </Button>
+          <Action label="取消交接" icon="close" disabled={chat.busy()} onPress={() => {
+            app.cancelHandoff(chat);
+            focus();
+          }} />
+        </View>
+        <If when={menu() === "handoff"}>
+          <HandoffEditor chat={chat} close={() => { setMenu("handoff", false); focus(); }} />
+        </If>
       </If>
       <View
         class="bg-[#242424] border rounded-2xl px-[7px]"

@@ -79,7 +79,7 @@ impl Request {
     }
 
     pub(crate) fn verify_binding(
-        &self,
+        &mut self,
         cwd: &str,
         command: &str,
         thread: &mut Option<String>,
@@ -95,7 +95,10 @@ impl Request {
             return Err("已连接线程与原会话不匹配。".into());
         }
         dispatch.verify(cwd, original)?;
-        let prior_turns = crate::store::verify_dispatch(dispatch, command)?;
+        let (prior_turns, handoff) = crate::store::verify_dispatch(dispatch, command)?;
+        if let Some(prefix) = handoff {
+            self.text.insert_str(0, &prefix);
+        }
         if Path::new(command).canonicalize().ok().as_deref() != Some(Path::new(command)) {
             return Err("原 CLI 路径不可用或已变更。".into());
         }

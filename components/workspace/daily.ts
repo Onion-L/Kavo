@@ -1,7 +1,8 @@
 import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
-import type { Draft, Harness, Project, Recovery, Snapshot, Turn } from "./contracts";
+import { activate, contextFor, handoffLabel } from "./handoff";
+import type { Binding, Draft, Handoff, Harness, Project, Recovery, Snapshot, Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 
@@ -16,6 +17,8 @@ export function isStandalone(project: Project) {
 function conversation(project: Project, initial: Harness = "codex") {
   const codex = createHarnessChat(initial);
   const preparing = signal(false);
+  const handoff = signal<Handoff>();
+  const nextHarness = () => handoff()?.target ?? codex.harness();
   return {
     id: key(),
     bindingId: key(),
@@ -28,6 +31,7 @@ function conversation(project: Project, initial: Harness = "codex") {
         settings: { model: "", effort: "", mode: "readOnly" },
       } as Draft,
       turns: [] as Turn[],
+      bindings: [] as Binding[],
       offset: 0,
       lastCommand: "",
     },
@@ -40,7 +44,9 @@ function conversation(project: Project, initial: Harness = "codex") {
     codex,
     error: signal(""),
     writerId: signal(""),
-    get modelError() { return codex.models().error; },
+    handoff,
+    nextHarness,
+    get modelError() { return codex.models(nextHarness()).error; },
     preparing,
     busy: () => preparing() || codex.busy(),
     lookup: { codex: 0, opencode: 0 },
@@ -81,8 +87,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const providerCommand = (h: Harness) => h === "codex" ? command : opencodeCommand;
   const providerFavorites = (h: Harness) => h === "codex" ? favorites : opencodeFavorites;
   const providerModels = (c: Chat, h: Harness) => c.codex.models(h);
-  const sourceOf = (c: Chat, h: Harness) =>
-    (h === c.codex.harness() && c.command) || providerCommand(h)();
+  function pinnedSource(c: Chat, h: Harness) {
+    if (h === c.codex.harness()) return c.command;
+    return c.log.bindings.find((b) => b.harness === h && b.threadId)?.command;
+  }
+  const sourceOf = (c: Chat, h: Harness) => pinnedSource(c, h) || providerCommand(h)();
   const active = () => sessions().some((c) => c.busy());
   const image = (revision: number): Snapshot => ({
     revision,
@@ -210,6 +219,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.updated();
       c.draft();
       c.files();
+      c.handoff();
       c.codex.harness();
       c.codex.mode();
       c.codex.selected();
@@ -283,7 +293,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   // Browsing existing sessions only reads local data. Refreshes invalidate older reads.
   async function restoreModels(c: Chat, discoverIfMissing = false) {
-    const h = c.codex.harness();
+    const h = c.nextHarness();
     const models = providerModels(c, h);
     if (models.loading() || models.error()) return;
     const generation = ++c.lookup[h];
@@ -305,13 +315,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (!refresh && !models.stale() && models.options().length) return models.options().length;
     const generation = ++c.lookup[h];
     const source = sourceOf(c, h);
-    const pinned = h === c.codex.harness() && !!c.command;
+    const pinned = !!pinnedSource(c, h);
     models.error.set("");
     try {
       const { path, identity } = c.project;
       await Projects.validate(path, identity, []);
       if (disposed || generation !== c.lookup[h]) return;
-      const binding = pinned && h === "opencode" ? JSON.stringify([c.id, c.bindingId, c.codex.threadId()]) : "";
+      const bound = h === c.codex.harness()
+        ? { id: c.bindingId, threadId: c.codex.threadId() }
+        : c.log.bindings.find((b) => b.harness === h);
+      const binding = pinned && bound && h === "opencode" ? JSON.stringify([c.id, bound.id, bound.threadId]) : "";
       const count = await models.load(path, source, identity, pinned, refresh, binding);
       if (disposed || generation !== c.lookup[h] || count === undefined) return;
       if (!count) models.error.set((h === "codex" ? "Codex" : "OpenCode") + " 暂无可用模型");
@@ -324,7 +337,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }
     }
   }
-  const loadModels = (c: Chat, refresh = false) => loadProvider(c, c.codex.harness(), refresh);
+  const loadModels = (c: Chat, refresh = false) => loadProvider(c, c.nextHarness(), refresh);
   function valid(c: Chat, model: string, effort: string, h = c.codex.harness()) {
     const models = providerModels(c, h);
     const option = models.options().find((o) => o.id === model);
@@ -335,7 +348,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (disposed || !ready() || c !== chat()) return false;
     if (c.codex.harness() !== h) {
       if (c.busy() || c.codex.needsReview() || c.command || c.log.lastCommand || c.log.turns.length) {
-        c.error.set("请新建对话后再切换执行端。");
         return false;
       }
       c.error.set("");
@@ -345,7 +357,14 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     lastHarness.set(h);
     return true;
   }
-  function apply(c: Chat, model: string, effort: string, h = c.codex.harness()) {
+  function cancelHandoff(c: Chat) {
+    if (c !== chat() || c.busy() || !c.handoff()) return;
+    c.handoff.set(undefined);
+    c.error.set("");
+    void restoreModels(c);
+  }
+  function apply(c: Chat, model: string, effort: string, h = c.nextHarness()) {
+    if (disposed || !ready() || c !== chat()) return false;
     const models = providerModels(c, h);
     if (models.loading() || models.stale() || !models.options().length) return false;
     if (!valid(c, model, effort, h)) {
@@ -354,7 +373,21 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     let applied = false;
     batch(() => {
-      if (!switchHarness(c, h)) return;
+      const staged = c.handoff();
+      const transfer = h !== c.codex.harness() && !!c.log.turns.length;
+      if (transfer) {
+        if (c.busy() || c.codex.needsReview() || c.codex.approvals().length) return;
+        c.error.set("");
+        c.handoff.set({
+          target: h,
+          settings: { model, effort, mode: staged?.settings.mode ?? "readOnly" },
+          context: staged?.context ?? contextFor(c.log, h),
+        });
+      } else {
+        if (staged && c.busy()) return;
+        if (!switchHarness(c, h)) return;
+        c.handoff.set(undefined);
+      }
       models.selected.set(model);
       models.effort.set(effort);
       models.error.set("");
@@ -367,12 +400,12 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (source === providerCommand(h)()) return;
     providerCommand(h).set(source);
     for (const c of sessions()) {
-      if (c.command && c.codex.harness() === h) continue;
+      if (pinnedSource(c, h)) continue;
       ++c.lookup[h];
       providerModels(c, h).reset(true);
     }
     const current = chat();
-    if (current && !current.command && current.codex.harness() === h) void restoreModels(current);
+    if (current && !pinnedSource(current, h) && current.nextHarness() === h) void restoreModels(current);
   }
   function start(project: Project) {
     const c = conversation(project, lastHarness());
@@ -453,11 +486,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   async function run(c: Chat) {
     const { path, identity } = c.project;
     const thread = c.codex;
-    const harness = thread.harness();
+    const transfer = c.handoff();
+    const harness = c.nextHarness();
+    const models = thread.models(harness);
     const source = sourceOf(c, harness);
-    const settings = { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
+    const destination = c.log.bindings.find((b) => b.harness === harness);
+    const bindingId = transfer ? destination?.id ?? key() : c.bindingId;
+    const settings = transfer ? { ...transfer.settings }
+      : { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
     const sourceChanged = () => {
-      if (harness === thread.harness() && source === sourceOf(c, harness)) return false;
+      if (transfer === c.handoff() && harness === c.nextHarness() && source === sourceOf(c, harness)) return false;
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
@@ -477,7 +515,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (unsaved() && !(await flush())) return;
       await Projects.validate(path, identity, files);
       if (c.cancelled || sourceChanged()) return;
-      if (!thread.options().length && !thread.loading()) await loadModels(c);
+      if (!models.choices().length && !models.loading()) await loadModels(c);
       if (c.cancelled || sourceChanged()) return;
       // Resolve a missing default without copying later edits to this turn.
       if (!settings.model && !settings.effort && !c.log.turns.length) {
@@ -488,16 +526,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
       }
       if (c.modelError()) return;
-      if (thread.loading() || !valid(c, settings.model, settings.effort)) {
+      if (models.loading() || !valid(c, settings.model, settings.effort, harness)) {
         c.error.set(
-          settings.model && !thread.loading()
+          settings.model && !models.loading()
             ? "原模型或推理强度不可用，请重新选择。"
             : harness === "opencode" ? "请先选择可用的 OpenCode 模型" : "请先选择可用的 Codex 模型",
         );
         return;
       }
-      const executable = await thread.source(source);
-      if (c.command && executable !== c.command) {
+      const executable = await models.source(source);
+      if (pinnedSource(c, harness) && executable !== source) {
         c.error.set(harness === "opencode" ? "原 OpenCode 路径不可用或已变更。" : "原 Codex 路径不可用或已变更。");
         return;
       }
@@ -521,7 +559,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, c.bindingId, harness, executable, text, settings);
+        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings);
         if (row.title === "新建会话")
           row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
@@ -531,12 +569,17 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             c.log.turns.push(turn);
             c.log.draft = row.draft;
             staleSource = sourceChanged();
+            c.log.bindings = row.bindings;
+            if (transfer) {
+              activate(c, row.bindings.find((b) => b.id === bindingId)!, settings);
+              c.handoff.set(undefined);
+            }
             c.command = executable;
             c.log.lastCommand = executable;
             thread.turnId.set("");
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
-            c.messages.update((list) => [...list, { kind: "user", text, requested: settings }]);
+            c.messages.update((list) => [...list, { kind: "user", text, requested: settings, handoff: handoffLabel(turn.consumed) }]);
             if (original === c.draft() && JSON.stringify(files) === JSON.stringify(c.files())) {
               c.draft.set("");
               c.files.set([]);
@@ -591,6 +634,21 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           c.draft.set(original);
           c.files.set(files);
           c.messages.update((list) => list.slice(0, offset));
+        }
+      }
+      if (transfer) {
+        if (result === "notSent" || result === "failed") {
+          c.log.bindings = rowOf(c).bindings;
+          const sourceBinding = c.log.bindings.find((b) => b.harness === turn.consumed.harness)!;
+          batch(() => {
+            activate(c, sourceBinding, turn.consumed.settings);
+            if (!c.draft() && !c.files().length) {
+              c.draft.set(original);
+              c.files.set(files);
+            }
+          });
+        } else {
+          lastHarness.set(harness);
         }
       }
       await flush();
@@ -657,7 +715,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     providerCommand,
     providerFavorites,
     providerModels,
-    switchHarness,
+    pinnedSource,
+    cancelHandoff,
     loadProvider,
     loadModels,
     select,

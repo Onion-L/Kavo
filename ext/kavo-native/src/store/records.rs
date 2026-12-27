@@ -85,6 +85,18 @@ struct Draft {
     text: String,
     files: Vec<String>,
     settings: Settings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handoff: Option<Handoff>,
+}
+
+// The original draft remains owned by the source. Its proposed destination
+// and exact user-reviewed context are frozen together when sending.
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Handoff {
+    target: Harness,
+    settings: Settings,
+    context: String,
 }
 
 fn codex() -> Harness {
@@ -164,6 +176,12 @@ impl Draft {
     fn valid(&self) -> bool {
         !self.id.is_empty()
             && self.harness != Harness::Gemini
+            && self.handoff.as_ref().is_none_or(|h| {
+                h.target != self.harness
+                    && h.target != Harness::Gemini
+                    && !h.settings.model.is_empty()
+                    && h.context.len() <= 64_000
+            })
             && self.revision <= MAX_REVISION
             && self.files.iter().all(|path| {
                 !path.is_empty()
@@ -174,7 +192,25 @@ impl Draft {
     }
 }
 
+impl Session {
+    fn binding(&self, id: &str) -> Option<&Binding> {
+        self.bindings.iter().find(|b| b.id == id)
+    }
+
+    fn active(&self) -> Option<&Binding> {
+        self.binding(self.active_binding_id.as_deref()?)
+    }
+}
+
 impl Snapshot {
+    pub(super) fn legacy_bindings(&self) -> bool {
+        self.sessions.iter().all(|s| {
+            s.bindings.len() <= 1
+                && s.draft.handoff.is_none()
+                && s.turns.iter().all(|t| t.consumed.handoff.is_none())
+        })
+    }
+
     pub(super) fn session_ids(&self) -> impl ExactSizeIterator<Item = &str> {
         self.sessions.iter().map(|s| s.id.as_str())
     }
@@ -212,11 +248,15 @@ impl Snapshot {
             {
                 return false;
             }
-            let binding = s.bindings.first();
-            if s.bindings.len() > 1
+            let binding = s.active();
+            if s.bindings.len() > 2
+                || (s.bindings.len() == 2 && s.bindings[0].harness == s.bindings[1].harness)
                 || s.active_binding_id.as_ref() != binding.map(|b| &b.id)
-                || binding.is_some_and(|b| {
-                    b.harness != s.draft.harness
+                || binding.is_none() != s.bindings.is_empty()
+                || binding.is_some_and(|b| b.harness != s.draft.harness)
+                || (s.draft.handoff.is_some() && binding.is_none())
+                || s.bindings.iter().any(|b| {
+                    b.harness == Harness::Gemini
                         || b.id.is_empty()
                         || b.command.is_empty()
                         || !bindings.insert(&b.id)
@@ -228,6 +268,7 @@ impl Snapshot {
             for (index, turn) in s.turns.iter().enumerate() {
                 if turn.status == Status::Pending
                     && (index + 1 != s.turns.len()
+                        || binding.is_none_or(|b| b.id != turn.binding_id)
                         || turn.consumed.id != s.draft.id
                         || turn.consumed.revision >= s.draft.revision
                         || !matches!(turn.items.first().map(|item| &item.body),
@@ -238,8 +279,17 @@ impl Snapshot {
                 let mut items = HashSet::new();
                 if turn.key.is_empty()
                     || !turns.insert(&turn.key)
-                    || binding.is_none_or(|b| {
-                        b.id != turn.binding_id || b.harness != turn.consumed.harness
+                    || s.binding(&turn.binding_id).is_none_or(|b| {
+                        if let Some(h) = &turn.consumed.handoff {
+                            b.harness != h.target
+                                || h.settings != turn.request
+                                || !s
+                                    .bindings
+                                    .iter()
+                                    .any(|source| source.harness == turn.consumed.harness)
+                        } else {
+                            b.harness != turn.consumed.harness
+                        }
                     })
                     || !turn.consumed.valid()
                     || turn
@@ -338,6 +388,7 @@ impl Snapshot {
                         return before != after;
                     }
                     before.key != after.key
+                        || before.binding_id != after.binding_id
                         || before.items.first() != after.items.first()
                         || before.consumed != after.consumed
                         || before.request != after.request
@@ -350,7 +401,11 @@ impl Snapshot {
                 && pending.status == Status::Pending
                 && new.turns.len() > old.turns.len()
             {
-                if old.needs_review {
+                if old.needs_review
+                    || (pending.consumed.handoff.is_some()
+                        && (old.active().is_none()
+                            || old.active_binding_id == new.active_binding_id))
+                {
                     return Err(StoreError::Invalid);
                 }
                 if pending.consumed.revision < old.draft.revision
@@ -360,12 +415,44 @@ impl Snapshot {
                     return Err(StoreError::StaleDraft);
                 }
             }
-            if let Some(bound) = old.bindings.first() {
-                let b = new.bindings.first().ok_or(StoreError::Invalid)?;
+            if new.bindings.len() > old.bindings.len()
+                && new.bindings.len() == 2
+                && (old.active().is_none() || old.active_binding_id == new.active_binding_id)
+            {
+                return Err(StoreError::Invalid);
+            }
+            // A switch belongs to a specific pending turn. Cancelling the preview
+            // never changes the active binding. A failed dispatch can roll back.
+            if let Some(source) = old.active()
+                && old.active_binding_id != new.active_binding_id
+            {
+                let Some(t) = new.turns.last() else {
+                    return Err(StoreError::Invalid);
+                };
+                let start = t.status == Status::Pending
+                    && new.turns.len() == old.turns.len() + 1
+                    && !old.needs_review
+                    && old.turns.last().is_none_or(|v| v.status != Status::Pending)
+                    && t.consumed.handoff.is_some()
+                    && t.consumed.harness == source.harness;
+                let rollback = old
+                    .turns
+                    .last()
+                    .is_some_and(|v| v.status == Status::Pending && v.key == t.key)
+                    && t.consumed.handoff.is_some()
+                    && matches!(t.status, Status::NotSent | Status::Failed)
+                    && new.draft.harness == t.consumed.harness;
+                if !start && !rollback {
+                    return Err(StoreError::Invalid);
+                }
+            }
+            for bound in &old.bindings {
+                let b = new.binding(&bound.id).ok_or(StoreError::Invalid)?;
                 let can_repair_command = bound.thread_id.is_empty()
                     && old
                         .turns
                         .iter()
+                        .filter(|t| t.binding_id == b.id)
                         .all(|t| matches!(t.status, Status::NotSent));
                 if b.id != bound.id
                     || b.harness != bound.harness

@@ -32,15 +32,15 @@ async fn run(
     command: &str,
     thread: &mut Option<String>,
 ) -> Result<String> {
+    if req.cancellation_pending() {
+        return Err(CANCELLED.into());
+    }
+    req.verify_binding(cwd, command, thread)?;
     let dispatch = req
         .dispatch
         .as_ref()
         .filter(|d| d.harness == Harness::Opencode)
         .ok_or(INVALID)?;
-    if req.cancellation_pending() {
-        return Err(CANCELLED.into());
-    }
-    req.verify_binding(cwd, command, thread)?;
     let catalog = Catalog::opencode(command, &dispatch.identity)?;
     if !dispatch.thread_id.is_empty() {
         store::verify_opencode_source(dispatch.binding(), catalog.source())?;

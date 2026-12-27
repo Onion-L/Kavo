@@ -352,10 +352,15 @@ export function createHarnessChat(initial: Harness = "codex") {
     approvals.set([]);
     client.cancel();
   }
-  function disconnect() {
+  function detach(clearConnection = true) {
     client?.disconnect();
     client = undefined;
     executable = "";
+    if (clearConnection) connection.set(null);
+  }
+  function disconnect() {
+    // Retain the last connection result for the current provider's settings.
+    detach(false);
     resetModels();
   }
   return {
@@ -388,6 +393,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     turnId,
     send,
     cancel,
+    detach,
     disconnect,
   };
 }

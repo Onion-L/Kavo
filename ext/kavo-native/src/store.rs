@@ -19,7 +19,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 3;
+const VERSION: i32 = 4;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -141,7 +141,7 @@ pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, Str
 fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     let mut db = database(dir, DATABASE, read_only)?;
     let version: i32 = db.query_one("PRAGMA user_version", [], |r| r.get(0))?;
-    if matches!(version, 1 | 2) {
+    if matches!(version, 1..=3) {
         migration::upgrade(&mut db, dir)?;
         return Ok(db);
     }
@@ -335,7 +335,10 @@ pub(crate) fn data_directory() -> Result<PathBuf, String> {
 }
 
 // Before launch or resume, missing history must never create a replacement.
-pub(crate) fn verify_dispatch(dispatch: &Dispatch, command: &str) -> Result<PriorTurns, String> {
+pub(crate) fn verify_dispatch(
+    dispatch: &Dispatch,
+    command: &str,
+) -> Result<(PriorTurns, Option<String>), String> {
     local_directory()
         .and_then(|dir| connect(&dir, true))
         .and_then(|mut db| receipts::verify(&mut db, dispatch, command))

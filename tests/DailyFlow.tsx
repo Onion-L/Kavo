@@ -51,6 +51,17 @@ function Flow() {
       <Input testID="root" class="h-8" value={path()} onChange={(e) => path.set(e.value)} />
       <Text>{app.error() || app.unsaved() || (app.ready() ? "ready" : "loading")}</Text>
       <View class="flex-row gap-2">
+        {command("open-existing", () => fresh.set(!!app.chat()))}
+        {command("project-switch", async () => {
+          const chat = c();
+          app.setCommand(path() + "/acp.py", "opencode");
+          await app.loadProvider(chat, "opencode");
+          if (!app.apply(chat, "local/basic", "", "opencode")) return;
+          const transfer = chat.handoff();
+          if (!transfer?.context.includes("final3") || transfer.settings.mode !== "readOnly") return;
+          chat.handoff.set({ ...transfer, context: "edited excerpt" });
+          send("new-opencode");
+        })}
         {command("acp-project", () => void openCode(false))}
         {command("acp-standalone", () => void openCode(true))}
         {command("acp-check-quit", async () => {
@@ -193,6 +204,29 @@ function Flow() {
               await app.loadProvider(chat, "codex");
               app.apply(chat, "local/basic", "", "codex");
             })}
+            {command("to-acp", async () => {
+              const chat = c();
+              await app.loadProvider(chat, "opencode", true);
+              app.apply(chat, "local/basic", "", "opencode");
+            })}
+            {command("resume-codex", () => send("handoff-return"))}
+            {command("to-codex", () => send("handoff-codex"))}
+            {command("back-acp", () => send("handoff-opencode"))}
+            {command("reject-switch", () => send("reject-turn"))}
+            {command("cancel-switch", () => app.cancelHandoff(c()))}
+            {command("check-switch", async () => {
+              await app.flush();
+              const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.load());
+              const row = snapshot!.sessions.find((s) => s.id === c().id)!;
+              const bindings = row.bindings;
+              const active = bindings.find((b) => b.id === row.activeBindingId);
+              if (receipts.some((r) => r.sessionId === row.id) || !active || bindings.some((b) => b.threadId !== "a")) return;
+              const events = row.turns.map((v) => bindings.find((b) => b.id === v.bindingId)?.harness + "-" + v.status);
+              disk.set([active.harness, bindings.length, ...events].join("/"));
+            })}
+            <Text>{"target=" + (c().handoff()?.target ?? "-")}</Text>
+          </View>
+          <View class="flex-row gap-2">
             {command("late-other", () => app.answer(c(), previousApproval, "allow"))}
             {command("direct", () => send("expect-low"))}
             {command("edit-default", () => {

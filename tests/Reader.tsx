@@ -42,7 +42,7 @@ function Reader() {
             ]);
             app.apply(chat, "reader", "");
             chat.draft.set("仍在原处");
-            chat.codex.source = async () => {
+            chat.codex.models().source = async () => {
               await new Promise((resolve) => setTimeout(resolve, 1500));
               return "/fixture";
             };

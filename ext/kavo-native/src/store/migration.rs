@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn upgrade(db: &mut Connection, dir: &Path) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_one("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 1 | 2) {
+    if !matches!(version, 1..=3) {
         // Another process may have upgraded the database while we waited.
         return initialize(&tx);
     }
@@ -75,6 +75,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
         2 => stored_snapshot(tx)?,
         _ => previous(tx)?,
     };
+    if version < 4 && data.as_ref().is_some_and(|s| !s.legacy_bindings()) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -102,10 +105,18 @@ fn convert(
             return Err(StoreError::Incompatible);
         }
     }
-    create_selection(tx)?;
-    if let Some(encoded) = &expected.0 {
-        write_selection(tx, &Snapshot::parse(encoded)?, None)?;
+    if version <= 2 {
+        create_selection(tx)?;
+        if let Some(encoded) = &expected.0 {
+            write_selection(tx, &Snapshot::parse(encoded)?, None)?;
+        }
+        tx.pragma_update(None, "user_version", 3)?;
+        if &contents(tx, 3)? != expected {
+            return Err(StoreError::Incompatible);
+        }
     }
+    // v4 extends the JSON snapshot. Old snapshots are already valid v4.
+    // Guard older readers from opening a workspace once it has multiple bindings.
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

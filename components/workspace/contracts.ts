@@ -10,7 +10,9 @@ export type ModelOption = {
 };
 export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" | "autoEdit" | "fullAccess" };
 export type Project = { id: string; path: string; name: string; identity: string };
+export type Handoff = { target: Harness; settings: Settings; context: string };
 export type Draft = {
+  handoff?: Handoff;
   harness?: Harness;
   id: string;
   revision: number;

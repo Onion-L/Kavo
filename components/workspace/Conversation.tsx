@@ -236,6 +236,13 @@ export function Conversation(p: Props) {
               paddingTop: i() ? (compact() ? 14 : 18) : 0,
             }}
           >
+            <If when={turn().user?.handoff}>
+              <View class="flex-row items-center gap-3 mb-4">
+                <View class="flex-1 h-px bg-[#FFFFFF12]" />
+                <Label color={muted} size={12}>{turn().user?.handoff}</Label>
+                <View class="flex-1 h-px bg-[#FFFFFF12]" />
+              </View>
+            </If>
             <If when={turn().user}>
               {(user) => (
                 <View

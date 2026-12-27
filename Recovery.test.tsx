@@ -162,6 +162,65 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer")
   };
 }
 
+test("handoff: edit, restore and cancel an offline handoff without changing the bound draft", async () => {
+  const history = fixture("finished", "my draft", "opencode");
+  const row = history.snapshot!.sessions[0];
+  row.draft.settings = { ...settings, mode: "confirm" };
+  row.draft.files = ["notes.md"];
+  const { app, saves } = await boot(history);
+  await app.press("model-picker");
+  await app.press("codex-filter");
+  await app.waitFor("model-other");
+  await app.press("model-other");
+  await app.keyboard.press("escape");
+  await app.wait(250);
+  expect(app.shows("OpenCode → Codex")).toBe(true);
+  expect(app.shows("只读")).toBe(true);
+  expect(app.value("message")).toBe("my draft");
+  await app.press("handoff-preview");
+  await app.waitFor("handoff-context");
+  expect(app.value("handoff-context")).toBe("用户\nfirst message\n\n助手\nrecorded answer");
+  await app.press("清空");
+  await app.type("handoff-context", "edited");
+  await app.press("handoff-save");
+  await app.wait(250);
+  const saved = saves.at(-1)!;
+  expect(saved.sessions[0].draft.handoff?.context).toBe("edited");
+  expect(saved.sessions[0].activeBindingId).toBe("b");
+  expect(saved.sessions[0].turns.length).toBe(1);
+  const reopened = await boot({ snapshot: saved, receipts: [] });
+  await reopened.app.press("handoff-preview");
+  expect(reopened.app.value("handoff-context")).toBe("edited");
+  await reopened.app.keyboard.press("escape");
+  await reopened.app.wait(200);
+  await reopened.app.press("取消交接");
+  await reopened.app.wait(250);
+  expect(reopened.app.shows("逐次确认")).toBe(true);
+  expect(reopened.app.shows("remove-reference-notes.md")).toBe(true);
+  expect(reopened.app.value("message")).toBe("my draft");
+  expect(reopened.saves.at(-1)?.sessions[0].draft.handoff).toBe(undefined);
+  expect(reopened.lookups).toEqual([]);
+});
+
+test("handoff: recovery restores the source only before possible delivery", async () => {
+  for (const phase of ["bound", "possible"] as const) {
+    const history = fixture(phase);
+    const row = history.snapshot!.sessions[0];
+    row.bindings.push({ id: "a", harness: "opencode", threadId: "orig", command: "/missing/opencode", confirmedModel: "saved" });
+    row.turns[0].consumed.harness = "opencode";
+    row.turns[0].consumed.handoff = { target: "codex", settings, context: "edited" };
+    const { app, saves, lookups } = await boot(history);
+    await app.wait(250);
+    const saved = saves.at(-1)!.sessions[0];
+    expect(saved.activeBindingId).toBe(phase === "bound" ? "a" : "b");
+    expect(saved.draft.handoff).toBe(undefined);
+    expect(saved.needsReview).toBe(phase === "possible");
+    expect(saved.turns[0].status).toBe(phase === "bound" ? "notSent" : "unknown");
+    expect(app.value("message")).toBe(phase === "bound" ? "first message" : "");
+    expect(lookups).toEqual([]);
+  }
+});
+
 test("recovery: no dispatch restores the consumed draft without replacing a later draft", async () => {
   for (const phase of ["prepared", "bound"] as const) {
     const { app, saves, lookups } = await boot(fixture(phase));

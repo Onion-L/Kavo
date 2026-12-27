@@ -173,6 +173,11 @@ while IFS= read -r msg; do
     *expect-default*) case "$msg" in *'"effort":'*) exit 16 ;; esac ;;
   esac
   case "$msg" in
+    *handoff-return*)
+      case "$request" in *'"thread/resume"'*) ;; *) exit 31 ;; esac
+      case "$msg" in *"你好"*|*"handoff-codex"*) exit 32 ;; *"echo:received"*"Current user request:"*"handoff-return"*) ;; *) exit 33 ;; esac ;;
+    *handoff-codex*)
+      case "$msg" in *"echo:你好"*"Current user request:"*"handoff-codex"*) ;; *) exit 32 ;; esac ;;
     *reject-turn*) printf '{"id":%d,"error":{"code":-32602,"message":"rejected turn"}}\n' "$id"; exit 0 ;;
     *drop-before-id*) exit 0 ;;
   esac

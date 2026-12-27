@@ -70,6 +70,30 @@ fn assert_v1(dir: &Path, original: &Value) {
 }
 
 #[test]
+fn v3_upgrade_preserves_selection_and_backs_up_single_bindings() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    let mut db = open(dir).unwrap();
+    select(&mut db, "s2", 2).unwrap();
+    db.pragma_update(None, "user_version", 3).unwrap();
+    drop(db);
+    data["revision"] = json!(2);
+    data["current"] = json!("s2");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let backup = database(&dir.join("daily-v3"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        3
+    );
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert!(!dir.join("daily-v3-2").exists());
+}
+
+#[test]
 fn v2_upgrade_preserves_the_last_selection_draft_and_pending_receipt() {
     let root = Temp::new();
     let dir = &root.0;

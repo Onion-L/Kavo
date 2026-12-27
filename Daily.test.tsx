@@ -724,6 +724,73 @@ async function openCodeBridge(kind: "standalone" | "project") {
   return app;
 }
 
+test("daily handoff: two native threads with the same ID share only the approved turn excerpts", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1700, 1120);
+  await app.press("acp-first");
+  await app.waitFor("messages=你好|echo:你好");
+  await app.waitFor("idle");
+  await app.press("same-peer");
+  await app.waitFor("target=codex");
+  await app.press("cancel-switch");
+  await app.waitFor("target=-");
+  await app.press("same-peer");
+  await app.waitFor("target=codex");
+  await app.press("to-codex");
+  await app.waitFor("messages=你好|echo:你好|handoff-codex|final3");
+  await app.waitFor("idle");
+  await app.press("to-acp");
+  await app.waitFor("target=opencode");
+  await app.press("back-acp");
+  await app.waitFor("messages=你好|echo:你好|handoff-codex|final3|handoff-opencode|echo:received");
+  await app.waitFor("idle");
+  await app.press("check-switch");
+  await app.waitFor("opencode/2/opencode-completed/codex-completed/opencode-completed");
+  await app.press("same-peer");
+  await app.waitFor("target=codex");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 1700, height: 1120 });
+  await restored.waitFor("ready");
+  await restored.press("open-existing");
+  await restored.waitFor("target=codex");
+  await restored.press("resume-codex");
+  await restored.waitFor("messages=你好|echo:你好|handoff-codex|final3|handoff-opencode|echo:received|handoff-return|final4");
+  await restored.waitFor("idle");
+  await restored.press("check-switch");
+  await restored.waitFor("codex/2/opencode-completed/codex-completed/opencode-completed/codex-completed");
+});
+
+test("daily handoff: a project can start OpenCode from Codex with only the edited excerpt", async () => {
+  const app = await setup();
+  await app.setViewport(1280, 1050);
+  await app.press("high");
+  await app.press("change-during-send");
+  await app.waitFor("messages=expect-high|final3");
+  await app.waitFor("idle");
+  await app.press("project-switch");
+  await app.waitFor("messages=expect-high|final3|new-opencode|echo:new-acp");
+  await app.waitFor("idle");
+  expect(app.shows("policy=readOnly")).toBe(true);
+});
+
+test("daily handoff: rejected target restores the source and draft without replay", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1700, 1120);
+  await app.press("acp-first");
+  await app.waitFor("messages=你好|echo:你好");
+  await app.waitFor("idle");
+  await app.press("same-peer");
+  await app.waitFor("target=codex");
+  await app.press("reject-switch");
+  await app.waitFor("draft=reject-turn");
+  await app.waitFor("idle");
+  await app.press("check-switch");
+  await app.waitFor("opencode/2/opencode-completed/codex-failed");
+  await app.press("acp-next");
+  await app.waitFor("text:echo:第二轮");
+});
+
 test("daily OpenCode: two read-only turns keep the original binding and apply a new effort", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-first");

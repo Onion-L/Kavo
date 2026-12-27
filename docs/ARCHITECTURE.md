@@ -80,7 +80,7 @@ flowchart LR
 
 ### 当前会话与快照
 
-v3 在同一 SQLite 库中增加单行 `selection` 和会话 ID 索引 `session_ids`。[升级](../ext/kavo-native/src/store/migration.rs)按来源版本保留原库副本，v1 先经过 v2，v2 从已校验的快照建立这两张表，保留原快照和回执。见[备份与回退](../README.md#本地记录)和[迁移测试](../ext/kavo-native/src/store/tests/migration.rs)。
+v3 在同一 SQLite 库中增加单行 `selection` 和会话 ID 索引 `session_ids`。v4 允许一个会话各持一个 Codex 和 OpenCode 绑定，草稿可含目标端、设置与待交接文本。已消费草稿保存实际选取的摘录和来源，按轮次顺序计算下次交接范围。[升级](../ext/kavo-native/src/store/migration.rs)按来源版本保留原库副本，v1 先经过 v2，v2 从已校验的快照建立这两张表，保留原快照和回执。见[备份与回退](../README.md#本地记录)和[迁移测试](../ext/kavo-native/src/store/tests/migration.rs)。
 
 切换时先确认 ID 在索引中，只更新 `selection.current` 和递增的 `selection.revision`。完整保存时在同一事务内更新快照、选择和回执，新增会话时扩充索引。两条路径共用工作区版本，拒绝过期写入。恢复时将选择合入快照并核对版本和会话归属。只读 `workspace.snapshot` 看到的是上次完整保存时的选择，当前状态通过 `LocalStore.load` 读取。
 
