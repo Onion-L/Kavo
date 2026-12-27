@@ -32,6 +32,12 @@ export function ContextMeter(p: {
   const color = () => (percent() ?? 0) >= 90 ? "#E6B878" : "#B2C7E7";
   const disabled = () => p.blocked || p.chat.busy() || !!p.chat.handoff() || codex.needsReview() ||
     codex.loading() || !!p.chat.modelError();
+  function usageHint() {
+    if (codex.harness() !== "opencode") return "暂无当前模型的用量数据";
+    if (codex.model() !== codex.selected()) return "切换模型后，需等待新模型报告用量";
+    if (!codex.connection()) return "重新打开会话后，需等待新的用量报告";
+    return p.chat.busy() ? "等待 OpenCode 返回用量" : "OpenCode 未返回当前模型的用量";
+  }
   const popup = popupMotion("right", true);
   // A click pins the panel. Leave time to cross the gap from the ring to the action.
   const pinned = signal(false);
@@ -107,7 +113,14 @@ export function ContextMeter(p: {
             <Label weight={500}>上下文使用量</Label>
             <If when={usage()}><Label color={color()}>{percent() + "%"}</Label></If>
           </View>
-          <If when={usage()} else={<Label size={12} color={muted}>暂无当前模型的用量数据</Label>}>
+          <If when={usage()} else={
+            <>
+              <Label size={12} color={muted}>{usageHint()}</Label>
+              <If when={codex.harness() === "opencode" && !disabled()}>
+                <Label size={12} color={muted}>手动压缩需要可用的模型</Label>
+              </If>
+            </>
+          }>
             {(u) => (
               <>
                 <View class="h-1 rounded-full overflow-hidden bg-[#414141]">

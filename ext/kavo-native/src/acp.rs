@@ -158,6 +158,8 @@ fn explain(err: &Value) -> String {
     let msg = err["message"].as_str().unwrap_or("").to_lowercase();
     if authentication_error(err) {
         "OpenCode 登录不可用，请在原 CLI 完成认证后重试。"
+    } else if msg.contains("model is unavailable") {
+        "当前 OpenCode 模型不可用，请切换模型或稍后再试。"
     } else if msg.contains("limit") || msg.contains("quota") {
         "OpenCode 模型额度不足或限流，请稍后再试。"
     } else if err["code"] == -32602 {
@@ -386,6 +388,18 @@ impl Connection {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_unavailable_is_distinct_from_authentication_and_quota_errors() {
+        let err =
+            json!({"code": -32603, "message": "Upstream request failed: Model is unavailable."});
+        assert_eq!(
+            explain(&err),
+            "当前 OpenCode 模型不可用，请切换模型或稍后再试。"
+        );
+        assert!(!authentication_error(&err));
+    }
+
     #[tokio::test]
     async fn errors_are_bounded_and_leave_no_peer_running() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/acp.py");

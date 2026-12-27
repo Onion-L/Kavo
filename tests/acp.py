@@ -254,6 +254,9 @@ for line in sys.stdin:
             assert resumed and 'handoff-codex' in text and 'final3' in text
             assert '你好' not in text and text.endswith('Current user request:\nhandoff-opencode')
             text = 'received'
+        if text == 'empty-acp':
+            send(id=rid, result=dict(stopReason='end_turn'))
+            continue
         if text == '/compact':
             assert resumed and p['prompt'] == [dict(type='text', text='/compact')]
             chunk('manual', 'internal notes')

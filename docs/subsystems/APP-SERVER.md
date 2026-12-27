@@ -30,6 +30,8 @@ Codex 的长历史可能分页返回。要核对所有可比较的已完成回�
 
 [上下文圆环](../../components/workspace/daily/ContextMeter.tsx)显示当前模型最近一次报告的 token 用量，不累计费用。离线重开、换模型或缺少窗口大小时没有可靠百分比。消息积压时读数也可能滞后。
 
+OpenCode 用量为空时仍能请求压缩，但生成摘要需要可用的模型。若明确提示模型不可用，请切换模型或稍后再试。若只有空回复，先核对工具记录和模型状态，不能据此认定请求失败。见[用量与压缩测试](../../ContextMeter.test.tsx)。
+
 手动压缩只作用于已绑定线程，不带走草稿或附件。Codex 的 [`thread/compact/start`](https://developers.openai.com/codex/app-server/) 需要压缩完成事件和成功终态，不能凭命令已接收显示成功。
 
 [OpenCode 1.19.6 手动压缩](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/service.ts#L570-L588)只生成摘要。自动压缩和普通回复共用 [ACP 文本事件](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/event.ts#L214-L245)，所以[适配器](../../ext/kavo-native/src/acp/summary.rs)用专用线程库中的 [`summary` 标记](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/session/compaction.ts#L395-L419)区分。无法核实时保留普通回复，不能根据内容或用量猜测。已识别的摘要不参加搜索和交接，原始历史仍可用于回放核对。

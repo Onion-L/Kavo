@@ -1,0 +1,42 @@
+import { expect, open, test } from "nsh/test";
+
+const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+
+test("daily context: OpenCode without usage can compact the bound thread and keep the slash draft", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: project + "/app-server.sh" });
+  await app.clear("opencode-command");
+  await app.paste("opencode-command", { text: project + "/acp.py" });
+  await app.press("confirm");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  await app.press("model-picker");
+  await app.press("opencode-filter");
+  await app.waitFor("model-local/basic");
+  await app.press("model-local/basic");
+  await app.keyboard.press("escape");
+  await app.type("message", "empty-acp");
+  await app.press("send");
+  await app.waitFor("OpenCode 未返回文字。请检查当前模型是否可用，或切换模型。");
+  await app.waitFor("send");
+  await app.type("message", "/");
+  await app.keyboard.press("escape");
+  await app.hover("context-meter");
+  await app.waitFor("context-panel");
+  const missing = app.texts("context-panel").join("");
+  expect(missing.includes("%")).toBe(false);
+  expect(missing).toContain("OpenCode 未返回当前模型的用量");
+  expect(missing).toContain("手动压缩需要可用的模型");
+  expect(app.accessibility("compact-context")?.disabled).toBe(false);
+  await app.press("compact-context");
+  await app.waitFor("context-compacted");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("/");
+  await app.press("context-meter");
+  await app.waitFor("context-panel");
+  expect(app.shows("已用 15,000 / 100,000 tokens")).toBe(true);
+});

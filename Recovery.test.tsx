@@ -465,6 +465,11 @@ test("recovery: OpenCode history stays with its own provider while offline", asy
   const { app, saves, lookups } = await boot(history);
   expect(app.value("message")).toBe("pending question");
   expect(app.shows("recorded answer")).toBe(true);
+  await app.press("context-meter");
+  await app.waitFor("context-panel");
+  expect(app.shows("重新打开会话后，需等待新的用量报告")).toBe(true);
+  expect(app.texts("context-panel").join("")).not.toContain("%");
+  await app.keyboard.press("escape");
   await app.type("message", " more");
   await app.wait(250);
   expect(lookups).toEqual([]);

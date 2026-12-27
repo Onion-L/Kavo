@@ -27,6 +27,17 @@ function unsentAttachments(message: Message) {
   return message.kind === "status" ? message.attachments ?? [] : [];
 }
 
+function statusText(text: string, turn: Turn) {
+  if (text === "Stopped") return "已停止";
+  if (text === "Codex finished without a text reply.") return "Codex 已结束本轮，没有文字回复。";
+  if (text === "OpenCode finished without a text reply.") {
+    return turn.tools.length
+      ? "OpenCode 已结束本轮，没有文字回复。"
+      : "OpenCode 未返回文字。请检查当前模型是否可用，或切换模型。";
+  }
+  return text;
+}
+
 function link(p: Props, url: string) {
   const prefix = p.chat.project.path + "/";
   try {
@@ -338,13 +349,7 @@ export function Conversation(p: Props) {
                             item().message.kind === "error" ? tones().error : tones().muted,
                         }}
                       >
-                        {item().message.text === "Stopped"
-                          ? "已停止"
-                          : item().message.text === "Codex finished without a text reply."
-                            ? "Codex 已结束本轮，没有文字回复。"
-                            : item().message.text === "OpenCode finished without a text reply."
-                              ? "OpenCode 已结束本轮，没有文字回复。"
-                              : item().message.text}
+                        {statusText(item().message.text, turn())}
                       </Text>
                     </If>
                   </>
