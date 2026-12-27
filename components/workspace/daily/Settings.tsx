@@ -196,7 +196,7 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
 const shortcuts = [
   ["工作区", [
     ["新建会话", "mod+n"], ["新建独立对话", "mod+alt+n"], ["搜索会话", "mod+k"],
-    ["切换左侧栏", "mod+b"], ["切换右侧栏", "mod+alt+b"], ["打开设置", "mod+,"],
+    ["切换左侧栏", "mod+b"], ["切换右侧栏", "mod+alt+b"], ["切换终端", "ctrl+`"], ["打开设置", "mod+,"],
   ]],
   ["输入与对话", [
     ["发送消息", "enter"], ["插入换行", "shift+enter"], ["选择模型", "alt+m"], ["引用文件", "@"],

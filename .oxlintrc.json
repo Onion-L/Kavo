@@ -8,7 +8,7 @@
       "error",
       {
         "name": "kavo-native",
-        "message": "原生调用限于 daily.ts、Sidebar.tsx 和 codex.ts 的指定接口。见 docs/MAINTENANCE.md。"
+        "message": "原生调用限于 daily.ts、terminalState.ts、Sidebar.tsx 和 codex.ts 的指定接口。见 docs/MAINTENANCE.md。"
       }
     ]
   },
@@ -35,6 +35,12 @@
       "files": ["components/workspace/daily.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "name": "kavo-native", "allowImportNames": ["Projects", "LocalStore"] }]
+      }
+    },
+    {
+      "files": ["components/workspace/daily/terminalState.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", { "name": "kavo-native", "allowImportNames": ["LocalTerminal"] }]
       }
     },
     {

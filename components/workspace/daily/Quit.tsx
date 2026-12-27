@@ -75,7 +75,7 @@ export function QuitDialog(p: { quit: ReturnType<typeof createQuit> }) {
     if (waiting()) return "保存完成后将自动退出。";
     if (phase() === "failed") return app.unsaved() || "请重试保存或返回工作区检查。";
     return app.active()
-      ? "退出会中断所有会话中的任务，待审批请求也将失效。返回可让任务继续运行。"
+      ? "退出会结束本机终端并中断所有会话中的任务，待审批请求也将失效。返回可让任务继续运行。"
       : "保存当前会话和草稿后退出。";
   };
   return (

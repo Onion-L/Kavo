@@ -169,7 +169,7 @@ function hasDraft(c: Chat) {
 }
 
 function hasContent(c: Chat) {
-  return c.title() !== "新建会话" || !!c.messages().length || hasDraft(c);
+  return c.title() !== "新建会话" || !!c.messages().length || hasDraft(c) || c.terminal.running();
 }
 
 function timestamp(ms: number) {
@@ -186,6 +186,7 @@ function status(c: Chat) {
   if (c.codex.needsReview())
     return { icon: "eye", color: tones().waiting, label: "Needs review" } as const;
   if (c.busy()) return { icon: "refresh", color: "#ACC3FC", label: "Running" } as const;
+  if (c.terminal.running()) return { icon: "terminal", color: "#A4C5AC", label: "Running" } as const;
   if (c.error() || c.modelError() || c.messages().at(-1)?.kind === "error")
     return { icon: "info", color: tones().error, label: "Failed" } as const;
 }
@@ -487,6 +488,7 @@ export function Header(p: {
   left: boolean;
   short: boolean;
   toggleRight: () => void;
+  toggleTerminal: (chat: Chat) => void;
 }) {
   const { nav } = p;
   const app = nav.app;
@@ -557,6 +559,12 @@ export function Header(p: {
                 </Label>
               </Button>
             </If>
+            <Action
+              label="Toggle terminal"
+              icon="terminal"
+              selected={chat().terminal.open()}
+              onPress={() => p.toggleTerminal(chat())}
+            />
             <Action
               label="Toggle right sidebar"
               icon="rightPanel"

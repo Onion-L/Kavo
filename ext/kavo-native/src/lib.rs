@@ -4,6 +4,8 @@ mod codex;
 mod isolation;
 mod projects;
 mod store;
+#[cfg(unix)]
+mod terminal;
 
 use nsh_core::prelude::*;
 use tokio::sync::mpsc;
@@ -35,6 +37,8 @@ impl Mode {
 
 #[native_module("kavo-native")]
 fn native(registry: &mut Registry) {
+    #[cfg(unix)]
+    registry.class::<terminal::LocalTerminal>();
     registry
         .fake("kavo/tests", std::sync::Arc::new(isolation::Headless))
         .class::<CodexSession>()

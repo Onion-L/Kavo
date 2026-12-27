@@ -27,6 +27,7 @@ import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./compone
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
 import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
 import { panelMotion } from "./components/workspace/daily/panelMotion";
+import { TerminalPanel, terminalRoom } from "./components/workspace/daily/Terminal";
 import { SessionNotices } from "./components/workspace/daily/SessionNotices";
 import { motion } from "./components/workspace/motion";
 import { Body, Pill } from "./components/workspace/overlays";
@@ -101,6 +102,7 @@ type Shell = {
   nav: ReturnType<typeof navigation>;
   left: boolean;
   toggleRight: () => void;
+  toggleTerminal: (chat: Chat) => void;
   height: number;
 };
 
@@ -116,6 +118,7 @@ function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
         nav={p.nav}
         left={p.left}
         toggleRight={p.toggleRight}
+        toggleTerminal={p.toggleTerminal}
         short={p.height < 680}
       />
       <If when={app.unsaved()}>
@@ -230,7 +233,7 @@ function Session(
             branch={branch()}
             configure={nav.configure}
             onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
-            blocked={p.blocked}
+            blocked={p.blocked || chat.terminal.focused()}
             capture={p.capture}
           />
         </View>
@@ -304,7 +307,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const nav = navigation(app, resume);
   // A background launch can lose the initial autoFocus when macOS activates the window.
   currentWindow().on("focusChange", ({ focused }) => {
-    if (focused && app.chat() && !nav.modal() && !overlay() && !captured() && !quit.pending())
+    if (focused && app.chat() && !app.chat()?.terminal.focused() && !nav.modal() && !overlay() && !captured() && !quit.pending())
       editor?.focus();
   });
   void app.initialized.then(() => {
@@ -323,6 +326,15 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     app.right.set(false);
     drawer.set(true);
   }
+  function toggleTerminal(chat?: Chat) {
+    if (!chat || chat !== app.chat() || app.managing() || quit.pending() || nav.modal() || captured() || overlay()) return;
+    chat.terminal.toggle();
+    if (!chat.terminal.open()) resume();
+  }
+  function terminalHeight(chat: Chat) {
+    if (!chat.terminal.open()) return 0;
+    return Math.min(chat.terminal.height(), terminalRoom(chat, height()));
+  }
   function toggleRight(animate = true) {
     if (!app.chat()) return;
     if (animate) slide(rightPanel);
@@ -333,6 +345,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     if (!compact()) drawer.set(false);
     if (!app.ready() || quit.pending() || nav.modal() || captured()) return;
     return keymap.bind({
+      "ctrl+`": () => toggleTerminal(app.chat()),
       "mod+b": () => toggleLeft(false),
       "mod+alt+b": () => toggleRight(false),
       "mod+k": () => nav.modal.set("search"),
@@ -342,7 +355,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     });
   });
   effect(() => {
-    if (quit.pending() || nav.modal() || captured()) return;
+    if (quit.pending() || nav.modal() || captured() || app.chat()?.terminal.focused()) return;
     if (overlay()) return keymap.bind("escape", resume, { when: "always", overFocused: true });
     if (right()) return keymap.bind("escape", () => toggleRight(false), { when: "always" });
   });
@@ -364,6 +377,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           nav={nav}
           left={pinned()}
           toggleRight={toggleRight}
+          toggleTerminal={toggleTerminal}
           height={height()}
           rightInset={right() ? rightWidth() + 7 : 0}
         >
@@ -390,7 +404,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   toggleRight={toggleRight}
                   session={c()}
                   editor={(node) => (editor = node)}
-                  height={height()}
+                  height={height() - terminalHeight(c().chat)}
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay()}
                   capture={captured.set}
                   onQuote={() => {
@@ -406,6 +420,18 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
               )}
             </Each>
           </If>
+          <Each of={current()}>
+            {(c) => (
+              <If when={c().chat.terminal.open()}>
+                <TerminalPanel
+                  chat={c().chat}
+                  max={terminalRoom(c().chat, height())}
+                  blocked={quit.pending() || app.managing() || !!nav.modal() || overlay() || captured()}
+                  hide={() => toggleTerminal(c().chat)}
+                />
+              </If>
+            )}
+          </Each>
         </Main>
         <Each of={current()}>
           {(c) => (

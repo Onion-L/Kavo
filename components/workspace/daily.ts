@@ -5,6 +5,7 @@ import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
 import { harnesses, type Attachment, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type Snapshot, type Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
+import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
 
 function key() {
@@ -39,6 +40,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     },
     project,
     archived: signal(false),
+    terminal: createTerminal(project),
     title: signal("新建会话"),
     updated: signal(Date.now()),
     draft: signal(""),
@@ -130,7 +132,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return c.log.bindings.find((b) => b.harness === h && b.threadId)?.command;
   }
   const sourceOf = (c: Chat, h: Harness) => pinnedSource(c, h) || providerCommand(h)();
-  const active = () => sessions().some((c) => c.busy());
+  const active = () => sessions().some((c) => c.busy() || c.terminal.running());
   const image = (revision: number): Snapshot => ({
     revision,
     projects: roots(),
@@ -559,6 +561,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const project = "project" in target ? target.project : target;
     const affected = sessions().filter((c) => action === "remove" ? c.project === project : c === target);
     if (!roots().includes(project) || project.removed || (action !== "remove" && affected.length !== 1)) return;
+    if (affected.some((c) => c.terminal.running())) {
+      error.set("请先结束相关会话的终端。");
+      return;
+    }
     if (affected.some((c) => c.importing())) {
       error.set("请等待附件处理完成。");
       return;
@@ -876,7 +882,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function stopAll() {
     for (const c of sessions()) if (c.busy()) cancel(c);
-    await Promise.all([...tasks, ...imports]);
+    await Promise.all([...tasks, ...imports, ...sessions().map((c) => c.terminal.stop())]);
     return !active() && (await flush());
   }
   async function acknowledge(c: Chat) {
@@ -891,7 +897,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   cleanup(() => {
     disposed = true;
     if (timer !== undefined) clearTimeout(timer);
-    for (const c of sessions()) c.codex.disconnect();
+    for (const c of sessions()) {
+      void c.terminal.stop();
+      c.codex.disconnect();
+    }
   });
   return {
     ready,

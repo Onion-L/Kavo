@@ -660,6 +660,7 @@ dependencies = [
  "base64",
  "image",
  "indexmap",
+ "libc",
  "nsh-core",
  "rusqlite",
  "serde",
