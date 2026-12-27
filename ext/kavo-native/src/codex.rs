@@ -158,6 +158,9 @@ impl Request {
         }
         dispatch.verify(cwd, original)?;
         let (prior_turns, handoff) = crate::store::verify_dispatch(dispatch, command)?;
+        // Only the outbound request gets skill instructions. Neither the handoff
+        // excerpt nor attachment text can introduce new skill references.
+        crate::projects::append_skills(cwd, dispatch, &mut self.text)?;
         if let Some(prefix) = handoff {
             if self.compact() {
                 return Err("交接时无法压缩上下文。".into());

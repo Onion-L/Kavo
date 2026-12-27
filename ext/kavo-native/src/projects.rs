@@ -81,6 +81,8 @@ pub struct Dispatch {
     pub identity: String,
     pub files: Vec<String>,
     #[serde(default)]
+    pub(crate) skills: Vec<SkillRef>,
+    #[serde(default)]
     pub(crate) attachments: Vec<crate::store::Attachment>,
     pub thread_id: String,
 }
@@ -347,7 +349,7 @@ mod diff;
 mod prompts;
 use diff::changes;
 use prompts::Prompt;
-pub(crate) use prompts::SkillRef;
+pub(crate) use prompts::{SkillRef, append_skills};
 
 /// Directory navigation for the project picker.
 #[module]

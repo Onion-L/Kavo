@@ -123,6 +123,12 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml load_only` 验证回放，`cargo test --locked --manifest-path ext/kavo-native/Cargo.toml opencode_source` 检查首次保存失败和旧绑定。运行 `sh tests/test.sh Recovery.test.tsx` 和上面的 Daily 测试，核对离线草稿、待核对状态和审批失效。
 
+## 技能正文
+
+用户从候选中选择的技能随草稿保存名称和来源键。派发时 [核对本轮记录](../../ext/kavo-native/src/store/records/receipts.rs)，再由 [append_skills](../../ext/kavo-native/src/projects/prompts.rs) 按目标端、项目和原始来源重新读取。OpenCode 和 Claude Code 只在发给 CLI 的当前消息中追加去掉头部元数据的指令，Codex 仍接收名称。不会解析附件、交接摘录或技能正文里的其他技能引用。单文件最多 64 KiB，附加指令总计最多 256 KiB。文件失效或超限会在派发前停止。
+
+Kavo 的聊天记录不保存注入正文，CLI 自己的线程和模型服务会收到正文。OpenCode 需要支持 `session/resume`，仅支持 `session/load` 时无法从本地记录核对原文，禁止重新读取可能已经变化的文件拼接历史。见 `selected_skills_are_read_only_for_the_bound_provider_and_current_message`。
+
 ## Claude Code 模型来源
 
 [Claude Code 2.1.358](../CLAUDE-RESULTS.md) 使用 stream-json，查询模型时只发 initialize，禁用会话持久化。模型和强度取自握手，按解析后的模型 ID 合并默认别名。没有默认强度时省略参数。登录交给本机 CLI，列出模型不能证明账户可用。缓存键包含独立的只读配置、CLI 文件身份、Claude 配置目录与项目范围。列模型不会导入账户信息、指令或工具。未确认版本、权限或空闲状态时拒绝使用。验证用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_models`。

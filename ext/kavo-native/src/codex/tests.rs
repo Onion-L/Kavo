@@ -450,6 +450,7 @@ fn daily_dispatch(cwd: &str, thread: &str) -> crate::projects::Dispatch {
         turn_key: "k".into(),
         identity: format!("{}:{}", directory.dev(), directory.ino()),
         files: Vec::new(),
+        skills: Vec::new(),
         attachments: Vec::new(),
         thread_id: thread.into(),
     }

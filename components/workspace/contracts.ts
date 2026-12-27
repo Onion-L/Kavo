@@ -46,10 +46,11 @@ export type Dispatch = {
   turnKey: string;
   identity: string;
   files: string[];
+  skills?: SkillRef[];
   attachments?: Attachment[];
   threadId: string;
 };
-export type Receipt = Omit<Dispatch, "files" | "attachments"> & {
+export type Receipt = Omit<Dispatch, "files" | "skills" | "attachments"> & {
   phase: "bound" | "possible";
   command: string;
 };

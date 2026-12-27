@@ -278,6 +278,7 @@ fn daily_grants_are_limited_to_single_actions_and_bound_to_the_original_request(
         turn_key: "k".into(),
         identity: "3:1".into(),
         files: vec![],
+        skills: vec![],
         attachments: vec![],
         thread_id: "a".into(),
     });

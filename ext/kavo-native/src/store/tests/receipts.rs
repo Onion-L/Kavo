@@ -40,6 +40,20 @@ fn save_data(db: &mut Connection, data: &Value) -> StoreResult<()> {
 }
 
 #[test]
+fn a_dispatch_cannot_add_a_skill_to_a_plain_pending_message() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let data = pending(&root.0, "thread");
+    save_data(&mut db, &data).unwrap();
+    let mut request = dispatch(&data["sessions"][0]);
+    request.skills = serde_json::from_value(json!([{
+        "name":"check","key":"./.agents/skills/check/SKILL.md"
+    }]))
+    .unwrap();
+    assert_eq!(verify(&mut db, &request, "codex"), Err(StoreError::Invalid));
+}
+
+#[test]
 fn every_transition_requires_the_original_pending_request_and_thread() {
     let root = Temp::new();
     let dir = &root.0;

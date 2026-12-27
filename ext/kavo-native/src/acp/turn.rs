@@ -69,6 +69,9 @@ impl Connection {
         catalog: &Catalog,
     ) -> Result<String> {
         let d = req.dispatch.as_ref().ok_or(INVALID)?;
+        if !d.skills.is_empty() && !self.resume {
+            return Err("当前 OpenCode 无法恢复含技能正文的会话，本轮未发送。".into());
+        }
         if (!d.attachments.is_empty() && !self.resume) || (d.images() && !self.images) {
             return Err("当前 OpenCode 不支持发送或恢复这些附件。".into());
         }
