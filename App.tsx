@@ -477,7 +477,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         style={leftPanel.style(leftWidth())}
       >
         <View class="flex-1" style={!compact() && leftPanel.pinnedContent(leftWidth())}>
-          <Sidebar nav={nav} />
+          <Sidebar nav={nav} open={leftOpen()} />
         </View>
         <Resize
           edge="right"

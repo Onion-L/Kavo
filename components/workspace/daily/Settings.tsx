@@ -274,7 +274,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const { nav } = p;
   const { app } = nav;
   const device = app.device;
-  const section = signal<Page>(nav.configuring() ? "Providers" : "General");
+  const section = signal<Page>(nav.modal() === "projectSettings" ? "Projects" : nav.configuring() ? "Providers" : "General");
   const query = signal("");
   const search = () => query().trim().toLowerCase();
   const narrow = () => p.width < 990 || p.height < 675;

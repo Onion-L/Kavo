@@ -364,6 +364,116 @@ test("daily: project row reveals its shortcut without moving or toggling the pro
   expect(app.value("message")).toBe("");
 });
 
+test("daily: project row exposes both actions when tabbing to the project name", async () => {
+  const app = await workspace(false).app;
+  await add(app, "/work");
+  await app.hover("message");
+  const background = () => app.viewStyle("project-row-/work")?.backgroundColor;
+  const idle = background();
+  for (let i = 0; i < 24 && background() === idle; i++) await app.keyboard.press("tab");
+  expect(background() === idle).toBe(false);
+  expect(app.viewStyle("project-menu-/work")?.opacity).toBe(1);
+  expect(app.viewStyle("在 /work 中新建会话")?.opacity).toBe(1);
+  await app.keyboard.press("enter");
+  expect(app.shows("id:projects >> text:新建会话")).toBe(false);
+});
+
+test("daily: project row previews all unarchived chats on the right after a pause", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.type("message", "项目草稿");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("新建会话");
+  await app.press("筛选会话");
+  await app.press("草稿");
+  const row = "project-/work";
+  const card = "project-info-/work";
+  const before = setup.calls.slice();
+  const bounds = app.layout(row)!;
+  await app.hover(row);
+  await app.wait(200);
+  expect(app.shows(card)).toBe(false);
+  await app.hover("message");
+  await app.wait(600);
+  expect(app.shows(card)).toBe(false);
+  await app.hover(row);
+  await app.waitFor(card);
+  await app.wait(500);
+  expect(app.layout(card)!.x).toBeGreaterThanOrEqual(bounds.x + bounds.width);
+  expect(app.layout(row)).toEqual(bounds);
+  expect(app.shows("id:" + card + " >> text:2 个会话")).toBe(true);
+  expect(app.shows("id:" + card + " >> text:/work")).toBe(true);
+  await app.hover(card);
+  await app.wait(350);
+  expect(app.shows(card)).toBe(true);
+  await app.hover("message");
+  await app.waitFor(card, { state: "gone" });
+  await app.hover(row);
+  await app.waitFor(card);
+  await app.press("项目导航设置");
+  expect(app.shows("preference-projectPaths")).toBe(true);
+  expect(app.shows(card)).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.shows(card)).toBe(false);
+  expect(app.shows("项目草稿")).toBe(true);
+  expect(setup.calls).toEqual(before);
+});
+
+test("daily: project row preview keeps input focus and closes with Escape or the sidebar", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.type("message", "保留");
+  await app.hover("project-/work");
+  await app.waitFor("project-info-/work");
+  await app.keyboard.press("a");
+  expect(app.value("message")).toBe("保留a");
+  await app.keyboard.press("escape");
+  expect(app.shows("project-info-/work")).toBe(false);
+  await app.hover("message");
+  await app.hover("project-/work");
+  await app.waitFor("project-info-/work");
+  await app.keyboard.press("mod+b");
+  expect(app.shows("project-info-/work")).toBe(false);
+  await app.keyboard.press("mod+b");
+  expect(app.shows("project-info-/work")).toBe(false);
+  expect(app.value("message")).toBe("保留a");
+});
+
+test("daily: project row menu replaces the preview and targets the hovered folder", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/first/work");
+  await add(app, "/other/work");
+  await app.type("message", "保留原稿");
+  const row = "project-/first/work";
+  const menu = "project-menu-/first/work";
+  const card = "project-info-/first/work";
+  const before = setup.calls.slice();
+  expect(app.viewStyle(menu)?.opacity).toBe(0);
+  await app.hover(row);
+  await app.waitFor(card);
+  expect(app.viewStyle(menu)?.opacity).toBe(1);
+  await app.press(menu);
+  await app.wait(600);
+  expect(app.shows(card)).toBe(false);
+  await app.hover("project-/other/work");
+  await app.wait(650);
+  expect(app.shows("project-info-/other/work")).toBe(false);
+  await app.hover("复制项目路径");
+  expect(app.viewStyle(menu)?.opacity).toBe(1);
+  await app.press("复制项目路径");
+  expect(app.clipboard()).toBe("/first/work");
+  expect(app.shows("复制项目路径")).toBe(false);
+  await app.hover(row);
+  await app.press(menu);
+  await app.keyboard.press("escape");
+  expect(app.shows("移除项目 /first/work")).toBe(false);
+  expect(app.value("message")).toBe("保留原稿");
+  expect(setup.calls).toEqual(before);
+});
+
 test("daily: new session can start without a project in a narrow window", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -1750,6 +1860,7 @@ test("daily lifecycle: archive, restore, confirm deletion and re-add a removed p
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("项目原稿");
   await app.hover("project-/work");
+  await app.press("project-menu-/work");
   await app.press("移除项目 /work");
   await app.press("confirm");
   await app.waitFor("project-/work", { state: "gone" });
@@ -1806,6 +1917,7 @@ test("daily lifecycle: failed project restoration leaves the folder picker open 
   await add(app, "/work");
   await app.type("message", "原项目草稿");
   await app.hover("project-/work");
+  await app.press("project-menu-/work");
   await app.press("移除项目 /work");
   await app.press("confirm");
   await app.waitFor("project-/work", { state: "gone" });

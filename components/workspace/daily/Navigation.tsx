@@ -1,12 +1,15 @@
-import { computed, keymap, platform, Scroll, signal, type AnimatedNode, Text, View } from "nsh";
-import { Button } from "nsh/base";
+import {
+  Clipboard, computed, keymap, linkedSignal, platform, Scroll, signal, Text, View,
+  type AnimatedNode, type Signal,
+} from "nsh";
+import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
 import { menuCursor, ranked } from "../menu";
-import { pressClass, pressTransition } from "../motion";
+import { motion, pressClass, pressTransition } from "../motion";
 import { Confirm, Find, Item, NavigationMenu, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { Settings } from "./Settings";
@@ -23,7 +26,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
 }
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | Chat | Prompt | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | "projectSettings" | Chat | Prompt | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
   function configure(h: Harness) {
@@ -209,6 +212,24 @@ function status(c: Chat) {
     return { icon: "info", color: tones().error, label: "Failed" } as const;
 }
 
+type SidebarPopup = { target: Project | Chat; kind: "info" | "menu" };
+const sidebarSurface = "rounded-xl border border-[#FFFFFF12] bg-[#141414] shadow-lg";
+const sidebarItem = "flex-row items-center gap-2 h-[30px] px-2 rounded-lg hover:bg-[#FFFFFF0F] focus:bg-[#FFFFFF0F]";
+const sidebarAction = "absolute size-6 items-center justify-center rounded-full hover:bg-[#FFFFFF0D] " + pressClass;
+const revealAction = " opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100";
+
+function rowPopup(popup: Signal<SidebarPopup | undefined>, target: Project | Chat) {
+  const active = computed(() => popup()?.target === target ? popup()?.kind : undefined);
+  function change(kind: SidebarPopup["kind"], open: boolean) {
+    if (!open) {
+      if (active() === kind) popup.set(undefined);
+    } else if (kind === "menu" || popup()?.kind !== "menu") {
+      popup.set({ target, kind });
+    }
+  }
+  return { active, change };
+}
+
 function SessionRow(p: { nav: Navigation; chat: Chat }) {
   const { nav, chat } = p;
   return (
@@ -248,79 +269,158 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
   );
 }
 
-function ProjectGroup(p: { nav: Navigation; project: Project }) {
-  const { nav, project } = p;
+function ProjectInfo(p: { nav: Navigation; project: Project; settings: () => void }) {
+  const summary = computed(() => {
+    const chats = p.nav.history().filter((c) => c.project.id === p.project.id);
+    const running = chats.filter((c) => matchesFilter(c, "Running")).length;
+    return chats.length + " 个会话" + (running ? " · " + running + " 个运行中" : "");
+  });
+  return (
+    <View class="p-1" testID={"project-info-" + p.project.path}>
+      <View class="flex-row items-center gap-2 px-2 h-7">
+        <Icon name="folder" size={14} color="#EDEDED" />
+        <Label flex literal middle size={14} weight={500}>{p.project.name}</Label>
+      </View>
+      <View class="flex-row items-center gap-2 px-2 h-[26px]">
+        <Icon name="chat" size={14} />
+        <Label color="#D6D6D6">{summary()}</Label>
+      </View>
+      <View selectable class="mx-1 my-1 px-1 py-2 flex-row items-center gap-2 border-y border-[#FFFFFF12]">
+        <Icon name="folder" size={14} />
+        <Text style={{
+          flex: 1, fontFamily: font.regular, fontSize: 12.5, lineHeight: 17,
+          color: "#D6D6D6", numberOfLines: 3, textOverflow: "ellipsis-middle",
+        }}>
+          {p.project.path}
+        </Text>
+      </View>
+      <Button class={sidebarItem} accessibilityLabel="项目导航设置" onPress={p.settings}>
+        <Icon name="settings" size={14} />
+        <Label>项目导航设置</Label>
+      </Button>
+    </View>
+  );
+}
+
+function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<SidebarPopup | undefined> }) {
+  const { nav, project, popup } = p;
   const newLabel = t("New session in {project}").replace("{project}", () => project.path);
+  const { active, change } = rowPopup(popup, project);
+  const menu = () => active() === "menu";
+  const action = () => sidebarAction + " top-1" + (active() ? "" : revealAction);
   const collapsed = () => nav.collapsed().includes(project.id);
   const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
   const pending = () => chats().filter((c) => c.codex.approvals().length).length;
   const duplicate = () =>
     nav.app.projects().some((other) => other.id !== project.id && other.name === project.name);
   function toggle() {
+    popup.set(undefined);
     nav.toggleGroup(project.id);
+  }
+  function settings() {
+    nav.modal.set("projectSettings");
+  }
+  async function copyPath() {
+    const result = await Clipboard.writeText(project.path).catch(() => "failed");
+    if (result === "failed") nav.app.error.set("复制项目路径失败，请在项目信息中选中路径复制。");
   }
   return (
     <View class="mb-3">
-      <View
-        class={row + " group h-[34px] focus-within:bg-[#FFFFFF0E]"}
-        testID={"project-row-" + project.path}
-      >
-        <Button
-          class="flex-1 flex-row items-center h-full pl-[9px] pr-[60px] gap-2"
-          accessibilityState={{ expanded: !collapsed() }}
-          testID={"project-" + project.path}
-          accessibilityLabel={project.path}
-          tooltip={<Tooltip>{project.path}</Tooltip>}
-          onPress={toggle}
-        >
-          <ProjectIcon project={project} />
-          <View class="shrink">
-            <Label literal middle weight={500} color="#B2B2B2">
-              {project.name}
-            </Label>
-          </View>
-          <Icon name={collapsed() ? "right" : "down"} size={12} />
-          <If when={collapsed() && pending()}>
-            <Label color={tones().waiting} size={12}>
-              {t("{n} pending").replace("{n}", String(pending()))}
-            </Label>
-          </If>
-        </Button>
-        <Button
-          class={"absolute right-[31px] top-1 size-[26px] items-center justify-center rounded-md " +
-            "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto " +
-            "focus-visible:opacity-100 hover:bg-[#FFFFFF14] " + pressClass}
-          style={pressTransition}
-          testID={"remove-project-" + project.id}
-          accessibilityLabel={"移除项目 " + project.path}
-          tooltip={<Tooltip>移除项目</Tooltip>}
-          onPress={() => nav.manage("remove", project)}
-        >
-          <Icon name="close" size={14} />
-        </Button>
-        <Button
-          class={
-            "absolute right-1 top-1 size-[26px] items-center justify-center rounded-md " +
-            "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto " +
-            "focus-visible:opacity-100 hover:bg-[#FFFFFF14] " +
-            pressClass
+      <View class="group mb-0.5">
+        <HoverCard
+          placement="right"
+          align="start"
+          offset={5}
+          openDelay={460}
+          closeDelay={220}
+          open={active() === "info"}
+          onOpenChange={(e) => change("info", e.open)}
+          popupClass={sidebarSurface}
+          popupStyle={{ width: 336, transitionProperty: "opacity", transitionDuration: motion.hover }}
+          popupStartingStyle={{ opacity: 0 }}
+          trigger={
+            <View>
+              <View
+                class="h-8 rounded-[10px] group-hover:bg-[#181818] focus-within:bg-[#181818]"
+                style={{ backgroundColor: active() ? "#181818" : undefined }}
+                testID={"project-row-" + project.path}
+              >
+                <Button
+                  class="flex-1 flex-row items-center pl-2.5 pr-[58px] gap-2"
+                  expanded={!collapsed()}
+                  testID={"project-" + project.path}
+                  accessibilityLabel={project.path}
+                  onPress={toggle}
+                >
+                  <Icon name={collapsed() ? "folder" : "finder"} color={collapsed() ? "#AAAAAA" : "#D6D6D6"} />
+                  <Label literal flex middle size={13.5} color={collapsed() ? "#AAAAAA" : "#D6D6D6"}>
+                    {project.name}
+                  </Label>
+                  <If when={collapsed() && pending()}>
+                    <Label color={tones().waiting} size={12}>
+                      {t("{n} pending").replace("{n}", String(pending()))}
+                    </Label>
+                  </If>
+                </Button>
+              </View>
+              <If when={duplicate() || nav.app.device.values().projectPaths}>
+                <View class="pl-[34px] pr-2.5 mb-1">
+                  <Label color={muted} size={12} literal middle>{project.path}</Label>
+                </View>
+              </If>
+            </View>
           }
+        >
+          <ProjectInfo nav={nav} project={project} settings={settings} />
+        </HoverCard>
+        <Menu
+          open={menu()}
+          onOpenChange={(e) => change("menu", e.open)}
+          offset={4}
+          popupClass={sidebarSurface + " w-[180px] p-1.5"}
+          trigger={
+            <View
+              class={action() + " right-8 aria-expanded:bg-[#FFFFFF0D]"}
+              style={pressTransition}
+              testID={"project-menu-" + project.path}
+              accessibilityLabel={"项目菜单 " + project.path}
+            >
+              <Icon name="dots" size={15} />
+            </View>
+          }
+        >
+          <MenuItem class={sidebarItem} onSelect={settings}>
+            <Icon name="settings" size={14} color="#D6D6D6" />
+            <Label>项目导航设置</Label>
+          </MenuItem>
+          <MenuItem class={sidebarItem} onSelect={copyPath}>
+            <Icon name="copy" size={14} color="#D6D6D6" />
+            <Label>复制项目路径</Label>
+          </MenuItem>
+          <MenuSeparator class="mx-2 my-1 h-px bg-[#FFFFFF12]" />
+          <MenuItem
+            class={sidebarItem}
+            testID={"remove-project-" + project.id}
+            accessibilityLabel={"移除项目 " + project.path}
+            onSelect={() => nav.manage("remove", project)}
+          >
+            <Icon name="close" size={14} color="#D6D6D6" />
+            <Label>移除项目</Label>
+          </MenuItem>
+        </Menu>
+        <Button
+          class={action() + " right-1.5"}
           style={pressTransition}
           accessibilityLabel={newLabel}
-          tooltip={<Tooltip>{newLabel}</Tooltip>}
-          onPress={() => nav.create(project)}
+          onPress={() => {
+            popup.set(undefined);
+            void nav.create(project);
+          }}
           disabled={nav.creating()}
         >
-          <Icon name="plus" size={15} />
+          <Icon name="compose" size={14} />
         </Button>
       </View>
-      <If when={duplicate() || nav.app.device.values().projectPaths}>
-        <View class="pl-[34px] pr-2.5 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
-          <Label color={muted} size={12} literal middle>
-            {project.path}
-          </Label>
-        </View>
-      </If>
       <If when={!collapsed()}>
         <Each of={chats()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
       </If>
@@ -328,7 +428,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   );
 }
 
-export function Sidebar(p: { nav: Navigation }) {
+export function Sidebar(p: { nav: Navigation; open: boolean }) {
   const { nav } = p;
   const app = nav.app;
   const unassigned = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
@@ -338,6 +438,13 @@ export function Sidebar(p: { nav: Navigation }) {
     if (nav.filter() === "All") return app.projects();
     const ids = new Set(nav.visible().map((c) => c.project.id));
     return app.projects().filter((project) => ids.has(project.id));
+  });
+  // The sidebar stays mounted while hidden. Drop popups when their anchors go away.
+  const popup = linkedSignal<SidebarPopup | undefined>(() => {
+    void p.open;
+    void nav.modal();
+    void projects();
+    return undefined;
   });
   return (
     <View class="flex-1 px-[11px] pb-2 bg-[#0A0A0A]" testID="sidebar">
@@ -439,7 +546,7 @@ export function Sidebar(p: { nav: Navigation }) {
           </View>
         </If>
         <Each of={projects()}>
-          {(project) => <ProjectGroup nav={nav} project={project()} />}
+          {(project) => <ProjectGroup nav={nav} project={project()} popup={popup} />}
         </Each>
       </Scroll>
       <View class="flex-row items-center h-8 pl-1" testID="sidebar-tools">
@@ -884,7 +991,7 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       <If when={nav.modal() === "search"}>
         <Search nav={nav} height={p.height} />
       </If>
-      <If when={nav.modal() === "settings"}>
+      <If when={nav.modal() === "settings" || nav.modal() === "projectSettings"}>
         <Settings nav={nav} width={p.width} height={p.height} />
       </If>
       <If when={rename()}>{(prompt) => <Confirm close={nav.close} prompt={prompt()} />}</If>
