@@ -1,8 +1,8 @@
 import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
-import { activate, contextFor, handoffLabel } from "./handoff";
-import type { Binding, Draft, Handoff, Harness, Item, Project, Recovery, Snapshot, Turn } from "./contracts";
+import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
+import { harnesses, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type Snapshot, type Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 import { devicePreferences } from "./daily/preferences";
@@ -51,7 +51,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     get modelError() { return codex.models(nextHarness()).error; },
     preparing,
     busy: () => preparing() || codex.busy(),
-    lookup: { codex: 0, opencode: 0 },
+    lookup: { codex: 0, opencode: 0, claude: 0 },
     cancelled: false,
     scrollY: 0,
     follow: true,
@@ -96,6 +96,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     favorites = signal<string[]>([]);
   const opencodeCommand = signal("opencode");
   const opencodeFavorites = signal<string[]>([]);
+  const claudeCommand = signal("claude");
+  const claudeFavorites = signal<string[]>([]);
   const lastHarness = signal<Harness>("codex");
   // OpenCode has no catalog default. Independent chats share a catalog, projects do not.
   const openCodeScope = (p: Project) => isStandalone(p) ? "" : p.id;
@@ -106,8 +108,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (restoring && (lastOpenCode.get(scope)?.updated ?? -1) >= updated) return;
     lastOpenCode.set(scope, { model: c.codex.selected(), effort: c.codex.effort(), command: c.command, updated });
   }
-  const providerCommand = (h: Harness) => h === "codex" ? command : opencodeCommand;
-  const providerFavorites = (h: Harness) => h === "codex" ? favorites : opencodeFavorites;
+  const commands = { codex: command, opencode: opencodeCommand, claude: claudeCommand };
+  const stars = { codex: favorites, opencode: opencodeFavorites, claude: claudeFavorites };
+  const providerCommand = (h: Harness) => commands[h];
+  const providerFavorites = (h: Harness) => stars[h];
   function toggleFavorite(h: Harness, id: string) {
     providerFavorites(h).update((list) =>
       list.includes(id) ? list.filter((v) => v !== id) : [id, ...list],
@@ -133,6 +137,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       command: command(),
       opencodeCommand: opencodeCommand(),
       opencodeFavorites: opencodeFavorites(),
+      claudeCommand: claudeCommand(),
+      claudeFavorites: claudeFavorites(),
       lastHarness: lastHarness(),
       favorites: favorites(),
     },
@@ -184,6 +190,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         command.set(p.command);
         opencodeCommand.set(p.opencodeCommand ?? "opencode");
         opencodeFavorites.set(p.opencodeFavorites ?? []);
+        claudeCommand.set(p.claudeCommand ?? "claude");
+        claudeFavorites.set(p.claudeFavorites ?? []);
         lastHarness.set(p.lastHarness ?? "codex");
         favorites.set(p.favorites);
         const summaries = new Map(openCodeSummaries);
@@ -242,6 +250,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     favorites();
     opencodeCommand();
     opencodeFavorites();
+    claudeCommand();
+    claudeFavorites();
     lastHarness();
     roots();
     for (const c of sessions()) {
@@ -276,6 +286,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       command() !== "codex" ||
       opencodeCommand() !== "opencode" ||
       opencodeFavorites().length ||
+      claudeCommand() !== "claude" ||
+      claudeFavorites().length ||
       lastHarness() !== "codex" ||
       leftWidth() !== 254 ||
       !left() ||
@@ -322,7 +334,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (option) {
         models.selected.set(option.id);
         models.effort.set(option.defaultEffort);
-      } else models.error.set("请先选择可用的 Codex 模型");
+      } else models.error.set("请先选择可用的 " + harnessLabel(h) + " 模型");
     } else if (!valid(c, models.selected(), models.effort(), h)) {
       models.error.set("原模型或推理强度不可用，请重新选择。");
     }
@@ -376,10 +388,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const bound = h === c.codex.harness()
         ? { id: c.bindingId, threadId: c.codex.threadId() }
         : c.log.bindings.find((b) => b.harness === h);
-      const binding = pinned && bound && h === "opencode" ? JSON.stringify([c.id, bound.id, bound.threadId]) : "";
+      const binding = pinned && bound && h !== "codex" ? JSON.stringify([c.id, bound.id, bound.threadId]) : "";
       const count = await models.load(path, source, identity, pinned, refresh, binding);
       if (disposed || generation !== c.lookup[h] || count === undefined) return;
-      if (!count) models.error.set((h === "codex" ? "Codex" : "OpenCode") + " 暂无可用模型");
+      if (!count) models.error.set(harnessLabel(h) + " 暂无可用模型");
       else reconcileModels(c, h);
       return count;
     } catch (e) {
@@ -430,10 +442,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (transfer) {
         if (c.busy() || c.codex.needsReview() || c.codex.approvals().length) return;
         c.error.set("");
+        const previous = staged?.target === h ? staged : undefined;
         c.handoff.set({
           target: h,
-          settings: { model, effort, mode: staged?.settings.mode ?? "readOnly" },
-          context: staged?.context ?? (device.values().includeHistory ? contextFor(c.log, h) : ""),
+          settings: { model, effort, mode: previous?.settings.mode ?? "readOnly" },
+          context: previous?.context ?? (device.values().includeHistory ? contextFor(c.log, h) : ""),
         });
       } else {
         if (staged && c.busy()) return;
@@ -463,7 +476,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function start(project: Project) {
     const choice = device.values().newChat;
-    const c = conversation(project, choice === "codex" || choice === "opencode" ? choice : lastHarness());
+    const c = conversation(project, harnesses.find((h) => h === choice) ?? lastHarness());
     sessions.update((list) => [c, ...list]);
     chat.set(c);
     void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
@@ -560,6 +573,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       (original !== c.draft() || JSON.stringify(files) !== JSON.stringify(c.files()));
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
     if (!ready() || !text || c.busy() || thread.needsReview()) return;
+    if (harness === "claude" && (settings.mode !== "readOnly" || text === "/compact")) {
+      c.error.set("Claude Code 仅支持只读对话，无法手动压缩上下文。");
+      return;
+    }
     if (transfer && text === "/compact") {
       c.error.set("请先取消交接，再压缩上下文。");
       return;
@@ -596,13 +613,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.error.set(
           settings.model && !models.loading()
             ? "原模型或推理强度不可用，请重新选择。"
-            : harness === "opencode" ? "请先选择可用的 OpenCode 模型" : "请先选择可用的 Codex 模型",
+            : "请先选择可用的 " + harnessLabel(harness) + " 模型",
         );
         return;
       }
       const executable = await models.source(source);
       if (pinnedSource(c, harness) && executable !== source) {
-        c.error.set(harness === "opencode" ? "原 OpenCode 路径不可用或已变更。" : "原 Codex 路径不可用或已变更。");
+        c.error.set("原 " + harnessLabel(harness) + " 路径不可用或已变更。");
         return;
       }
       if (c.cancelled || sourceChanged()) return;

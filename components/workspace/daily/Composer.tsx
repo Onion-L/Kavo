@@ -23,7 +23,7 @@ const permissions = {
 function permissionHint(mode: Settings["mode"], source: Harness) {
   switch (mode) {
     case "readOnly":
-      return source === "opencode" ? "仅读取文件，不执行命令" : "只读沙箱，禁止提权";
+      return source !== "codex" ? "仅读取文件，不执行命令" : "只读沙箱，禁止提权";
     case "confirm":
       return source === "opencode" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
     case "autoEdit":
@@ -82,6 +82,7 @@ function Permissions(p: {
   const { app, chat } = p;
   const focus = returnToComposer();
   const warning = signal<"autoEdit" | "fullAccess">();
+  const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 1) : modes;
   const selected = () => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const current = () => permissions[selected()];
   function close() {
@@ -96,7 +97,7 @@ function Permissions(p: {
     close();
   }
   function choose(index: number) {
-    const mode = modes[index];
+    const mode = available()[index];
     if (!mode || warning()) return;
     const currentMode = selected();
     if (
@@ -111,7 +112,7 @@ function Permissions(p: {
   }
   const cursor = menuCursor(
     () => p.active,
-    () => warning() ? 2 : modes.length,
+    () => warning() ? 2 : available().length,
     () => modes.indexOf(selected()),
     (i) => {
       const mode = warning();
@@ -142,7 +143,7 @@ function Permissions(p: {
       }
     >
       <If when={!warning()}>
-        <Each of={modes}>
+        <Each of={available()}>
           {(mode, i) => (
             <Item
               id={"mode-" + mode()}
@@ -512,7 +513,7 @@ export function Composer(p: {
             </View>
           </View>
         </If>
-        <If when={app.device.values().contextMeter && codex.threadId() && !chat.handoff()}>
+        <If when={app.device.values().contextMeter && codex.harness() !== "claude" && codex.threadId() && !chat.handoff()}>
           <ContextMeter
             chat={chat}
             active={menu() === "context"}

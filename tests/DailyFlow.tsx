@@ -230,6 +230,20 @@ function Flow() {
               await app.loadProvider(chat, "opencode", true);
               app.apply(chat, "local/basic", "", "opencode");
             })}
+            {command("to-claude", async () => {
+              const chat = c();
+              const staged = chat.handoff();
+              if (staged?.target === "codex") chat.handoff.set({
+                ...staged, context: "only for Codex", settings: { ...staged.settings, mode: "confirm" },
+              });
+              app.setCommand(path() + "/claude.py", "claude");
+              await app.loadProvider(chat, "claude");
+              if (!app.apply(chat, "local/basic", "high", "claude")) return;
+              const transfer = chat.handoff();
+              if (transfer?.target !== "claude" || transfer.settings.mode !== "readOnly") return;
+              send("claude-ask");
+            })}
+            {command("continue-claude", () => send("follow-up"))}
             {command("resume-codex", () => send("handoff-return"))}
             {command("to-codex", () => send("handoff-codex"))}
             {command("back-acp", () => send("handoff-opencode"))}

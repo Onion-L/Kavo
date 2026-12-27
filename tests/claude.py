@@ -42,6 +42,12 @@ user = json.loads(input())
 assert user["type"] == "user"
 text = user["message"]["content"]
 uid = user["uuid"]
+if text.endswith("claude-ask"):
+    assert "only for Codex" not in text
+    assert ("final3" if resume else "echo:你好") in text
+    assert "Current user request:" in text
+if text == "follow-up":
+    assert resume
 def frame(kind, **kw):
     emit(type=kind, session_id=session, **kw)
 frame("system", subtype="init", cwd=str(Path.cwd()), model="other" if text=="mismatch" else "local/basic", permissionMode="dontAsk",

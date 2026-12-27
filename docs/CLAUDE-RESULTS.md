@@ -12,6 +12,8 @@
 | 发送与恢复 | 首轮指定 `--session-id` 和 UUID，模型使用 Sonnet 的解析 ID。收到 system/init、文本分片、完整助手消息、成功结果。关闭进程，以 `--resume` 加同一 ID 重开，模型收到的消息由 2 条增至 4 条，历史未在标准输出重复回放。两轮结果都带自己的用户消息 UUID 和同一会话 ID |
 | 缺失线程 | 随机新 UUID 恢复在 initialize 成功前返回错误，退出 1，未发正文 |
 | 只读 | CLI 只报告 Read、Glob、Grep。请求 Read 读到项目文件，另开会话请求 Edit，收到明确的工具错误，文件保持原值。该轮最后仍可成功结束 |
+| 图片输入 | 直接向 CLI 发送 32×32 合成 PNG 的 base64 image 块，服务端收到 image。CLI 另写临时副本。损坏文件会改发处理失败说明，整轮仍可成功。本项只验证 CLI 输入格式 |
+| 登录失败 | 空 HOME 取消临时认证后，助手报告 authentication_failed，终态的 subtype 为 success 但 is_error 为 true，terminal_reason 为 api_error |
 | 取消 | 在服务端延迟响应时发一次 interrupt。控制响应成功，随后同一轮 result 为 error_during_execution，terminal_reason 为 aborted_streaming，进程退出 1。不能仅凭控制响应判定已停止 |
 
 选用独立的 stream-json 适配器。只开放通过验证的只读模式。组织托管的策略或钩子仍由 CLI 管理。认证通过原 CLI 的登录或环境配置，凭据与原始帧不进入 Kavo 模型缓存。

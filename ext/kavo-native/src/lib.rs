@@ -299,20 +299,24 @@ async fn provider_list(
     rx.await.map_err(|_| format!("无法加载 {label} 模型。"))?
 }
 
+/// Discover models through the local OpenCode CLI.
 #[module]
 pub struct OpenCodeModels;
 
 #[module]
 impl OpenCodeModels {
+    /// Resolve the executable for a local binding.
     pub async fn source(command: String) -> Result<String, String> {
         provider_source(command, acp::executable).await
     }
 
+    /// Read locally without launching the CLI.
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
         let _ = cwd;
         provider_cache(command, identity, codex::Catalog::opencode).await
     }
 
+    /// Query the CLI when missing or explicitly refreshed.
     pub async fn list(
         cwd: String,
         command: String,
@@ -333,20 +337,24 @@ impl OpenCodeModels {
     }
 }
 
+/// Discover models through the local Claude Code CLI.
 #[module]
 pub struct ClaudeModels;
 
 #[module]
 impl ClaudeModels {
+    /// Resolve the executable for a local binding.
     pub async fn source(command: String) -> Result<String, String> {
         provider_source(command, claude::executable).await
     }
 
+    /// Read locally without launching the CLI.
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
         let _ = cwd;
         provider_cache(command, identity, codex::Catalog::claude).await
     }
 
+    /// Query the CLI when missing or explicitly refreshed.
     pub async fn list(
         cwd: String,
         command: String,
