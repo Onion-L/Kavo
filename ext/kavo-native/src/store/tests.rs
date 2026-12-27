@@ -667,3 +667,51 @@ fn attachment_import_limits_input_and_reencodes_images() {
             .starts_with("data:image/png;base64,")
     );
 }
+
+#[test]
+fn lifecycle_delete_atomically_cleans_the_target_blob_and_source_pin() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = workspace(&root.0);
+    let file: Value =
+        serde_json::from_str(&attachments::prepare("sample.txt", vec![65], false).unwrap())
+            .unwrap();
+    data["sessions"][1]["draft"]["attachments"] = json!([file]);
+    save(&mut db, &data.to_string()).unwrap();
+    db.execute_batch(
+        "CREATE TABLE cli_sources(session_id TEXT PRIMARY KEY);
+        INSERT INTO cli_sources VALUES ('s1'), ('s2');
+        CREATE TRIGGER deny_removal BEFORE DELETE ON cli_sources
+        BEGIN SELECT RAISE(ABORT,'busy'); END;",
+    )
+    .unwrap();
+    data["revision"] = json!(2);
+    data["deleteSession"] = json!("s2");
+    data["sessions"].as_array_mut().unwrap().pop();
+    let counts = |db: &Connection| {
+        db.query_one(
+            "SELECT (SELECT count(*) FROM attachments),
+        (SELECT count(*) FROM cli_sources), (SELECT count(*) FROM session_ids)",
+            [],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, i64>(2)?,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    assert!(save(&mut db, &data.to_string()).is_err());
+    assert_eq!(counts(&db), (1, 2, 2));
+    db.execute_batch("DROP TRIGGER deny_removal").unwrap();
+    save(&mut db, &data.to_string()).unwrap();
+    assert_eq!(counts(&db), (0, 1, 1));
+    assert!(
+        db.prepare("SELECT 1 FROM cli_sources WHERE session_id='s1'")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+}
