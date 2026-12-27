@@ -84,6 +84,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     if version < 6 && data.as_ref().is_some_and(Snapshot::has_skills) {
         return Err(StoreError::Incompatible);
     }
+    if version < 7 && data.as_ref().is_some_and(Snapshot::has_quotes) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -146,6 +149,13 @@ fn convert(
         }
     }
     // v6 records explicit skill selections. Never infer them from old plain text.
+    if version < 6 {
+        tx.pragma_update(None, "user_version", 6)?;
+        if &contents(tx, 6)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    // v7 persists staged selection quotes with optional comments and context anchors.
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

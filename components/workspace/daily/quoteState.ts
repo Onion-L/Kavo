@@ -1,15 +1,8 @@
 import type { Bounds, TextSelectionEndpoint } from "nsh";
 import type { TextViewBlock, TextViewDocument, TextViewInline, TextViewRange } from "nsh/base";
+import type { QuoteRef } from "../contracts";
 
-export type QuoteRef = {
-  id: string;
-  turnStart: number;
-  messageIndex: number;
-  text: string;
-  start?: number;
-  end?: number;
-  comment: string;
-};
+export type { QuoteRef };
 
 export type SelectionQuote = {
   text: string;
@@ -62,9 +55,70 @@ export function formatQuotes(quotes: readonly QuoteRef[]): string {
     .join("\n\n");
 }
 
+function safeSlice(text: string, start: number, end: number): string {
+  let s = start;
+  let e = end;
+  if (s > 0 && /[\uDC00-\uDFFF]/.test(text[s])) s++;
+  if (e < text.length && e > s && /[\uD800-\uDBFF]/.test(text[e - 1])) e--;
+  return text.slice(s, e);
+}
+
+export function quoteContext(
+  plain: string,
+  range: TextViewRange,
+  window = 32,
+): { prefix?: string; suffix?: string } {
+  const prefix = safeSlice(plain, Math.max(0, range.start - window), range.start);
+  const suffix = safeSlice(plain, range.end, Math.min(plain.length, range.end + window));
+  return {
+    ...(prefix ? { prefix } : {}),
+    ...(suffix ? { suffix } : {}),
+  };
+}
+
+function overlapEnd(actual: string, expected: string): number {
+  let n = 0;
+  const max = Math.min(actual.length, expected.length);
+  while (n < max && actual[actual.length - 1 - n] === expected[expected.length - 1 - n]) n++;
+  return n;
+}
+
+function overlapStart(actual: string, expected: string): number {
+  let n = 0;
+  const max = Math.min(actual.length, expected.length);
+  while (n < max && actual[n] === expected[n]) n++;
+  return n;
+}
+
+function bestOccurrence(
+  haystack: string,
+  needle: string,
+  hint?: Pick<QuoteRef, "start" | "prefix" | "suffix">,
+): number {
+  let idx = haystack.indexOf(needle);
+  if (idx < 0) return -1;
+  if (!hint || (hint.start === undefined && !hint.prefix && !hint.suffix)) return idx;
+  let best = idx;
+  let bestScore = -1;
+  let bestDist = hint.start !== undefined ? Math.abs(idx - hint.start) : idx;
+  while (idx >= 0) {
+    const score =
+      (hint.prefix ? overlapEnd(haystack.slice(Math.max(0, idx - hint.prefix.length), idx), hint.prefix) : 0) +
+      (hint.suffix ? overlapStart(haystack.slice(idx + needle.length, idx + needle.length + hint.suffix.length), hint.suffix) : 0);
+    const dist = hint.start !== undefined ? Math.abs(idx - hint.start) : idx;
+    if (score > bestScore || (score === bestScore && dist < bestDist)) {
+      best = idx;
+      bestScore = score;
+      bestDist = dist;
+    }
+    idx = haystack.indexOf(needle, idx + 1);
+  }
+  return best;
+}
+
 export function locateQuoteRange(
   plain: string,
-  q: Pick<QuoteRef, "text" | "start" | "end">,
+  q: Pick<QuoteRef, "text" | "start" | "end" | "prefix" | "suffix">,
 ): TextViewRange | undefined {
   if (!q.text) return undefined;
   if (
@@ -76,23 +130,8 @@ export function locateQuoteRange(
   ) {
     return { start: q.start, end: q.end };
   }
-  const first = plain.indexOf(q.text);
-  if (first < 0) return undefined;
-  if (q.start === undefined) return { start: first, end: first + q.text.length };
-  let best = first;
-  let bestDist = Math.abs(first - q.start);
-  let from = first + 1;
-  while (from < plain.length) {
-    const next = plain.indexOf(q.text, from);
-    if (next < 0) break;
-    const dist = Math.abs(next - q.start);
-    if (dist < bestDist) {
-      best = next;
-      bestDist = dist;
-    }
-    from = next + 1;
-  }
-  return { start: best, end: best + q.text.length };
+  const found = bestOccurrence(plain, q.text, q);
+  return found >= 0 ? { start: found, end: found + q.text.length } : undefined;
 }
 
 export type MatchedQuote = { quote: QuoteRef; number: number; range: TextViewRange };
@@ -226,7 +265,7 @@ export function annotateDocument(
       if (placedIds.has(m.quote.id)) continue;
       const needle = m.quote.text;
       // Match single-line or intra-block substring directly; fallback handles unmatched pins.
-      const idx = text.indexOf(needle);
+      const idx = bestOccurrence(text, needle, { prefix: m.quote.prefix, suffix: m.quote.suffix });
       if (idx >= 0) targets.push({ offset: idx + needle.length, quote: m.quote, number: m.number });
     }
     if (!targets.length) return nodes;

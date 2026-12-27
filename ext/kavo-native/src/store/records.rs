@@ -91,6 +91,44 @@ struct Binding {
 
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QuoteRef {
+    id: String,
+    turn_start: i32,
+    message_index: i32,
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prefix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    suffix: Option<String>,
+    #[serde(default)]
+    comment: String,
+}
+
+impl QuoteRef {
+    fn valid(&self) -> bool {
+        !self.id.is_empty()
+            && self.id.len() <= 128
+            && self.turn_start >= -1
+            && self.message_index >= -1
+            && !self.text.is_empty()
+            && self.text.len() <= 64_000
+            && self.comment.len() <= 16_000
+            && self.prefix.as_ref().is_none_or(|p| p.len() <= 512)
+            && self.suffix.as_ref().is_none_or(|s| s.len() <= 512)
+            && match (self.start, self.end) {
+                (Some(s), Some(e)) => s <= e,
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Draft {
     id: String,
     #[serde(default = "codex")]
@@ -100,6 +138,8 @@ struct Draft {
     files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skills: Vec<crate::projects::SkillRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    quotes: Vec<QuoteRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<Attachment>,
     settings: Settings,
@@ -203,6 +243,11 @@ impl Draft {
             && self.revision <= MAX_REVISION
             && self.skills.len() <= 256
             && self.skills.iter().all(|skill| skill.valid(&self.text))
+            && self.quotes.len() <= 64
+            && {
+                let mut ids = HashSet::with_capacity(self.quotes.len());
+                self.quotes.iter().all(|q| q.valid() && ids.insert(&q.id))
+            }
             && attachments::valid(&self.attachments)
             && self.files.iter().all(|path| {
                 !path.is_empty()
@@ -235,6 +280,12 @@ impl Snapshot {
     pub(super) fn has_skills(&self) -> bool {
         self.sessions.iter().any(|s| {
             !s.draft.skills.is_empty() || s.turns.iter().any(|t| !t.consumed.skills.is_empty())
+        })
+    }
+
+    pub(super) fn has_quotes(&self) -> bool {
+        self.sessions.iter().any(|s| {
+            !s.draft.quotes.is_empty() || s.turns.iter().any(|t| !t.consumed.quotes.is_empty())
         })
     }
 

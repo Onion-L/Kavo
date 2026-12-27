@@ -455,7 +455,49 @@ test("recovery: quoting selected markdown into a skill draft adds chip and prese
   const saved = saves.at(-1)!;
   expect(saved.sessions[0].draft.text).toBe("$demo 未提交X");
   expect(saved.sessions[0].draft.skills?.map((s) => s.name)).toEqual(["demo"]);
+  expect(saved.sessions[0].draft.quotes?.map((q) => q.comment)).toEqual(["核对这一段"]);
   expect(saved.sessions[0].turns.length).toBe(1);
+});
+
+test("recovery: unsent draft quotes restore chips, pins, and comments across restart and crash", async () => {
+  const quote = {
+    id: "q-restored",
+    turnStart: 0,
+    messageIndex: 1,
+    text: "target",
+    prefix: "second ",
+    suffix: " value",
+    comment: "保留评论",
+  };
+  const history = fixture("finished", "");
+  history.snapshot!.sessions[0].turns[0].items[1] = {
+    id: "k/1",
+    nativeId: "answer",
+    kind: "reply",
+    text: "first target one, second target value",
+  };
+  history.snapshot!.sessions[0].draft.quotes = [quote];
+  const { app, lookups } = await boot(history);
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(app.value("message")).toBe("");
+  await app.press("quote-pin-1");
+  expect(app.value("quote-comment-input")).toBe("保留评论");
+  await app.keyboard.press("escape");
+  expect(lookups).toEqual([]);
+
+  const crashed = fixture("prepared", "");
+  const row = crashed.snapshot!.sessions[0];
+  row.turns[0].consumed.text = "";
+  row.turns[0].consumed.files = [];
+  row.turns[0].consumed.quotes = [quote];
+  row.draft.text = "";
+  row.draft.files = [];
+  row.draft.quotes = undefined;
+  const restored = await boot(crashed);
+  await restored.app.wait(250);
+  expect(restored.app.shows("quote-chip-1")).toBe(true);
+  expect(restored.saves.at(-1)?.sessions[0].draft.quotes).toEqual([quote]);
 });
 
 test("recovery: switching models remembers the restored unsent effort over an older turn", async () => {

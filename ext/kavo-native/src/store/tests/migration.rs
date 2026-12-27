@@ -304,6 +304,67 @@ fn v5_upgrade_keeps_literal_dollars_and_backs_up_before_storing_skill_sources() 
 }
 
 #[test]
+fn v6_upgrade_backs_up_and_persists_draft_quotes() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    open(dir)
+        .unwrap()
+        .pragma_update(None, "user_version", 6)
+        .unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let backup = database(&dir.join("daily-v6"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        6
+    );
+    let quote = json!({
+        "id": "q-1",
+        "turnStart": 0,
+        "messageIndex": 1,
+        "text": "目标片段",
+        "start": 10,
+        "end": 14,
+        "prefix": "前文",
+        "suffix": "后文",
+        "comment": "请解释",
+    });
+    data["revision"] = json!(2);
+    data["sessions"][0]["draft"]["revision"] = json!(10);
+    data["sessions"][0]["draft"]["quotes"] = json!([quote]);
+    commit(dir, &data).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert!(!dir.join("daily-v6-1").exists());
+
+    // A v6 database carrying v7 quote data must be rejected rather than silently rewritten.
+    database(dir, DATABASE, false)
+        .unwrap()
+        .pragma_update(None, "user_version", 6)
+        .unwrap();
+    assert_eq!(open(dir).err(), Some(StoreError::Incompatible));
+
+    // Reject malformed quotes before writing.
+    for invalid in [
+        json!([{"id": "", "turnStart": 0, "messageIndex": 1, "text": "x", "comment": ""}]),
+        json!([{"id": "a", "turnStart": 0, "messageIndex": -2, "text": "x", "comment": ""}]),
+        json!([{"id": "a", "turnStart": 0, "messageIndex": 1, "text": "x", "start": 5, "end": 2, "comment": ""}]),
+        json!([{"id": "a", "turnStart": 0, "messageIndex": 1, "text": "x", "start": 5, "comment": ""}]),
+        json!([{"id": "a", "turnStart": 0, "messageIndex": 1, "text": "x", "prefix": "p".repeat(513), "comment": ""}]),
+        json!([
+            {"id": "dup", "turnStart": 0, "messageIndex": 1, "text": "x", "comment": ""},
+            {"id": "dup", "turnStart": 0, "messageIndex": 1, "text": "y", "comment": ""}
+        ]),
+    ] {
+        let mut bad = data.clone();
+        bad["sessions"][0]["draft"]["quotes"] = invalid;
+        assert_eq!(Snapshot::parse(&bad.to_string()).err(), Some(StoreError::Invalid));
+    }
+}
+
+#[test]
 fn v4_upgrade_keeps_open_code_sources_and_pending_receipts() {
     let root = Temp::new();
     let dir = &root.0;

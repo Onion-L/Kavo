@@ -13,8 +13,8 @@ import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
 import type { SkillRef } from "./contracts";
 import {
-  annotateDocument, locateQuoteRange, selectionQuote, type MatchedQuote, type QuoteRef,
-  type SelectionQuote,
+  annotateDocument, locateQuoteRange, quoteContext, selectionQuote, type MatchedQuote,
+  type QuoteRef, type SelectionQuote,
 } from "./daily/quoteState";
 import { QuotePin, type EditingQuote } from "./daily/Quotes";
 import { compactionTime, type Approval } from "./codex";
@@ -378,7 +378,14 @@ export function Conversation(p: Props) {
     const num = Number(key.slice(prefix.length));
     return Number.isFinite(num) ? num : undefined;
   }
-  function resolveTarget(q: SelectionQuote): { turnStart: number; messageIndex: number; start?: number; end?: number } {
+  function resolveTarget(q: SelectionQuote): {
+    turnStart: number;
+    messageIndex: number;
+    start?: number;
+    end?: number;
+    prefix?: string;
+    suffix?: string;
+  } {
     const allTurns = turns();
     const anchorStart = turnStartFromKey(q.anchor?.key);
     const focusStart = turnStartFromKey(q.focus?.key);
@@ -390,14 +397,16 @@ export function Conversation(p: Props) {
     for (const turn of searchTurns) {
       if (turn.user && turn.user.text.includes(q.text)) {
         const range = locateQuoteRange(turn.user.text, { text: q.text, start: q.start });
-        return { turnStart: turn.start, messageIndex: turn.start, start: range?.start, end: range?.end };
+        const context = range ? quoteContext(turn.user.text, range) : {};
+        return { turnStart: turn.start, messageIndex: turn.start, start: range?.start, end: range?.end, ...context };
       }
       for (const item of turn.body) {
         if (item.message.kind !== "reply") continue;
         const plain = TextView.plainText(TextView.parse(item.message.text, { html: false, images: false }));
         if (plain.includes(q.text)) {
           const range = locateQuoteRange(plain, { text: q.text, start: q.start });
-          return { turnStart: turn.start, messageIndex: item.index, start: range?.start, end: range?.end };
+          const context = range ? quoteContext(plain, range) : {};
+          return { turnStart: turn.start, messageIndex: item.index, start: range?.start, end: range?.end, ...context };
         }
       }
     }
@@ -443,6 +452,8 @@ export function Conversation(p: Props) {
         text: q.text,
         start: target.start,
         end: target.end,
+        prefix: target.prefix,
+        suffix: target.suffix,
         comment: "",
       },
     ]);

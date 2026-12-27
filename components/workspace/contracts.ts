@@ -14,6 +14,17 @@ export type Settings = { model: string; effort: string; mode: "readOnly" | "conf
 export type Project = { removed?: boolean; id: string; path: string; name: string; identity: string };
 export type Handoff = { target: Harness; settings: Settings; context: string };
 export type SkillRef = { name: string; key: string };
+export type QuoteRef = {
+  id: string;
+  turnStart: number;
+  messageIndex: number;
+  text: string;
+  start?: number;
+  end?: number;
+  prefix?: string;
+  suffix?: string;
+  comment: string;
+};
 export type Attachment = {
   id: string;
   name: string;
@@ -29,6 +40,7 @@ export type Draft = {
   text: string;
   files: string[];
   skills?: SkillRef[];
+  quotes?: QuoteRef[];
   attachments?: Attachment[];
   settings: Settings;
 };
@@ -47,6 +59,7 @@ export type Dispatch = {
   identity: string;
   files: string[];
   skills?: SkillRef[];
+  quotes?: QuoteRef[];
   attachments?: Attachment[];
   threadId: string;
 };

@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
-import { formatQuotes, quotePreview, selectionQuote, type QuoteRef } from "./components/workspace/daily/quoteState";
+import {
+  formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
+} from "./components/workspace/daily/quoteState";
 import type { Message } from "./components/workspace/preview";
 import type { Snapshot } from "./components/workspace/contracts";
 const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
@@ -836,6 +838,19 @@ test("daily quote: selection events filter, preview, locate, and format outgoing
   ];
   expect(formatQuotes([])).toBe("");
   expect(formatQuotes(sample)).toBe("> 统一归档至\n\n> 第一行\n> 第二行\n请解释这里");
+
+  const repeated = "alpha target beta | gamma target delta | epsilon target zeta";
+  const middle = repeated.indexOf("target", 10);
+  const ctx = quoteContext(repeated, { start: middle, end: middle + 6 }, 8);
+  expect(ctx).toEqual({ prefix: "| gamma ", suffix: " delta |" });
+  expect(locateQuoteRange(repeated, { text: "target", ...ctx })).toEqual({
+    start: middle,
+    end: middle + 6,
+  });
+  expect(locateQuoteRange("reordered: " + repeated, { text: "target", ...ctx })).toEqual({
+    start: middle + 11,
+    end: middle + 17,
+  });
 });
 
 async function quoteWindow() {
@@ -920,7 +935,14 @@ test("daily quote: 添加到对话 adds composer chip, inline pin, optional comm
   expect(app.value("message")).toBe("已有草稿");
   expect(app.shows("quote-chip-1")).toBe(true);
   expect(app.shows("quote-pin-1")).toBe(true);
-  expect(saves.length).toBeGreaterThanOrEqual(0);
+  await app.wait(250);
+  const savedQuotes = saves.at(-1)?.sessions[0].draft.quotes;
+  expect(savedQuotes?.length).toBe(1);
+  expect(savedQuotes?.[0]).toMatchObject({
+    text: selected,
+    comment: "补充说明",
+  });
+  expect(savedQuotes?.[0].prefix || savedQuotes?.[0].suffix).toBeTruthy();
   expect(app.count("message-24")).toBe(0);
 
   await app.press("quote-pin-1");
@@ -935,6 +957,8 @@ test("daily quote: 添加到对话 adds composer chip, inline pin, optional comm
   expect(app.shows("quote-chip-1")).toBe(false);
   expect(app.shows("quote-pin-1")).toBe(false);
   expect(app.value("message")).toBe("已有草稿");
+  await app.wait(250);
+  expect(saves.at(-1)?.sessions[0].draft.quotes).toBeUndefined();
 });
 
 test("daily quote: assistant markdown and cross-turn selections add numbered chips and pins", async () => {

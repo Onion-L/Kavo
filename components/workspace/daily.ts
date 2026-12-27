@@ -290,6 +290,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.updated();
       c.draft();
       c.skills();
+      c.quotes();
       c.files();
       c.attachments();
       c.handoff();
@@ -380,7 +381,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const generation = ++c.lookup[h];
     const { path, identity } = c.project;
     const source = sourceOf(c, h);
-    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length && !c.attachments().length;
+    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length && !c.quotes().length && !c.attachments().length;
     let choice = h === "opencode" && empty && !models.selected()
       ? lastOpenCode.get(openCodeScope(c.project)) : undefined;
     const options = await models.cached(path, source, identity).catch(() => undefined);
