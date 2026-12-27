@@ -148,4 +148,4 @@ Kavo 的聊天记录不保存注入正文，CLI 自己的线程和模型服务�
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_turn` 验证[本地替身](../../tests/claude.py)的停止、错号、配置冲突、退出和工具回执。
 
-Claude Code 2.1.358 的模型目录未声明图片能力。按[实测的输入格式](../CLAUDE-RESULTS.md)，仅对解析后的 `claude-sonnet-5-6` 开放图片，发送前再核对版本和模型。其他型号允许 UTF-8 文本附件。CLI 可能另存图片副本。传输验证不能证明云端模型已识别图片。
+Claude Code 2.1.358 的模型目录未声明图片能力。按[图片实测](../CLAUDE-RESULTS.md#云端图片识别)开放 `claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5` 和 `claude-sonnet-5-6`。前三者通过云端识图，最后一项仅验证本机传输。仅匹配 CLI 返回的完整 resolvedModel，发送前再次核对版本和模型。旧列表自动失效，原线程绑定保留。其他型号仍可接收 UTF-8 文本附件。CLI 可能另存图片副本。

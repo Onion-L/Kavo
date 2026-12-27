@@ -91,7 +91,7 @@ impl Settings {
             }
         }
         format!(
-            "claude-env-v1:{}",
+            "claude-env-v2:{}",
             BASE64_URL_SAFE_NO_PAD.encode(hash.finalize())
         )
     }
@@ -138,6 +138,8 @@ mod tests {
         let mut file = json!({"ANTHROPIC_API_KEY":"first","ANTHROPIC_DEFAULT_OPUS_MODEL":"one"});
         let tag = |v: &Value| Settings::resolve(v, |_| None).unwrap().cache_tag();
         let first = tag(&file);
+        // Drop lists cached before the verified 5.5 image models were added.
+        assert!(first.starts_with("claude-env-v2:"));
         file["ANTHROPIC_API_KEY"] = json!("second");
         assert_eq!(tag(&file), first);
         file["ANTHROPIC_DEFAULT_OPUS_MODEL"] = json!("two");

@@ -46,3 +46,11 @@
 `sh tests/test.sh Daily.test.tsx --filter 'daily commands: claude'` 用替身检查列模型、发送和续聊读取个人配置，忽略项目同名配置和无关环境变量。
 
 **范围**　只读试用。未验真实跨端接力、项目文件引用或审批写入。切回其他提供商或撤销交接即可停止使用 Claude Code。浏览历史无需调用 CLI。
+
+## 云端图片识别
+
+2026-12-27 · Claude Code 2.1.358。在空白临时项目里直接运行真实 CLI，按 Kavo 的[个人配置规则](subsystems/APP-SERVER.md#claude-code-模型来源)读取已有连接和模型别名，沿用只读参数，加 `--no-session-persistence`。每个模型使用新的会话 ID，先核对版本、权限、空闲状态和解析后的模型 ID，再通过 stream-json 发送一条消息。
+
+每轮生成不同的 620×170 PNG，白底黑字，随机六位数只出现在像素中。正文仅要求返回图中数字、不要调用工具、没有图片时返回指定标记。三轮的助手消息和最终返回均精确匹配各自的图片，成功结束，工具调用均为 0。CLI 确认的模型分别为 `claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`。未独立核实云服务内部路由。此前 `claude-sonnet-5-6` 的本机传输验证仍保留，没有对这一型号作云端识图结论。
+
+用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude` 检查解析模型、重复别名、相近但未验证的 ID、旧缓存失效与会话校验。若能力变化，更新 [IMAGE_MODELS](../ext/kavo-native/src/claude.rs) 和[列表缓存标签](../ext/kavo-native/src/claude/settings.rs)，保持绑定来源不变。

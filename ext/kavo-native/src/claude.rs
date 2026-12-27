@@ -21,6 +21,14 @@ const CLOSED: &str = "Claude Code 连接已断开，请检查原线程、版本�
 const INVALID: &str = "Claude Code 返回的会话或消息不匹配。";
 const VERSION: &str = "2.1.358";
 const FRAME: usize = 1 << 20;
+// 2.1.358 has no modality field. Match the concrete models verified in
+// docs/CLAUDE-RESULTS.md, never an alias from the user's settings.
+const IMAGE_MODELS: &[&str] = &[
+    "claude-sonnet-5-6",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
+];
 
 pub(crate) fn executable(name: &str) -> Result<PathBuf> {
     crate::find_cli(name, "claude", MISSING)
@@ -234,9 +242,8 @@ fn catalog(response: &Value, mode: Mode) -> Result<Vec<Value>> {
             .map(|e| json!({"id":e,"description":""}))
             .collect();
         options.push(
-            // This CLI version does not advertise modalities. Only enable the verified route.
             json!({"id":id, "name":id, "isDefault":default,"efforts":efforts,"defaultEffort":"",
-                "images":id == "claude-sonnet-5-6"}),
+                "images":IMAGE_MODELS.contains(&id)}),
         );
     }
     if options.is_empty() {
@@ -265,6 +272,24 @@ pub(crate) async fn list_models(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_images_require_a_verified_resolved_model() {
+        let hello = json!({"request_id":"init","subtype":"success","pending_permission_requests":[],
+        "response":{"claude_code_version":VERSION,"current_permission_mode":"dontAsk","session_state":"idle",
+        "models":[
+            {"value":"default","resolvedModel":"claude-opus-5-5"},
+            {"value":"opus","resolvedModel":"claude-opus-5-5"},
+            {"value":"sonnet","resolvedModel":"claude-sonnet-5-5"},
+            {"value":"haiku","resolvedModel":"claude-haiku-5-5"},
+            {"value":"claude-sonnet-5-5","resolvedModel":"custom"},
+            {"value":"other","resolvedModel":"claude-haiku-5-5-preview"}
+        ]}});
+        let models = catalog(&hello, Mode::ReadOnly).unwrap();
+        assert_eq!(models.len(), 5);
+        assert!(models[..3].iter().all(|m| m["images"] == true));
+        assert!(models[3..].iter().all(|m| m["images"] == false));
+    }
 
     #[test]
     fn claude_models_use_concrete_ids_and_reject_unverified_sessions() {
