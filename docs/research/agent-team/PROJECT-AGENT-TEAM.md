@@ -1,6 +1,6 @@
 # Kavo 产品研究｜让 Agent 团队检查一个版本能否发布
 
-2026-12-26 · 产品方向建议 · Kavo 代码基线 `765ea9f` · 不改变[现有首版承诺](../PRODUCT.md)
+2026-12-26 · 产品方向建议 · Kavo 代码基线 `765ea9f` · 不改变[现有首版承诺](../../PRODUCT.md)
 
 ## 一、研究结论
 
@@ -28,7 +28,7 @@
 | [Intent](https://intentapp.dev/docs) | 共享规格、任务依赖与冲突、验证截图、持续维护角色 | 规格允许团队起草，已接受的范围单独留版本。计划可以更新，团队不能靠改掉失败的验收项获得通过 |
 | [Devin Outcomes](https://docs.devin.ai/work-with-devin/bots/outcomes) | 先测基线，区分一次性目标与长期维持目标。跟踪指标和付费改善分开授权 | 借鉴有预算的长期目标。指标旁要有约束，例如降低测试失败率时，不能跳过原用例或缩小测试范围 |
 | [Paperclip](https://github.com/paperclipai/paperclip/blob/0736be5b39ec3799bcc57cfe99470c503f334cab/docs/start/core-concepts.md#L12-L60) | 每项工作有唯一领取人、可追溯的上级目标和预算。订阅用量可能不计入账单金额 | 保留唯一负责人和预算检查。暂缓公司层级、招聘与岗位体系。不能把没有金额的调用显示为零消耗 |
-| [OpenAI Symphony 规范](https://github.com/openai/symphony/blob/be10a1b79df723d6d7612b5651c8522704dafb2e/SPEC.md#L704-L762) | 发新任务前先核对正在运行的任务与跟踪系统的状态 | 借鉴派发前核对。Kavo 遇到副作用未知时遵守[现有恢复约定](../ARCHITECTURE.md#adr-007-未知结果)，不照搬服务端重试策略 |
+| [OpenAI Symphony 规范](https://github.com/openai/symphony/blob/be10a1b79df723d6d7612b5651c8522704dafb2e/SPEC.md#L704-L762) | 发新任务前先核对正在运行的任务与跟踪系统的状态 | 借鉴派发前核对。Kavo 遇到副作用未知时遵守[现有恢复约定](../../ARCHITECTURE.md#adr-007-未知结果)，不照搬服务端重试策略 |
 
 ### 两个关键分歧
 
@@ -166,7 +166,7 @@ flowchart TD
 
 ## 六、把 Kavo 自己交给这支团队，会得到什么
 
-以下报告按 `765ea9f` 人工推演，未运行团队调度。参考[产品验收表](../PRODUCT.md)、[当前实现与迁移边界](../ARCHITECTURE.md)、[App Server 调用链](../subsystems/APP-SERVER.md)及[测试范围](../DEVELOPMENT.md#验证)。
+以下报告按 `765ea9f` 人工推演，未运行团队调度。参考[产品验收表](../../PRODUCT.md)、[当前实现与迁移边界](../../ARCHITECTURE.md)、[App Server 调用链](../../subsystems/APP-SERVER.md)及[测试范围](../../DEVELOPMENT.md#验证)。
 
 ### 6.1 第一次接管时的判断
 
@@ -202,6 +202,6 @@ flowchart TD
 ## 七、产品与工程优先级
 
 1. 用静态快照和协议替身模拟一次版本检查。让用户发现遗漏、调整顺序、换负责人，再决定能否发布。
-2. 按[运行时设计](../ARCHITECTURE.md#运行时)保存会话身份、执行结果和请求归属，验证原线程恢复。任务关窗后可继续，完全退出后不承诺继续运行。暂不引入常驻服务。
+2. 按[运行时设计](../../ARCHITECTURE.md#运行时)保存会话身份、执行结果和请求归属，验证原线程恢复。任务关窗后可继续，完全退出后不承诺继续运行。暂不引入常驻服务。
 3. 先用一名负责人和按需只读复核试验。委托可以撤销，项目记录保留分工、验收清单和决定。成员可以参与多项工作，每次执行仍要[绑定具体会话](AGENT-SWARM-CONTEXT.md#implementation)。
 4. **验证有效后再增加写入与持续维护。** 起步允许同目录一个受控写入者，先用独立复核验证整合结果。确有并行改动需求再增加工作树。定时或外部事件可参考 [Multica 自动化](https://multica.ai/docs/zh/autopilots)分开处理留待跟进的任务和一次性检查。需要用户明确同意持续运行的条件、成本和停止时间。

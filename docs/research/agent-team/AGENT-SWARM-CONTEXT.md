@@ -1,6 +1,6 @@
 # Kavo 研究｜多个 Agent 协作时，需求改了要重查什么
 
-2026-12-26 · 产品与技术探索 · 代码基线 `765ea9f` · 未纳入[首版范围](../PRODUCT.md)
+2026-12-26 · 产品与技术探索 · 代码基线 `765ea9f` · 未纳入[首版范围](../../PRODUCT.md)
 
 [项目分工](PROJECT-AGENT-TEAM.md)讨论谁来安排任务。这里看一次交接。你刚改了一条要求，一名助手交回昨天的结论，另一名助手用完了额度。打开 Kavo 后，你需要知道三件事。
 
@@ -15,7 +15,7 @@
 <a id="scenario"></a>
 ## 1. 从用户的一次改口开始
 
-以下是产品推演。用 Kavo 自己的[双会话验收](../PRODUCT.md)做题目，便于将来用同一例子测原型。
+以下是产品推演。用 Kavo 自己的[双会话验收](../../PRODUCT.md)做题目，便于将来用同一例子测原型。
 
 开发者在普通聊天里问「我要给 Kavo 加一个审批收件箱，切到另一个会话时也能知道有请求。哪些地方容易出错？」点击「请另一位独立检查」，当前问题成为一项工作。用户只需确认目标、目录和要交给第二位成员的内容。
 
@@ -206,11 +206,11 @@ A 更新时，从旧版向后查，列表方案和键盘验收需要复查。仅
 
 | 在旧版成立的窄判断 | 关联源码，前后 Git blob 前缀 | 新版检查结果 |
 | --- | --- | --- |
-| 原生轮次请求的审批策略固定为 `never` | [codex.rs](../../ext/kavo-native/src/codex.rs) · `dd1b1ef9b3 → 60eb8340dd` | **已改变**。`policy(confirm)` 区分 `untrusted` 与 `never`。旧说明遗漏了确认更改模式 |
+| 原生轮次请求的审批策略固定为 `never` | [codex.rs](../../../ext/kavo-native/src/codex.rs) · `dd1b1ef9b3 → 60eb8340dd` | **已改变**。`policy(confirm)` 区分 `untrusted` 与 `never`。旧说明遗漏了确认更改模式 |
 | 活动轮次发出中断后，要等匹配的轮次终态才能确认中断 | 同一个 `codex.rs` | **复核后仍成立**。看 `Server::turn` 和下方中断测试。只看到请求回执还不够 |
-| `createCodexChat` 的发送回调不处理工具输出 | [codex.ts](../../components/workspace/codex.ts) · `0c3f5926e3 → d9b58306ea` | **已改变**。新增 `trackTools`、增量输出和终稿处理 |
-| 真实会话发送前会拒绝附件 | [preview.ts](../../components/workspace/preview.ts) · `533fd542b7 → 901484ae6b` | **复核后仍成立**。`send` 新增同目录提醒，附件判断保留 |
-| 目录选择器的 `list` 过滤点号开头的子目录 | [projects.rs](../../ext/kavo-native/src/projects.rs) · `61e2882f7c → 61e2882f7c` | **所引源码相同**。仅支持此函数的局部判断，不能据此推断整个选择器行为没变 |
+| `createCodexChat` 的发送回调不处理工具输出 | [codex.ts](../../../components/workspace/codex.ts) · `0c3f5926e3 → d9b58306ea` | **已改变**。新增 `trackTools`、增量输出和终稿处理 |
+| 真实会话发送前会拒绝附件 | [preview.ts](../../../components/workspace/preview.ts) · `533fd542b7 → 901484ae6b` | **复核后仍成立**。`send` 新增同目录提醒，附件判断保留 |
+| 目录选择器的 `list` 过滤点号开头的子目录 | [projects.rs](../../../ext/kavo-native/src/projects.rs) · `61e2882f7c → 61e2882f7c` | **所引源码相同**。仅支持此函数的局部判断，不能据此推断整个选择器行为没变 |
 
 如果每次 HEAD 改变就重查全部，要看五项。依靠明确引用的文件缩小到四项，其中两项复查后仍成立。最有信息量的对照是前两行，同一文件内同时存在失效和可沿用的结论。**第一版适合显示「这些依据变过，点开复核」，自动宣告结论错误会引入误报。** 同样，依赖没有记全会漏报。高级功能应先改善依赖覆盖，再追求自动筛选。
 
@@ -222,7 +222,7 @@ git diff b11ec66 765ea9f -- ext/kavo-native/src/codex.rs components/workspace/co
 cargo test --locked --offline --manifest-path ext/kavo-native/Cargo.toml codex::tests
 ```
 
-本次 [Rust stdio 替身测试](../../ext/kavo-native/src/codex/tests.rs) 11 项通过。以下三个例子值得直接作为协作原型的输入。
+本次 [Rust stdio 替身测试](../../../ext/kavo-native/src/codex/tests.rs) 11 项通过。以下三个例子值得直接作为协作原型的输入。
 
 | 测试名 | 一份可信的群组报告应怎样写 |
 | --- | --- |
@@ -230,7 +230,7 @@ cargo test --locked --offline --manifest-path ext/kavo-native/Cargo.toml codex::
 | `resolved_token_cannot_authorize_a_reused_request_id` | 旧请求已解决，数字 ID 被另一请求复用。旧按钮没有新权限。汇总视图必须回到当前有效交互 |
 | `interrupt_targets_the_bound_turn_and_waits_for_confirmation` | 只中断指定线程和轮次，收到匹配终态再报告结果。群组停止需逐个呈现结果 |
 
-[App.test.tsx](../../App.test.tsx) 中的 `permission prompts and queued messages do not cross sessions` 可以定位界面预览场景。仅靠它和上述 11 项，不能声称真实 Codex 与 Kimi 在切换、审批、冷启动后已共同通过验收。本次未调用真实模型，也未运行 Swarm 性能实验。
+[App.test.tsx](../../../App.test.tsx) 中的 `permission prompts and queued messages do not cross sessions` 可以定位界面预览场景。仅靠它和上述 11 项，不能声称真实 Codex 与 Kimi 在切换、审批、冷启动后已共同通过验收。本次未调用真实模型，也未运行 Swarm 性能实验。
 
 <a id="implementation"></a>
 ## 7. 怎样沿现有工程往前走
@@ -239,11 +239,11 @@ cargo test --locked --offline --manifest-path ext/kavo-native/Cargo.toml codex::
 
 | 当前实现或目标 | 给协作功能的具体约束 |
 | --- | --- |
-| [会话入口](../../components/workspace/preview.ts)用 `live()` 区分预览与真实执行，`send` 对同路径并发修改给提示 | 预览可以演示交互，真实记录需要明确来源。当前的警告不会阻止两边改同一文件 |
-| [createCodexChat](../../components/workspace/codex.ts)的回调捕获发送目标，工具输出有截断标记，异常后在 finally 清空忙碌状态 | 群组不能从当前选中聊天、空闲状态或回复文本猜测成功。证据要保留截断标记，仍待核对的轮次要单独记录 |
-| [Rust worker](../../ext/kavo-native/src/codex.rs)在内存保存原生线程，`turn/start` 发文本。[工具转换](../../ext/kavo-native/src/codex/tools.rs)将 `collabAgentToolCall` 作为工具展示 | 可先验证一段可预览的交接文字。显示原生协作工具不代表 Kavo 拥有其子线程的操作权 |
-| [审批实现](../../ext/kavo-native/src/codex/approvals.rs)与[一次性请求设计](../ARCHITECTURE.md#adr-006-审批归属) | 群组收件箱引用原请求。失效、断开、结束后撤下操作。群组历史只保留允许记录的摘要 |
-| 在 `765ea9f` 中，Kimi 仍是预览，本地存储尚未实现。[运行时](../ARCHITECTURE.md#运行时)、[存储](../ARCHITECTURE.md#存储与恢复)和[协议](../ARCHITECTURE.md#harness)描述预期做法 | 关窗后仍要能保留任务状态、核对结果并恢复。不要在 TSX 的完成回调里直接启动下一项任务 |
+| [会话入口](../../../components/workspace/preview.ts)用 `live()` 区分预览与真实执行，`send` 对同路径并发修改给提示 | 预览可以演示交互，真实记录需要明确来源。当前的警告不会阻止两边改同一文件 |
+| [createCodexChat](../../../components/workspace/codex.ts)的回调捕获发送目标，工具输出有截断标记，异常后在 finally 清空忙碌状态 | 群组不能从当前选中聊天、空闲状态或回复文本猜测成功。证据要保留截断标记，仍待核对的轮次要单独记录 |
+| [Rust worker](../../../ext/kavo-native/src/codex.rs)在内存保存原生线程，`turn/start` 发文本。[工具转换](../../../ext/kavo-native/src/codex/tools.rs)将 `collabAgentToolCall` 作为工具展示 | 可先验证一段可预览的交接文字。显示原生协作工具不代表 Kavo 拥有其子线程的操作权 |
+| [审批实现](../../../ext/kavo-native/src/codex/approvals.rs)与[一次性请求设计](../../ARCHITECTURE.md#adr-006-审批归属) | 群组收件箱引用原请求。失效、断开、结束后撤下操作。群组历史只保留允许记录的摘要 |
+| 在 `765ea9f` 中，Kimi 仍是预览，本地存储尚未实现。[运行时](../../ARCHITECTURE.md#运行时)、[存储](../../ARCHITECTURE.md#存储与恢复)和[协议](../../ARCHITECTURE.md#harness)描述预期做法 | 关窗后仍要能保留任务状态、核对结果并恢复。不要在 TSX 的完成回调里直接启动下一项任务 |
 
 沿用 `Project → Session → Turn → Item`。先给工作与分工建立引用关系。工作本身没有登录态、原生线程或审批能力。以下为逻辑草图，适合先以测试数据表达。
 
@@ -265,7 +265,7 @@ Dispatch   哪项分工交给哪个会话的哪一轮、发送时采用的版本
 | ACP 端报告子会话 | [ACP Subagents](https://agentclientprotocol.com/protocol/v1/subagents)需要能力协商，子会话归 Agent 拥有，客户端不能直接 prompt，取消要看子会话能力。[会话间消息](https://agentclientprotocol.com/protocol/v1/prompt-turn)是报告，客户端不能再转发一遍 |
 | 未来的 Kimi Code 接入 | [Kimi ACP 文档](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp)提示 prompt 结束后还可能有自主更新。接入时用目标版本验证忙碌、归属和恢复。产品层的 Agent Swarm 能力不能直接推导为 ACP 控制接口 |
 
-**发生故障时。** 先保存指派意图及输入版本，核对绑定后发送。连接中断、崩溃或取消未确认时，保留未知状态并冻结依赖工作，允许无关调查继续。恢复后先查原线程与工作目录副作用。不能自动重发、代批或切换执行端。即便本地有唯一派发编号，也不能保证外部命令只执行一次。细节沿用[结果未知的决策](../ARCHITECTURE.md#adr-007-未知结果)。
+**发生故障时。** 先保存指派意图及输入版本，核对绑定后发送。连接中断、崩溃或取消未确认时，保留未知状态并冻结依赖工作，允许无关调查继续。恢复后先查原线程与工作目录副作用。不能自动重发、代批或切换执行端。即便本地有唯一派发编号，也不能保证外部命令只执行一次。细节沿用[结果未知的决策](../../ARCHITECTURE.md#adr-007-未知结果)。
 
 **关于工作树。** 项目仍允许没有 Git。只读研究可并行，同一可写目录默认串行，另有外部写入时要重新检查。分支隔离用于确实能分开交付的改动。已有未提交修改时先让人确认以什么状态为基线。记录各自起点、产物与整合目标，最终在整合结果上复验。停止、归档或成员退出都不自动回滚文件、删分支或清理目录。
 
@@ -312,7 +312,7 @@ Dispatch   哪项分工交给哪个会话的哪一轮、发送时采用的版本
 | 顺序 | 最小可交付内容 | 进入下一步需要的证据 |
 | --- | --- | --- |
 | 现在即可研究 | 用第 6 节材料做两版静态视图，同一个人独立接手。跑完第 8.1 节，无需真实模型 | 有人原来会漏掉变化，新视图能帮助其发现，且维护成本可接受 |
-| 首版开发中 | 沿原计划完成会话身份、条目、工具、审批、可信终态和恢复。保留可定位的引用 | [现有 AC](../PRODUCT.md)独立通过。首版无需依赖群组功能 |
+| 首版开发中 | 沿原计划完成会话身份、条目、工具、审批、可信终态和恢复。保留可定位的引用 | [现有 AC](../../PRODUCT.md)独立通过。首版无需依赖群组功能 |
 | 首个协作实验 | 一条对话可邀请另一位只读复核。用户选材料、看预览，结果回到原目标。先支持两条可控会话 | 同任务完成 A/B/C/D 对照。真实接入前用本地替身测越界、断线和重复事件 |
 | 跨端与修订 | 明确选择不同 Harness、新建独立会话、保留决定版本、显示受影响的检查与手动复验 | 能指出分享给谁、来源在哪、缺了什么。换端、切目录、改要求、重启均不混淆 |
 | 有条件再扩展 | 建议拆分、批量派工、独立工作树、语义检索、项目长期记忆逐项试验 | 逐项证明收益，并验证用量限制、停止、来源追溯和删除行为 |

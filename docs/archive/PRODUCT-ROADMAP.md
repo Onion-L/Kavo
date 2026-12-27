@@ -28,7 +28,7 @@
 
 ### 1.2 怎样从验收项找出漏掉的工作
 
-按验收项记录[谁来跟进](../research/PROJECT-AGENT-TEAM.md)、[交接时需要哪些资料](../research/AGENT-SWARM-CONTEXT.md)以及哪些旧结论还能用。
+按验收项记录[谁来跟进](../research/agent-team/PROJECT-AGENT-TEAM.md)、[交接时需要哪些资料](../research/agent-team/AGENT-SWARM-CONTEXT.md)以及哪些旧结论还能用。
 
 - 人给项目设一个目标，例如「发布支持双端恢复的桌面版」。团队把它解释成能检查的条件，保留原文出处。人可以增删、改优先级，指定哪些是硬条件。
 - 团队根据缺少的证据安排工作。一项工作可同时满足多个验收项，一条验收也可能需要多个成员合作。任务可以随时拆合，不能借拆合改变验收标准。
