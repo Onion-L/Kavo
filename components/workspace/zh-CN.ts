@@ -4,6 +4,7 @@ export const translations: Record<string, string> = {
   "Use this folder": "使用此目录",
   "Finish your current draft before editing a queued message.": "请先处理当前草稿，再编辑排队消息。",
   Drafts: "草稿",
+  "Blank sessions": "空白会话",
   Draft: "草稿",
   Reference: "引用",
   Message: "正文",

@@ -540,13 +540,19 @@ test("recovery: OpenCode resolves the old default for the draft without rewritin
 });
 
 test("recovery: new OpenCode project chats only reuse a valid choice from the same source", async () => {
-  for (const variant of ["same", "other-cli", "removed", "other-project"]) {
+  for (const variant of ["same", "other-cli", "removed", "other-project", "older-blank"]) {
     const history = fixture("finished", "original", "opencode");
     const snapshot = history.snapshot!;
     snapshot.preferences.lastHarness = "opencode";
     snapshot.preferences.opencodeCommand = variant === "other-cli" ? "/other/opencode" : "/missing/opencode";
     const row = snapshot.sessions[0];
     if (variant === "removed") row.draft.settings = { ...settings, model: "removed" };
+    if (variant === "older-blank") {
+      snapshot.sessions.push({
+        ...row, id: "blank", updated: 10, title: "新建会话", bindings: [], activeBindingId: null, turns: [],
+        draft: { ...row.draft, id: "blank", text: "", settings: { ...settings, model: "older" } },
+      });
+    }
     if (variant === "other-project") {
       snapshot.projects.push({ id: "other", name: "other", path: "/other", identity: "2:3" });
       snapshot.sessions.push({
@@ -560,7 +566,7 @@ test("recovery: new OpenCode project chats only reuse a valid choice from the sa
     await app.wait(250);
     expect(app.value("message")).toBe("");
     expect(app.accessibility("model-picker")?.name).toBe(
-      variant === "same" ? "OpenCode · saved · High" : "OpenCode · 选择模型",
+      variant === "same" || variant === "older-blank" ? "OpenCode · saved · High" : "OpenCode · 选择模型",
     );
     expect(saves.at(-1)!.sessions[0].bindings).toEqual([]);
     expect(lookups).toEqual(variant === "other-cli" ? ["project", "source /other/opencode"] : ["project"]);
@@ -718,6 +724,42 @@ test("recovery: editing a zero-turn bound draft preserves its original thread", 
   expect(saved.activeBindingId).toBe("b");
   expect(saved.bindings).toEqual(row.bindings);
   expect(lookups).toEqual([]);
+});
+
+test("daily lifecycle: reuse an old blank and filter duplicate rows", async () => {
+  const history = fixture("finished", "当前草稿");
+  const row = history.snapshot!.sessions[0];
+  for (const id of ["one", "two"]) {
+    history.snapshot!.sessions.push({
+      ...row, id, title: "新建会话", bindings: [], activeBindingId: null, turns: [],
+      draft: { ...row.draft, id: "draft-" + id, text: "" },
+    });
+  }
+  const { app, saves, selections, lookups } = await boot(history);
+  expect(app.shows("session-one")).toBe(true);
+  expect(app.shows("session-two")).toBe(false);
+  await app.keyboard.press("mod+n");
+  await app.wait(150);
+  expect(selections.at(-1)?.current).toBe("one");
+  expect(saves).toEqual([]);
+  await app.press("session-s");
+  await app.press("筛选会话");
+  await app.press("空白会话");
+  expect(app.shows("session-one")).toBe(true);
+  expect(app.shows("session-two")).toBe(true);
+  expect(lookups).toEqual(["project"]);
+});
+
+test("daily lifecycle: an empty thread with a binding is never a new chat", async () => {
+  const history = fixture("finished");
+  const row = history.snapshot!.sessions[0];
+  row.title = "新建会话";
+  row.turns = [];
+  const { app, saves, lookups } = await boot(history, "directory");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("项目目录已被替换");
+  expect(lookups).toEqual(["project"]);
+  expect(saves).toEqual([]);
 });
 
 test("daily lifecycle: failed deletion and unresolved turns both keep the original thread", async () => {

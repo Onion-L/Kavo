@@ -78,6 +78,15 @@ function conversation(project: Project, initial: Harness = "codex") {
 export type Chat = ReturnType<typeof conversation>;
 export type Daily = ReturnType<typeof createDaily>;
 
+// A restored chat can already own a CLI thread before it has a visible message.
+export function isBlankSession(c: Chat) {
+  return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
+    !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() &&
+    !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
+    !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
+    c.codex.mode() === "readOnly" && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
+}
+
 function reason(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -496,9 +505,12 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const current = chat();
     if (current && !pinnedSource(current, h) && current.nextHarness() === h) void restoreModels(current);
   }
-  function start(project: Project) {
+  function newChatHarness() {
     const choice = device.values().newChat;
-    const c = conversation(project, harnesses.find((h) => h === choice) ?? lastHarness());
+    return harnesses.find((h) => h === choice) ?? lastHarness();
+  }
+  function start(project: Project, harness = newChatHarness()) {
+    const c = conversation(project, harness);
     sessions.update((list) => [c, ...list]);
     chat.set(c);
     void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
@@ -527,11 +539,23 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function create(project: Project) {
     if (isStandalone(project)) return standalone();
+    if (!ready() || disposed || managing()) return false;
     error.set("");
+    const harness = newChatHarness();
+    function reusable(c: Chat) {
+      if (c.project !== project || c.codex.harness() !== harness || !isBlankSession(c)) return false;
+      if (harness !== "opencode" || !c.codex.selected()) return true;
+      const choice = lastOpenCode.get(openCodeScope(project));
+      return choice?.model === c.codex.selected() && choice.effort === c.codex.effort();
+    }
+    const current = chat();
+    if (current && reusable(current)) return true;
     try {
       await Projects.validate(project.path, project.identity, []);
       if (!projects().includes(project) || managing() || disposed) return false;
-      start(project);
+      const blank = visibleSessions().find(reusable);
+      if (blank) select(blank);
+      else start(project, harness);
       return true;
     } catch (e) {
       error.set(reason(e));

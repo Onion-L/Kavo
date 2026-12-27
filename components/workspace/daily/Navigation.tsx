@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
-import { isStandalone, type Chat, type Daily } from "../daily";
+import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
 import { menuCursor, ranked } from "../menu";
 import { pressClass, pressTransition } from "../motion";
@@ -12,12 +12,13 @@ import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { Settings } from "./Settings";
 import { panelHeader, titleBarHeight } from "./layout";
 
-const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Archived"] as const;
+const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
 type SessionFilter = (typeof filters)[number];
 
 function matchesFilter(c: Chat, filter: SessionFilter) {
   if (filter === "All") return true;
   if (filter === "Drafts") return hasDraft(c);
+  if (filter === "Blank sessions") return !isStandalone(c.project) && isBlankSession(c);
   return status(c)?.label === filter;
 }
 
@@ -36,7 +37,17 @@ export function navigation(app: Daily, resume: () => void) {
     collapsed.update((list) => list.includes(id) ? list.filter((key) => key !== id) : [...list, id]);
   }
   const history = computed(() => {
-    const list = app.sessions().filter((c) => !isStandalone(c.project) || hasContent(c));
+    // Old versions saved a new blank on every click. Keep the selected one, or the newest.
+    const current = app.chat();
+    const blanks = new Set<Project>();
+    if (current && isBlankSession(current)) blanks.add(current.project);
+    const list = app.sessions().filter((c) => {
+      if (isStandalone(c.project)) return hasContent(c);
+      if (c === current || !isBlankSession(c)) return true;
+      if (blanks.has(c.project)) return false;
+      blanks.add(c.project);
+      return true;
+    });
     if (app.device.values().runningFirst) list.sort((a, b) => Number(b.busy()) - Number(a.busy()));
     return list;
   });
@@ -44,6 +55,7 @@ export function navigation(app: Daily, resume: () => void) {
   const visible = computed(() => {
     const selected = filter();
     if (selected === "Archived") return app.archives();
+    if (selected === "Blank sessions") return app.sessions().filter((c) => matchesFilter(c, selected));
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
   const waiting = computed(() => app.sessions().filter((c) => c.codex.approvals().length));

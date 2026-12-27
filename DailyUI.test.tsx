@@ -378,6 +378,61 @@ test("daily: new session can start without a project in a narrow window", async 
   expect(setup.calls).toEqual([]);
 });
 
+test("daily: new session reuses a project's blank from the row, picker and keyboard", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  const before = setup.calls.slice();
+  const blanks = () => app.count("id:sidebar >> text:新建会话");
+  await app.hover("project-/work");
+  for (let i = 0; i < 5; i++) await app.press("在 /work 中新建会话");
+  await app.keyboard.press("mod+n");
+  await app.press("New session");
+  await app.press("new-project-/work");
+  expect(blanks()).toBe(1);
+  expect(setup.calls).toEqual(before);
+  await app.type("message", "待发送的草稿");
+  await app.keyboard.press("mod+n");
+  expect(app.value("message")).toBe("");
+  await app.press("待发送的草稿");
+  expect(app.value("message")).toBe("待发送的草稿");
+  await app.keyboard.press("mod+n");
+  expect(app.value("message")).toBe("");
+  await app.press("筛选会话");
+  await app.press("空白会话");
+  expect(blanks()).toBe(1);
+  await app.press("clear-filter");
+  await app.press("待发送的草稿");
+  expect(app.value("message")).toBe("待发送的草稿");
+});
+
+test("daily: new session only reuses a blank for the requested provider", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  const provider = () => app.accessibility("model-picker")?.name?.split(" · ")[0];
+  async function changeDefault(name: string) {
+    await app.press("Settings");
+    await app.press("preference-newChat");
+    await app.press(name);
+    await app.keyboard.press("escape");
+  }
+  await changeDefault("OpenCode");
+  expect(provider()).toBe("Codex");
+  await app.keyboard.press("mod+n");
+  expect(provider()).toBe("OpenCode");
+  await app.type("message", "OpenCode 草稿");
+  await app.keyboard.press("mod+n");
+  expect(provider()).toBe("OpenCode");
+  await changeDefault("Codex");
+  await app.keyboard.press("mod+n");
+  expect(provider()).toBe("Codex");
+  await app.press("筛选会话");
+  await app.press("空白会话");
+  expect(app.count("id:sidebar >> text:新建会话")).toBe(2);
+  expect(setup.commands).toEqual(["codex"]);
+});
+
 test("daily: new session picks a new project chat or no project without touching old drafts", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -879,7 +934,11 @@ test("daily: scrolling a long sidebar survives toggling and adjusting both colum
   await app.setViewport(1060, 600);
   await add(app, "/project");
   await rename(app, "起点");
-  for (let i = 0; i < 20; i++) await app.keyboard.press("mod+n");
+  for (let i = 0; i < 20; i++) {
+    await app.keyboard.press("mod+n");
+    await app.type("message", "草稿 " + i);
+  }
+  expect(app.layout("起点")?.clipped).toBe(true);
   await app.scroll("projects", 1200);
   const y = app.layout("起点")!.y;
   expect(app.layout("起点")?.clipped).toBe(false);
