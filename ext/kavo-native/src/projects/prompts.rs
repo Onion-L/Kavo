@@ -14,6 +14,23 @@ pub struct Prompt {
 
 const LIMIT: u64 = 64 * 1024;
 
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SkillRef {
+    name: String,
+    key: String,
+}
+
+impl SkillRef {
+    pub(crate) fn valid(&self, text: &str) -> bool {
+        !self.name.is_empty()
+            && self.name.chars().count() <= 80
+            && (self.key.starts_with("./") || self.key.starts_with("~/"))
+            && self.key.ends_with("/SKILL.md")
+            && text.contains(&format!("${}", self.name))
+    }
+}
+
 fn markdown(raw: &str) -> (&str, &str) {
     if let Some(front) = raw.strip_prefix("---\n")
         && let Some((header, body)) = front.split_once("\n---\n")

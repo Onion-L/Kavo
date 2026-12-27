@@ -347,6 +347,7 @@ mod diff;
 mod prompts;
 use diff::changes;
 use prompts::Prompt;
+pub(crate) use prompts::SkillRef;
 
 /// Directory navigation for the project picker.
 #[module]

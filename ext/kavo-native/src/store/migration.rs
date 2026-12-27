@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn upgrade(db: &mut Connection, dir: &Path) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_one("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 1..=4) {
+    if !(1..VERSION).contains(&version) {
         // Another process may have upgraded the database while we waited.
         return initialize(&tx);
     }
@@ -81,6 +81,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     if version < 5 && data.as_ref().is_some_and(Snapshot::has_claude) {
         return Err(StoreError::Incompatible);
     }
+    if version < 6 && data.as_ref().is_some_and(Snapshot::has_skills) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -126,16 +129,23 @@ fn convert(
             return Err(StoreError::Incompatible);
         }
     }
-    tx.execute_batch("ALTER TABLE receipts RENAME TO old_receipts")?;
-    create_receipts(tx)?;
-    tx.execute_batch(
-        "INSERT INTO receipts SELECT session_id, binding_id, turn_key, identity, command,
-         thread_id, phase, harness FROM old_receipts;
-         DROP TABLE old_receipts;",
-    )?;
-    if tx.table_exists(None, "opencode_sources")? {
-        tx.execute_batch("ALTER TABLE opencode_sources RENAME TO cli_sources")?;
+    if version < 5 {
+        tx.execute_batch("ALTER TABLE receipts RENAME TO old_receipts")?;
+        create_receipts(tx)?;
+        tx.execute_batch(
+            "INSERT INTO receipts SELECT session_id, binding_id, turn_key, identity, command,
+             thread_id, phase, harness FROM old_receipts;
+             DROP TABLE old_receipts;",
+        )?;
+        if tx.table_exists(None, "opencode_sources")? {
+            tx.execute_batch("ALTER TABLE opencode_sources RENAME TO cli_sources")?;
+        }
+        tx.pragma_update(None, "user_version", 5)?;
+        if &contents(tx, 5)? != expected {
+            return Err(StoreError::Incompatible);
+        }
     }
+    // v6 records explicit skill selections. Never infer them from old plain text.
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

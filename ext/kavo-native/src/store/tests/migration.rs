@@ -276,6 +276,34 @@ fn interrupted_or_full_live_migration_rolls_back_and_preserves_earlier_backup() 
 }
 
 #[test]
+fn v5_upgrade_keeps_literal_dollars_and_backs_up_before_storing_skill_sources() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    data["sessions"][0]["draft"]["text"] = json!("$check");
+    commit(dir, &data).unwrap();
+    open(dir)
+        .unwrap()
+        .pragma_update(None, "user_version", 5)
+        .unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let backup = database(&dir.join("daily-v5"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        5
+    );
+    data["revision"] = json!(2);
+    data["sessions"][0]["draft"]["revision"] = json!(10);
+    data["sessions"][0]["draft"]["skills"] =
+        json!([{"name":"check", "key":"./.agents/skills/check/SKILL.md"}]);
+    commit(dir, &data).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert!(!dir.join("daily-v5-1").exists());
+}
+
+#[test]
 fn v4_upgrade_keeps_open_code_sources_and_pending_receipts() {
     let root = Temp::new();
     let dir = &root.0;

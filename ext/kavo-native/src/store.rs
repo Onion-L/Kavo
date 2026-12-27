@@ -21,7 +21,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 5;
+const VERSION: i32 = 6;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -150,7 +150,7 @@ pub(crate) fn opencode_messages() -> Option<Connection> {
 fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     let mut db = database(dir, DATABASE, read_only)?;
     let version: i32 = db.query_one("PRAGMA user_version", [], |r| r.get(0))?;
-    if matches!(version, 1..=4) {
+    if (1..VERSION).contains(&version) {
         migration::upgrade(&mut db, dir)?;
         return Ok(db);
     }

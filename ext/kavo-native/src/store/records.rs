@@ -99,6 +99,8 @@ struct Draft {
     text: String,
     files: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skills: Vec<crate::projects::SkillRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<Attachment>,
     settings: Settings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,6 +201,8 @@ impl Draft {
                     && h.context.len() <= 64_000
             })
             && self.revision <= MAX_REVISION
+            && self.skills.len() <= 256
+            && self.skills.iter().all(|skill| skill.valid(&self.text))
             && attachments::valid(&self.attachments)
             && self.files.iter().all(|path| {
                 !path.is_empty()
@@ -228,6 +232,12 @@ impl Session {
 }
 
 impl Snapshot {
+    pub(super) fn has_skills(&self) -> bool {
+        self.sessions.iter().any(|s| {
+            !s.draft.skills.is_empty() || s.turns.iter().any(|t| !t.consumed.skills.is_empty())
+        })
+    }
+
     pub(super) fn has_claude(&self) -> bool {
         self.preferences.claude_command.is_some()
             || self.preferences.claude_favorites.is_some()

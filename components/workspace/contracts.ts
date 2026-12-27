@@ -13,6 +13,7 @@ export type ModelOption = {
 export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" | "autoEdit" | "fullAccess" };
 export type Project = { removed?: boolean; id: string; path: string; name: string; identity: string };
 export type Handoff = { target: Harness; settings: Settings; context: string };
+export type SkillRef = { name: string; key: string };
 export type Attachment = {
   id: string;
   name: string;
@@ -27,6 +28,7 @@ export type Draft = {
   revision: number;
   text: string;
   files: string[];
+  skills?: SkillRef[];
   attachments?: Attachment[];
   settings: Settings;
 };
