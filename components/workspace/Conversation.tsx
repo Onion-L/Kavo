@@ -5,7 +5,9 @@ import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "./controls";
 import { projectTurns, type Turn } from "./turns";
+import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
+import { Attachments } from "./daily/Attachments";
 import { conversationColumn } from "./daily/layout";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
@@ -18,6 +20,10 @@ type Props = {
   onFile?: (path: string, changes?: boolean) => void;
   onQuote?: () => void;
 };
+
+function unsentAttachments(message: Message) {
+  return message.kind === "status" ? message.attachments ?? [] : [];
+}
 
 function link(p: Props, url: string) {
   const prefix = p.chat.project.path + "/";
@@ -258,6 +264,7 @@ export function Conversation(p: Props) {
                   }}
                   selectable
                 >
+                  <Attachments app={p.app} files={user().attachments ?? []} />
                   <Text
                     style={{
                       fontFamily: font.regular,
@@ -312,6 +319,7 @@ export function Conversation(p: Props) {
                     </If>
                     <If when={item().message.kind === "error" ||
                       (item().message.kind === "status" && compactionTime(item().message.text) === undefined)}>
+                      <Attachments app={p.app} files={unsentAttachments(item().message)} />
                       <Text
                         testID={"message-" + item().index}
                         style={{

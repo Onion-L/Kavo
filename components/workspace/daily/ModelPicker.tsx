@@ -377,6 +377,9 @@ function Catalog(p: Props) {
                       <Label literal middle flex color={o() === candidate() ? "#FFFFFF" : "#D2D2D2"}>
                         {modelLabel(o().id, o().name)}
                       </Label>
+                      <If when={o().images && chat.attachments().some((f) => f.mime !== "text/plain")}>
+                        <Label size={12} color={muted}>图片</Label>
+                      </If>
                       <If when={o().id === models().selected()}>
                         <Icon name="check" color="#EEEEEE" size={15} />
                       </If>

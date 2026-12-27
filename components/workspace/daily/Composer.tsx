@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
+import { cleanup, effect, keymap, Picker, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "../controls";
@@ -11,8 +11,10 @@ import { contextLimit, harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
+import { Attachments } from "./Attachments";
 import { ReferencePicker, References, references } from "./References";
 
+const fileLimit = 12 * 1024 * 1024;
 const modes = ["readOnly", "confirm", "autoEdit", "fullAccess"] as const;
 const permissions = {
   readOnly: { label: "只读", icon: "eye" },
@@ -235,6 +237,17 @@ export function Composer(p: {
   let composer!: ViewRef;
   const files = references(app, chat, composing, focus);
   const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
+  let mounted = true;
+  async function pick() {
+    try {
+      const picked = await Picker.pickFiles({ multiple: true, limit: 4, maxSize: fileLimit });
+      if (mounted && app.chat() === chat) await app.attachFiles(chat, picked.map((f) => f.file));
+    } catch {
+      if (mounted) chat.error.set("无法打开所选附件。");
+    } finally {
+      if (mounted) focus();
+    }
+  }
   let frame = 0;
   function focus(caret?: number) {
     cancelAnimationFrame(frame);
@@ -246,6 +259,7 @@ export function Composer(p: {
     });
   }
   cleanup(() => {
+    mounted = false;
     cancelAnimationFrame(frame);
     p.capture(false);
   });
@@ -283,7 +297,8 @@ export function Composer(p: {
     !composing() &&
     !menu() &&
     !files.active() && !slash.active() &&
-    !!(chat.draft().trim() || chat.files().length);
+    !chat.importing() &&
+    !!(chat.draft().trim() || chat.files().length || chat.attachments().length);
   function send() {
     if (!canSend() || app.chat() !== chat) return;
     void app.send(chat);
@@ -393,12 +408,20 @@ export function Composer(p: {
         }}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
+        <If when={chat.importing()}>
+          <View class="px-2 mb-2"><Label color={muted} size={12}>正在处理附件…</Label></View>
+        </If>
+        <Attachments app={app} files={chat.attachments()} remove={(file) => {
+          chat.attachments.update((list) => list.filter((f) => f !== file));
+          chat.error.set("");
+          focus();
+        }} />
         <References chat={chat} focus={focus} />
         <If when={slash.active()}>
           <CommandPicker picker={slash} anchor={composer} />
         </If>
         <If when={files.active()}>
-          <ReferencePicker picker={files} anchor={composer} height={p.height} />
+          <ReferencePicker pick={pick} picker={files} anchor={composer} height={p.height} />
         </If>
         <Input
           multiline
@@ -420,6 +443,12 @@ export function Composer(p: {
             lineHeight: 24,
             color: "#FAFAFA",
             placeholderColor: "#929292",
+          }}
+          pasteMaxSize={fileLimit}
+          onPaste={(e) => {
+            if (e.tooLarge.length) chat.error.set("单个附件不能超过 12 MiB。");
+            else if (e.files.length) void app.attachFiles(chat, e.files);
+            else if (e.uris.length) chat.error.set("请用回形针中的「添加本机附件」选择本机文件。");
           }}
           onContentSizeChange={(e) => content.set(e.size.height)}
           onSelectionChange={(range) => (selection = range)}
@@ -444,8 +473,8 @@ export function Composer(p: {
           <Button
             testID="attachment"
             style={pressTransition}
-            accessibilityLabel={t("Reference a project file")}
-            tooltip={<Tooltip>{t("Reference a project file")}</Tooltip>}
+            accessibilityLabel="引用项目文件或添加本机附件"
+            tooltip={<Tooltip>引用项目文件或添加本机附件</Tooltip>}
             class={"size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF12] " + pressClass}
             onPress={() => {
               menu.set(undefined);
