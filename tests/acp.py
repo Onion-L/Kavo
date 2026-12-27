@@ -20,7 +20,7 @@ if sys.argv[1] == 'models':
     if not (home / 'empty').exists():
         for name, variants in [('basic', {}), ('smart', {'high': {}, 'low': {}}), ('stale', {}), ('conflict', {})]:
             print('local/' + name)
-            print(json.dumps(dict(providerID='local', id=name, name=name, variants=variants), indent=2))
+            print(json.dumps(dict(providerID='local', id=name, name=name, variants=variants, capabilities=dict(input=dict(image=name == "basic"))), indent=2))
     sys.exit()
 
 assert sys.argv[1] == 'acp'
@@ -176,7 +176,7 @@ for line in sys.stdin:
         if (home / 'slow-init').exists():
             (home / 'pid').write_text(str(os.getpid()))
             continue
-        result = dict(protocolVersion=1, agentCapabilities=dict(loadSession=True, sessionCapabilities=dict(resume={})))
+        result = dict(protocolVersion=1, agentCapabilities=dict(loadSession=True, sessionCapabilities=dict(resume={}), promptCapabilities=dict(image=True)))
         if (home / 'load-only').exists():
             result['agentCapabilities'].pop('sessionCapabilities')
     elif method == 'session/load':
@@ -227,6 +227,13 @@ for line in sys.stdin:
     elif method == 'session/prompt':
         assert p['sessionId'] == sid
         text = p['prompt'][0]['text']
+        if text == 'attachment-image':
+            image = p['prompt'][1]
+            assert len(p['prompt']) == 2 and image['type'] == 'image'
+            assert image['mimeType'] == 'image/png' and image['data'].startswith('iVBOR')
+            text = 'image-received'
+        if text == 'attachment-followup':
+            assert len(p['prompt']) == 1 and resumed
         if text.endswith('new-opencode'):
             assert not resumed and 'edited excerpt' in text and 'final3' not in text
             assert 'expect-high' not in text and text.endswith('Current user request:\nnew-opencode')

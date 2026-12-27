@@ -450,6 +450,7 @@ fn daily_dispatch(cwd: &str, thread: &str) -> crate::projects::Dispatch {
         turn_key: "k".into(),
         identity: format!("{}:{}", directory.dev(), directory.ino()),
         files: Vec::new(),
+        attachments: Vec::new(),
         thread_id: thread.into(),
     }
 }
@@ -743,9 +744,9 @@ async fn catalog_paginates_preserves_descriptions_and_excludes_hidden_models() {
     assert_eq!(
         options,
         [
-            json!({"id":"only-here","name":"only-here","isDefault":true,
+            json!({"id":"only-here","name":"only-here","isDefault":true,"images":true,
             "efforts":[{"id":"low","description":"Quick"},{"id":"high","description":"Thorough"}],"defaultEffort":"low"}),
-            json!({"id":"no-effort","name":"No effort","isDefault":false,"efforts":[],"defaultEffort":""})
+            json!({"id":"no-effort","name":"No effort","isDefault":false,"images":false,"efforts":[],"defaultEffort":""})
         ]
     );
     assert!(models::validate_effort(&options, "hidden-model", "high").is_err());

@@ -2,7 +2,7 @@ import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type Snapshot, type Turn } from "./contracts";
+import { harnesses, type Attachment, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type Snapshot, type Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 import { devicePreferences } from "./daily/preferences";
@@ -43,6 +43,8 @@ function conversation(project: Project, initial: Harness = "codex") {
     updated: signal(Date.now()),
     draft: signal(""),
     files: signal<string[]>([]),
+    attachments: signal<Attachment[]>([]),
+    importing: signal(false),
     messages: signal<Message[]>([]),
     codex,
     error: signal(""),
@@ -264,6 +266,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.updated();
       c.draft();
       c.files();
+      c.attachments();
       c.handoff();
       c.codex.harness();
       c.codex.mode();
@@ -352,7 +355,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const generation = ++c.lookup[h];
     const { path, identity } = c.project;
     const source = sourceOf(c, h);
-    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length;
+    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length && !c.attachments().length;
     let choice = h === "opencode" && empty && !models.selected()
       ? lastOpenCode.get(openCodeScope(c.project)) : undefined;
     const options = await models.cached(path, source, identity).catch(() => undefined);
@@ -556,6 +559,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const project = "project" in target ? target.project : target;
     const affected = sessions().filter((c) => action === "remove" ? c.project === project : c === target);
     if (!roots().includes(project) || project.removed || (action !== "remove" && affected.length !== 1)) return;
+    if (affected.some((c) => c.importing())) {
+      error.set("请等待附件处理完成。");
+      return;
+    }
     if (affected.some((c) => c.busy() || c.codex.needsReview() || c.codex.approvals().length)) {
       error.set("请先结束任务并核对未知结果。");
       return;
@@ -610,6 +617,46 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       return false;
     }
   }
+  const imports = new Set<Promise<void>>();
+  function attachFiles(c: Chat, files: (File | null)[]) {
+    const task = importFiles(c, files);
+    imports.add(task);
+    void task.finally(() => imports.delete(task));
+    return task;
+  }
+  async function importFiles(c: Chat, files: (File | null)[]): Promise<void> {
+    if (!files.length || disposed || managing() || chat() !== c) return;
+    if (c.importing()) return c.error.set("正在处理附件，请稍后再试。");
+    if (c.attachments().length + files.length > 4) return c.error.set("每条消息最多添加 4 个本机附件。");
+    c.importing.set(true);
+    c.error.set("");
+    try {
+      const added: Attachment[] = [];
+      for (const file of files) {
+        if (!file || file.size > 12 * 1024 * 1024) throw new Error("单个附件不能超过 12 MiB。");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const raw = await LocalStore.prepareAttachment(file.name || "截图.png", bytes, file.type.startsWith("image/"));
+        if (disposed || !visibleSessions().includes(c)) return;
+        added.push(JSON.parse(raw));
+      }
+      const merged = [...c.attachments(), ...added];
+      if (merged.reduce((n, f) => n + f.size, 0) > 600 * 1024) {
+        throw new Error("附件处理后合计超过 600 KiB，请分开发送。");
+      }
+      c.attachments.set(merged);
+    } catch (e) {
+      if (!disposed && sessions().includes(c)) c.error.set(reason(e));
+    } finally {
+      c.importing.set(false);
+    }
+  }
+  async function previewAttachment(file: Attachment) {
+    if (file.data) {
+      if (file.mime !== "text/plain") return "data:" + file.mime + ";base64," + file.data;
+      if (!(await flush())) throw new Error("附件还未保存。");
+    }
+    return LocalStore.previewAttachment(JSON.stringify(file));
+  }
   const tasks = new Set<Promise<void>>();
   async function run(c: Chat, compact: boolean) {
     const { path, identity } = c.project;
@@ -629,12 +676,31 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     };
     const original = compact ? "/compact" : c.draft();
     const files = compact ? [] : [...c.files()];
-    const changed = () => !compact &&
-      (original !== c.draft() || JSON.stringify(files) !== JSON.stringify(c.files()));
-    const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
-    if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || thread.needsReview()) return;
+    const attachments = compact ? [] : c.attachments();
+    const changed = () => !compact && (
+      original !== c.draft() || attachments !== c.attachments() ||
+      c.importing() || JSON.stringify(files) !== JSON.stringify(c.files())
+    );
+    function restoreInput() {
+      if (c.draft() || c.files().length || c.attachments().length || c.importing()) return false;
+      c.draft.set(original);
+      c.files.set(files);
+      c.attachments.set(attachments);
+      return true;
+    }
+    const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n")
+      || (attachments.length ? "请查看附件。" : "");
+    if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
     if (harness === "claude" && (settings.mode !== "readOnly" || text === "/compact")) {
       c.error.set("Claude Code 仅支持只读对话，无法手动压缩上下文。");
+      return;
+    }
+    if (attachments.length && harness !== "codex" && harness !== "opencode") {
+      c.error.set("当前执行端暂不支持本机附件。");
+      return;
+    }
+    if (attachments.length && text === "/compact") {
+      c.error.set("压缩上下文时不能发送附件，请移除附件或使用用量菜单压缩。");
       return;
     }
     if (transfer && text === "/compact") {
@@ -677,6 +743,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         );
         return;
       }
+      if (attachments.some((f) => f.mime !== "text/plain") &&
+          !models.options().find((m) => m.id === settings.model)?.images) {
+        c.error.set("当前模型未声明支持图片，请刷新模型或选择其他模型。");
+        return;
+      }
       const executable = await models.source(source);
       if (pinnedSource(c, harness) && executable !== source) {
         c.error.set("原 " + harnessLabel(harness) + " 路径不可用或已变更。");
@@ -717,10 +788,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             thread.turnId.set("");
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
-            c.messages.update((list) => [...list, { kind: "user", text, requested: settings, handoff: handoffLabel(turn.consumed) }]);
+            c.messages.update((list) => [...list, { kind: "user", text, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
             if (!compact && !changed()) {
               c.draft.set("");
               c.files.set([]);
+              c.attachments.set([]);
             }
             accepted = true;
           });
@@ -737,6 +809,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
               turnKey,
               identity,
               files,
+              attachments,
               threadId: thread.threadId(),
             });
       turn.status = result;
@@ -752,10 +825,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }
       // A login rejection reached the original thread. Keep its failure in history
       // and only restore editable input when the user has not started another draft.
-      if (!compact && restoreDraft && !c.draft() && !c.files().length) {
-        c.draft.set(original);
-        c.files.set(files);
-      }
+      if (!compact && restoreDraft) restoreInput();
       if (result === "notSent") {
         const last = c.messages().at(-1);
         if (!staleSource)
@@ -768,13 +838,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           thread.selected.set(prev);
           thread.effort.set(effort);
         }
-        if (compact || (!c.draft() && !c.files().length)) {
-          if (!compact) {
-            c.draft.set(original);
-            c.files.set(files);
-          }
-          c.messages.update((list) => list.slice(0, offset));
-        }
+        if (compact || restoreInput()) c.messages.update((list) => list.slice(0, offset));
       }
       if (transfer) {
         if (result === "notSent" || result === "failed") {
@@ -782,10 +846,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           const sourceBinding = c.log.bindings.find((b) => b.harness === turn.consumed.harness)!;
           batch(() => {
             activate(c, sourceBinding, turn.consumed.settings);
-            if (!c.draft() && !c.files().length) {
-              c.draft.set(original);
-              c.files.set(files);
-            }
+            restoreInput();
           });
         } else {
           lastHarness.set(harness);
@@ -819,7 +880,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function stopAll() {
     for (const c of sessions()) if (c.busy()) cancel(c);
-    await Promise.all(tasks);
+    await Promise.all([...tasks, ...imports]);
     return !active() && (await flush());
   }
   async function acknowledge(c: Chat) {
@@ -840,7 +901,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     ready,
     device,
     initialized,
-    flush,
+    async flush() {
+      // A close or quit can arrive while a paste is being decoded.
+      if (imports.size) await Promise.all(imports);
+      return flush();
+    },
     error,
     unsaved,
     projects,
@@ -872,6 +937,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     create,
     add,
     attach,
+    attachFiles,
+    previewAttachment,
     apply,
     send,
     cancel,

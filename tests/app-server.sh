@@ -17,7 +17,7 @@ catalog() {
     no-models) printf '{"id":%d,"result":{"data":[]}}\n' "$id"; exit 0 ;;
   esac
   if [ "$primary" = only-here ] && [ "$id" -eq 2 ]; then sleep 0.15; fi
-  printf '{"id":%d,"result":{"data":[{"model":"hidden-model","hidden":true},{"model":"%s","displayName":"%s","isDefault":true,"supportedReasoningEfforts":[{"reasoningEffort":"low","description":"Quick"},{"reasoningEffort":"high","description":"Thorough"}],"defaultReasoningEffort":"low"}],"nextCursor":"second"}}\n' "$id" "$primary" "$primary"
+  printf '{"id":%d,"result":{"data":[{"model":"hidden-model","hidden":true},{"model":"%s","displayName":"%s","isDefault":true,"inputModalities":["text","image"],"supportedReasoningEfforts":[{"reasoningEffort":"low","description":"Quick"},{"reasoningEffort":"high","description":"Thorough"}],"defaultReasoningEffort":"low"}],"nextCursor":"second"}}\n' "$id" "$primary" "$primary"
   id=$((id+1))
   IFS= read -r page
   case "$page" in *'"method":"model/list"'*'"cursor":"second"'*'"includeHidden":false'*) ;; *) exit 12 ;; esac
@@ -182,6 +182,10 @@ while IFS= read -r msg; do
     *expect-default*) case "$msg" in *'"effort":'*) exit 16 ;; esac ;;
   esac
   case "$msg" in
+    *attachment-probe*)
+      case "$msg" in *"sample.txt"*"quoted-example"*'"type":"image","url":"data:image/png;base64,iVBOR'*) ;; *) exit 34 ;; esac ;;
+    *attachment-followup*)
+      case "$msg" in *"quoted-example"*|*'"type":"image"'*) exit 35 ;; esac ;;
     *handoff-return*)
       case "$request" in *'"thread/resume"'*) ;; *) exit 31 ;; esac
       case "$msg" in *"你好"*|*"handoff-codex"*) exit 32 ;; *"echo:received"*"Current user request:"*"handoff-return"*) ;; *) exit 33 ;; esac ;;

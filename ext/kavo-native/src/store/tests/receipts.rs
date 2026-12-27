@@ -865,3 +865,24 @@ fn opencode_source_and_binding_commit_together_and_cannot_be_redirected() {
     request.thread_id = "other".into();
     assert!(records::receipts::verify_source(&db, request.binding(), "original").is_err());
 }
+
+#[test]
+fn attachment_mismatch_prevents_dispatch_and_receipt_creation() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = pending(&root.0, "thread");
+    let mut file: Value = serde_json::from_str(
+        &attachments::prepare("example.txt", b"content".to_vec(), false).unwrap(),
+    )
+    .unwrap();
+    data["sessions"][0]["turns"][0]["consumed"]["attachments"] = json!([file]);
+    save_data(&mut db, &data).unwrap();
+    file.as_object_mut().unwrap().remove("data");
+    let mut request = dispatch(&data["sessions"][0]);
+    assert!(verify(&mut db, &request, "codex").is_err());
+    request.attachments = serde_json::from_value(json!([file])).unwrap();
+    assert!(verify(&mut db, &request, "codex").is_ok());
+    request.attachments[0].name = "substitute.txt".into();
+    assert!(record(&mut db, &request, "codex", "thread", Phase::Possible).is_err());
+    assert_eq!(persisted(&root.0)["receipts"], json!([]));
+}

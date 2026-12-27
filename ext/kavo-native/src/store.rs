@@ -1,3 +1,5 @@
+mod attachments;
+pub(crate) use attachments::Attachment;
 mod migration;
 mod records;
 
@@ -327,6 +329,7 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     // Reserve the writer before comparing revisions, including across processes.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let old = previous(&tx)?;
+    incoming.sync_attachments(&tx, old.as_ref())?;
     incoming.check_update(old.as_ref())?;
     incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
@@ -359,6 +362,32 @@ fn local_db() -> StoreResult<Connection> {
 
 pub(crate) fn data_directory() -> Result<PathBuf, String> {
     local_directory().map_err(StoreError::code)
+}
+
+pub(crate) fn attachment_content(
+    files: &[Attachment],
+) -> Result<Vec<(&Attachment, String)>, String> {
+    use base64::prelude::*;
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let db = local_directory()
+        .and_then(|dir| connect(&dir, true))
+        .map_err(StoreError::code)?;
+    files
+        .iter()
+        .map(|file| {
+            let bytes = file
+                .read(&db)
+                .map_err(|_| "附件缺失或已损坏，请移除后重新添加。")?;
+            let data = if file.mime == "text/plain" {
+                String::from_utf8(bytes).map_err(|_| "附件编码无效。")?
+            } else {
+                BASE64_STANDARD.encode(bytes)
+            };
+            Ok((file, data))
+        })
+        .collect()
 }
 
 // Before launch or resume, missing history must never create a replacement.
@@ -460,6 +489,31 @@ impl LocalStore {
     /// Returns the workspace and dispatch receipts from one read transaction.
     pub async fn load() -> Result<String, String> {
         run(load).await.map_err(StoreError::code)
+    }
+
+    /// Normalize only bytes explicitly pasted or selected by the user.
+    pub async fn prepare_attachment(
+        name: String,
+        bytes: Vec<u8>,
+        image: bool,
+    ) -> Result<String, String> {
+        static IMPORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let guard = IMPORT.lock().await;
+        blocking(move || {
+            let _guard = guard;
+            attachments::prepare(&name, bytes, image)
+        })
+        .await
+        .map_err(|_| "无法处理附件。")?
+    }
+
+    /// Load only visible attachments, verifying content before preview.
+    pub async fn preview_attachment(metadata: String) -> Result<String, String> {
+        let file: attachments::Attachment =
+            serde_json::from_str(&metadata).map_err(|_| "附件无效。")?;
+        run(move |db| file.preview(db))
+            .await
+            .map_err(|_| "附件不可用。".into())
     }
 
     /// Resolves only after the new revision has committed.

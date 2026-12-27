@@ -160,12 +160,12 @@ function ProjectIcon(p: { project: Project }) {
 
 function sessionTitle(c: Chat) {
   if (c.title() !== "新建会话" || c.messages().length) return c.title();
-  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0];
+  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name;
   return draft ? Array.from(draft).slice(0, 36).join("") : c.title();
 }
 
 function hasDraft(c: Chat) {
-  return !!(c.draft().trim() || c.files().length);
+  return !!(c.draft().trim() || c.files().length || c.attachments().length);
 }
 
 function hasContent(c: Chat) {
@@ -684,12 +684,16 @@ function contentMatch(chat: Chat, term: string) {
   }
   const draft = excerpt(chat.draft(), "Draft");
   if (draft) return draft;
-  for (const file of chat.files()) {
+  for (const file of [...chat.files(), ...chat.attachments().map((f) => f.name)]) {
     const hit = excerpt(file, "Reference");
     if (hit) return hit;
   }
   for (const message of chat.messages()) {
     if (message.kind !== "user" && message.kind !== "reply") continue;
+    for (const file of message.attachments ?? []) {
+      const hit = excerpt(file.name, "附件");
+      if (hit) return hit;
+    }
     const hit = excerpt(message.text, "Message");
     if (hit) return hit;
   }

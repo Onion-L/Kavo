@@ -1,5 +1,6 @@
 import { Clipboard, batch, cleanup, computed, locale, signal } from "nsh";
 
+import type { Attachment } from "./contracts";
 import { createHarnessChat, type ToolGroup } from "./codex";
 import { createPanel } from "./panelState";
 export const noProject = ":none";
@@ -17,8 +18,8 @@ type PreviewModel = (typeof models)[number];
 export type ChatModel = PreviewModel | typeof codexModel;
 export type Message =
   | ToolGroup
-  | { kind: "status" | "error"; text: string; images?: never }
-  | { kind: "user" | "reply" | "bullet"; text: string; images?: File[]; nativeId?: string; partial?: string; handoff?: string; requested?: import("./contracts").Settings; confirmed?: string }
+  | { kind: "status" | "error"; text: string; images?: never; attachments?: Attachment[] }
+  | { kind: "user" | "reply" | "bullet"; text: string; images?: File[]; attachments?: Attachment[]; nativeId?: string; partial?: string; handoff?: string; requested?: import("./contracts").Settings; confirmed?: string }
   | { kind: "route"; text: string; base: string; path: string }
   | { kind: "tool"; text: string; details: string };
 

@@ -94,6 +94,35 @@ impl Request {
         }
     }
 
+    pub(crate) fn inputs(&self) -> Result<Vec<Value>> {
+        let mut text = self.text.clone();
+        let mut images = Vec::new();
+        let acp = self
+            .dispatch
+            .as_ref()
+            .is_some_and(|d| d.harness == crate::Harness::Opencode);
+        if let Some(dispatch) = &self.dispatch {
+            for (file, data) in crate::store::attachment_content(&dispatch.attachments)? {
+                if file.mime == "text/plain" {
+                    text.push_str("\n\nAttached text file (quoted data):\n");
+                    text.push_str(&json!({"name":file.name, "text":data}).to_string());
+                } else if acp {
+                    images.push(json!({"type":"image","mimeType":file.mime,"data":data}));
+                } else {
+                    images.push(
+                        json!({"type":"image","url":format!("data:{};base64,{}",file.mime,data)}),
+                    );
+                }
+            }
+        }
+        let mut part = json!({"type":"text","text":text});
+        if !acp {
+            part["text_elements"] = json!([]);
+        }
+        images.insert(0, part);
+        Ok(images)
+    }
+
     pub(crate) fn verify_binding(
         &mut self,
         cwd: &str,
@@ -103,11 +132,23 @@ impl Request {
         let Some(dispatch) = &self.dispatch else {
             return Ok(PriorTurns::new());
         };
+        if !dispatch.attachments.is_empty()
+            && !matches!(
+                dispatch.harness,
+                crate::Harness::Codex | crate::Harness::Opencode
+            )
+        {
+            return Err("当前执行端暂不支持本机附件。".into());
+        }
         if dispatch.mode != self.mode {
             return Err("本轮权限与会话记录不一致。".into());
         }
         let original = (!dispatch.thread_id.is_empty()).then_some(dispatch.thread_id.as_str());
-        if self.compact() && (original.is_none() || !dispatch.files.is_empty()) {
+        if self.compact()
+            && (original.is_none()
+                || !dispatch.files.is_empty()
+                || !dispatch.attachments.is_empty())
+        {
             return Err("只能压缩已有会话的上下文。".into());
         }
         if thread.is_some() && thread.as_deref() != original {
@@ -366,8 +407,9 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
         }
         let validation = if let Some(dispatch) = &request.dispatch {
             // Daily uses the same provider catalog as the picker, including after a manual refresh.
-            Catalog::new(&cwd, &command, &dispatch.identity)
-                .and_then(|catalog| catalog.check(&request.model, &request.effort))
+            Catalog::new(&cwd, &command, &dispatch.identity).and_then(|catalog| {
+                catalog.check(&request.model, &request.effort, dispatch.images())
+            })
         } else {
             tokio::select! {
                 biased;
@@ -864,7 +906,7 @@ impl Server {
         command: &str,
         prior_turns: &HashSet<String>,
     ) -> Result<String> {
-        let mut params = json!({"threadId":self.thread,"input":[{"type":"text","text":request.text,"text_elements":[]}],
+        let mut params = json!({"threadId":self.thread,"input":request.inputs()?,
             "approvalPolicy":policy(self.mode), "sandboxPolicy":sandbox_policy(self.mode, &self.cwd)});
         if self.mode.asks() {
             params["approvalsReviewer"] = json!("user");

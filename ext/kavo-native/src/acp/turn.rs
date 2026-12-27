@@ -45,7 +45,9 @@ async fn run(
     if !dispatch.thread_id.is_empty() {
         store::verify_cli_source("OpenCode", dispatch.binding(), catalog.source())?;
     }
-    catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
+    catalog
+        .check(&req.model, &req.effort, dispatch.images())
+        .map_err(|_| STALE)?;
     let home = store::data_directory()?.join("opencode");
     let mut conn = tokio::select! {
         biased;
@@ -67,6 +69,9 @@ impl Connection {
         catalog: &Catalog,
     ) -> Result<String> {
         let d = req.dispatch.as_ref().ok_or(INVALID)?;
+        if (!d.attachments.is_empty() && !self.resume) || (d.images() && !self.images) {
+            return Err("当前 OpenCode 不支持发送或恢复这些附件。".into());
+        }
         let id = tokio::select! {
             biased;
             _=req.cancelled.recv()=>return Err(CANCELLED.into()),
@@ -79,7 +84,9 @@ impl Connection {
                 Ok::<_,String>(id)
             }=>configured?,
         };
-        catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
+        catalog
+            .check(&req.model, &req.effort, d.images())
+            .map_err(|_| STALE)?;
         d.verify(cwd, Some(&id))?;
         if Catalog::opencode(command, &d.identity)?.source() != catalog.source() {
             return Err("OpenCode 程序已变更，本轮未发送。".into());
@@ -91,7 +98,7 @@ impl Connection {
         let turn = d.turn_key.clone();
         let prompt = json!({
             "jsonrpc":"2.0","id":self.sequence,"method":"session/prompt",
-            "params":{"sessionId":id,"prompt":[{"type":"text","text":req.text}]}
+            "params":{"sessionId":id,"prompt":req.inputs()?}
         });
         if serde_json::to_vec(&prompt).map_err(|_| INVALID)?.len() > FRAME {
             return Err("请求超过 OpenCode 消息上限。".into());

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { contextFor } from "./components/workspace/handoff";
 import { writer } from "./components/workspace/history";
 import type {
   Draft,
@@ -729,4 +730,52 @@ test("daily lifecycle: failed deletion and unresolved turns both keep the origin
     expect(app.value("message")).toBe("keep me");
     expect(saves.some((s) => !s.sessions.length)).toBe(false);
   }
+});
+
+test("attachments: recover only before dispatch and keep an attachment-only replacement draft", async () => {
+  const file = { name: "sample.txt", id: "one", size: 8, mime: "text/plain" as const };
+  for (const phase of ["prepared", "bound", "possible"] as const) {
+    const history = fixture(phase);
+    const row = history.snapshot!.sessions[0];
+    row.turns[0].consumed.attachments = [file];
+    const { app, saves, lookups } = await boot(history);
+    await app.wait(230);
+    expect(saves.at(-1)?.sessions[0].draft.attachments).toEqual(phase === "possible" ? undefined : [file]);
+    expect(saves.at(-1)?.sessions[0].needsReview).toBe(phase === "possible");
+    expect(lookups).toEqual([]);
+  }
+  const history = fixture("bound");
+  const session = history.snapshot!.sessions[0];
+  session.turns[0].consumed.attachments = [file];
+  session.draft.attachments = [{ ...file, id: "two", name: "new.txt" }];
+  const { app, saves } = await boot(history);
+  await app.wait(230);
+  expect(app.value("message")).toBe("");
+  expect(saves.at(-1)?.sessions[0].draft.attachments?.[0].name).toBe("new.txt");
+});
+
+test("attachments: handoff never adds past file names or contents to the excerpt", () => {
+  const session = fixture("finished").snapshot!.sessions[0];
+  session.turns[0].consumed.attachments = [
+    { name: "unshared.txt", id: "one", size: 8, mime: "text/plain", data: "unshared-payload" },
+  ];
+  const text = contextFor({ turns: session.turns, draft: session.draft, hiddenReplies: new Set(),
+    bindings: session.bindings, lastCommand: "", offset: 0 }, "opencode");
+  expect(text.includes("first message")).toBe(true);
+  expect(text.includes("unshared")).toBe(false);
+});
+
+test("attachments: failed draft saves retry the bytes and successful saves release them", async () => {
+  const data = fixture("finished").snapshot!;
+  const file = { name: "sample.txt", id: "one", size: 3, mime: "text/plain" as const, data: "YWJj" };
+  data.sessions[0].draft.attachments = [file];
+  const writes: Snapshot[] = [];
+  const commit = writer((revision) => ({ ...data, revision }), async (raw) => {
+    writes.push(JSON.parse(raw));
+    if (writes.length === 1) throw new Error("unavailable");
+  }, async () => {});
+  await commit().catch(() => {});
+  await commit();
+  await commit();
+  expect(writes.map((s) => s.sessions[0].draft.attachments?.[0].data)).toEqual(["YWJj", "YWJj", undefined]);
 });

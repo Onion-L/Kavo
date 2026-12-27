@@ -78,7 +78,9 @@ async fn run(
     {
         return Err(INVALID.into());
     }
-    catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
+    catalog
+        .check(&req.model, &req.effort, d.images())
+        .map_err(|_| STALE)?;
     let mut args = vec![action, &id, "--model", &req.model];
     if !req.effort.is_empty() {
         args.extend(["--effort", &req.effort]);
