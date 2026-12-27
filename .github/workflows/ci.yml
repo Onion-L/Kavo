@@ -16,7 +16,7 @@ concurrency:
 jobs:
   check:
     name: bun run check
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     env:
       RUSTUP_TOOLCHAIN: '1.97.1'
