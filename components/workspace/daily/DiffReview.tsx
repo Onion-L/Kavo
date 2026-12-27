@@ -1,4 +1,4 @@
-import { Clipboard, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, effect, Scroll, signal, Text, View } from "nsh";
 import { Dialog, DiffView, type DiffLine, type DiffViewRef } from "nsh/base";
 import { Action, font, Label, muted, tones } from "../controls";
 import type { Chat } from "../daily";
@@ -17,6 +17,11 @@ export function DiffReview(p: {
   const selected = signal<DiffLine>();
   const stats = signal({ added: 0, deleted: 0, hunks: 0 });
   let view: DiffViewRef;
+  effect(() => {
+    const patch = p.patch;
+    selected.set(undefined);
+    if (!/^@@ /m.test(patch)) stats.set({ added: 0, deleted: 0, hunks: 0 });
+  });
   function quote() {
     const line = selected();
     if (!line) return;

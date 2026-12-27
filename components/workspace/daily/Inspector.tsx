@@ -61,7 +61,7 @@ export function Inspector(p: {
   const loading = signal(false),
     error = signal("");
   // Only a successful read of this exact target can stay visible during refresh.
-  const target = () => JSON.stringify([tab(), dir(), file(), staged(), full()]);
+  const target = () => JSON.stringify([tab(), dir(), file(), staged()]);
   const displayed = signal("");
   const ready = () => displayed() === target();
   let generation = 0;

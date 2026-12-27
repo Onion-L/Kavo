@@ -808,6 +808,9 @@ test("daily: the inspector reads the selected project only and distinguishes del
   await app.waitFor("git-diff");
   await app.press("放大差异");
   await app.waitFor("退出大图");
+  await app.press("完整上下文");
+  await app.waitFor("git-diff");
+  expect(app.shows("退出大图")).toBe(true);
   await app.press("退出大图");
   expect(setup.calls.filter((s) => s.startsWith("read "))).toEqual(["read /other/docs/说明.md"]);
   expect(setup.calls.filter((s) => s.startsWith("patch "))).toEqual([
@@ -816,6 +819,7 @@ test("daily: the inspector reads the selected project only and distinguishes del
     "patch /work/新目录/foo.txt false false",
     "patch /work/removed.txt false false",
     "patch /work/docs/说明.md true false",
+    "patch /work/docs/说明.md true true",
   ]);
 });
 
