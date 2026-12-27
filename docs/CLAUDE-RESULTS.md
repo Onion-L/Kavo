@@ -17,3 +17,16 @@
 | 取消 | 在服务端延迟响应时发一次 interrupt。控制响应成功，随后同一轮 result 为 error_during_execution，terminal_reason 为 aborted_streaming，进程退出 1。不能仅凭控制响应判定已停止 |
 
 选用独立的 stream-json 适配器。只开放通过验证的只读模式。组织托管的策略或钩子仍由 CLI 管理。认证通过原 CLI 的登录或环境配置，凭据与原始帧不进入 Kavo 模型缓存。
+
+## 通过 Kavo 复验
+
+[P05](HARNESS.md#第二批-更多执行端) · 同版本 CLI、同一台 Mac。使用空的 KAVO_DATA_DIR、临时 HOME 和只返回合成内容的本机消息服务。用 `nsh run --headless` 启动 macOS 开发宿主，再用 `nsh test --attach` 驱动界面。
+
+1. 在独立对话中打开模型选择器，选择 Claude Code、`claude-sonnet-5-6` 和 low。发送首轮，窗口显示合成回复。退出整个开发宿主，保留数据目录。
+2. 重新启动，原回复可见。发送未包含上一轮内容的追问，收到第二条回复。第三轮让本机服务延迟响应，点击停止。三轮分别收到 2、4、6 条上下文消息，使用同一线程。
+3. 暂时移走隔离的 Claude 线程目录，再次发送。窗口提示无法恢复原线程，输入框保留正文，服务没有收到第四次请求。
+4. 只读核对 SQLite。一个绑定，依次为 completed、completed、interrupted、notSent。无待处理回执，完整性检查通过。
+
+`sh tests/test.sh Daily.test.tsx --filter 'daily Claude:'` 另用替身覆盖三端来回交接、编辑摘录隔离、重启续聊、窄窗模型收藏、只读权限和手动压缩被拒。原生协议替身用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude` 覆盖缺失终态、错误轮次、登录失败与停止。
+
+**范围**　只读试用。未验云端登录和推理、真实跨端接力、项目文件引用或审批写入。切回其他提供商或撤销交接即可停止使用 Claude Code。浏览历史无需调用 CLI。
