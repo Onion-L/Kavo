@@ -8,6 +8,7 @@ export function draftOf(c: Chat): Draft {
   const prev = c.log.draft;
   const handoff = c.handoff();
   const text = c.draft();
+  const skills = c.skills().length ? c.skills() : undefined;
   const files = c.files();
   const attachments = c.attachments().length ? c.attachments() : undefined;
   const settings = { model: c.codex.selected(), effort: c.codex.effort(), mode: c.codex.mode() };
@@ -15,6 +16,7 @@ export function draftOf(c: Chat): Draft {
     (prev.harness ?? "codex") !== c.codex.harness() ||
     prev.handoff !== handoff ||
     prev.text !== text ||
+    prev.skills !== skills ||
     prev.attachments !== attachments ||
     prev.files.length !== files.length ||
     files.some((f, i) => f !== prev.files[i]) ||
@@ -22,7 +24,7 @@ export function draftOf(c: Chat): Draft {
     prev.settings.effort !== settings.effort ||
     prev.settings.mode !== settings.mode
   ) {
-    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, attachments, settings };
+    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, skills, attachments, settings };
   }
   return c.log.draft;
 }
@@ -99,7 +101,7 @@ export function prepare(
 ) {
   // A menu command consumes neither the editor text nor its attachments.
   const consumed = keepDraft
-    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], attachments: undefined }
+    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], skills: undefined, attachments: undefined }
     : row.draft;
   const turn: Turn = {
     key,
@@ -125,7 +127,7 @@ export function prepare(
     ...row.draft,
     revision: consumed.revision + 1,
     ...(consumed.handoff && { harness, settings, handoff: undefined }),
-    ...(!keepDraft && { text: "", files: [], attachments: undefined }),
+    ...(!keepDraft && { text: "", files: [], skills: undefined, attachments: undefined }),
   };
   return turn;
 }
@@ -190,6 +192,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.log.turns = row.turns;
   c.log.bindings = row.bindings;
   c.files.set(row.draft.files);
+  c.skills.set(row.draft.skills ?? []);
   c.attachments.set(row.draft.attachments ?? []);
   c.draft.set(row.draft.text);
   const t = c.codex;
@@ -264,6 +267,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
         messages.push({
           kind: "user",
           text: item.text,
+          skills: turn.consumed.skills,
           handoff: handoffLabel(turn.consumed),
           attachments: turn.consumed.attachments,
           requested: turn.request,

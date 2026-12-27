@@ -1,3 +1,35 @@
+import type { SkillRef } from "../contracts";
+
+// Only explicitly selected sources make a $name a skill. Keep the same
+// boundaries for the editor, draft cleanup and the sent message.
+export function skillMentions(text: string, skills: SkillRef[]) {
+  const matches: { at: number; skill: SkillRef }[] = [];
+  if (!skills.length) return matches;
+  let end = 0;
+  for (const match of text.matchAll(/(?:^|\s)\$/g)) {
+    const at = match.index + match[0].length - 1;
+    if (at < end) continue;
+    const skill = skills.find((s) => text.startsWith(s.name, at + 1) &&
+      !/^[\p{L}\p{N}_.:-]/u.test(text.slice(at + 1 + s.name.length)));
+    if (!skill) continue;
+    matches.push({ at, skill });
+    end = at + skill.name.length + 1;
+  }
+  return matches;
+}
+
+export function skillParts(text: string, skills: SkillRef[]) {
+  const parts: { text: string; skill?: SkillRef }[] = [];
+  let start = 0;
+  for (const { at, skill } of skillMentions(text, skills)) {
+    if (at > start) parts.push({ text: text.slice(start, at) });
+    parts.push({ text: "$" + skill.name, skill });
+    start = at + skill.name.length + 1;
+  }
+  if (start < text.length) parts.push({ text: text.slice(start) });
+  return parts;
+}
+
 type Selection = { start: number; end: number };
 
 export function editedEnd(before: string, text: string, selection?: Selection) {

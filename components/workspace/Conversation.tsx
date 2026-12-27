@@ -8,6 +8,7 @@ import { projectTurns, type Turn } from "./turns";
 import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
 import { Attachments } from "./daily/Attachments";
+import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
@@ -273,7 +274,13 @@ export function Conversation(p: Props) {
                       lineHeight: textSize() + 10,
                     }}
                   >
-                    {user().text}
+                    <Each of={skillParts(user().text, user().skills ?? [])} key="index">
+                      {(part) => (
+                        <Text style={part().skill ? {
+                          fontWeight: 500, color: "#B8D9FF", backgroundColor: "#27374A",
+                        } : {}}>{part().text}</Text>
+                      )}
+                    </Each>
                   </Text>
                 </View>
               )}

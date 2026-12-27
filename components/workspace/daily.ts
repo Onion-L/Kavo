@@ -2,7 +2,8 @@ import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Attachment, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type Snapshot, type Turn } from "./contracts";
+import { harnesses, type Attachment, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import { skillMentions } from "./daily/mention";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 import { createTerminal } from "./daily/terminalState";
@@ -21,6 +22,8 @@ function conversation(project: Project, initial: Harness = "codex") {
   const preparing = signal(false);
   const handoff = signal<Handoff>();
   const nextHarness = () => handoff()?.target ?? codex.harness();
+  const draft = signal("");
+  const skills = signal<SkillRef[]>([]);
   return {
     id: key(),
     bindingId: key(),
@@ -43,7 +46,15 @@ function conversation(project: Project, initial: Harness = "codex") {
     terminal: createTerminal(project),
     title: signal("新建会话"),
     updated: signal(Date.now()),
-    draft: signal(""),
+    draft,
+    skills,
+    editDraft(text: string, refs = skills()) {
+      const used = [...new Set(skillMentions(text, refs).map((m) => m.skill))];
+      batch(() => {
+        if (used.length !== skills().length || used.some((s, i) => s !== skills()[i])) skills.set(used);
+        draft.set(text);
+      });
+    },
     files: signal<string[]>([]),
     attachments: signal<Attachment[]>([]),
     importing: signal(false),
@@ -267,6 +278,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.title();
       c.updated();
       c.draft();
+      c.skills();
       c.files();
       c.attachments();
       c.handoff();
@@ -689,15 +701,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       return true;
     };
     const original = compact ? "/compact" : c.draft();
+    const skills = compact ? [] : c.skills();
     const files = compact ? [] : [...c.files()];
     const attachments = compact ? [] : c.attachments();
     const changed = () => !compact && (
-      original !== c.draft() || attachments !== c.attachments() ||
+      original !== c.draft() || skills !== c.skills() || attachments !== c.attachments() ||
       c.importing() || JSON.stringify(files) !== JSON.stringify(c.files())
     );
     function restoreInput() {
       if (c.draft() || c.files().length || c.attachments().length || c.importing()) return false;
-      c.draft.set(original);
+      c.editDraft(original, skills);
       c.files.set(files);
       c.attachments.set(attachments);
       return true;
@@ -798,9 +811,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             thread.turnId.set("");
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
-            c.messages.update((list) => [...list, { kind: "user", text, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
+            c.messages.update((list) => [...list, { kind: "user", text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
             if (!compact && !changed()) {
-              c.draft.set("");
+              c.editDraft("");
               c.files.set([]);
               c.attachments.set([]);
             }
@@ -819,6 +832,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
               turnKey,
               identity,
               files,
+              skills: turn.consumed.skills,
               attachments,
               threadId: thread.threadId(),
             });

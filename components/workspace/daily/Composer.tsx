@@ -244,9 +244,10 @@ export function Composer(p: {
   }
   function edit(value: string) {
     const before = chat.draft();
+    const wasRich = slash.rich();
     files.edit(value, selection);
     if (files.trigger()) slash.close();
-    else slash.edit(before, value, selection);
+    else slash.edit(before, value, wasRich, selection);
     selection = undefined;
   }
   function compose(active: boolean) {

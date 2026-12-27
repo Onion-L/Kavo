@@ -117,7 +117,7 @@ export function references(
   }
   function edit(text: string, selection?: { start: number; end: number }) {
     const token = mention(chat.draft(), text, selection);
-    chat.draft.set(text);
+    chat.editDraft(text);
     if (!token) return close();
     const { start, end, query: value } = token;
     const previous = trigger();
@@ -151,7 +151,7 @@ export function references(
     if (!current()) return;
     close();
     if (ok && source !== "attachment") {
-      chat.draft.set(draft.slice(0, source.start) + draft.slice(source.end));
+      chat.editDraft(draft.slice(0, source.start) + draft.slice(source.end));
       focus(source.start);
     } else focus();
   }

@@ -21,17 +21,18 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
   focus: (caret?: number) => void, open: (name: "model" | "permissions") => void) {
   const token = signal<{ skill: boolean; query: string; args: string; prefix: string; suffix: string }>();
   const loading = signal(false), error = signal(""), catalog = signal<Entry[]>([]);
-  const skills = linkedSignal<Entry[]>(() => { void chat.nextHarness(); return []; });
-  const rich = () => !!chat.draft() && skills().some((entry) => chat.draft().includes("$" + entry.name));
-  // Restored drafts contain only mentions. Look up labels in the active provider.
+  const details = linkedSignal<Entry[]>(() => { void chat.nextHarness(); return []; });
+  const skills = computed(() => chat.skills().map((ref) =>
+    details().find((entry) => entry.key === ref.key && entry.name === ref.name) ??
+      { ...ref, description: "", skill: true }));
+  const rich = () => !!chat.skills().length;
+  // Restore tooltip metadata only. A matching name alone cannot select a file.
   effect(() => {
     const harness = chat.nextHarness();
-    const draft = untracked(chat.draft);
-    if (!/(?:^|\s)\$\S/.test(draft)) return;
+    if (!untracked(chat.skills).length) return;
     let current = true;
     void app.prompts(chat).then((entries) => {
-      if (current && harness === chat.nextHarness() && chat.draft() === draft)
-        skills.set(entries.filter((e) => e.skill && draft.includes("$" + e.name)));
+      if (current && harness === chat.nextHarness()) details.set(entries);
     }).catch(() => {});
     return () => { current = false; };
   });
@@ -66,12 +67,9 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       if (id === generation) loading.set(false);
     }
   }
-  function edit(before: string, text: string, selection?: { start: number; end: number }) {
+  function edit(before: string, text: string, wasRich: boolean, selection?: { start: number; end: number }) {
     if (!token() && text.length < before.length) {
-      if (!rich() && skills().length) {
-        skills.set([]);
-        focus(editedEnd(before, text, selection));
-      }
+      if (wasRich && !rich()) focus(editedEnd(before, text, selection));
       return;
     }
     const end = editedEnd(before, text, selection);
@@ -94,8 +92,9 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       const draft = prefix + (t.args || t.suffix.replace(/^ /, ""));
       batch(() => {
         close();
-        skills.update((items) => [entry, ...items.filter((e) => e.name !== entry.name)]);
-        chat.draft.set(draft);
+        details.set(catalog());
+        const other = chat.skills().filter((s) => s.name !== entry.name);
+        chat.editDraft(draft, [{ name: entry.name, key: entry.key }, ...other]);
       });
       focus(t.args ? draft.length : prefix.length);
       return;
@@ -115,14 +114,14 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
           chat.nextHarness() !== harness) return;
     } else if (entry.name === "model" || entry.name === "permissions") {
       close();
-      chat.draft.set(t.args);
+      chat.editDraft(t.args);
       open(entry.name);
       return;
     } else if (entry.name === "compact") body = "/compact";
     close();
     const expanded = body.includes("$ARGUMENTS") ? body.replaceAll("$ARGUMENTS", () => t.args)
       : body + (t.args ? "\n" + t.args : "");
-    chat.draft.set(expanded);
+    chat.editDraft(expanded);
     focus(expanded.length);
   }
   effect(() => {

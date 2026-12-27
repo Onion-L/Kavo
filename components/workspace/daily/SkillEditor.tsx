@@ -6,12 +6,12 @@ import {
 import { Tooltip } from "../../ui";
 import { font, Icon, Label } from "../controls";
 import type { Daily } from "../daily";
+import { skillMentions } from "./mention";
 
 export type Skill = Awaited<ReturnType<Daily["prompts"]>>[number];
 export type ComposerRef = { focus(): void; setSelection(offset: number): void };
 
-// The disk and CLI representation is plain "$name". The editor alone treats
-// a selected mention as a single unit when moving the caret or deleting.
+// Keep positions in the plain draft even though a mention occupies one node.
 function documentOf(text: string, skills: Skill[], caret = text.length) {
   let position = 1, offset = 0;
   const content = text.split("\n").map((line) => {
@@ -20,12 +20,7 @@ function documentOf(text: string, skills: Skill[], caret = text.length) {
     function plain(end: number) {
       if (end > start) nodes.push({ type: "text", text: line.slice(start, end) });
     }
-    for (const match of line.matchAll(/(?:^|\s)\$/g)) {
-      const at = match.index + match[0].length - 1;
-      if (at < start) continue;
-      const skill = skills.find((s) => line.startsWith(s.name, at + 1) &&
-        !/[\p{L}\p{N}_.:-]/u.test(line[at + 1 + s.name.length] ?? ""));
-      if (!skill) continue;
+    for (const { at, skill } of skillMentions(line, skills)) {
       plain(at);
       nodes.push({ type: "skill", attrs: { name: skill.name } });
       start = at + skill.name.length + 1;
