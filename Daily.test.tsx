@@ -512,6 +512,20 @@ async function readingWindow() {
   });
 }
 
+test("daily reading: messages and composer share edges across window sizes", async () => {
+  const app = await readingWindow();
+  await app.press("session-short");
+  for (const [width, height] of [[1250, 760], [954, 680], [953, 679], [780, 520]]) {
+    await app.setViewport(width, height);
+    const user = app.layout("message-0")!;
+    const reply = app.layout("message-1")!;
+    const editor = app.layout("composer")!;
+    expect(reply.x).toBe(editor.x);
+    expect(reply.width).toBe(editor.width);
+    expect(user.x + user.width).toBe(editor.x + editor.width);
+  }
+});
+
 test("daily reading: search shows matched history and opens the original conversation", async () => {
   const app = await readingWindow();
   await app.keyboard.press("mod+k");

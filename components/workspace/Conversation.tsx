@@ -6,6 +6,7 @@ import { Tooltip } from "../ui";
 import { Action, font, Icon, Label, muted, tones } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Chat, Daily } from "./daily";
+import { conversationColumn } from "./daily/layout";
 import type { Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { motion } from "./motion";
@@ -78,7 +79,6 @@ export function Conversation(p: Props) {
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
   const compact = () => (p.height ?? 900) <= 770;
-  const narrow = () => (p.height ?? 900) < 680;
   // A recycled cell can stay under the pointer while its turn changes.
   const hovered = signal<() => Turn>();
   // Only the reply the pointer just left needs inert icons during its fade.
@@ -184,10 +184,7 @@ export function Conversation(p: Props) {
           if (!p.chat.follow) remember();
         }}
         footer={
-          <View
-            class="w-full self-center"
-            style={{ maxWidth: narrow() ? 784 : 814, paddingHorizontal: narrow() ? 24 : 39 }}
-          >
+          <View class="w-full self-center" style={conversationColumn(p.height)}>
             <If when={p.chat.busy()}>
               <Label color={muted} size={12}>
                 {p.chat.codex.stopping()
@@ -206,8 +203,7 @@ export function Conversation(p: Props) {
           <View
             class="w-full self-center"
             style={{
-              maxWidth: narrow() ? 784 : 814,
-              paddingHorizontal: narrow() ? 24 : 39,
+              ...conversationColumn(p.height),
               paddingTop: i() ? (compact() ? 14 : 18) : 0,
             }}
           >

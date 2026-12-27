@@ -1,7 +1,7 @@
 diff --git a/App.tsx b/App.tsx
 --- a/App.tsx
 +++ b/App.tsx
-@@ -146,116 +146,128 @@
+@@ -149,113 +149,124 @@
    };
  }
 
@@ -33,7 +33,6 @@ diff --git a/App.tsx b/App.tsx
    const { app } = nav;
 -  const empty = computed(() => !p.session.chat.messages().length);
 +  const empty = () => !p.session.chat.messages().length;
-+  const inset = () => p.height < 680 ? 16 : 31;
 +  let composer: ViewRef;
    function showFile(path: string, changes = false) {
      p.session.requested.set({ path, changes });
@@ -43,7 +42,6 @@ diff --git a/App.tsx b/App.tsx
 -  function Controls({ session }: { session: typeof p.session }) {
 -    const { chat, branch } = session;
 -    const empty = computed(() => !chat.messages().length);
--    const inset = () => p.height < 680 ? 16 : 31;
 -    const greeting = signal(empty());
 -    const opacity = new AnimatedValue(1);
 -    let composer: ViewRef;
@@ -78,8 +76,7 @@ diff --git a/App.tsx b/App.tsx
 -            }}
 -            style={{
 -              opacity,
--              maxWidth: 736 + inset() * 2,
--              paddingHorizontal: inset(),
+-              ...conversationColumn(p.height),
 -              position: empty() ? "relative" : "absolute",
 -              top: empty() ? undefined : greetingY,
 -              pointerEvents: empty() ? "auto" : "none",
@@ -112,8 +109,7 @@ diff --git a/App.tsx b/App.tsx
 +        class="w-full self-center"
 +        ref={(node) => (composer = node)}
 +        style={{
-+          maxWidth: 736 + inset() * 2,
-+          paddingHorizontal: inset(),
++          ...conversationColumn(p.height),
 +          paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
 +        }}
 +      >
@@ -145,7 +141,6 @@ diff --git a/App.tsx b/App.tsx
 +}) {
 +  const { nav, chat } = p;
 +  const empty = computed(() => !chat.messages().length);
-+  const inset = () => p.height < 680 ? 16 : 31;
 +  const greeting = signal(empty());
 +  const opacity = new AnimatedValue(1);
 +  let greetingY = 0;
@@ -180,8 +175,7 @@ diff --git a/App.tsx b/App.tsx
 +          }}
            style={{
 +            opacity,
-             maxWidth: 736 + inset() * 2,
-             paddingHorizontal: inset(),
+             ...conversationColumn(p.height),
 -            paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
 +            position: empty() ? "relative" : "absolute",
 +            top: empty() ? undefined : greetingY,
@@ -226,7 +220,7 @@ diff --git a/App.tsx b/App.tsx
      </>
    );
  }
-@@ -385,7 +397,7 @@
+@@ -385,7 +396,7 @@
                </View>
              }
            >
@@ -476,7 +470,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 @@ -310,7 +349,7 @@
              animate={modelByButton()}
              active={menu() === "model"}
-             compact={width() < 548}
+             width={width()}
 -            anchor={composer}
 +            anchor={composer()}
              loading={loading()}
@@ -487,16 +481,16 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
            </If>
          </View>
 -      </View>
--      <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
+-      <View class="flex-row items-center pt-[7px] h-[35px] px-[11px] gap-2.5">
 -        <If when={!solo || chat.messages().length}>
 -          <Button
 -            testID="composer-project"
 -            onPress={p.onProject}
 -            accessibilityLabel={chat.project.path}
--            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
+-            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C]"
 -            tooltip={<Tooltip>{chat.project.path}</Tooltip>}
 -          >
--            <Icon name="folder" size={13} />
+-            <Icon name="folder" size={14} />
 -            <View class="shrink">
 -              <Label literal middle size={12} color={muted}>
 -                {projectLabel()}
@@ -505,16 +499,16 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 +    ),
 +    footer: (
 +      <returnToComposer.Provider value={focus}>
-+        <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
++        <View class="flex-row items-center pt-[7px] h-[35px] px-[11px] gap-2.5">
 +          <If when={!solo || chat.messages().length}>
 +            <Button
 +              testID="composer-project"
 +              onPress={p.onProject}
 +              accessibilityLabel={chat.project.path}
-+              class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
++              class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C]"
 +              tooltip={<Tooltip>{chat.project.path}</Tooltip>}
 +            >
-+              <Icon name="folder" size={13} />
++              <Icon name="folder" size={14} />
 +              <View class="shrink">
 +                <Label literal middle size={12} color={muted}>
 +                  {projectLabel()}
@@ -525,7 +519,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 +          <View class="flex-1" />
 +          <If when={!solo && p.branch}>
 +            <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
-+              <Icon name="branch" size={13} />
++              <Icon name="branch" size={14} />
 +              <View class="shrink">
 +                <Label literal middle color={muted} size={12}>
 +                  {p.branch}
@@ -537,7 +531,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 -        <View class="flex-1" />
 -        <If when={!solo && p.branch}>
 -          <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
--            <Icon name="branch" size={13} />
+-            <Icon name="branch" size={14} />
 -            <View class="shrink">
 -              <Label literal middle color={muted} size={12}>
 -                {p.branch}

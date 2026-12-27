@@ -70,7 +70,7 @@ function workspace(
           calls.push("changes " + path);
           return {
             branch: "feature/new",
-            files: [" M docs/说明.md", "?? 新目录/foo.txt", " D removed.txt"],
+            files: [" M docs/说明.md", "?? 新目录/foo.txt", " D removed.txt", " M tests/说明.md"],
           };
         },
         "CodexModels.cached": () => saved,
@@ -121,11 +121,11 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.layout("sidebar")?.width).toBe(254);
   expect(app.layout("workspace")?.x).toBe(254);
   expect(app.layout("workspace")?.y).toBe(7);
-  // macOS places the 14pt traffic lights 15pt below the top edge.
+  // Center the row on the macOS controls and leave 8pt above selected buttons.
   const expectTitleBarAligned = () => {
     for (const id of ["Toggle left sidebar", "chat-title", "Session menu", "Toggle right sidebar"]) {
       const item = app.layout(id)!;
-      expect(item.y + item.height / 2).toBe(22);
+      expect(item.y + item.height / 2).toBe(30);
     }
   };
   expectTitleBarAligned();
@@ -426,6 +426,8 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   expect(app.value("opencode-command")).toBe("opencode");
   expect(app.layout("opencode-refresh")?.clipped).toBe(false);
   expect(app.layout("confirm")?.clipped).toBe(false);
+  const applyY = app.layout("confirm")!.y;
+  expect(app.layout("settings-Providers")!.y + 16).toBe(app.layout("Close settings")!.y + 14);
   expect(calls).toEqual([]);
   await app.press("opencode-refresh");
   await app.waitFor("找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。");
@@ -440,6 +442,7 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   expect(app.value("codex-command")).toBe("codex");
   await app.press("opencode-refresh");
   await app.waitFor("OpenCode 登录不可用，请在原 CLI 完成认证后重试。");
+  expect(app.layout("confirm")!.y).toBe(applyY);
   expect(app.shows("重新检测")).toBe(true);
   await app.press("provider-refresh");
   await app.waitFor("已更新 · 2 个模型");
@@ -535,6 +538,14 @@ test("daily: the inspector reads the selected project only and distinguishes del
   await rename(app, "文档");
   await add(app, "/other");
   await app.press("Toggle right sidebar");
+  for (const id of ["Files", "Changes", "Refresh", "Close panel"]) {
+    const item = app.layout(id)!;
+    expect(item.y + item.height / 2).toBe(30);
+  }
+  const tab = app.layout("Files")!;
+  expect(tab.y - app.layout("right-panel")!.y - 1).toBe(8);
+  expect(app.layout("inspector-content")!.y - 1 - tab.y - tab.height).toBe(8);
+  expect(app.layout("file-docs")!.y).toBe(app.layout("Search sessions")!.y);
   await app.press("file-docs");
   await app.press("file-说明.md");
   expect(app.shows("文档内容 · /other")).toBe(true);
@@ -545,6 +556,9 @@ test("daily: the inspector reads the selected project only and distinguishes del
   expect(app.shows("文档内容 · /other")).toBe(false);
   await app.press("Changes");
   expect(app.shows("feature/new")).toBe(true);
+  expect(app.shows("id:change-docs/说明.md >> text:docs/")).toBe(true);
+  expect(app.shows("id:change-tests/说明.md >> text:tests/")).toBe(true);
+  expect(app.shows("id:change-新目录/foo.txt >> text:新目录/foo.txt")).toBe(true);
   await app.press("change-docs/说明.md");
   expect(app.shows("文档内容 · /work")).toBe(true);
   await app.press("Back");
@@ -644,6 +658,50 @@ const pro = {
   defaultEffort: "low",
 };
 const catalog = () => JSON.stringify([pro, basic]);
+
+test("daily: editor menus fit above a tall draft and align columns in the smallest panes", async () => {
+  const efforts = ["low", "high", "xhigh", "extra"].map((id) => ({ id, description: id }));
+  const app = await workspace(false, () => JSON.stringify([{ ...pro, efforts }, basic])).app;
+  await add(app, "/work");
+  await app.press("Toggle right sidebar");
+  await app.paste("message", { text: "保留草稿\n".repeat(30) });
+  for (const [width, height] of [[954, 680], [780, 520]]) {
+    await app.setViewport(width, height);
+    await app.keyboard.press("alt+m");
+    await app.wait(100);
+    const editor = app.layout("composer")!;
+    const menu = app.layout("model-catalog")!;
+    expect(menu.x).toBeGreaterThanOrEqual(editor.x);
+    expect(menu.x + menu.width).toBe(editor.x + editor.width);
+    expect(menu.y).toBeGreaterThanOrEqual(48);
+    expect(menu.y + menu.height).toBe(editor.y - 8);
+    if (width === 954) {
+      // Compare the first two rows before the effort column scrolls independently.
+      expect(app.layout("model-pro")!.y).toBe(app.layout("effort-low")!.y);
+      expect(app.layout("model-basic")!.y).toBe(app.layout("effort-high")!.y);
+      await app.keyboard.press("right");
+      await app.keyboard.press("up");
+      await app.keyboard.press("enter");
+      await app.wait(100);
+    }
+    expect(app.accessibility("effort-extra")?.selected).toBe(true);
+    expect(app.layout("effort-extra")!.clipped).toBe(false);
+    await app.keyboard.press("escape");
+    await app.press("attachment");
+    await app.wait(200);
+    const files = app.layout("file-suggestions")!;
+    expect(files.x).toBe(editor.x);
+    expect(files.y).toBeGreaterThanOrEqual(48);
+    expect(files.y + files.height).toBe(editor.y - 8);
+    await app.keyboard.press("down");
+    await app.keyboard.press("down");
+    await app.setViewport(780, 520);
+    await app.wait(100);
+    expect(app.layout("reference-api.ts")?.clipped).toBe(false);
+    await app.keyboard.press("escape");
+  }
+  expect(app.value("message")).toBe("保留草稿\n".repeat(30));
+});
 
 test("daily models: use saved options until an explicit provider refresh, including in new chats", async () => {
   const requests: boolean[] = [];
@@ -952,6 +1010,9 @@ test("daily models: a long compact catalog scrolls the ninth choice into view", 
   const popup = app.layout("model-catalog")!;
   const draft = app.layout("composer")!;
   expect(popup.y + popup.height <= draft.y || popup.y >= draft.y + draft.height).toBe(true);
+  await app.setViewport(780, 520);
+  await app.wait(100);
+  expect(app.layout("model-m7")?.clipped).toBe(false);
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("长草稿\n".repeat(40));
 });

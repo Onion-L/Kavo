@@ -7,6 +7,7 @@ import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
 import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
+import { panelHeader, titleBarHeight } from "./layout";
 
 const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts"] as const;
 type SessionFilter = (typeof filters)[number];
@@ -164,7 +165,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
   const { nav, chat } = p;
   return (
     <Button
-      class={row + " h-[34px] pr-2 gap-2 " + (isStandalone(chat.project) ? "pl-2.5" : "pl-[33px]")}
+      class={row + " h-[34px] pr-2.5 gap-2 " + (isStandalone(chat.project) ? "pl-2.5" : "pl-[34px]")}
       testID={"session-" + chat.id}
       tooltip={<Tooltip>{sessionTitle(chat)}</Tooltip>}
       accessibilityLabel={sessionTitle(chat)}
@@ -209,10 +210,10 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
     );
   }
   return (
-    <View class="mb-[17px]">
+    <View class="mb-3">
       <View class="flex-row items-center">
         <Button
-          class={row + " flex-1 h-[33px] pl-[9px] gap-2"}
+          class={row + " flex-1 h-[34px] pl-[9px] gap-2"}
           accessibilityState={{ expanded: !collapsed() }}
           testID={"project-" + project.path}
           accessibilityLabel={project.path}
@@ -240,7 +241,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
         />
       </View>
       <If when={duplicate()}>
-        <View class="pl-[33px] pr-2 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
+        <View class="pl-[34px] pr-2.5 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
           <Label color={muted} size={12} literal middle>
             {project.path}
           </Label>
@@ -265,9 +266,13 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   return (
     <View class="flex-1 px-[11px] pb-2 bg-[#0A0A0A]" testID="sidebar">
       <View
-        class="h-[44px] mb-4 flex-row items-center"
+        class="flex-row items-center"
         desktop={{ windowDrag: true }}
-        style={{ paddingLeft: platform.os === "macos" ? 80 : 9 }}
+        style={{
+          height: titleBarHeight,
+          paddingBottom: platform.os === "macos" ? 0 : 16,
+          paddingLeft: platform.os === "macos" ? 80 : 9,
+        }}
       >
         <Label weight={600} size={15}>
           Kavo
@@ -277,7 +282,7 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
       </View>
       <View class="flex-row items-center h-8" testID="session-toolbar">
         <Button
-          class={row + " flex-1 h-8 px-1.5 gap-2"}
+          class={row + " flex-1 h-8 pl-2.5 pr-1.5 gap-2"}
           accessibilityLabel="Search sessions"
           tooltip={<Tooltip>{t("Search sessions") + "  " + keymap.label("mod+k")}</Tooltip>}
           disabled={!app.ready()}
@@ -319,7 +324,7 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
       </If>
       <Scroll class="flex-1 my-2" testID="projects">
         <Button
-          class={row + " h-[33px] pl-2.5 pr-1.5 gap-2"}
+          class={row + " h-[34px] pl-2.5 pr-1.5 gap-2"}
           testID="new-standalone"
           accessibilityLabel={t("New standalone chat")}
           disabled={!app.ready() || nav.creating()}
@@ -334,7 +339,7 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
           <Icon name="plus" />
         </Button>
         <Each of={independent()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
-        <View class="flex-row items-center mt-3 h-[33px] pl-2.5">
+        <View class="flex-row items-center mt-3 h-[34px] pl-2.5">
           <Label flex size={12} color="#929292">
             Projects
           </Label>
@@ -349,7 +354,7 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
           {(project) => <ProjectGroup nav={nav} project={project()} />}
         </Each>
       </Scroll>
-      <View class="flex-row items-center h-8" testID="sidebar-tools">
+      <View class="flex-row items-center h-8 pl-1" testID="sidebar-tools">
         <Action
           label="Settings"
           icon="settings"
@@ -378,9 +383,7 @@ export function Header(p: {
       class="flex-row items-center pr-[14px] gap-1"
       style={{
         paddingLeft: besideWindowControls() ? 80 : 20,
-        // The 8pt panel inset plus half the 28pt row matches the macOS controls at y=22.
-        paddingBottom: platform.os === "macos" ? height() - 28 : 0,
-        height: height(),
+        ...panelHeader(height()),
       }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       desktop={{ windowDrag: true }}
@@ -720,8 +723,10 @@ function Provider(p: {
   return (
     <View class="gap-1.5">
       <View class="flex-row items-center gap-2">
-        <Icon name={harness} size={17} />
-        <Label size={14} weight={500} literal>{name}</Label>
+        <View class="flex-row items-center gap-2 w-[108px]">
+          <Icon name={harness} size={17} />
+          <Label size={14} weight={500} literal>{name}</Label>
+        </View>
         <Label flex size={12} color={muted}>{status()}</Label>
         <Pill
           id={codex ? "provider-refresh" : "opencode-refresh"}
@@ -789,7 +794,7 @@ function Settings(p: { nav: Navigation }) {
       }}
       class="m-auto flex-row overflow-hidden w-[860px] max-w-[94%] h-[540px] max-h-[90%] rounded-2xl border border-[#FFFFFF16] bg-[#161616]"
     >
-      <View class="w-[22%] bg-[#101010] border-r border-[#FFFFFF14] px-2 py-3 gap-1">
+      <View class="w-[22%] bg-[#101010] border-r border-[#FFFFFF14] p-2 gap-1">
         <Each of={sections}>
           {(name) => (
             <Button
@@ -806,7 +811,7 @@ function Settings(p: { nav: Navigation }) {
         </Each>
       </View>
       <View class="flex-1 min-w-0">
-        <View class="flex-row h-12 items-center gap-3 pl-5 pr-2.5 border-b border-[#FFFFFF14]">
+        <View class="flex-row h-12 items-center gap-3 pl-6 pr-[18px] border-b border-[#FFFFFF14]">
           <Label color={muted}>Settings</Label>
           <Label color={muted}>/</Label>
           <Label flex weight={500}>{section()}</Label>
@@ -817,12 +822,14 @@ function Settings(p: { nav: Navigation }) {
             <Provider app={nav.app} harness="codex" command={codex} focus={focus === "codex"} apply={apply} />
             <Provider app={nav.app} harness="opencode" command={opencode} focus={focus === "opencode"} apply={apply} />
             <Body>填写默认命令或 CLI 绝对路径。请在对应 CLI 中登录后刷新模型。已绑定的会话继续使用原路径。</Body>
-            <View class="flex-row gap-2 justify-end">
-              <Pill label="Cancel" onPress={nav.close} />
-              <Pill id="confirm" label="Apply" primary onPress={apply} />
-            </View>
           </View>
         </Scroll>
+        <If when={section() === "Providers"}>
+          <View class="flex-row items-center justify-end gap-2 px-6 h-16 border-t border-[#FFFFFF14]">
+            <Pill label="Cancel" onPress={nav.close} />
+            <Pill id="confirm" label="Apply" primary onPress={apply} />
+          </View>
+        </If>
         <If when={section() === "Shortcuts"}>
           <Scroll class="flex-1">
             <View class="px-6 py-3">

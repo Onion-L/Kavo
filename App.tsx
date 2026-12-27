@@ -22,6 +22,7 @@ import { createDaily, isStandalone, type Chat, type Daily } from "./components/w
 import { Conversation, Decision } from "./components/workspace/Conversation";
 import { Composer } from "./components/workspace/daily/Composer";
 import { Inspector } from "./components/workspace/daily/Inspector";
+import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
 import { Dialogs, Header, navigation, Sidebar } from "./components/workspace/daily/Navigation";
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
 import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
@@ -66,10 +67,12 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
           testID={nav.app.projects().length ? "composer-project" : "add-project"}
           accessibilityLabel={t("Choose project")}
           tooltip={<Tooltip>{t("Choose project")}</Tooltip>}
-          class={row + " h-7 px-2"}
+          class={row + " h-7 px-2 gap-1.5"}
           onPress={nav.chooseProject}
         >
+          <Icon name="folder" size={14} />
           <Label size={14}>No project</Label>
+          <Icon name="down" size={14} />
         </Button>
       </If>
       <If when={!solo}>
@@ -169,7 +172,6 @@ function Session(
   function Controls({ session }: { session: typeof p.session }) {
     const { chat, branch } = session;
     const empty = computed(() => !chat.messages().length);
-    const inset = () => p.height < 680 ? 16 : 31;
     const greeting = signal(empty());
     const opacity = new AnimatedValue(1);
     let composer: ViewRef;
@@ -204,8 +206,7 @@ function Session(
             }}
             style={{
               opacity,
-              maxWidth: 736 + inset() * 2,
-              paddingHorizontal: inset(),
+              ...conversationColumn(p.height),
               position: empty() ? "relative" : "absolute",
               top: empty() ? undefined : greetingY,
               pointerEvents: empty() ? "auto" : "none",
@@ -218,8 +219,7 @@ function Session(
           class="w-full self-center"
           ref={(node) => (composer = node)}
           style={{
-            maxWidth: 736 + inset() * 2,
-            paddingHorizontal: inset(),
+            ...conversationColumn(p.height),
             paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
           }}
         >
@@ -488,7 +488,7 @@ function App() {
       minSize={{ width: 780, height: 520 }}
       titleBar={
         platform.os === "macos"
-          ? { style: "hidden", height: 42, controlsOffset: { x: 14, y: 15 } }
+          ? { style: "hidden", height: titleBarHeight, controlsOffset: { x: 14, y: titleBarHeight / 2 - 7 } }
           : {}
       }
     >

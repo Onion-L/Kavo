@@ -1,0 +1,31 @@
+import { platform, signal, type ViewRef } from "nsh";
+
+// The inset panels start 8pt below the window edge. Center all three rows at y=30.
+export const titleBarHeight = 60;
+const panelRowHeight = titleBarHeight - 2 * 8;
+
+export function panelHeader(height = panelRowHeight) {
+  return { height, paddingBottom: platform.os === "macos" ? height - panelRowHeight : 0 };
+}
+
+export function conversationColumn(height = 900) {
+  const inset = height < 680 ? 16 : 31;
+  return { maxWidth: 736 + inset * 2, paddingHorizontal: inset };
+}
+
+// macOS overlays can use the whole display. Reserve the title controls and
+// the 8pt gap above the editor before revealing the first frame.
+export function composerMenuRoom(anchor: ViewRef) {
+  const height = signal<number>();
+  async function measure() {
+    const box = await anchor.measure();
+    // Leave 4pt below the bottom of a 28pt toolbar button.
+    const top = platform.os === "macos" ? titleBarHeight / 2 + 14 + 4 : 40;
+    if (box) height.set(Math.max(112, Math.floor(box.pagePosition.y) - 8 - top));
+  }
+  return {
+    height: () => height() ?? 382,
+    pending: () => !height() && { opacity: 0 },
+    measure,
+  };
+}

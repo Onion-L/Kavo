@@ -112,6 +112,7 @@ export function menuCursor(
     submit,
     reset,
     row: rows.bind,
+    revealActive: () => rows.reveal(active()),
     ref: (node: ScrollRef) => {
       list = node;
     },

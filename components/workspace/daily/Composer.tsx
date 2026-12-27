@@ -309,7 +309,7 @@ export function Composer(p: {
             chat={chat}
             animate={modelByButton()}
             active={menu() === "model"}
-            compact={width() < 548}
+            width={width()}
             anchor={composer}
             loading={loading()}
             change={(v) => setMenu("model", v, true)}
@@ -347,16 +347,16 @@ export function Composer(p: {
           </If>
         </View>
       </View>
-      <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
+      <View class="flex-row items-center pt-[7px] h-[35px] px-[11px] gap-2.5">
         <If when={!solo || chat.messages().length}>
           <Button
             testID="composer-project"
             onPress={p.onProject}
             accessibilityLabel={chat.project.path}
-            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
+            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C]"
             tooltip={<Tooltip>{chat.project.path}</Tooltip>}
           >
-            <Icon name="folder" size={13} />
+            <Icon name="folder" size={14} />
             <View class="shrink">
               <Label literal middle size={12} color={muted}>
                 {projectLabel()}
@@ -367,7 +367,7 @@ export function Composer(p: {
         <View class="flex-1" />
         <If when={!solo && p.branch}>
           <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
-            <Icon name="branch" size={13} />
+            <Icon name="branch" size={14} />
             <View class="shrink">
               <Label literal middle color={muted} size={12}>
                 {p.branch}

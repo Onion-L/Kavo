@@ -4,6 +4,22 @@ import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { Body } from "../overlays";
+import { panelHeader } from "./layout";
+
+// Middle truncation can hide the only difference between two paths.
+function changeRows(lines: string[]) {
+  const counts = new Map<string, number>();
+  const rows = lines.map((line) => {
+    const path = line.slice(3);
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    return { path, name, status: line.slice(0, 2) };
+  });
+  return rows.map(({ path, name, status }) => {
+    const parent = counts.get(name)! > 1 ? path.slice(0, path.lastIndexOf("/") + 1) : "";
+    return { path, status, title: parent ? name : path, parent };
+  });
+}
 
 export function Inspector(p: {
   app: Daily;
@@ -20,7 +36,7 @@ export function Inspector(p: {
     content = signal("");
   const entries = signal<{ name: string; directory: boolean }[]>([]);
   const branch = signal(""),
-    changes = signal<string[]>([]);
+    changes = signal<ReturnType<typeof changeRows>>([]);
   const loading = signal(false),
     error = signal("");
   // Only a successful read of this exact target can stay visible during refresh.
@@ -47,7 +63,7 @@ export function Inspector(p: {
         if (generation !== id) return;
         branch.set(result.branch);
         p.onBranch(result.branch);
-        changes.set(result.files);
+        changes.set(changeRows(result.files));
       } else {
         const result = await app.entries(chat, dir());
         if (generation === id) entries.set(result);
@@ -86,11 +102,11 @@ export function Inspector(p: {
   });
   return (
     <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">
-      <View class="flex-row items-center gap-1 h-[62px] px-3 border-b border-[#FFFFFF14]">
+      <View class="flex-row items-center gap-1 pl-3 pr-[14px]" style={panelHeader()} desktop={{ windowDrag: true }}>
         <Each of={standalone ? (["Files"] as const) : (["Files", "Changes"] as const)}>
           {(name) => (
             <Button
-              class={row + " h-[30px] px-2.5"}
+              class={row + " h-7 px-2"}
               accessibilityLabel={name()}
               selected={name() === tab()}
               selectedStyle={{ backgroundColor: "#2A2A2A" }}
@@ -111,6 +127,7 @@ export function Inspector(p: {
         <Action label="Refresh" icon="refresh" onPress={load} />
         <Action label="Close panel" icon="close" onPress={p.close} />
       </View>
+      <View class="h-px bg-[#FFFFFF14]" />
       <If when={file() || (tab() === "Files" && dir())}>
         <View class="flex-row items-center gap-1 px-3 h-[38px]">
           <Action label="Back" icon="back" onPress={back} />
@@ -122,7 +139,7 @@ export function Inspector(p: {
         </View>
       </If>
       <Scroll class="flex-1" testID="inspector-content">
-        <View class="px-3 pt-2 pb-4">
+        <View class="px-3 pt-[7px] pb-4">
           <If when={loading() && !ready()}>
             <Body>Loading…</Body>
           </If>
@@ -188,26 +205,31 @@ export function Inspector(p: {
                 </View>
               </If>
               <Each of={changes()}>
-                {(line) => (
+                {(change) => (
                   <Button
-                    class={row + " h-8 px-2 gap-2"}
-                    testID={"change-" + line().slice(3)}
-                    tooltip={<Tooltip>{line().slice(3)}</Tooltip>}
-                    onPress={() => open(line().slice(3), false)}
+                    class={row + " px-2 gap-2"}
+                    style={{ height: change().parent ? 48 : 32 }}
+                    testID={"change-" + change().path}
+                    accessibilityLabel={change().status.trim() + " " + change().path}
+                    tooltip={<Tooltip>{change().path}</Tooltip>}
+                    onPress={() => open(change().path, false)}
                   >
                     <Text
                       style={{
-                        width: 22,
+                        width: 16,
                         fontFamily: font.mono,
                         fontSize: 12,
-                        color: line().slice(0, 2).includes("D") ? "#E6A699" : "#ADC68A",
+                        color: change().status.includes("D") ? "#E6A699" : "#ADC68A",
                       }}
                     >
-                      {line().slice(0, 2)}
+                      {change().status}
                     </Text>
-                    <Label flex literal middle size={12.5} color="#C4C4C4">
-                      {line().slice(3)}
-                    </Label>
+                    <View class="flex-1 min-w-0 gap-0.5">
+                      <Label literal middle size={12.5} color="#C4C4C4">{change().title}</Label>
+                      <If when={change().parent}>
+                        <Label literal middle size={12} color={muted}>{change().parent}</Label>
+                      </If>
+                    </View>
                   </Button>
                 )}
               </Each>

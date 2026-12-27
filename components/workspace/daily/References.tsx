@@ -14,6 +14,7 @@ import { Tooltip } from "../../ui";
 import { Action, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { popupMotion } from "../motion";
+import { composerMenuRoom } from "./layout";
 import { menuCursor, ranked } from "../menu";
 import { Body, Find } from "../overlays";
 import { mention } from "./mention";
@@ -189,6 +190,7 @@ export function ReferencePicker(p: {
   const r = p.picker;
   const attached = () => r.trigger() === "attachment";
   const popup = popupMotion("left", attached());
+  const room = composerMenuRoom(p.anchor);
   return (
     <Overlay
       anchor={p.anchor}
@@ -197,14 +199,17 @@ export function ReferencePicker(p: {
       offset={8}
       margin={10}
       testID="file-suggestions"
-      onPosition={popup.position}
-      style={[popup.style(), popup.start()]}
+      onPosition={(e) => {
+        void room.measure();
+        popup.position(e);
+      }}
+      style={[popup.style(), popup.start(), room.pending()]}
       onPressOutside={r.close}
       onCancel={r.dismiss}
       class="w-[368px] rounded-xl border border-[#FFFFFF1A] bg-[#202020] shadow-xl overflow-hidden"
     >
       <If when={attached()}>
-        <View class="px-1.5 pt-1">
+        <View class="px-1 pt-1">
           <Find
             id="reference-search"
             placeholder="Search project files…"
@@ -215,7 +220,7 @@ export function ReferencePicker(p: {
           />
         </View>
       </If>
-      <View class="h-8 px-2 gap-1.5 flex-row items-center">
+      <View class="h-8 pr-1.5 gap-2 flex-row items-center" style={{ paddingLeft: r.dir() ? 8 : 14 }}>
         <If when={r.dir()} else={<Icon name="folder" size={14} />}>
           <Action label="Up" icon="left" onPress={r.up} />
         </If>
@@ -225,7 +230,14 @@ export function ReferencePicker(p: {
         <Action label="Close" icon="close" glyphSize={14} onPress={r.dismiss} />
       </View>
       <Scroll
-        style={{ maxHeight: Math.min(244, Math.floor(p.height * 0.31) - (attached() ? 54 : 18)) }}
+        onLayout={r.cursor.revealActive}
+        style={{
+          maxHeight: Math.min(
+            244,
+            Math.floor(p.height * 0.31) - (attached() ? 54 : 18),
+            room.height() - (attached() ? 73 : 34),
+          ),
+        }}
       >
         <View class="px-1.5 pb-1.5">
           <If when={r.error() || r.loading() || !r.matches().length}>

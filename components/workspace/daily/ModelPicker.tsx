@@ -8,12 +8,13 @@ import { popupMotion } from "../motion";
 import { menuKeys, step } from "../menu";
 import { Body, Pill } from "../overlays";
 import { effortLabel, modelLabel } from "./modelLabels";
+import { composerMenuRoom } from "./layout";
 
 type Props = {
   app: Daily;
   chat: Chat;
   anchor: ViewRef;
-  compact: boolean;
+  width: number;
   active: boolean;
   animate: boolean;
   loading: boolean;
@@ -86,8 +87,13 @@ function Catalog(p: Props) {
   }
   let input!: InputRef;
   const popup = popupMotion("right", p.animate);
-  const height = signal(382);
-  const condensed = () => height() < 330;
+  const room = composerMenuRoom(p.anchor);
+  const compact = () => p.width < 548;
+  const condensed = () => room.height() < 210;
+  const rowHeight = () => condensed() ? 28 : 32;
+  const header = () => condensed() ? 36 : 44;
+  const subheader = () => condensed() ? 20 : 24;
+  const gutter = () => condensed() ? 4 : 6;
   const search = signal("");
   const selection = signal({ start: 0, end: 0 });
   const composing = signal(false);
@@ -122,8 +128,10 @@ function Catalog(p: Props) {
   const modelRows = new Map<string, ViewRef>();
   const effortRows = new Map<string, ViewRef>();
   effect(() => {
+    // A shorter menu can hide the same selection without changing its id.
+    room.height();
     const id = candidate()?.id;
-    const level = levels()[effortIndex()]?.id;
+    const level = levels()[effortIndex()]?.id ?? (id === models().selected() ? models().effort() : undefined);
     const frame = requestAnimationFrame(() => {
       if (id) modelRows.get(id)?.reveal({ vertical: "nearest", animated: false });
       if (level) effortRows.get(level)?.reveal({ vertical: "nearest", animated: false });
@@ -206,7 +214,18 @@ function Catalog(p: Props) {
     return keymap.bind(bindings, keys);
   });
 
-  const header = () => (condensed() ? 36 : 44);
+  // Keep the frame steady during filtering and keyboard navigation.
+  const showList = () => !locked() && !loading() && (!!matches().length || !models().error());
+  const rows = computed(() => {
+    const choices = models().choices();
+    if (choices.length >= 9) return 9;
+    return Math.max(4, choices.length, ...choices.map((model) => model.efforts.length));
+  });
+  const height = () => {
+    const fixed = header() + subheader() + gutter() * 2 + 2;
+    const visible = Math.floor((room.height() - fixed) / rowHeight());
+    return fixed + Math.min(9, rows(), visible) * rowHeight();
+  };
   return (
     <Overlay
       anchor={p.anchor}
@@ -217,15 +236,15 @@ function Catalog(p: Props) {
       onPressOutside={() => p.change(false)}
       onCancel={close}
       onPosition={(e) => {
-        height.set(Math.min(382, Math.floor(e.available.height)));
+        void room.measure();
         popup.position(e);
       }}
       testID="model-catalog"
-      style={[{ width: p.compact ? 436 : 572, height: height() }, popup.style(), popup.start()]}
+      style={[{ width: Math.min(p.width, 572), height: height() }, popup.style(), popup.start(), room.pending()]}
       class="flex-row rounded-[14px] border border-[#FFFFFF24] shadow-xl overflow-hidden bg-[#202020]"
     >
       <Scroll class="w-[52px] border-r border-[#FFFFFF14] bg-[#1B1B1B]">
-        <View class="py-[7px] gap-1 items-center">
+        <View class="pb-2 gap-1 items-center" style={{ paddingTop: (header() - 36) / 2 }}>
           <Button
             testID="favorite-filter"
             accessibilityLabel={t("Favorites")}
@@ -237,7 +256,7 @@ function Catalog(p: Props) {
           >
             <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
           </Button>
-          <View class="w-[26px] h-px my-0.5 bg-[#FFFFFF14]" />
+          <View class="w-[26px] h-px mb-0.5 bg-[#FFFFFF14]" />
           <Each of={sources}>
             {(h) => (
               <Button
@@ -294,12 +313,22 @@ function Catalog(p: Props) {
             disabled={loading() || locked()}
             onPress={refresh}
           />
-          <View class="border border-[#FFFFFF14] rounded px-1 py-px">
-            <Label color={muted} size={11}>esc</Label>
-          </View>
+          <If when={!compact()}>
+            <View class="border border-[#FFFFFF14] rounded px-1 py-px">
+              <Label color={muted} size={11}>esc</Label>
+            </View>
+          </If>
         </View>
-        <Scroll class="flex-1">
-          <View class="p-1.5">
+        <If when={showList()}>
+          <View class="flex-row items-center px-[14px]" style={{ height: subheader(), marginTop: gutter() }}>
+            <Label flex size={11.5} color="#999999">
+              {query() ? "Search results" : favoritesOnly() ? "My favorites" : title(source())}
+            </Label>
+            <Label size={11.5} color="#999999">{matches().length}</Label>
+          </View>
+        </If>
+        <Scroll class="flex-1" style={{ marginBottom: gutter() }}>
+          <View class="px-1.5">
             <If when={locked()}>
               <View class="p-2 gap-2">
                 <Body>{"当前对话已绑定 " + title(chat.codex.harness()) + "。要使用 " + title(source()) + "，请新建对话。"}</Body>
@@ -325,20 +354,14 @@ function Catalog(p: Props) {
                 </View>
               </View>
             </If>
-            <If when={!locked() && !loading() && (!!matches().length || !models().error())}>
-              <View class="flex-row items-center px-2" style={{ height: condensed() ? 19 : 28 }}>
-                <Label flex size={11.5} color="#999999">
-                  {query() ? "Search results" : favoritesOnly() ? "My favorites" : title(source())}
-                </Label>
-                <Label size={11.5} color="#999999">{matches().length}</Label>
-              </View>
+            <If when={showList()}>
               <Each of={matches()}>
                 {(o, i) => (
                   <View
                     ref={(node) => modelRows.set(o().id, node)}
                     class="flex-row items-center rounded-[7px] hover:bg-[#FFFFFF0C]"
                     style={{
-                      height: condensed() ? 28 : 36,
+                      height: rowHeight(),
                       backgroundColor: o() === candidate() ? "#FFFFFF10" : undefined,
                     }}
                     onMouseEnter={() => hover.set(o().id)}
@@ -368,7 +391,7 @@ function Catalog(p: Props) {
                       testID={"favorite-" + o().id}
                       accessibilityLabel={t(favorite(o().id) ? "Unfavorite" : "Favorite") + " " + o().name}
                       tooltip={<Tooltip>{t(favorite(o().id) ? "Unfavorite" : "Favorite")}</Tooltip>}
-                      class={row + " size-[26px] justify-center mr-1 focus:opacity-100"}
+                      class={row + " size-7 justify-center mr-1 focus:opacity-100"}
                       style={{ opacity: favorite(o().id) || hover() === o().id ? 1 : 0 }}
                       selected={favorite(o().id)}
                       onPress={() => toggle(o().id)}
@@ -393,25 +416,26 @@ function Catalog(p: Props) {
       </View>
       <View
         class="border-l border-[#FFFFFF14] bg-[#1E1E1E]"
-        style={{ width: p.compact ? 166 : 196 }}
+        style={{ width: compact() ? 166 : 196 }}
       >
-        <View
-          class="px-3 justify-center border-b border-[#FFFFFF14]"
-          style={{ height: header() }}
-        >
-          <Label size={12} color="#BBBBBB">Reasoning effort</Label>
-          <If when={candidate()}>
-            {(model) => (
-              <View tooltip={<Tooltip>{model().id}</Tooltip>}>
-                <Label size={11.5} color="#999999" literal middle>
-                  {modelLabel(model().id, model().name)}
-                </Label>
-              </View>
-            )}
-          </If>
+        <View class="px-[14px] justify-center border-b border-[#FFFFFF14]" style={{ height: header() }}>
+          <Label weight={500}>Reasoning effort</Label>
         </View>
-        <Scroll class="flex-1">
-          <View class="p-1.5">
+        <If when={candidate()}>
+          {(model) => (
+            <View
+              class="justify-center px-[14px]"
+              style={{ height: subheader(), marginTop: gutter() }}
+              tooltip={<Tooltip>{model().id}</Tooltip>}
+            >
+              <Label size={11.5} color="#999999" literal middle>
+                {modelLabel(model().id, model().name)}
+              </Label>
+            </View>
+          )}
+        </If>
+        <Scroll class="flex-1" style={{ marginBottom: gutter() }}>
+          <View class="px-1.5">
             <If when={candidate() && !levels().length}>
               <View class="p-2">
                 <Body>This model has no adjustable reasoning effort</Body>
@@ -426,13 +450,13 @@ function Catalog(p: Props) {
                   tooltip={<Tooltip>{e().description || e().id}</Tooltip>}
                   selected={candidate()?.id === models().selected() && e().id === models().effort()}
                   style={{
-                    height: condensed() ? 28 : 31,
+                    height: rowHeight(),
                     backgroundColor: effortIndex() === i() ? "#FFFFFF10" : undefined,
                   }}
                   onPress={() => choose(candidate(), true, i())}
                 >
                   <Meter count={levels().length} index={i()} />
-                  <Label flex literal color="#DDDDDD" size={p.compact ? 12 : 13}>
+                  <Label flex literal color="#DDDDDD" size={compact() ? 12 : 13}>
                     {effortLabel(e().id)}
                   </Label>
                   <If when={e().id !== "default" && e().id === candidate()?.defaultEffort}>
@@ -464,7 +488,7 @@ export function ModelPicker(p: Props) {
   return (
     <>
       <Button
-        class={row + " h-[31px] px-2 gap-[5px] shrink min-w-0 selected:bg-[#FFFFFF11]"}
+        class={row + " h-8 px-2 gap-[5px] shrink min-w-0 selected:bg-[#FFFFFF11]"}
         testID="model-picker"
         accessibilityLabel={summary()}
         tooltip={p.active ? undefined : <Tooltip>{summary() + "  ⌥M"}</Tooltip>}
