@@ -1,21 +1,26 @@
 import { batch, cleanup, computed, effect, keymap, linkedSignal, Overlay, Scroll, signal, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Icon, Label, muted, row, tones } from "../controls";
+import { Icon, Label, muted, tones, type Glyph } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
 import { editedEnd } from "./mention";
 import { composerMenuRoom } from "./layout";
 
-type Entry = Awaited<ReturnType<Daily["prompts"]>>[number];
+type Entry = Awaited<ReturnType<Daily["prompts"]>>[number] & { icon?: Glyph; color?: string };
+
+function builtin(name: string, icon: Glyph, color: string, description: string): Entry {
+  return { name, icon, color, description, key: "", skill: false };
+}
+
 const builtins = [
-  ["model", "选择提供商、模型和推理强度"],
-  ["permissions", "查看或更改当前权限"],
-  ["compact", "压缩当前线程的上下文"],
-  ["review", "审查当前改动，按严重程度列出问题、文件位置和缺失的测试。"],
-  ["plan", "先阅读相关代码，列出实施步骤、风险和验证方法，暂不修改文件。"],
-  ["test", "检查相关测试，说明覆盖缺口并给出可复现的验证步骤。"],
-].map(([name, description]): Entry => ({ name, description, key: "", skill: false }));
+  builtin("model", "layers", "#9CB8DC", "选择提供商、模型和推理强度"),
+  builtin("permissions", "shieldKeyhole", "#89B7A5", "查看或更改当前权限"),
+  builtin("compact", "compact", "#A9A1CD", "压缩当前线程的上下文"),
+  builtin("review", "review", "#95B8CE", "审查当前改动，按严重程度列出问题、文件位置和缺失的测试。"),
+  builtin("plan", "map", "#CCB18A", "先阅读相关代码，列出实施步骤、风险和验证方法，暂不修改文件。"),
+  builtin("test", "flask", "#88B8B4", "检查相关测试，说明覆盖缺口并给出可复现的验证步骤。"),
+];
 
 export function commands(app: Daily, chat: Chat, composing: () => boolean,
   focus: (caret?: number) => void, open: (name: "model" | "permissions") => void) {
@@ -131,36 +136,74 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
   return { active, token, skills, rich, cursor, matches, edit, close, loading, error, choose };
 }
 
-export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: ViewRef }) {
+const commandRowHeight = 34;
+
+export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: ViewRef; width: number }) {
   const c = p.picker;
   const room = composerMenuRoom(p.anchor);
+  const maxHeight = () => {
+    const visible = Math.max(1, Math.min(10, Math.floor((room.height() - 12) / commandRowHeight)));
+    return visible * commandRowHeight + 12;
+  };
   return (
-    <Overlay anchor={p.anchor} align="start" placement="top" offset={8} margin={10} testID="command-picker"
-      class="w-[390px] rounded-xl border border-[#FFFFFF1A] bg-[#202020] shadow-xl overflow-hidden"
-      onPosition={() => void room.measure()} style={room.pending()} onPressOutside={c.close} onCancel={c.close}>
-      <View class="h-8 px-3 flex-row items-center">
-        <Label flex color={muted} size={12}>{c.token()?.skill ? "技能" : "指令与技能"}</Label>
-        <Label size={12} color={muted}>{"↑↓ 选择   ↵ 应用   esc 关闭"}</Label>
-      </View>
-      <Scroll style={{ maxHeight: Math.min(268, room.height() - 36) }} onLayout={c.cursor.revealActive}>
-        <View class="px-1.5 pb-1.5">
+    <Overlay
+      anchor={p.anchor}
+      align="start"
+      placement="top"
+      offset={6}
+      margin={10}
+      testID="command-picker"
+      class="rounded-[14px] border border-[#FFFFFF14] bg-[#181818] shadow-xl overflow-hidden"
+      onPosition={() => void room.measure()}
+      style={[{ width: p.width }, room.pending()]}
+      onPressOutside={c.close}
+      onCancel={c.close}
+    >
+      <Scroll style={{ maxHeight: maxHeight() }} onLayout={c.cursor.revealActive}>
+        <View class="p-1.5">
           <If when={c.error() || !c.matches().length}>
-            <View class="p-2">
-              <Label color={c.error() ? tones().error : muted}>{c.error() || (c.loading() ? "加载中…" : "没有匹配的指令")}</Label>
+            <View class="px-2.5 h-[34px] justify-center">
+              <Label color={c.error() ? tones().error : muted} size={13}>
+                {c.error() || (c.loading() ? "加载中…" : "没有匹配的指令")}
+              </Label>
             </View>
           </If>
           <Each of={c.matches()} key="index">
             {(entry, i) => (
-              <Button ref={(node) => c.cursor.row(i(), node)} class={row + " h-12 px-2 gap-2"}
-                selected={c.cursor.active() === i()} selectedStyle={{ backgroundColor: "#FFFFFF14" }}
-                onMouseEnter={() => c.cursor.active.set(i())} onPress={() => c.choose(entry())}
-                testID={"command-" + entry().name} tooltip={<Tooltip>{entry().key || entry().description}</Tooltip>}>
-                <Icon name={entry().skill ? "prompt" : "terminal"} size={15} />
-                <View class="flex-1 min-w-0 gap-0.5">
-                  <Label literal middle>{(entry().skill ? "$" : "/") + entry().name}</Label>
-                  <Label literal middle color={muted} size={12}>{entry().description}</Label>
+              <Button
+                ref={(node) => c.cursor.row(i(), node)}
+                class="flex-row items-center h-[34px] px-2.5 gap-2.5 rounded-[8px] active:bg-[#FFFFFF18]"
+                selected={c.cursor.active() === i()}
+                selectedStyle={{ backgroundColor: "#FFFFFF12" }}
+                onMouseEnter={() => c.cursor.active.set(i())}
+                onPress={() => c.choose(entry())}
+                testID={"command-" + entry().name}
+                tooltip={<Tooltip>{entry().key || entry().description}</Tooltip>}
+              >
+                <Icon
+                  name={entry().icon ?? (entry().skill ? "skill" : "template")}
+                  color={c.cursor.active() === i() ? "#F5F5F5" : entry().color ?? "#99999F"}
+                />
+                <View class="flex-1 min-w-0 flex-row items-center gap-2">
+                  <View class="max-w-[42%] shrink-0">
+                    <Label
+                      literal
+                      size={13}
+                      weight={500}
+                      color={c.cursor.active() === i() ? "#F5F5F5" : "#E5E5E5"}
+                    >
+                      {entry().name}
+                    </Label>
+                  </View>
+                  <Label literal flex size={12.5} color="#8A8A8A">
+                    {entry().description}
+                  </Label>
                 </View>
-                <Label color={muted} size={12}>{!entry().key ? "内置" : entry().key.startsWith("~/") ? "个人" : "项目"}</Label>
+                <View class="shrink-0 pl-2">
+                  <Label size={12} color="#828282">
+                    {!entry().key ? "内置" : entry().key.startsWith("~/") ? "个人" : "项目"}
+                  </Label>
+                </View>
               </Button>
             )}
           </Each>

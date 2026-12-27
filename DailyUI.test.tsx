@@ -2031,6 +2031,10 @@ test("daily commands: choose a skill or slash template without dispatching or re
   expect(app.value("message")?.startsWith("审查当前改动")).toBe(true);
   await app.clear("message");
   await app.type("message", "/");
+  await app.waitFor("command-model");
+  expect(app.layout("command-picker")?.width).toBe(app.layout("composer")?.width);
+  expect(app.layout("command-model")?.height).toBe(34);
+  expect(app.shows("指令与技能")).toBe(false);
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("/");
   expect(app.shows("command-picker")).toBe(false);

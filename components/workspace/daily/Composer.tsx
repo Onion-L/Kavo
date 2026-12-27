@@ -443,7 +443,7 @@ export function Composer(p: {
         }} />
         <References chat={chat} focus={focus} />
         <If when={slash.active()}>
-          <CommandPicker picker={slash} anchor={composer} />
+          <CommandPicker picker={slash} anchor={composer} width={width()} />
         </If>
         <If when={files.active()}>
           <ReferencePicker pick={pick} picker={files} anchor={composer} height={p.height} />

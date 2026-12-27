@@ -42,6 +42,14 @@ import claude from "../../assets/providers/claude.svg";
 import antigravity from "../../assets/providers/antigravity.svg";
 import star from "../../assets/kavo/star.svg";
 import starred from "../../assets/kavo/star-filled.svg";
+import layers from "../../assets/kavo/commands/model.svg";
+import shieldKeyhole from "../../assets/kavo/commands/permissions.svg";
+import compact from "../../assets/kavo/commands/compact.svg";
+import review from "../../assets/kavo/commands/review.svg";
+import map from "../../assets/kavo/commands/plan.svg";
+import flask from "../../assets/kavo/commands/test.svg";
+import skill from "../../assets/kavo/commands/skill.svg";
+import template from "../../assets/kavo/commands/template.svg";
 import zed from "../../assets/icons/zap.svg";
 
 import archive from "../../assets/icons/archive.svg";
@@ -164,6 +172,14 @@ const icons = {
   compose,
   star,
   starred,
+  layers,
+  shieldKeyhole,
+  compact,
+  review,
+  map,
+  flask,
+  skill,
+  template,
   zed,
 } satisfies Record<string, ImageAsset>;
 
