@@ -1294,7 +1294,7 @@ test("daily Claude: pending edits and commands keep their own one-time decisions
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
   await app.keyboard.press("escape");
-  await app.press("permissions");
+  await app.keyboard.press("alt+p");
   await app.press("mode-confirm");
   await app.type("message", "approval-check");
   await app.press("send");

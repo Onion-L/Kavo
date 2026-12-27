@@ -5,7 +5,7 @@ import { Action, font, Icon, Label, muted, t, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
-import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
+import { ActionMenu, Body, Item, Pill, returnToComposer } from "../overlays";
 import type { Harness, Settings } from "../contracts";
 import { contextLimit, harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
@@ -86,6 +86,7 @@ function Permissions(p: {
   const { app, chat } = p;
   const focus = returnToComposer();
   const warning = signal<"autoEdit" | "fullAccess">();
+  effect(() => { if (!p.active) warning.set(undefined); });
   const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 2) : modes;
   const selected = () => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const current = () => permissions[selected()];
@@ -127,18 +128,15 @@ function Permissions(p: {
     false,
   );
   return (
-    <Popup
-      animate
+    <ActionMenu
+      hint={"权限  " + keymap.label("alt+p")}
       label="permissions"
       above
       end
       width={warning() ? 264 : 180}
       class="px-1.5 h-7 gap-1.5"
       open={p.active}
-      change={(open) => {
-        if (open) warning.set(undefined);
-        p.change(open);
-      }}
+      change={p.change}
       trigger={
         <>
           <Icon name={current().icon} size={14} />
@@ -191,7 +189,7 @@ function Permissions(p: {
           </>
         )}
       </If>
-    </Popup>
+    </ActionMenu>
   );
 }
 
@@ -304,7 +302,10 @@ export function Composer(p: {
   });
   effect(() => {
     if (p.blocked || menu() || composing() || files.active()) return;
-    return keymap.bind("alt+m", () => setMenu("model", true), { when: "always" });
+    return keymap.bind({
+      "alt+m": () => setMenu("model", true),
+      "alt+p": () => setMenu("permissions", true),
+    }, { when: "always" });
   });
   effect(() => {
     if (p.blocked || menu() || composing() || files.active() || slash.active() || app.right() || !chat.busy()) return;

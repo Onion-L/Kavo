@@ -15,6 +15,7 @@ import {
   type Glyph,
 } from "./controls";
 import {
+  windowSize,
   context,
   effect,
   keymap,
@@ -54,7 +55,6 @@ export const returnToComposer = context<() => void>(() => {});
 export function Popup(p: {
   animate?: boolean;
   label: string;
-  hint?: string;
   class?: string;
   above?: boolean;
   end?: boolean;
@@ -113,7 +113,6 @@ export function Popup(p: {
         <View
           testID={p.label}
           accessibilityLabel={p.label}
-          tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
           class={row + " " + (p.class ?? "")}
           onMouseEnter={p.onHover}
           style={
@@ -137,7 +136,67 @@ export function Popup(p: {
     </Popover>
   );
 }
-// Keep navigation actions reachable as buttons, including in draggable window chrome.
+// Keep the buttons in the window's focus tree. A macOS popover has a
+// separate native window and a click can otherwise reach the editor below.
+export function ActionMenu(p: {
+  label: string;
+  class: string;
+  hint?: string;
+  width: number;
+  end?: boolean;
+  above?: boolean;
+  trigger: JSX.Element;
+  children: JSX.Element;
+  open: boolean;
+  change: (value: boolean) => void;
+}) {
+  let trigger: ViewRef;
+  const box = signal<{ x: number; y: number; right: number; bottom: number }>();
+  const focus = returnToComposer();
+  function dismiss() {
+    p.change(false);
+    focus();
+  }
+  effect(() => {
+    if (!p.open) return;
+    const unbind = keymap.bind("escape", dismiss, { when: "always", overFocused: true });
+    let cancelled = false;
+    void trigger.measure().then((layout) => {
+      if (cancelled || !layout) return;
+      const { x, y } = layout.pagePosition;
+      box.set({ x, y, right: x + layout.bounds.size.width, bottom: y + layout.bounds.size.height });
+    });
+    return () => { unbind(); cancelled = true; box.set(undefined); };
+  });
+  function position() {
+    const anchor = box();
+    if (!anchor) return {};
+    const size = windowSize();
+    const x = p.end ? anchor.right - p.width : anchor.x;
+    const left = Math.max(8, Math.min(x, size.width - p.width - 8));
+    return p.above && anchor.y > 210
+      ? { left, bottom: size.height - anchor.y + 6 }
+      : { left, top: anchor.bottom + 6 };
+  }
+  return (
+    <>
+      <Button ref={(node) => { trigger = node; }} class={row + " " + p.class}
+        testID={p.label} accessibilityLabel={p.label} tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
+        onPress={() => p.change(true)}>
+        {p.trigger}
+      </Button>
+      <If when={p.open}>
+        <Dialog animation="none" autoFocus={false} accessibilityLabel={p.hint ?? p.label}
+          onOpenChange={(e) => { if (!e.open) dismiss(); }}
+          class="absolute gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
+          style={{ width: p.width, ...position() }}>
+          {p.children}
+        </Dialog>
+      </If>
+    </>
+  );
+}
+
 export function NavigationMenu(p: {
   label: string;
   hint: string;
@@ -156,7 +215,7 @@ export function NavigationMenu(p: {
   const cursor = menuCursor(open, () => p.options.length,
     () => Math.max(0, p.options.findIndex((o) => o.selected)), choose, false);
   return (
-    <Popup label={p.label} hint={p.hint} class={p.class} trigger={p.children}
+    <ActionMenu label={p.label} hint={p.hint} class={p.class} trigger={p.children}
       open={open()} change={(value) => open.set(value)} end={p.end} width={198}>
       <Each of={p.options}>
         {(option, i) => (
@@ -165,7 +224,7 @@ export function NavigationMenu(p: {
             onPress={() => choose(i())} />
         )}
       </Each>
-    </Popup>
+    </ActionMenu>
   );
 }
 

@@ -200,6 +200,7 @@ const shortcuts = [
   ]],
   ["输入与对话", [
     ["发送消息", "enter"], ["插入换行", "shift+enter"], ["选择模型", "alt+m"], ["引用文件", "@"],
+    ["选择权限", "alt+p"],
   ]],
   ["模型选择器", [
     ["切换到 Codex", "alt+left"], ["切换到 OpenCode", "alt+right"], ["切换到 Claude Code", "alt+c"], ["搜索模型", "mod+f"],
