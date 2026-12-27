@@ -86,5 +86,6 @@
 | --- | --- |
 | `opencode/nemotron-3.5-super-vl-free` | ACP 明确返回错误，未验证识别结果 |
 | `opencode/glm-5.3-flash-free` | 探测程序等待 75 秒没有收到终态，保留未知结果，未重发 |
+| `opencode/mimo-v2.6-flash-free` | 新的独立样本，等待上限 180 秒。收到 end_turn，六位数字完全一致，未调用工具 |
 
-探测程序的等待时限与 Kavo 的 180 秒空闲时限不同。目录声明只用于判断能否发送，不保证登录、额度或推理可用。未据此禁用任何模型。运行 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp::models` 检查同名模型跨渠道隔离、输入与输出区分、非布尔能力和弃用模型。真实请求仍需同时通过模型列表与 ACP 握手校验。
+GLM 探测程序的等待时限与 Kavo 的 180 秒空闲时限不同。目录声明只用于判断能否发送，不保证登录、额度或推理可用。未据此禁用任何模型。运行 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp::models` 检查同名模型跨渠道隔离、输入与输出区分、非布尔能力和弃用模型。真实请求仍需同时通过模型列表与 ACP 握手校验。
