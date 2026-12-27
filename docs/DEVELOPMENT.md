@@ -2,6 +2,8 @@
 
 ## 验证
 
+面向 `main` 的 PR 和合并后的提交都会在 macOS 上运行 [GitHub Actions CI](../.github/workflows/ci.yml)。合并前分支须与 `main` 同步，并通过 `bun run check` 必需检查。该检查还会核对三个锁文件没有被改写。若调整任务名，同步更新 `main` 的分支保护规则。
+
 仓库根目录按[子系统](subsystems/README.md)选测，核对用例名，零命中算未测。全量用 [`bun run check`](../package.json)，其中 [tests/test.sh](../tests/test.sh) 运行的 `nsh test` 已含 Rust 测试。`check` 首先运行 `cargo tree --locked`，避免 NSH 先改写过期锁。其中的 `sh tests/check-lock.sh` 在临时目录用[过期锁用例](../tests/check-lock.sh)确认启动 NSH 之前已失败且锁文件原样保留。
 
 验证启动次数用 `sh tests/test.sh App.test.tsx --filter Scheduled`。脚本使用临时 HOME、XDG 目录、CLI 配置和 SQLite 库，保留构建工具目录。[原生测试入口](../ext/kavo-native/src/isolation.rs)跳过系统与应用内的自动查找，只允许本地替身。直接运行 Rust 或无界面测试时，缺少隔离目录就拒绝使用日常库。
