@@ -346,6 +346,7 @@ fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
 }
 
 mod diff;
+pub(crate) mod edits;
 mod prompts;
 use diff::changes;
 use prompts::Prompt;
