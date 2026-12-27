@@ -36,8 +36,11 @@ fn option(item: &Value) -> Result<Value> {
         .as_str()
         .filter(|v| seen.contains(v))
         .unwrap_or_default();
+    let images = item["inputModalities"]
+        .as_array()
+        .is_some_and(|m| m.iter().any(|v| v == "image"));
     Ok(
-        json!({"id":id, "name":name, "isDefault":item["isDefault"]==true, "efforts":efforts, "defaultEffort":default}),
+        json!({"id":id, "images":images, "name":name, "isDefault":item["isDefault"]==true, "efforts":efforts, "defaultEffort":default}),
     )
 }
 

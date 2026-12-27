@@ -80,10 +80,18 @@ pub struct Dispatch {
     pub turn_key: String,
     pub identity: String,
     pub files: Vec<String>,
+    #[serde(default)]
+    pub(crate) attachments: Vec<crate::store::Attachment>,
     pub thread_id: String,
 }
 
 impl Dispatch {
+    pub(crate) fn images(&self) -> bool {
+        self.attachments
+            .iter()
+            .any(|f| f.mime.starts_with("image/"))
+    }
+
     pub(crate) fn binding(&self) -> [&str; 3] {
         [&self.session_id, &self.binding_id, &self.thread_id]
     }

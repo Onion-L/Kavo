@@ -2,6 +2,12 @@
 
 正式入口由 [daily.ts](../../components/workspace/daily.ts) 调用[会话的 codex.send](../../components/workspace/codex.ts)。每条记录拥有独立的 worker 和审批令牌。发送操作在第一次异步校验前固定项目、引用、CLI 来源、权限和已选的模型与强度。预检期间换 CLI 或改正文会取消旧请求，切换会话不改变回调归属。已分离的预览夹具仅用于测试。
 
+## 本机附件派发
+
+[本机附件](PROJECTS.md#本机附件)只引用本轮确认的内容。派发时校验已落库的文件顺序、名称、类型及摘要，文本作为标有文件名的 JSON 引文，图片单独编码。Codex 使用 image.url 数据地址，OpenCode 使用 ACP image.data 和 mimeType。两端继续沿用 1 MiB 帧限制。输入过大、模型未声明图像输入或打开附件失败时不会只发正文。旧模型缓存可能没有图像能力字段，请手动刷新。OpenCode 还需握手确认图片能力和 session/resume，不能用仅回放文本的 load 验证带附件的历史。
+
+本机 Codex 0.180.0 的 model/list 和请求 schema、OpenCode 1.19.6 的 models --pure --verbose 及 ACP 握手均以空配置核对。跨层派发见 [附件测试](../../Attachments.test.tsx)，回执校验见 [attachment_mismatch](../../ext/kavo-native/src/store/tests/receipts.rs)。
+
 ## 连接与轮次
 
 1. 首次发送创建 `CodexSession`，固定目录和 CLI 命令。[`begin`](../../ext/kavo-native/src/lib.rs) 拦截重复发送。[codex.rs](../../ext/kavo-native/src/codex.rs) 的 `executable` 解析路径，`list_models` 另起进程查询。仅默认命令 `codex` 自动查找。macOS 先看 PATH 与常见安装目录，再查 Codex 和 ChatGPT 客户端内置的 CLI。手动指定的绝对路径不可用时直接报错。

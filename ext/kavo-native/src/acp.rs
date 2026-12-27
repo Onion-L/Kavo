@@ -205,6 +205,7 @@ struct Connection {
     out: BufReader<ChildStdout>,
     frame: Vec<u8>,
     sequence: u64,
+    images: bool,
     resume: bool,
     load: bool,
 }
@@ -234,6 +235,7 @@ impl Connection {
             child,
             frame: Vec::new(),
             sequence: 0,
+            images: false,
             resume: false,
             load: false,
         };
@@ -249,6 +251,7 @@ impl Connection {
             conn.close().await;
             return Err("OpenCode ACP 版本不兼容。".into());
         }
+        conn.images = init["agentCapabilities"]["promptCapabilities"]["image"] == true;
         conn.resume = init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object();
         conn.load = init["agentCapabilities"]["loadSession"] == true;
         Ok(conn)

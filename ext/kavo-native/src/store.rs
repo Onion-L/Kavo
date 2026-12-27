@@ -1,4 +1,5 @@
 mod attachments;
+pub(crate) use attachments::Attachment;
 mod migration;
 mod records;
 
@@ -348,6 +349,32 @@ fn local_db() -> StoreResult<Connection> {
 
 pub(crate) fn data_directory() -> Result<PathBuf, String> {
     local_directory().map_err(StoreError::code)
+}
+
+pub(crate) fn attachment_content(
+    files: &[Attachment],
+) -> Result<Vec<(&Attachment, String)>, String> {
+    use base64::prelude::*;
+    if files.is_empty() {
+        return Ok(Vec::new());
+    }
+    let db = local_directory()
+        .and_then(|dir| connect(&dir, true))
+        .map_err(StoreError::code)?;
+    files
+        .iter()
+        .map(|file| {
+            let bytes = file
+                .read(&db)
+                .map_err(|_| "附件缺失或已损坏，请移除后重新添加。")?;
+            let data = if file.mime == "text/plain" {
+                String::from_utf8(bytes).map_err(|_| "附件编码无效。")?
+            } else {
+                BASE64_STANDARD.encode(bytes)
+            };
+            Ok((file, data))
+        })
+        .collect()
 }
 
 // Before launch or resume, missing history must never create a replacement.

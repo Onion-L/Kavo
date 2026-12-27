@@ -40,6 +40,8 @@ struct ListedModel {
     disabled: bool,
     #[serde(default)]
     variants: IndexMap<String, Value>,
+    #[serde(default)]
+    capabilities: Value,
 }
 
 // Never cache or display the provider options inside the variants.
@@ -100,7 +102,8 @@ fn parse(mut rest: &str) -> Result<Vec<Value>> {
             .into_iter()
             .map(|id| json!({"id":id,"description":""}))
             .collect();
-        out.push(json!({"id":id,"name":format!("{provider} / {name}"),"efforts":efforts,"defaultEffort":default,"isDefault":false}));
+        let images = v.capabilities["input"]["image"] == true;
+        out.push(json!({"id":id,"images": images,"name":format!("{provider} / {name}"),"efforts":efforts,"defaultEffort":default,"isDefault":false}));
     }
     if out.is_empty() {
         return Err("OpenCode 暂无可用模型，请检查登录后手动刷新。".into());

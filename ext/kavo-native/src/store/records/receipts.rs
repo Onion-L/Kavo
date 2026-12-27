@@ -116,6 +116,7 @@ fn pending_history<'a>(
         || !turn.turn_id.is_empty()
         || turn.items.len() != 1
         || turn.consumed.files != dispatch.files
+        || turn.consumed.attachments != dispatch.attachments
     {
         return Err(StoreError::Invalid);
     }
@@ -208,7 +209,7 @@ pub(in crate::store) fn transcript(
         .iter()
         .filter(|t| t.binding_id == d.binding_id && t.status != Status::NotSent)
     {
-        if final_replies(turn).is_none() {
+        if !turn.consumed.attachments.is_empty() || final_replies(turn).is_none() {
             return Err(StoreError::Invalid);
         }
         for item in &turn.items {
