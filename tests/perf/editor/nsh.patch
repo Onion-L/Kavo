@@ -1,0 +1,345 @@
+diff --git a/crates/nsh-core/src/ops.rs b/crates/nsh-core/src/ops.rs
+--- a/crates/nsh-core/src/ops.rs
++++ b/crates/nsh-core/src/ops.rs
+@@ -3762,6 +3762,11 @@
+         Option<crate::animation::NodeId>,
+         Option<crate::animation::NodeId>,
+     ),
++    /// `documentKey`: the identity of a controlled multiline document. On
++    /// macOS changing it discards marked text, selection and undo history
++    /// even when the new value equals the previous one.
++    #[prop(js = "documentKey", on = INPUT)]
++    DocumentKey(String),
+     /// `value`: the text, controlled by JS.
+     #[prop(js = "value", on = INPUT, shared)]
+     Value(String),
+diff --git a/crates/nsh-core/src/mount.rs b/crates/nsh-core/src/mount.rs
+--- a/crates/nsh-core/src/mount.rs
++++ b/crates/nsh-core/src/mount.rs
+@@ -629,6 +629,8 @@
+ /// Everything about a text input except its text.
+ #[derive(Debug, Clone, PartialEq)]
+ pub struct InputConfig {
++    /// Changes on each document switch, including a return to a previous key.
++    pub document_epoch: u64,
+     /// Font and color of the text.
+     pub style: ResolvedTextStyle,
+     /// Alignment of the text.
+@@ -744,6 +746,7 @@
+             max_length: None,
+             editable: true,
+             blur_on_submit: true,
++            document_epoch: 0,
+             submit_behavior: None,
+             paste_behavior: PasteBehavior::Insert,
+             paste_max_size: None,
+diff --git a/crates/nsh-core/src/core/mod.rs b/crates/nsh-core/src/core/mod.rs
+--- a/crates/nsh-core/src/core/mod.rs
++++ b/crates/nsh-core/src/core/mod.rs
+@@ -461,6 +461,7 @@
+
+ #[derive(Debug, Default)]
+ struct InputState {
++    document_key: String,
+     value: String,
+     /// JS set `value` (or `defaultValue`) at least once.
+     value_set: bool,
+@@ -2883,6 +2884,24 @@
+         }
+     }
+
++    /// Reject edits to a previous document, including a switch queued by
++    /// an earlier handler in the same batch that the core hasn't applied yet.
++    pub fn accepts_input_event(&self, id: NodeId, epoch: u64, pending: &[Op]) -> bool {
++        let Ok(key) = self.key(id) else { return false };
++        let Some(input) = self.nodes[key as usize].input.as_ref() else {
++            return false;
++        };
++        input.config.document_epoch == epoch
++            && !pending.iter().any(|op| match op {
++                Op::SetProp {
++                    id: node,
++                    prop: Prop::DocumentKey(key),
++                } => *node == id && key != &input.document_key,
++                Op::Release { id: node } => *node == id,
++                _ => false,
++            })
++    }
++
+     /// The user edited input `id` (before JS sees the edit): keeps the text
+     /// for layout and for stale-value detection.
+     pub fn input_changed(&mut self, id: NodeId, text: &str, count: u32) {
+@@ -7432,6 +7451,21 @@
+                 };
+                 let c = &mut input.config;
+                 let remeasure = match prop {
++                    Prop::DocumentKey(key) => {
++                        if input.document_key == key {
++                            return Ok(());
++                        }
++                        input.document_key = key;
++                        c.document_epoch += 1;
++                        input.count = 0;
++                        input.composing = None;
++                        input.content_size = None;
++                        input.scroll = None;
++                        // Always send the value after the configuration, even
++                        // when both documents have the same controlled text.
++                        flags |= dirty::INPUT_VALUE;
++                        true
++                    }
+                     Prop::Placeholder(text) => {
+                         c.placeholder = text;
+                         true
+diff --git a/crates/nsh-engine/src/lib.rs b/crates/nsh-engine/src/lib.rs
+--- a/crates/nsh-engine/src/lib.rs
++++ b/crates/nsh-engine/src/lib.rs
+@@ -1594,6 +1594,8 @@
+     ContentCulling(bool),
+     InputScroll(NodeId, Point<Points>, Size<Points>, Size<Points>),
+     InputComposing(NodeId, Option<String>),
++    DocumentEvent(NodeId, u64, EventKind, EventPayload),
++    DocumentComposing(NodeId, u64, Option<String>),
+     Zoom(NodeId, f32),
+     ComponentSize(NodeId, Size<Points>),
+     AnimationsFinished(Vec<nsh_core::animation::Finished>),
+@@ -1713,6 +1715,18 @@
+ }
+
+ impl EngineControl {
++    /// An event from the native document that was visible at input time.
++    pub fn document_event(&self, id: NodeId, epoch: u64, kind: EventKind, payload: EventPayload) {
++        let _ = self
++            .tx
++            .send(Message::DocumentEvent(id, epoch, kind, payload));
++    }
++
++    /// The composing text used for measurement belongs to the same document.
++    pub fn document_composing(&self, id: NodeId, epoch: u64, shown: Option<String>) {
++        let _ = self.tx.send(Message::DocumentComposing(id, epoch, shown));
++    }
++
+     /// Delivers an input event (and its data) to a node.
+     pub fn dispatch_event(&self, id: NodeId, event: EventKind, payload: EventPayload) {
+         // A download's stop acknowledgement is recorded with the cleanup
+@@ -3886,6 +3900,15 @@
+         self.events = events;
+     }
+
++    fn accepts_input_event(&mut self, script: Option<&Script>, id: NodeId, epoch: u64) -> bool {
++        self.deliver_queued_events(script);
++        self.dispatch_mouse_moves(script);
++        if let Some(script) = script {
++            script.take_ops(&mut self.ops);
++        }
++        self.core.accepts_input_event(id, epoch, &self.ops)
++    }
++
+     /// What earlier input in this batch made the core queue for JS (a Rust
+     /// component's `onPress` from a key, ...) reaches JS before the next
+     /// input's handlers run, so JS hears events in the order they happened
+@@ -4523,6 +4546,16 @@
+ /// Returns false on shutdown.
+ fn handle<M: TextEngine>(script: Option<&Script>, state: &mut State<M>, message: Message) -> bool {
+     match message {
++        Message::DocumentComposing(id, epoch, shown) => {
++            if state.accepts_input_event(script, id, epoch) {
++                state.core.input_composing(id, shown.as_deref());
++            }
++        }
++        Message::DocumentEvent(id, epoch, event, payload) => {
++            if state.accepts_input_event(script, id, epoch) {
++                return handle(script, state, Message::Event(id, event, payload));
++            }
++        }
+         Message::Event(id, event, mut payload) => {
+             state.events_handled += 1;
+             // The OS asked the app to show itself: the app root's listeners
+diff --git a/crates/nsh-platform-macos/src/text_input.rs b/crates/nsh-platform-macos/src/text_input.rs
+--- a/crates/nsh-platform-macos/src/text_input.rs
++++ b/crates/nsh-platform-macos/src/text_input.rs
+@@ -360,6 +360,8 @@
+     lift: RefCell<Option<Lift>>,
+     /// Clips copied from the ancestors the lifted pad left behind.
+     clips: RefCell<Vec<PadClip>>,
++    /// Epoch of the document actually displayed in the editor.
++    epoch: Cell<u64>,
+     /// User edits reported to the engine.
+     count: Cell<u32>,
+     /// A change made here, not by the user, is being applied.
+@@ -433,7 +435,7 @@
+
+     /// Sends `kind` if JS listens to it.
+     fn send(&self, kind: EventKind, payload: impl FnOnce() -> EventPayload) {
+-        let Some((surface, view, _)) = self.get() else {
++        let Some((surface, view, input)) = self.get() else {
+             return;
+         };
+         let (id, listens) = {
+@@ -441,7 +443,7 @@
+             (s.id, s.events.contains(kind))
+         };
+         if listens {
+-            surface.event(id, kind, payload());
++            input.report(&surface, id, kind, payload());
+         }
+     }
+
+@@ -499,7 +501,8 @@
+         }
+         // Always reported: the engine keeps the text for layout and for
+         // dropping stale values, whether JS listens or not.
+-        surface.event(
++        input.report(
++            &surface,
+             view.id(),
+             EventKind::ChangeText,
+             EventPayload::Text { text, count },
+@@ -559,7 +562,12 @@
+         if let Some((surface, view, _)) = self.get() {
+             let shown = composing.then(|| input.editor.borrow().text());
+             let id = view.id();
+-            surface.control(|c| c.input_composing(id, shown));
++            let epoch = input.epoch.get();
++            if epoch == 0 {
++                surface.control(|c| c.input_composing(id, shown));
++            } else if !input.applying.get() {
++                surface.control(|c| c.document_composing(id, epoch, shown));
++            }
+         }
+         self.send(EventKind::CompositionChange, || {
+             EventPayload::Map(vec![
+@@ -612,7 +620,8 @@
+                 (range.location + range.length) as u32,
+             );
+             if input.selection.replace(range) != range {
+-                surface.event(
++                input.report(
++                    &surface,
+                     id,
+                     EventKind::SelectionChange,
+                     EventPayload::Map(vec![
+@@ -652,7 +661,12 @@
+         };
+         if input.caret.replace(caret) != caret {
+             let id = view.state().id;
+-            surface.event(id, EventKind::CaretMove, EventPayload::caret(caret));
++            input.report(
++                surface,
++                id,
++                EventKind::CaretMove,
++                EventPayload::caret(caret),
++            );
+         }
+     }
+
+@@ -670,7 +684,12 @@
+         };
+         if listens {
+             let paste = crate::system::pasted(pasteboard);
+-            surface.event(id, EventKind::Paste, EventPayload::Paste(Box::new(paste)));
++            input.report(
++                &surface,
++                id,
++                EventKind::Paste,
++                EventPayload::Paste(Box::new(paste)),
++            );
+         }
+         input.config.borrow().paste_behavior == nsh_core::PasteBehavior::Insert
+     }
+@@ -2776,6 +2795,60 @@
+ );
+
+ impl InputState {
++    fn report(
++        &self,
++        surface: &Surface,
++        id: nsh_core::NodeId,
++        kind: EventKind,
++        payload: EventPayload,
++    ) {
++        let epoch = self.epoch.get();
++        if epoch == 0 || matches!(kind, EventKind::Focus | EventKind::Blur) {
++            surface.event(id, kind, payload);
++        } else if !self.applying.get() {
++            surface.control(|c| c.document_event(id, epoch, kind, payload));
++        }
++    }
++
++    /// Switch documents synchronously with the controlled value. Never blur
++    /// to commit marked text into the next document. Only clear this input's
++    /// undo targets, not the window's shared undo manager.
++    fn switch_document(&self, epoch: u64, text: &str) {
++        let editor = self.editor.borrow().clone();
++        self.applying.set(true);
++        self.pending_value.take();
++        self.composition.take();
++        self.pending_selection.set(None);
++        self.editing.set(false);
++        self.count.set(0);
++        if let Editor::Area { view, .. } = &editor {
++            if view.hasMarkedText() {
++                if let Some(context) = view.inputContext() {
++                    context.discardMarkedText();
++                }
++                view.unmarkText();
++            }
++            view.breakUndoCoalescing();
++        }
++        self.clear_undo(&editor);
++        self.known.replace(text.to_owned());
++        editor.set_text(text);
++        editor.apply_spacing(
++            self.config.borrow().style.letter_spacing,
++            &self.text_color(),
++        );
++        let end = utf16_len(text) as u32;
++        editor.select(end, end);
++        self.selection.set((end, end));
++        self.caret.set(Bounds::default());
++        self.epoch.set(epoch);
++        self.applying.set(false);
++        self.update_placeholder();
++        if let Editor::Area { view, .. } = &editor {
++            reveal_caret_later(view);
++        }
++    }
++
+     fn clear_undo(&self, editor: &Editor) {
+         let fallback = self.undo_manager.borrow().clone();
+         if let Some(manager) = editor.clear_undo(fallback.as_ref()) {
+@@ -3004,6 +3077,7 @@
+             lift: RefCell::new(None),
+             clips: RefCell::new(Vec::new()),
+             count: Cell::new(0),
++            epoch: Cell::new(0),
+             applying: Cell::new(false),
+             clipping: Cell::new(false),
+             marking: Cell::new(false),
+@@ -4514,6 +4588,11 @@
+     let Some(input) = view.state().input.clone() else {
+         return false;
+     };
++    let epoch = input.config.borrow().document_epoch;
++    if input.epoch.get() != epoch {
++        input.switch_document(epoch, text);
++        return false;
++    }
+     let editor = input.editor.borrow().clone();
+     if input.composition.borrow().is_some() || editor.marked_text().is_some() {
+         *input.pending_value.borrow_mut() = Some((text.to_owned(), count));
+diff --git a/crates/nsh-testing/src/screen.rs b/crates/nsh-testing/src/screen.rs
+--- a/crates/nsh-testing/src/screen.rs
++++ b/crates/nsh-testing/src/screen.rs
+@@ -816,6 +816,11 @@
+             }
+             MountItem::Input { id, config } => {
+                 if let Some(input) = self.input_mut(*id) {
++                    if input.config.document_epoch != config.document_epoch {
++                        input.count = 0;
++                        input.composition = None;
++                        input.selected_all = false;
++                    }
+                     input.config = config.clone();
+                     let first = !std::mem::replace(&mut input.configured, true);
+                     if first && config.auto_focus {

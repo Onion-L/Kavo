@@ -755,6 +755,7 @@ test("daily models: browsing and favorites only move the preview, choices commit
   await app.type("message", "还没发送");
   const selected = () => app.accessibility("model-picker")?.name;
   await app.press("model-picker");
+  expect(app.viewStyle("model-picker")?.backgroundColor).toBe("#ffffff11");
   expect(app.shows("model-apply")).toBe(false);
   expect(app.shows("model-cancel")).toBe(false);
   expect(app.shows("effort-high")).toBe(true);
@@ -779,6 +780,7 @@ test("daily models: browsing and favorites only move the preview, choices commit
   expect(app.shows("effort-high")).toBe(false);
   expect(selected()).toBe("Codex · Pro · Low");
   await app.keyboard.press("escape");
+  expect(app.viewStyle("model-picker")?.backgroundColor).toBeFalsy();
   await app.keyboard.press("1");
   expect(app.value("message")).toBe("还没发送1");
   await app.press("model-picker");

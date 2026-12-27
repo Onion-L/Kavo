@@ -20,7 +20,16 @@ for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bi
   done
 done
 status=0
+if [ "${KAVO_PERF_DESKTOP:-}" = 1 ]; then
+  cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml perf_desktop -- --ignored
+  test -s "$work/kavo-test/daily.sqlite3"
+  export NSH_FPS=hidden
+fi
+if [ "${KAVO_PERF_DESKTOP:-}" = 1 ] || [ "${KAVO_PERF_SEND:-}" = 1 ]; then
+  export CARGO_PROFILE_RELEASE_STRIP=none
+fi
 PATH="$work/bin:$PATH" nsh test "$@" || status=$?
+grep -E '^KAVO_PEER (new|next|first|end) [0-9]+ [0-9]+$' "$KAVO_LAUNCH_LOG" || true
 codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)
 acp=$(grep -c '^acp$' "$KAVO_LAUNCH_LOG" || true)
 unexpected=$(grep -c '^unexpected$' "$KAVO_LAUNCH_LOG" || true)

@@ -37,9 +37,10 @@ function link(p: Props, url: string) {
   }
 }
 
-function Answer(p: { text: string; streaming: boolean; onLink: (url: string) => void }) {
+function Answer(p: { index: number; text: string; streaming: boolean; onLink: (url: string) => void }) {
   return (
     <TextView
+      testID={"message-" + p.index}
       markdown={p.text}
       selectable
       links="report"
@@ -74,12 +75,19 @@ const anchors = new WeakMap<Chat, { index: number; offset: number }>();
 const followDistance = 42;
 
 export function Conversation(p: Props) {
-  const c = p.chat;
   const turnsOf = projectTurns();
-  const turns = computed(() => turnsOf(c.messages()));
+  const turns = computed(() => turnsOf(p.chat.messages()));
   const compact = () => (p.height ?? 900) <= 770;
   const narrow = () => (p.height ?? 900) < 680;
-  const hovered = signal<number>();
+  // A recycled cell can stay under the pointer while its turn changes.
+  const hovered = signal<() => Turn>();
+  // Only the reply the pointer just left needs inert icons during its fade.
+  const fading = signal<number>();
+  effect(() => {
+    if (fading() === undefined) return;
+    const timer = setTimeout(() => fading.set(undefined), motion.hover);
+    return () => clearTimeout(timer);
+  });
   const copied = signal<{ start: number; text: string }>();
   effect(() => {
     if (!copied()) return;
@@ -87,7 +95,9 @@ export function Conversation(p: Props) {
     return () => clearTimeout(timer);
   });
   async function copy(turn: Turn) {
+    const owner = p.chat;
     const result = await Clipboard.writeText(turn.answer).catch(() => "failed");
+    if (owner !== p.chat) return;
     copied.set({
       start: turn.start,
       text:
@@ -99,42 +109,54 @@ export function Conversation(p: Props) {
     });
   }
   function quote(text: string) {
-    if (p.app.chat() !== c) return;
-    c.draft.update(
+    if (p.app.chat() !== p.chat) return;
+    p.chat.draft.update(
       (draft) => draft + (draft && !draft.endsWith("\n") ? "\n" : "") + "「" + text + "」\n",
     );
     p.onQuote?.();
   }
   let scroll: ListRef;
-  const following = signal(c.follow);
-  const saved = c.follow ? undefined : anchors.get(c);
-  let restoring = !c.follow;
+  const following = signal(p.chat.follow);
+  const saved = p.chat.follow ? undefined : anchors.get(p.chat);
+  let restoring = !p.chat.follow;
   let reading = 0;
   let returning = false;
   cleanup(() => { reading++; });
+  let displayed = p.chat;
+  effect(() => {
+    if (displayed === p.chat) return;
+    displayed = p.chat;
+    reading++;
+    returning = false;
+    following.set(true);
+    fading.set(undefined);
+    copied.set(undefined);
+    scroll.clearSelection();
+    scroll.scrollToEnd({ animated: false });
+  });
   function end() {
     returning = !reduceMotion();
     reading++;
-    c.follow = true;
+    p.chat.follow = true;
     following.set(true);
     scroll.scrollToEnd({ animated: returning });
   }
   function remember() {
     const ticket = ++reading;
     void scroll.measureScrollPosition().then((position) => {
-      if (position && ticket === reading && !c.follow) anchors.set(c, position);
+      if (position && ticket === reading && !p.chat.follow) anchors.set(p.chat, position);
     });
   }
   return (
-    <View class="flex-1 min-h-0">
+    <View class="flex-1 min-h-0" testID="conversation">
       <List
         each={turns()}
-        keyExtractor={(turn) => String(turn.start)}
+        keyExtractor={(turn) => p.chat.id + ":" + turn.start}
         class="flex-1"
         testID="transcript"
         ref={(v) => (scroll = v)}
         estimatedItemSize={180}
-        initialScrollAtEnd={c.follow}
+        initialScrollAtEnd={p.chat.follow}
         initialScrollIndex={saved?.index}
         maintainVisibleContentPosition={{
           autoscrollToBottomThreshold: followDistance,
@@ -149,32 +171,32 @@ export function Conversation(p: Props) {
           restoring = false;
           if (saved && saved.index < turns().length) {
             scroll.scrollToIndex({ index: saved.index, viewOffset: -saved.offset, animated: false });
-          } else scroll.scrollTo({ y: c.scrollY, animated: false });
+          } else scroll.scrollTo({ y: p.chat.scrollY, animated: false });
         }}
         onScrollDragStart={() => { returning = false; }}
         onScrollEnd={() => { returning = false; }}
         onScroll={({ offset, contentSize, size }) => {
           if (restoring) return;
-          if (offset.y < c.scrollY) returning = false;
-          c.scrollY = offset.y;
-          c.follow = returning || contentSize.height - offset.y - size.height < followDistance;
-          following.set(c.follow);
-          if (!c.follow) remember();
+          if (offset.y < p.chat.scrollY) returning = false;
+          p.chat.scrollY = offset.y;
+          p.chat.follow = returning || contentSize.height - offset.y - size.height < followDistance;
+          following.set(p.chat.follow);
+          if (!p.chat.follow) remember();
         }}
         footer={
           <View
             class="w-full self-center"
             style={{ maxWidth: narrow() ? 784 : 814, paddingHorizontal: narrow() ? 24 : 39 }}
           >
-            <If when={c.busy()}>
+            <If when={p.chat.busy()}>
               <Label color={muted} size={12}>
-                {c.codex.stopping()
+                {p.chat.codex.stopping()
                   ? "正在停止…"
-                  : c.codex.approvals().length
+                  : p.chat.codex.approvals().length
                     ? "等待你确认"
-                    : c.codex.status() === "working"
-                      ? (c.codex.harness() === "codex" ? "Codex 正在处理…" : "OpenCode 正在处理…")
-                      : (c.codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…")}
+                    : p.chat.codex.status() === "working"
+                      ? (p.chat.codex.harness() === "codex" ? "Codex 正在处理…" : "OpenCode 正在处理…")
+                      : (p.chat.codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…")}
               </Label>
             </If>
           </View>
@@ -216,21 +238,27 @@ export function Conversation(p: Props) {
             </If>
             <View
               class={compact() ? "gap-[7px]" : "gap-[11px]"}
-              onMouseEnter={() => hovered.set(turn().start)}
+              onMouseEnter={() => {
+                if (fading() === turn().start) fading.set(undefined);
+                hovered.set(turn);
+              }}
               onMouseLeave={() => {
-                if (hovered() === turn().start) hovered.set(undefined);
+                if (hovered() !== turn) return;
+                fading.set(turn().start);
+                hovered.set(undefined);
               }}
             >
               <If when={turn().tools.length}>
-                <Tools group={turn().tools} approvals={c.codex.approvals()} />
+                <Tools group={turn().tools} approvals={p.chat.codex.approvals()} />
               </If>
               <Each of={turn().body} key="index">
                 {(item) => (
-                  <View testID={"message-" + item().index}>
+                  <>
                     <If when={item().message.kind === "reply"}>
                       <Answer
+                        index={item().index}
                         text={item().message.text}
-                        streaming={c.codex.busy() && item().index === c.messages().length - 1}
+                        streaming={p.chat.codex.busy() && item().index === p.chat.messages().length - 1}
                         onLink={(url) => link(p, url)}
                       />
                     </If>
@@ -238,6 +266,7 @@ export function Conversation(p: Props) {
                       when={item().message.kind === "error" || item().message.kind === "status"}
                     >
                       <Text
+                        testID={"message-" + item().index}
                         style={{
                           fontFamily: font.regular,
                           fontSize: 13,
@@ -255,40 +284,42 @@ export function Conversation(p: Props) {
                               : item().message.text}
                       </Text>
                     </If>
-                  </View>
+                  </>
                 )}
               </Each>
               <If when={turn().tools.length && p.onFile}>
                 <ChangedFiles
                   groups={turn().tools}
-                  root={c.project.path}
+                  root={p.chat.project.path}
                   compact={compact()}
                   onFile={p.onFile!}
                 />
               </If>
-              <If when={turn().answer && !(c.codex.busy() && i() === turns().length - 1)}>
+              <If when={turn().answer && !(p.chat.codex.busy() && i() === turns().length - 1)}>
                 <View
                   class="h-[26px] flex-row gap-px items-center"
                   style={{
                     marginLeft: -5,
-                    opacity: hovered() === turn().start ? 1 : 0,
+                    opacity: hovered() === turn ? 1 : 0,
                     transitionProperty: "opacity",
                     transitionDuration: motion.hover,
                     transitionTimingFunction: "ease",
                   }}
                 >
                   <If
-                    when={hovered() === turn().start}
+                    when={hovered() === turn}
                     else={
-                      // Retire the buttons immediately. Only inert glyphs fade out.
-                      <View
-                        class="flex-row px-[6px] gap-[13px]"
-                        accessibilityElementsHidden
-                        style={{ pointerEvents: "none" }}
-                      >
-                        <Icon name="copy" size={14} />
-                        <Icon name="chat" size={14} />
-                      </View>
+                      <If when={fading() === turn().start}>
+                        <View
+                          testID="reply-action-fade"
+                          class="flex-row px-[6px] gap-[13px]"
+                          accessibilityElementsHidden
+                          style={{ pointerEvents: "none" }}
+                        >
+                          <Icon name="copy" size={14} />
+                          <Icon name="chat" size={14} />
+                        </View>
+                      </If>
                     }
                   >
                     <Action

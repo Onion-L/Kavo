@@ -50,4 +50,5 @@ export const pressTransition = {
   transitionDuration: motion.press,
   transitionTimingFunction: motion.out,
 } as const;
-export const pressStyle = () => !reduceMotion() && { transform: "scale(0.97)" };
+// NSH can reuse a class across mounts. Each activeStyle creates a fresh rule list.
+export const pressClass = "motion-safe:active:scale-97";

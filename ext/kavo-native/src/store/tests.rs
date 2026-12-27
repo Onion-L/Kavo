@@ -2,6 +2,8 @@ use super::*;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod perf;
+
 struct Temp(PathBuf);
 
 impl Temp {

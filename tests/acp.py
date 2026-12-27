@@ -104,6 +104,7 @@ def edit_flag(forged, stopping):
 
 
 for line in sys.stdin:
+    received = time.monotonic_ns()
     msg = json.loads(line)
     method = msg['method']
     rid = msg['id']
@@ -186,6 +187,13 @@ for line in sys.stdin:
         if text == '保留原文':
             with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
                 print('unexpected', file=f)
+        if text.startswith("kavo-perf-"):
+            sys.dont_write_bytecode = True
+            from perf.peer import reply
+            update = dict(sessionUpdate="agent_message_chunk", content=dict(type="text", text=text))
+            reply(received, text, lambda: send(method="session/update", params=dict(sessionId=sid, update=update)))
+            send(id=rid, result=dict(stopReason="end_turn"))
+            continue
         for part in ('echo:', text):
             if text == 'quit-stream' and part == text:
                 time.sleep(0.1)

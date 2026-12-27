@@ -466,7 +466,7 @@ test("daily reading: reversing a return to bottom stops following new output", a
   expect(app.layout("message-0")!.y).toBe(y);
 });
 
-test("daily reading: a recycled long history reopens at the same row and offset", async () => {
+async function readingWindow() {
   const settings = { model: "m", mode: "readOnly" as const, effort: "" };
   const draft = { id: "d", text: "", files: [], revision: 1, settings };
   const snapshot: Snapshot = {
@@ -475,7 +475,7 @@ test("daily reading: a recycled long history reopens at the same row and offset"
       left: true, right: false, leftWidth: 254, rightWidth: 344, command: "codex", favorites: [],
     },
     projects: [{ id: "p", path: "/example", name: "Example", identity: "3:7" }],
-    sessions: ["long", "short"].map((id) => ({
+    sessions: ["long", "short", "other"].map((id) => ({
       id, projectId: "p", title: id, updated: 1, identity: "3:7", draft,
       activeBindingId: id, needsReview: false,
       bindings: [{ id, harness: "codex", command: "codex", threadId: id, confirmedModel: "m" }],
@@ -484,7 +484,7 @@ test("daily reading: a recycled long history reopens at the same row and offset"
         consumed: draft, status: "completed",
         items: [
           { id: i + "/0", nativeId: "", kind: "user", text: "question " + i },
-          { id: i + "/1", nativeId: "r", kind: "reply", text: ("answer " + i + "\n\n").repeat(i % 4 + 1) },
+          { id: i + "/1", nativeId: "r", kind: "reply", text: id === "other" ? "another reply" : ("answer " + i + "\n\n").repeat(i % 4 + 1) },
         ],
       })),
     })),
@@ -496,7 +496,7 @@ test("daily reading: a recycled long history reopens at the same row and offset"
       output: "/example", state: "done",
     }],
   });
-  const app = await open("./App.tsx", {
+  return open("./App.tsx", {
     width: 1250, height: 760, platform: "macos", clock: {}, reducedMotion: true,
     modules: {
       "kavo-native": {
@@ -506,6 +506,32 @@ test("daily reading: a recycled long history reopens at the same row and offset"
       },
     },
   });
+}
+
+test("daily reading: switching at the end resets actions and updates rows with matching indices", async () => {
+  const app = await readingWindow();
+  await app.press("session-short");
+  await app.hover("message-1");
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe("answer 0\n\n");
+  expect(app.shows("已请求复制")).toBe(true);
+  await app.press("session-other");
+  expect(app.shows("another reply")).toBe(true);
+  await app.hover("message-1");
+  expect(app.shows("已请求复制")).toBe(false);
+  await app.press("引用到输入框");
+  expect(app.value("message")).toBe("「another reply」\n");
+  await app.press("session-long");
+  await app.wait(100);
+  expect(app.layout("message-199")?.clipped).toBe(false);
+  expect(app.shows("another reply")).toBe(false);
+  expect(app.value("message")).toBe("");
+  await app.press("session-other");
+  expect(app.value("message")).toBe("「another reply」\n");
+});
+
+test("daily reading: a recycled long history reopens at the same row and offset", async () => {
+  const app = await readingWindow();
   expect(app.shows("message-199")).toBe(true);
   expect(app.layout("message-0")).toBe(null);
   await app.press("已执行 1 条命令");
@@ -517,20 +543,26 @@ test("daily reading: a recycled long history reopens at the same row and offset"
     .find((id) => app.layout(id)?.clipped === false)!;
   const y = app.layout(visible)!.y;
   await app.press("session-short");
+  expect(app.shows("id:chat-title >> text:short")).toBe(true);
   expect(app.shows("message-0")).toBe(true);
   await app.press("session-long");
   await app.wait(100);
+  expect(app.shows("id:chat-title >> text:long")).toBe(true);
   expect(app.layout(visible)?.y).toBe(y);
   await app.press("回到底部");
   expect(app.shows("message-199")).toBe(true);
   expect(app.shows("回到底部")).toBe(false);
   expect(app.shows("tool-block")).toBe(true);
+  expect(app.layout("reply-action-fade")).toBe(null);
   await app.hover("message-199");
   await app.press("复制回复");
   expect(app.clipboard()).toBe(("answer 99\n\n").repeat(4));
   await app.hover("message-198");
   expect(app.shows("复制回复")).toBe(false);
   expect(app.shows("引用到输入框")).toBe(false);
+  expect(app.layout("reply-action-fade") !== null).toBe(true);
+  await app.wait(150);
+  expect(app.layout("reply-action-fade")).toBe(null);
   await app.hover("message-199");
   await app.press("引用到输入框");
   expect(app.value("message")).toBe("「" + app.clipboard() + "」\n");

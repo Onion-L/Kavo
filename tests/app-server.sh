@@ -134,6 +134,7 @@ interrupt() {
   printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"interrupted"}}}\n' "$turn"
   id=$((id+2))
 }
+if [ "${KAVO_PERF_SEND:-}" = 1 ]; then exec python3 "$(dirname "$0")/perf/peer.py"; fi
 id=3
 while IFS= read -r msg; do
   case "$msg" in

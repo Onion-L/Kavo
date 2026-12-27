@@ -28,7 +28,7 @@ import {
 } from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
-import { popupMotion, popupStart, pressStyle, pressTransition } from "./motion";
+import { popupMotion, popupStart, pressClass, pressTransition } from "./motion";
 import type { Prompt } from "./preview";
 
 export const field =
@@ -296,10 +296,10 @@ export function Pill(p: {
       testID={p.id}
       accessibilityLabel={p.label}
       style={pressTransition}
-      activeStyle={pressStyle()}
       class={
         row +
         " justify-center h-[30px] px-3 gap-1.5 disabled:opacity-40 " +
+        pressClass + " " +
         (p.danger
           ? "bg-[#be3e39] hover:bg-[#db544c]"
           : p.primary

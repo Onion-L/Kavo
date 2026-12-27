@@ -464,12 +464,11 @@ export function ModelPicker(p: Props) {
   return (
     <>
       <Button
-        class={row + " h-[31px] px-2 gap-[5px] shrink min-w-0"}
+        class={row + " h-[31px] px-2 gap-[5px] shrink min-w-0 selected:bg-[#FFFFFF11]"}
         testID="model-picker"
         accessibilityLabel={summary()}
         tooltip={p.active ? undefined : <Tooltip>{summary() + "  ⌥M"}</Tooltip>}
         selected={p.active}
-        selectedStyle={{ backgroundColor: "#FFFFFF11" }}
         onPress={() => {
           const open = !p.active;
           p.change(open);

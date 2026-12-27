@@ -1,0 +1,659 @@
+diff --git a/App.tsx b/App.tsx
+--- a/App.tsx
++++ b/App.tsx
+@@ -146,116 +146,128 @@
+   };
+ }
+
+-function Session(
+-  p: {
+-    nav: Shell["nav"];
+-    height: number;
+-    toggleRight: () => void;
+-    editor: (ref: InputRef) => void;
+-    session: ReturnType<typeof sessionView>;
+-    onQuote: () => void;
+-    blocked: boolean;
+-    capture: (active: boolean) => void;
+-  },
+-) {
++type SessionProps = {
++  nav: Shell["nav"];
++  height: number;
++  toggleRight: () => void;
++  editor: (ref: InputRef) => void;
++  session: ReturnType<typeof sessionView>;
++  onQuote: () => void;
++  blocked: boolean;
++  capture: (active: boolean) => void;
++};
++
++function Session(p: SessionProps) {
+   const { nav } = p;
+   const { app } = nav;
+-  const empty = computed(() => !p.session.chat.messages().length);
++  const empty = () => !p.session.chat.messages().length;
++  const inset = () => p.height < 680 ? 16 : 31;
++  let composer: ViewRef;
+   function showFile(path: string, changes = false) {
+     p.session.requested.set({ path, changes });
+     if (!app.right()) p.toggleRight();
+   }
+-  // The editor, approvals and first-send animation belong to a single chat.
+-  function Controls({ session }: { session: typeof p.session }) {
+-    const { chat, branch } = session;
+-    const empty = computed(() => !chat.messages().length);
+-    const inset = () => p.height < 680 ? 16 : 31;
+-    const greeting = signal(empty());
+-    const opacity = new AnimatedValue(1);
+-    let composer: ViewRef;
+-    let greetingY = 0;
+-    // A restored conversation starts nonempty. Only a locally accepted first
+-    // message moves the existing editor; subsequent deltas leave it alone.
+-    effect(() => {
+-      if (empty()) {
+-        opacity.set(1);
+-        greeting.set(true);
+-        return;
+-      }
+-      if (!greeting()) return;
+-      if (!reduceMotion()) {
+-        composer.animateLayout({ type: "bezier", duration: motion.send, bezier: motion.moveBezier });
+-      }
+-      let current = true;
+-      void opacity.timing(0, { duration: motion.hover, easing: motion.outBezier })
+-        .then(({ finished }) => {
+-          if (current && finished) greeting.set(false);
+-        });
+-      return () => { current = false; };
+-    });
+-    return (
+-      <>
+-        <If when={greeting()}>
+-          <View
+-            class="w-full self-center"
+-            accessibilityElementsHidden={!empty()}
+-            onLayout={({ bounds }) => {
+-              if (empty()) greetingY = bounds.origin.y;
+-            }}
+-            style={{
+-              opacity,
+-              maxWidth: 736 + inset() * 2,
+-              paddingHorizontal: inset(),
+-              position: empty() ? "relative" : "absolute",
+-              top: empty() ? undefined : greetingY,
+-              pointerEvents: empty() ? "auto" : "none",
+-            }}
+-          >
+-            <Greeting nav={nav} chat={chat} short={p.height < 680} />
+-          </View>
+-        </If>
++  return (
++    <>
++      <Each of={[p.session]} key={(s) => s.reader}>
++        {(session) => (
++          <If when={!empty()} else={<View class="flex-1" testID="conversation" />}>
++            <Conversation
++              app={app}
++              chat={session().chat}
++              height={p.height}
++              onFile={showFile}
++              onQuote={p.onQuote}
++            />
++          </If>
++        )}
++      </Each>
++      <Each of={[p.session]}>
++        {(session) => (
++          <Welcome nav={nav} chat={session().chat} height={p.height} container={() => composer} />
++        )}
++      </Each>
++      <View
++        class="w-full self-center"
++        ref={(node) => (composer = node)}
++        style={{
++          maxWidth: 736 + inset() * 2,
++          paddingHorizontal: inset(),
++          paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
++        }}
++      >
++        <Each of={[p.session]}>
++          {(session) => <Decision app={app} chat={session().chat} onFile={showFile} />}
++        </Each>
++        <Composer
++          app={app}
++          chat={p.session.chat}
++          editor={p.editor}
++          height={p.height}
++          branch={p.session.branch()}
++          configure={nav.configure}
++          onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
++          blocked={p.blocked}
++          capture={p.capture}
++        />
++      </View>
++      <If when={empty()}>
++        <View class="flex-1" />
++      </If>
++    </>
++  );
++}
++
++function Welcome(p: Pick<SessionProps, "nav" | "height"> & {
++  chat: Chat;
++  container: () => ViewRef;
++}) {
++  const { nav, chat } = p;
++  const empty = computed(() => !chat.messages().length);
++  const inset = () => p.height < 680 ? 16 : 31;
++  const greeting = signal(empty());
++  const opacity = new AnimatedValue(1);
++  let greetingY = 0;
++  // A restored conversation starts nonempty. Only a locally accepted first
++  // message moves the existing editor; subsequent deltas leave it alone.
++  effect(() => {
++    if (empty()) {
++      opacity.set(1);
++      greeting.set(true);
++      return;
++    }
++    if (!greeting()) return;
++    if (!reduceMotion()) {
++      p.container().animateLayout({ type: "bezier", duration: motion.send, bezier: motion.moveBezier });
++    }
++    let current = true;
++    void opacity.timing(0, { duration: motion.hover, easing: motion.outBezier })
++      .then(({ finished }) => {
++        if (current && finished) greeting.set(false);
++      });
++    return () => { current = false; };
++  });
++  return (
++    <>
++      <If when={greeting()}>
+         <View
+           class="w-full self-center"
+-          ref={(node) => (composer = node)}
++          accessibilityElementsHidden={!empty()}
++          onLayout={({ bounds }) => {
++            if (empty()) greetingY = bounds.origin.y;
++          }}
+           style={{
++            opacity,
+             maxWidth: 736 + inset() * 2,
+             paddingHorizontal: inset(),
+-            paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
++            position: empty() ? "relative" : "absolute",
++            top: empty() ? undefined : greetingY,
++            pointerEvents: empty() ? "auto" : "none",
+           }}
+         >
+-          <Decision app={app} chat={chat} onFile={showFile} />
+-          <Composer
+-            app={app}
+-            chat={chat}
+-            editor={p.editor}
+-            height={p.height}
+-            branch={branch()}
+-            configure={nav.configure}
+-            onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
+-            blocked={p.blocked}
+-            capture={p.capture}
+-          />
++          <Greeting nav={nav} chat={chat} short={p.height < 680} />
+         </View>
+-        <If when={empty()}>
+-          <View class="flex-1" />
+-        </If>
+-      </>
+-    );
+-  }
+-  return (
+-    <>
+-      <If when={!empty()} else={<View class="flex-1" testID="conversation" />}>
+-        <Conversation
+-          app={app}
+-          chat={p.session.chat}
+-          height={p.height}
+-          onFile={showFile}
+-          onQuote={p.onQuote}
+-        />
+-      </If>
+-      <Each of={[p.session]}>
+-        {(session) => <Controls session={session()} />}
+-      </Each>
++      </If>
+     </>
+   );
+ }
+@@ -385,7 +397,7 @@
+               </View>
+             }
+           >
+-            <Each of={current()} key={(s) => s.reader}>
++            <Each of={current()} key="index">
+               {(c) => (
+                 <Session
+                   nav={nav}
+diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/daily/Composer.tsx
+--- a/components/workspace/daily/Composer.tsx
++++ b/components/workspace/daily/Composer.tsx
+@@ -1,4 +1,4 @@
+-import { cleanup, effect, keymap, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
++import { cleanup, computed, untracked, effect, keymap, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
+ import { Button, Input } from "nsh/base";
+ import { Tooltip } from "../../ui";
+ import { Action, font, Icon, Label, muted, t, tones } from "../controls";
+@@ -81,7 +81,7 @@
+   );
+ }
+
+-export function Composer(p: {
++type ComposerProps = {
+   app: Daily;
+   chat: Chat;
+   editor: (ref: InputRef) => void;
+@@ -91,14 +91,12 @@
+   configure: (h: Harness) => void;
+   blocked: boolean;
+   capture: (active: boolean) => void;
+-}) {
+-  const { app, chat } = p;
+-  const { codex } = chat;
+-  const solo = isStandalone(chat.project);
+-  const projectLabel = () => {
+-    if (solo) return "独立工作区";
+-    return chat.messages().length ? t("Local working copy") : chat.project.name;
+-  };
++};
++
++export function Composer(p: ComposerProps) {
++  let input: InputRef;
++  let composer: ViewRef;
++  const focused = signal(false);
+   const width = signal(736);
+   const hint = () => {
+     const base = t("Ask anything. Type @ to reference a file");
+@@ -107,25 +105,98 @@
+       .replace("{model}", keymap.label("alt+m"))
+       .replace("{newline}", keymap.label("shift+enter"));
+   };
++  const session = computed(() => {
++    const chat = p.chat;
++    return untracked(() => composerSession(p, chat, () => input, () => composer, width));
++  });
++  return (
++    <>
++      {session().notice}
++      <View
++        class="bg-[#242424] border rounded-2xl px-[7px]"
++        testID="composer"
++        ref={(node) => (composer = node)}
++        style={{
++          borderColor: "#373737",
++          borderTopColor: focused() || session().active() ? "#464646" : "#373737",
++          borderBottomColor: "#343434",
++          boxShadow: "0 2px 4px #00000055, 0 1px 2px #00000040",
++          paddingTop: session().compact() ? 8 : 15,
++          paddingBottom: 8,
++        }}
++        onLayout={(e) => width.set(e.bounds.size.width)}
++      >
++        {session().references}
++        <Input
++          multiline
++          documentKey={p.chat.id}
++          autoFocus
++          testID="message"
++          accessibilityLabel="Message"
++          ref={(node) => {
++            input = node;
++            p.editor(node);
++          }}
++          placeholder={hint()}
++          value={p.chat.draft()}
++          submitBehavior="submit"
++          class="mx-2"
++          style={{
++            height: session().textHeight(),
++            fontFamily: font.regular,
++            fontSize: 14,
++            lineHeight: 24,
++            color: "#FAFAFA",
++            placeholderColor: "#808080",
++          }}
++          onContentSizeChange={(e) => session().content.set(e.size.height)}
++          onSelectionChange={(range) => session().select(range)}
++          onChange={(e) => session().edit(e.value)}
++          onCompositionChange={(e) => session().compose(e.composing)}
++          onFocus={() => {
++            focused.set(true);
++            session().menu.set(undefined);
++          }}
++          onBlur={() => focused.set(false)}
++          onSubmit={() => session().submit()}
++        />
++        {session().actions}
++      </View>
++      {session().footer}
++    </>
++  );
++}
++
++function composerSession(
++  p: ComposerProps,
++  chat: Chat,
++  input: () => InputRef,
++  composer: () => ViewRef,
++  width: () => number,
++) {
++  const { app } = p;
++  const { codex } = chat;
++  const solo = isStandalone(chat.project);
++  const projectLabel = () => {
++    if (solo) return "独立工作区";
++    return chat.messages().length ? t("Local working copy") : chat.project.name;
++  };
+   const content = signal(24);
+-  const focused = signal(false);
+   const refreshing = signal<Harness>();
+   const loading = () => refreshing() === codex.harness() || codex.loading();
+   const menu = signal<"model" | "permissions">();
+   const modelByButton = signal(false);
+   const composing = signal(false);
+   let committed = -Infinity;
+-  let input: InputRef;
+   let selection: { start: number; end: number } | undefined;
+-  let composer!: ViewRef;
+   const files = references(app, chat, composing, focus);
+   let frame = 0;
+   function focus(caret?: number) {
+     cancelAnimationFrame(frame);
+     frame = requestAnimationFrame(() => {
+       if (!p.blocked && !menu() && app.chat() === chat) {
+-        input.focus();
+-        if (caret !== undefined) input.setSelection(caret);
++        input().focus();
++        if (caret !== undefined) input().setSelection(caret);
+       }
+     });
+   }
+@@ -201,8 +272,21 @@
+       app.select(owner);
+     }
+   }
+-  return (
+-    <returnToComposer.Provider value={focus}>
++  return {
++    active: () => !!menu() || files.active(),
++    content, menu, compact, textHeight, submit,
++    select(range: { start: number; end: number }) {
++      selection = range;
++    },
++    edit(value: string) {
++      files.edit(value, selection);
++      selection = undefined;
++    },
++    compose(active: boolean) {
++      if (composing() && !active) committed = Date.now();
++      composing.set(active);
++    },
++    notice: (
+       <If when={notice() && menu() !== "model"}>
+         <View class="flex-row gap-2 items-center px-2 mb-2">
+           <Icon name="info" color={tones().error} />
+@@ -233,62 +317,17 @@
+           </If>
+         </View>
+       </If>
+-      <View
+-        class="bg-[#242424] border rounded-2xl px-[7px]"
+-        testID="composer"
+-        ref={(node) => (composer = node)}
+-        style={{
+-          borderColor: "#373737",
+-          borderTopColor: focused() || menu() || files.active() ? "#464646" : "#373737",
+-          borderBottomColor: "#343434",
+-          boxShadow: "0 2px 4px #00000055, 0 1px 2px #00000040",
+-          paddingTop: compact() ? 8 : 15,
+-          paddingBottom: 8,
+-        }}
+-        onLayout={(e) => width.set(e.bounds.size.width)}
+-      >
++    ),
++    references: (
++      <>
+         <References chat={chat} focus={focus} />
+         <If when={files.active()}>
+-          <ReferencePicker picker={files} anchor={composer} height={p.height} />
++          <ReferencePicker picker={files} anchor={composer()} height={p.height} />
+         </If>
+-        <Input
+-          multiline
+-          autoFocus
+-          testID="message"
+-          accessibilityLabel="Message"
+-          ref={(node) => {
+-            input = node;
+-            p.editor(node);
+-          }}
+-          placeholder={hint()}
+-          value={chat.draft()}
+-          submitBehavior="submit"
+-          class="mx-2"
+-          style={{
+-            height: textHeight(),
+-            fontFamily: font.regular,
+-            fontSize: 14,
+-            lineHeight: 24,
+-            color: "#FAFAFA",
+-            placeholderColor: "#808080",
+-          }}
+-          onContentSizeChange={(e) => content.set(e.size.height)}
+-          onSelectionChange={(range) => (selection = range)}
+-          onChange={(e) => {
+-            files.edit(e.value, selection);
+-            selection = undefined;
+-          }}
+-          onCompositionChange={(e) => {
+-            if (composing() && !e.composing) committed = Date.now();
+-            composing.set(e.composing);
+-          }}
+-          onFocus={() => {
+-            focused.set(true);
+-            menu.set(undefined);
+-          }}
+-          onBlur={() => focused.set(false)}
+-          onSubmit={submit}
+-        />
++      </>
++    ),
++    actions: (
++      <returnToComposer.Provider value={focus}>
+         <View class="flex-row items-center gap-2 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
+           <Button
+             testID="attachment"
+@@ -310,7 +349,7 @@
+             animate={modelByButton()}
+             active={menu() === "model"}
+             compact={width() < 548}
+-            anchor={composer}
++            anchor={composer()}
+             loading={loading()}
+             change={(v) => setMenu("model", v, true)}
+             focus={focus}
+@@ -346,42 +385,46 @@
+             </Button>
+           </If>
+         </View>
+-      </View>
+-      <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
+-        <If when={!solo || chat.messages().length}>
+-          <Button
+-            testID="composer-project"
+-            onPress={p.onProject}
+-            accessibilityLabel={chat.project.path}
+-            class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
+-            tooltip={<Tooltip>{chat.project.path}</Tooltip>}
+-          >
+-            <Icon name="folder" size={13} />
+-            <View class="shrink">
+-              <Label literal middle size={12} color={muted}>
+-                {projectLabel()}
+-              </Label>
++      </returnToComposer.Provider>
++    ),
++    footer: (
++      <returnToComposer.Provider value={focus}>
++        <View class="flex-row items-center pt-2 h-[35px] px-2 gap-2.5">
++          <If when={!solo || chat.messages().length}>
++            <Button
++              testID="composer-project"
++              onPress={p.onProject}
++              accessibilityLabel={chat.project.path}
++              class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-[26px] rounded-[7px] hover:bg-[#FFFFFF0C]"
++              tooltip={<Tooltip>{chat.project.path}</Tooltip>}
++            >
++              <Icon name="folder" size={13} />
++              <View class="shrink">
++                <Label literal middle size={12} color={muted}>
++                  {projectLabel()}
++                </Label>
++              </View>
++            </Button>
++          </If>
++          <View class="flex-1" />
++          <If when={!solo && p.branch}>
++            <View class="flex-row gap-1 items-center max-w-[30%]">
++              <Icon name="branch" size={13} />
++              <View class="shrink">
++                <Label literal middle color={muted} size={12}>
++                  {p.branch}
++                </Label>
++              </View>
+             </View>
+-          </Button>
+-        </If>
+-        <View class="flex-1" />
+-        <If when={!solo && p.branch}>
+-          <View class="flex-row gap-1 items-center max-w-[30%]">
+-            <Icon name="branch" size={13} />
+-            <View class="shrink">
+-              <Label literal middle color={muted} size={12}>
+-                {p.branch}
+-              </Label>
+-            </View>
+-          </View>
+-        </If>
+-        <Permissions
+-          app={app}
+-          chat={chat}
+-          active={menu() === "permissions"}
+-          change={(v) => setMenu("permissions", v)}
+-        />
+-      </View>
+-    </returnToComposer.Provider>
+-  );
++          </If>
++          <Permissions
++            app={app}
++            chat={chat}
++            active={menu() === "permissions"}
++            change={(v) => setMenu("permissions", v)}
++          />
++        </View>
++      </returnToComposer.Provider>
++    ),
++  };
+ }
+diff --git a/DocumentKey.d.ts b/DocumentKey.d.ts
+new file mode 100644
+--- /dev/null
++++ b/DocumentKey.d.ts
+@@ -0,0 +1,7 @@
++// Only for the locally patched host. The stock 0.8.1 CLI embeds its old types.
++import "nsh/base";
++declare module "nsh/base" {
++  interface InputProps {
++    documentKey?: string;
++  }
++}
+diff --git a/Document.tsx b/Document.tsx
+new file mode 100644
+--- /dev/null
++++ b/Document.tsx
+@@ -0,0 +1,41 @@
++import { mount, signal, Text, View } from "nsh";
++import { Input } from "nsh/base";
++import { Window } from "nsh/desktop";
++
++function App() {
++  const doc = signal("A");
++  const a = signal("");
++  const b = signal("B🍐");
++  const edits = signal(0);
++  const current = () => doc() === "A" ? a : b;
++  return (
++    <Window id="main" title="Editing isolation">
++      {() => (
++        <View>
++          <Input
++            testID="input"
++            multiline
++            autoFocus
++            documentKey={doc()}
++            value={current()()}
++            style={{ height: 64 }}
++            onChange={(e) => {
++              current().set(e.value);
++              edits.update((n) => n + 1);
++            }}
++            onKeyPress={(e) => {
++              if (e.key === "r" && doc() === "A") doc.set("B");
++            }}
++            onCompositionChange={(e) => {
++              if (e.composing && doc() === "A") doc.set("B");
++            }}
++          />
++          <Text testID={doc()}>{doc()}</Text>
++          <Text>{"edits=" + edits()}</Text>
++        </View>
++      )}
++    </Window>
++  );
++}
++
++mount(App);
+diff --git a/Document.test.tsx b/Document.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/Document.test.tsx
+@@ -0,0 +1,28 @@
++import { expect, open, test } from "nsh/test";
++
++test("document changes with marked text and no blur", async () => {
++  const app = await open("./Document.tsx", { platform: "macos" });
++  await app.waitFor("input");
++  await app.type("input", "x");
++  await app.compose("input", "pinyin");
++  await app.waitFor("B");
++  await app.wait(120);
++  expect(app.value("input")).toBe("B🍐");
++  expect(app.texts()).toContain("edits=1");
++  await app.keyboard.press("mod+z");
++  expect(app.value("input")).toBe("B🍐");
++  await app.keyboard.press("f");
++  expect(app.value("input")).toBe("B🍐f");
++  await app.keyboard.press("mod+z");
++  expect(app.value("input")).toBe("B🍐");
++});
++
++test("an old edit following its key press cannot change the next document", async () => {
++  const app = await open("./Document.tsx", { platform: "macos" });
++  await app.waitFor("input");
++  await app.keyboard.press("r");
++  await app.waitFor("B");
++  await app.wait(100);
++  expect(app.texts()).toContain("edits=0");
++  expect(app.value("input")).toBe("B🍐");
++});

@@ -135,139 +135,127 @@ function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
   );
 }
 
+function sessionView(chat: Chat, reader: object) {
+  return {
+    reader,
+    chat,
+    branch: signal(""),
+    requested: signal<{ path: string; changes: boolean }>(),
+    inspected: signal(false),
+    rightPreview: signal<number>(),
+  };
+}
+
 function Session(
-  p: Shell & {
-    chat: Chat;
+  p: {
+    nav: Shell["nav"];
+    height: number;
+    toggleRight: () => void;
     editor: (ref: InputRef) => void;
-    maxRight: number;
-    rightPanel: ReturnType<typeof panelMotion>;
+    session: ReturnType<typeof sessionView>;
     onQuote: () => void;
     blocked: boolean;
     capture: (active: boolean) => void;
   },
 ) {
-  const { chat, nav } = p;
+  const { nav } = p;
   const { app } = nav;
-  const inspected = signal(false);
-  const rightPreview = signal<number>();
-  const rightWidth = () => Math.min(rightPreview() ?? app.rightWidth(), p.maxRight);
-  const branch = signal("");
-  const requested = signal<{ path: string; changes: boolean }>();
-  const empty = computed(() => !chat.messages().length);
-  const inset = () => p.height < 680 ? 16 : 31;
-  const greeting = signal(empty());
-  const opacity = new AnimatedValue(1);
-  let composer: ViewRef;
-  let greetingY = 0;
-  // A restored conversation starts nonempty. Only a locally accepted first
-  // message moves the existing editor; subsequent deltas leave it alone.
-  effect(() => {
-    if (empty()) {
-      opacity.set(1);
-      greeting.set(true);
-      return;
-    }
-    if (!greeting()) return;
-    if (!reduceMotion()) {
-      composer.animateLayout({ type: "bezier", duration: motion.send, bezier: motion.moveBezier });
-    }
-    let current = true;
-    void opacity.timing(0, { duration: motion.hover, easing: motion.outBezier })
-      .then(({ finished }) => {
-        if (current && finished) greeting.set(false);
-      });
-    return () => { current = false; };
-  });
+  const empty = computed(() => !p.session.chat.messages().length);
   function showFile(path: string, changes = false) {
-    requested.set({ path, changes });
+    p.session.requested.set({ path, changes });
     if (!app.right()) p.toggleRight();
   }
-  effect(() => {
-    if (app.right()) inspected.set(true);
-  });
-  return (
-    <>
-      <Main {...p} rightInset={app.right() ? rightWidth() + 7 : 0}>
-        <View class="flex-1 min-w-0 min-h-0" testID="conversation">
-          <If when={!empty()} else={<View class="flex-1" />}>
-            <Conversation
-              app={app}
-              chat={chat}
-              height={p.height}
-              onFile={showFile}
-              onQuote={p.onQuote}
-            />
-          </If>
-          <If when={greeting()}>
-            <View
-              class="w-full self-center"
-              accessibilityElementsHidden={!empty()}
-              onLayout={({ bounds }) => {
-                if (empty()) greetingY = bounds.origin.y;
-              }}
-              style={{
-                opacity,
-                maxWidth: 736 + inset() * 2,
-                paddingHorizontal: inset(),
-                position: empty() ? "relative" : "absolute",
-                top: empty() ? undefined : greetingY,
-                pointerEvents: empty() ? "auto" : "none",
-              }}
-            >
-              <Greeting nav={nav} chat={chat} short={p.height < 680} />
-            </View>
-          </If>
+  // The editor, approvals and first-send animation belong to a single chat.
+  function Controls({ session }: { session: typeof p.session }) {
+    const { chat, branch } = session;
+    const empty = computed(() => !chat.messages().length);
+    const inset = () => p.height < 680 ? 16 : 31;
+    const greeting = signal(empty());
+    const opacity = new AnimatedValue(1);
+    let composer: ViewRef;
+    let greetingY = 0;
+    // A restored conversation starts nonempty. Only a locally accepted first
+    // message moves the existing editor; subsequent deltas leave it alone.
+    effect(() => {
+      if (empty()) {
+        opacity.set(1);
+        greeting.set(true);
+        return;
+      }
+      if (!greeting()) return;
+      if (!reduceMotion()) {
+        composer.animateLayout({ type: "bezier", duration: motion.send, bezier: motion.moveBezier });
+      }
+      let current = true;
+      void opacity.timing(0, { duration: motion.hover, easing: motion.outBezier })
+        .then(({ finished }) => {
+          if (current && finished) greeting.set(false);
+        });
+      return () => { current = false; };
+    });
+    return (
+      <>
+        <If when={greeting()}>
           <View
             class="w-full self-center"
-            ref={(node) => (composer = node)}
+            accessibilityElementsHidden={!empty()}
+            onLayout={({ bounds }) => {
+              if (empty()) greetingY = bounds.origin.y;
+            }}
             style={{
+              opacity,
               maxWidth: 736 + inset() * 2,
               paddingHorizontal: inset(),
-              paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
+              position: empty() ? "relative" : "absolute",
+              top: empty() ? undefined : greetingY,
+              pointerEvents: empty() ? "auto" : "none",
             }}
           >
-            <Decision app={app} chat={chat} onFile={showFile} />
-            <Composer
-              app={app}
-              chat={chat}
-              editor={p.editor}
-              height={p.height}
-              branch={branch()}
-              configure={nav.configure}
-              onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
-              blocked={p.blocked}
-              capture={p.capture}
-            />
+            <Greeting nav={nav} chat={chat} short={p.height < 680} />
           </View>
-          <If when={empty()}>
-            <View class="flex-1" />
-          </If>
-        </View>
-      </Main>
-      <If when={inspected()}>
+        </If>
         <View
-          testID="right-panel"
-          class="absolute top-0 bottom-0 right-0"
-          accessibilityElementsHidden={!app.right()}
-          style={p.rightPanel.style(rightWidth())}
+          class="w-full self-center"
+          ref={(node) => (composer = node)}
+          style={{
+            maxWidth: 736 + inset() * 2,
+            paddingHorizontal: inset(),
+            paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
+          }}
         >
-          <Inspector
+          <Decision app={app} chat={chat} onFile={showFile} />
+          <Composer
             app={app}
             chat={chat}
-            close={p.toggleRight}
-            requested={requested()}
-            onBranch={branch.set}
-          />
-          <Resize
-            value={app.rightWidth}
-            preview={rightPreview}
-            size={rightWidth()}
-            min={248}
-            max={p.maxRight}
-            edge="left"
+            editor={p.editor}
+            height={p.height}
+            branch={branch()}
+            configure={nav.configure}
+            onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
+            blocked={p.blocked}
+            capture={p.capture}
           />
         </View>
+        <If when={empty()}>
+          <View class="flex-1" />
+        </If>
+      </>
+    );
+  }
+  return (
+    <>
+      <If when={!empty()} else={<View class="flex-1" testID="conversation" />}>
+        <Conversation
+          app={app}
+          chat={p.session.chat}
+          height={p.height}
+          onFile={showFile}
+          onQuote={p.onQuote}
+        />
       </If>
+      <Each of={[p.session]}>
+        {(session) => <Controls session={session()} />}
+      </Each>
     </>
   );
 }
@@ -276,7 +264,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const { app, quit } = p;
   const width = signal(1420),
     height = signal(890);
-  const right = () => app.right() && !!app.chat();
+  const right = () => app.right() && app.ready() && !!app.chat();
   // Reserve both insets, the main border and the gap before the inspector.
   const available = () => width() - 16 - minConversationWidth;
   const compact = () => available() < 216 + 248;
@@ -291,9 +279,18 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const leftPreview = signal<number>();
   const leftWidth = () => Math.min(leftPreview() ?? app.leftWidth(), maxLeft());
   const maxRight = () => Math.min(520, available() - (pinned() ? leftWidth() : 7));
+  // A reader which was scrolled up must reopen with its own measured anchor.
+  let previous: Chat | undefined;
+  let reader = {};
   const current = computed(() => {
     const c = app.chat();
-    return c ? [c] : [];
+    if (!previous?.follow || !c?.follow) reader = {};
+    previous = c;
+    return c ? [sessionView(c, reader)] : [];
+  });
+  const rightWidth = () => Math.min(current()[0]?.rightPreview() ?? app.rightWidth(), maxRight());
+  effect(() => {
+    if (right()) current()[0]?.inspected.set(true);
   });
   let editor: InputRef | undefined;
   let frame = 0;
@@ -364,16 +361,17 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         class="flex-1 min-w-0 flex-row my-[7px] mr-[7px]"
         style={{ marginLeft: pinned() ? leftWidth() : 7 }}
       >
-        <If
-          when={app.ready() && current().length}
-          else={
-            <Main
-              nav={nav}
-              left={pinned()}
-              toggleLeft={toggleLeft}
-              toggleRight={toggleRight}
-              height={height()}
-            >
+        <Main
+          nav={nav}
+          left={pinned()}
+          toggleLeft={toggleLeft}
+          toggleRight={toggleRight}
+          height={height()}
+          rightInset={right() ? rightWidth() + 7 : 0}
+        >
+          <If
+            when={app.ready() && current().length}
+            else={
               <View class="flex-1 items-center justify-center pb-[44px] px-6" testID="conversation">
                 <If when={app.ready() && app.error() && !nav.creating()}>
                   <View class="items-center gap-5" testID="workspace-failed">
@@ -385,36 +383,60 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   </View>
                 </If>
               </View>
-            </Main>
-          }
-        >
-          <Each of={current()}>
-            {(c) => (
-              <Session
-                nav={nav}
-                left={pinned()}
-                toggleLeft={toggleLeft}
-                toggleRight={toggleRight}
-                chat={c()}
-                editor={(node) => (editor = node)}
-                maxRight={maxRight()}
-                rightPanel={rightPanel}
-                height={height()}
-                blocked={quit.pending() || !!nav.modal() || overlay()}
-                capture={captured.set}
-                onQuote={() => {
-                  const chat = c();
-                  cancelAnimationFrame(frame);
-                  frame = requestAnimationFrame(() => {
-                    if (app.chat() !== chat || nav.modal() || captured() || quit.pending()) return;
-                    editor?.focus();
-                    editor?.setSelection(chat.draft().length);
-                  });
-                }}
-              />
-            )}
-          </Each>
-        </If>
+            }
+          >
+            <Each of={current()} key={(s) => s.reader}>
+              {(c) => (
+                <Session
+                  nav={nav}
+                  toggleRight={toggleRight}
+                  session={c()}
+                  editor={(node) => (editor = node)}
+                  height={height()}
+                  blocked={quit.pending() || !!nav.modal() || overlay()}
+                  capture={captured.set}
+                  onQuote={() => {
+                    const chat = c().chat;
+                    cancelAnimationFrame(frame);
+                    frame = requestAnimationFrame(() => {
+                      if (app.chat() !== chat || nav.modal() || captured() || quit.pending()) return;
+                      editor?.focus();
+                      editor?.setSelection(chat.draft().length);
+                    });
+                  }}
+                />
+              )}
+            </Each>
+          </If>
+        </Main>
+        <Each of={current()}>
+          {(c) => (
+            <If when={c().inspected()}>
+              <View
+                testID="right-panel"
+                class="absolute top-0 bottom-0 right-0"
+                accessibilityElementsHidden={!app.right()}
+                style={rightPanel.style(rightWidth())}
+              >
+                <Inspector
+                  app={app}
+                  chat={c().chat}
+                  close={toggleRight}
+                  requested={c().requested()}
+                  onBranch={c().branch.set}
+                />
+                <Resize
+                  value={app.rightWidth}
+                  preview={c().rightPreview}
+                  size={rightWidth()}
+                  min={248}
+                  max={maxRight()}
+                  edge="left"
+                />
+              </View>
+            </If>
+          )}
+        </Each>
       </View>
       <If when={compact() && leftPanel.visible()}>
         <Button
