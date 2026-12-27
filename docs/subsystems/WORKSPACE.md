@@ -18,6 +18,16 @@
 
 [系统通知](../../components/workspace/daily/SessionNotices.tsx)需要受支持的 macOS 应用包和授权。默认关闭，用户开启后才申请权限。后台通知只发状态，避免在锁屏上暴露项目、标题或正文。
 
+### 用量统计
+
+侧栏底部设置右侧的饼图按钮打开[用量弹窗](../../components/workspace/daily/Usage.tsx)。它只读本机文件，在后台线程扫描，不启动 CLI、不读取账号凭据。[用量聚合与价格缓存](../../components/workspace/daily/usageData.ts)经 `daily.ts` 调用[原生扫描器](../../ext/kavo-native/src/usage.rs)。旧预览工作区的 `Usage` 页只作回归夹具。
+
+- **来源**　Codex 读 `CODEX_HOME`（默认 `~/.codex`）下 `sessions` 与 `archived_sessions` 的 `.jsonl`；Claude Code 读 `CLAUDE_CONFIG_DIR`（默认 `~/.claude`）下 `projects` 的 `.jsonl`；OpenCode 以只读方式查询 Kavo 数据目录的 `opencode/threads.sqlite3` 和本机 OpenCode 数据库。时间按本机时区归入本地日或小时。
+- **token 口径**　处理的 token = 未缓存输入 + 缓存读取 + 缓存写入 + 输出（思考已含在输出内，按类型条再拆出「正在思考」）。Claude 同一 `message.id + requestId` 的重复上报按各通道最大值合并；Codex 优先取累计计数增量，计数回退或重启时取当次 `last`，并跳过分叉会话开头复制的计数。会话数在各执行端内按会话 ID 去重。缓存命中率 = 缓存读取 ÷（未缓存输入 + 缓存读取 + 缓存写入），分母为 0 时显示 `—`；左侧每个提供方块显示自己的命中条与比例（悬停看分子分母），「总计」区另列整体命中率。
+- **费用与缓存节省**　优先使用 LiteLLM 价格表（缓存到 Kavo 数据目录的 `usage-pricing-v1.json`，24 小时有效；下载失败退回缓存或内置常见模型价目）。OpenCode 消息带正数 `cost` 时按上报金额计价；无费率且无上报金额的记录标「未定价」，不计入费用并在未定价占比提示中说明。缓存节省为缓存读取 token 按输入与缓存读取价差折算的金额，部分未知时标「（部分）」，完全未知显示「不可用」。
+- **限制页**　只显示 Codex 转录中最近一次 `rate_limits` 快照（注明快照时间，非实时查询）。Claude Code 和 OpenCode 的实时额度窗口未落盘，显示原因而不估算。
+- **交互**　默认 7 天、`token` 指标。提供方筛选菜单支持多选且点选项不关菜单。切范围时保留旧数字并降低透明度，加载完成后再替换。测试运行 `sh tests/test.sh Usage.test.tsx`；解析与计价单测在 `ext/kavo-native/src/usage/tests.rs`。手测用新的 `KAVO_DATA_DIR` 跑 `nsh run`，核对四档周期、三种指标、模型/天切换、提供方筛选、图表悬停和窄窗堆叠。
+
 ### 输入与附件
 
 首次发送前切换项目，草稿仍在原会话。切换后撤销或重做不能带回另一会话的文字。macOS 用 `bun run perf:native editor` 验证[原生输入](../../tests/perf/editor.ts)，另用真实输入法试一次选词和回车。
@@ -92,6 +102,7 @@
 | 对话、附件、恢复与退出 | [Daily.test.tsx](../../Daily.test.tsx)、[Attachments.test.tsx](../../Attachments.test.tsx)、[Recovery.test.tsx](../../Recovery.test.tsx)、[Quit.test.tsx](../../Quit.test.tsx) |
 | Git 审查 | [DiffReview.test.tsx](../../DiffReview.test.tsx) 与[临时仓库](../../tests/diff-fixture.sh) |
 | 终端 | [Terminal.test.tsx](../../Terminal.test.tsx) 用固定回显脚本。真实 PTY 另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml terminal::`，见[原生测试](../../ext/kavo-native/src/terminal.rs) |
+| 用量统计 | [Usage.test.tsx](../../Usage.test.tsx) 与 [原生解析单测](../../ext/kavo-native/src/usage/tests.rs) |
 
 ## 旧工作区测试夹具
 
