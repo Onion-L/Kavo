@@ -3,7 +3,7 @@ import {
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
-import { Action, font, Icon, Label, muted, row, tones } from "./controls";
+import { Action, font, Icon, Label, muted, tones } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Chat, Daily } from "./daily";
 import type { Approval } from "./codex";
@@ -208,7 +208,7 @@ export function Conversation(p: Props) {
             style={{
               maxWidth: narrow() ? 784 : 814,
               paddingHorizontal: narrow() ? 24 : 39,
-              paddingTop: i() ? (compact() ? 14 : 29) : 0,
+              paddingTop: i() ? (compact() ? 14 : 18) : 0,
             }}
           >
             <If when={turn().user}>
@@ -219,7 +219,7 @@ export function Conversation(p: Props) {
                   style={{
                     paddingHorizontal: compact() ? 16 : 17,
                     paddingVertical: compact() ? 10 : 11,
-                    marginBottom: compact() ? 12 : 24,
+                    marginBottom: compact() ? 12 : 18,
                   }}
                   selectable
                 >
@@ -237,7 +237,7 @@ export function Conversation(p: Props) {
               )}
             </If>
             <View
-              class={compact() ? "gap-[7px]" : "gap-[11px]"}
+              class={compact() ? "gap-[7px]" : "gap-2"}
               onMouseEnter={() => {
                 if (fading() === turn().start) fading.set(undefined);
                 hovered.set(turn);
@@ -370,13 +370,16 @@ const labels: Record<string, string> = {
 
 function Request(p: Props & { request: Approval }) {
   const { chat, app, request } = p;
+  const compact = () => (p.height ?? 900) < 680;
+  const code = { fontFamily: font.mono, fontSize: 12.5, lineHeight: 19, color: "#E9E9E9" };
   return (
     <View
       testID="approval-bar"
-      class="bg-[#222222] border border-[#474747] rounded-xl p-3 gap-2 mb-2"
+      class="bg-[#222222] border border-[#474747] rounded-xl mb-2"
+      style={{ padding: compact() ? 10 : 12, gap: compact() ? 6 : 8 }}
     >
-      <View class={row + " gap-2"}>
-        <Label weight={500} flex>
+      <View class="flex-row items-center gap-2">
+        <Label size={14} weight={500} flex>
           {request.title}
         </Label>
         <Label size={12} color={muted}>
@@ -384,16 +387,39 @@ function Request(p: Props & { request: Approval }) {
         </Label>
         <Action label="停止" icon="stop" onPress={() => app.cancel(chat)} />
       </View>
-      <Scroll class="max-h-[125px]">
-        <View selectable>
-          <Text style={{ fontFamily: font.mono, fontSize: 12.5, lineHeight: 19, color: "#E9E9E9" }}>
-            {[request.target, request.patch, request.reason, request.cwd]
-              .filter(Boolean)
-              .join("\n")}
-          </Text>
+      <Scroll style={{ maxHeight: request.patch ? (compact() ? 57 : 96) : 125 }}>
+        <View selectable class="gap-1">
+          <Text testID="approval-target" style={code}>{request.target}</Text>
+          <If when={request.reason}>
+            <Text style={{ fontFamily: font.regular, fontSize: 12, lineHeight: 17, color: "#C4C4C4" }}>
+              {request.reason}
+            </Text>
+          </If>
         </View>
       </Scroll>
-      <View class={row + " gap-2 justify-end"}>
+      <If when={request.patch}>
+        {(patch) => (
+          <View class="rounded-lg bg-[#161616] px-2.5 py-1.5">
+            <Scroll testID="approval-patch" style={{ maxHeight: compact() ? 76 : 114 }}>
+              <View selectable>
+                <Text style={code}>{patch()}</Text>
+              </View>
+            </Scroll>
+          </View>
+        )}
+      </If>
+      <View class="flex-row items-center gap-2 justify-end">
+        <If when={request.cwd}>
+          <View
+            testID="approval-directory"
+            class="flex-1 min-w-0 flex-row items-center gap-1.5"
+            tooltip={<Tooltip>{request.cwd}</Tooltip>}
+            selectable
+          >
+            <Icon name="folder" size={14} />
+            <Label literal flex middle size={12} color={muted}>{request.cwd}</Label>
+          </View>
+        </If>
         <Each of={request.choices.filter((option) => labels[option])}>
           {(choice) => (
             <Button
@@ -420,7 +446,7 @@ export function Decision(p: Props) {
   return (
     <View>
       <Each of={c.codex.approvals().slice(0, 1)}>
-        {(request) => <Request app={p.app} chat={c} request={request()} />}
+        {(request) => <Request app={p.app} chat={c} height={p.height} request={request()} />}
       </Each>
       <If when={c.codex.needsReview()}>
         <View class="bg-[#30291E] rounded-xl px-4 py-3 mb-2 gap-2">

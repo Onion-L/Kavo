@@ -1,7 +1,7 @@
-import { computed, keymap, platform, Scroll, signal, type Signal, View } from "nsh";
+import { computed, keymap, platform, Scroll, signal, type Signal, Text, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, Choices, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, Choices, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
@@ -178,15 +178,15 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
       <If
         when={status(chat)}
         else={
-          <Label size={11.5} color="#929292" literal>
+          <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: "#929292" }}>
             {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
-          </Label>
+          </Text>
         }
       >
         {(s) => (
           <View class="flex-row items-center gap-1">
             <Icon name={s().icon} color={s().color} size={13} />
-            <Label color={s().color} size={11}>
+            <Label color={s().color} size={12}>
               {s().label}
             </Label>
           </View>
@@ -227,7 +227,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
           </View>
           <Icon name={collapsed() ? "right" : "down"} size={12} />
           <If when={collapsed() && pending()}>
-            <Label color={tones().waiting} size={11}>
+            <Label color={tones().waiting} size={12}>
               {t("{n} pending").replace("{n}", String(pending()))}
             </Label>
           </If>
@@ -552,25 +552,61 @@ function Projects(p: { nav: Navigation; height: number }) {
   );
 }
 
+function contentMatch(chat: Chat, term: string) {
+  function excerpt(text: string, source: string) {
+    const at = text.toLowerCase().indexOf(term);
+    if (at < 0) return;
+    const end = at + term.length;
+    const before = Array.from(text.slice(Math.max(0, at - 24), at)).slice(-12).join("");
+    return {
+      source,
+      before: (at > before.length ? "…" : "") + before.replace(/\s+/g, " "),
+      hit: text.slice(at, end),
+      after: text.slice(end, end + 96).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+/g, " "),
+    };
+  }
+  const draft = excerpt(chat.draft(), "Draft");
+  if (draft) return draft;
+  for (const file of chat.files()) {
+    const hit = excerpt(file, "Reference");
+    if (hit) return hit;
+  }
+  for (const message of chat.messages()) {
+    if (message.kind !== "user" && message.kind !== "reply") continue;
+    const hit = excerpt(message.text, "Message");
+    if (hit) return hit;
+  }
+}
+
+// Keep the first matching field, with the same title-prefix priority as ranked().
+function searchSessions(chats: Chat[], query: string) {
+  type Result = { chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
+  const term = query.trim().toLowerCase();
+  const first: Result[] = [], rest: Result[] = [];
+  for (const chat of chats) {
+    const title = sessionTitle(chat);
+    const solo = isStandalone(chat.project);
+    const path = solo ? t("Standalone chats") : chat.project.path;
+    const start = title.toLowerCase().indexOf(term);
+    const visible = start >= 0 || path.toLowerCase().includes(term) ||
+      (!solo && chat.project.name.toLowerCase().includes(term));
+    const snippet = visible ? undefined : contentMatch(chat, term);
+    if (visible || snippet) {
+      (start === 0 ? first : rest).push({ chat, title, path, snippet });
+    }
+  }
+  return [...first, ...rest];
+}
+
 function Search(p: { nav: Navigation; height: number }) {
   const { nav } = p;
   const query = signal("");
-  const matches = computed(() =>
-    ranked(nav.history(), query(), (c) =>
-      [
-        sessionTitle(c),
-        isStandalone(c.project) ? t("Standalone chats") : c.project.name + "\n" + c.project.path,
-        c.draft(),
-        ...c.files(),
-        ...c.messages().flatMap((m) => (m.kind === "user" || m.kind === "reply" ? [m.text] : [])),
-      ].join("\n"),
-    ),
-  );
+  const matches = computed(() => searchSessions(nav.history(), query()));
   const cursor = menuCursor(
     () => true,
     () => matches().length,
     () => 0,
-    (i) => nav.select(matches()[i]),
+    (i) => nav.select(matches()[i].chat),
   );
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
   return (
@@ -593,17 +629,43 @@ function Search(p: { nav: Navigation; height: number }) {
       <Scroll testID="session-results" class="max-h-[352px]">
         <View class="p-1.5">
           <Each of={matches()} key="index">
-            {(c, i) => (
-              <Item
-                name={sessionTitle(c())}
-                literal
-                path={isStandalone(c().project) ? t("Standalone chats") : c().project.path}
-                rowRef={(node) => cursor.row(i(), node)}
-                active={cursor.active() === i()}
-                selected={c() === nav.app.chat()}
-                onHover={() => cursor.active.set(i())}
-                onPress={() => nav.select(c())}
-              />
+            {(result, i) => (
+              <Button
+                ref={(node) => cursor.row(i(), node)}
+                class={row + " h-12 px-2 gap-2"}
+                tooltip={<Tooltip>{result().title + "\n" + result().path}</Tooltip>}
+                accessibilityLabel={result().title}
+                accessibilityDescription={result().path}
+                selected={cursor.active() === i()}
+                selectedStyle={{ backgroundColor: "#FFFFFF16" }}
+                onMouseEnter={() => cursor.active.set(i())}
+                onPress={() => nav.select(result().chat)}
+              >
+                <View class="flex-1 gap-0.5">
+                  <View class="flex-row items-center gap-2">
+                    <Label literal flex middle weight={result().chat === nav.app.chat() ? 500 : 400}>
+                      {result().title}
+                    </Label>
+                    <If when={result().snippet}>
+                      <View class="max-w-[44%]">
+                        <Label literal middle size={12} color={muted}>{result().path}</Label>
+                      </View>
+                    </If>
+                  </View>
+                  <If when={result().snippet} else={<Label literal middle size={12} color={muted}>{result().path}</Label>}>
+                    {(s) => (
+                      <Text style={{ fontFamily: font.regular, fontSize: 12, color: muted, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                        {t(s().source) + " · " + s().before}
+                        <Text style={{ color: "#ACC3FC", fontWeight: 500 }}>{s().hit}</Text>
+                        {s().after}
+                      </Text>
+                    )}
+                  </If>
+                </View>
+                <If when={result().chat === nav.app.chat()}>
+                  <Icon name="check" size={14} color="#EDEDED" />
+                </If>
+              </Button>
             )}
           </Each>
           <If when={!matches().length}>

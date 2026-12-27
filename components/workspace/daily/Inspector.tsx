@@ -180,7 +180,7 @@ export function Inspector(p: {
             </If>
             <If when={!file() && tab() === "Changes"}>
               <If when={branch()}>
-                <View class="flex-row h-8 px-2 items-center gap-2">
+                <View class="flex-row h-8 px-2 items-center gap-2" tooltip={<Tooltip>{branch()}</Tooltip>}>
                   <Icon name="branch" size={15} />
                   <Label flex middle literal size={12} color={muted}>
                     {branch()}
@@ -195,13 +195,16 @@ export function Inspector(p: {
                     tooltip={<Tooltip>{line().slice(3)}</Tooltip>}
                     onPress={() => open(line().slice(3), false)}
                   >
-                    <Label
-                      literal
-                      size={12}
-                      color={line().slice(0, 2).includes("D") ? "#E6A699" : "#ADC68A"}
+                    <Text
+                      style={{
+                        width: 22,
+                        fontFamily: font.mono,
+                        fontSize: 12,
+                        color: line().slice(0, 2).includes("D") ? "#E6A699" : "#ADC68A",
+                      }}
                     >
                       {line().slice(0, 2)}
-                    </Label>
+                    </Text>
                     <Label flex literal middle size={12.5} color="#C4C4C4">
                       {line().slice(3)}
                     </Label>

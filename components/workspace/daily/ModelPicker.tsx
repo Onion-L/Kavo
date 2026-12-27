@@ -396,13 +396,13 @@ function Catalog(p: Props) {
         style={{ width: p.compact ? 166 : 196 }}
       >
         <View
-          class="px-3 flex-row items-center gap-2 border-b border-[#FFFFFF14]"
+          class="px-3 justify-center border-b border-[#FFFFFF14]"
           style={{ height: header() }}
         >
           <Label size={12} color="#BBBBBB">Reasoning effort</Label>
           <If when={candidate()}>
             {(model) => (
-              <View class="flex-1 items-end" tooltip={<Tooltip>{model().id}</Tooltip>}>
+              <View tooltip={<Tooltip>{model().id}</Tooltip>}>
                 <Label size={11.5} color="#999999" literal middle>
                   {modelLabel(model().id, model().name)}
                 </Label>
@@ -435,7 +435,7 @@ function Catalog(p: Props) {
                   <Label flex literal color="#DDDDDD" size={p.compact ? 12 : 13}>
                     {effortLabel(e().id)}
                   </Label>
-                  <If when={e().id === candidate()?.defaultEffort}>
+                  <If when={e().id !== "default" && e().id === candidate()?.defaultEffort}>
                     <Label size={11.5} color="#999999">Default</Label>
                   </If>
                   <If when={candidate()?.id === models().selected() && e().id === models().effort()}>

@@ -270,7 +270,7 @@ export function Composer(p: {
             fontSize: 14,
             lineHeight: 24,
             color: "#FAFAFA",
-            placeholderColor: "#808080",
+            placeholderColor: "#929292",
           }}
           onContentSizeChange={(e) => content.set(e.size.height)}
           onSelectionChange={(range) => (selection = range)}
@@ -366,7 +366,7 @@ export function Composer(p: {
         </If>
         <View class="flex-1" />
         <If when={!solo && p.branch}>
-          <View class="flex-row gap-1 items-center max-w-[30%]">
+          <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
             <Icon name="branch" size={13} />
             <View class="shrink">
               <Label literal middle color={muted} size={12}>

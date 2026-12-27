@@ -1,3 +1,5 @@
+import { t } from "../controls";
+
 // Only format the label. Keep the catalog's exact ids for selection, history and requests.
 export function modelLabel(id: string, name?: string) {
   const label = name || id;
@@ -9,6 +11,7 @@ export function modelLabel(id: string, name?: string) {
 }
 
 export function effortLabel(id: string) {
+  if (id === "default") return t("Default");
   if (id === "xhigh") return "Extra High";
   return id.replace(/(^|[-_ ])([a-z])/g, (_, gap: string, letter: string) =>
     (gap ? " " : "") + letter.toUpperCase(),

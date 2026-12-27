@@ -5,6 +5,8 @@ export const translations: Record<string, string> = {
   "Finish your current draft before editing a queued message.": "请先处理当前草稿，再编辑排队消息。",
   Drafts: "草稿",
   Draft: "草稿",
+  Reference: "引用",
+  Message: "正文",
   "Choose project": "选择项目",
   "Start new session": "新建会话",
   "Standalone chats": "独立对话",

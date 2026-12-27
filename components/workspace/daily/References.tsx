@@ -239,7 +239,10 @@ export function ReferencePicker(p: {
             {(entry, i) => (
               <Button
                 ref={(node) => r.cursor.row(i(), node)}
-                class={row + " h-[34px] px-2 gap-2"}
+                class={row + " px-2 gap-2"}
+                style={{ height: entry().name.includes("/") ? 48 : 34 }}
+                tooltip={<Tooltip>{pathOf(r.dir(), entry())}</Tooltip>}
+                accessibilityLabel={pathOf(r.dir(), entry())}
                 testID={"reference-" + pathOf(r.dir(), entry())}
                 selected={r.cursor.active() === i()}
                 selectedStyle={{ backgroundColor: "#FFFFFF12" }}
@@ -248,16 +251,16 @@ export function ReferencePicker(p: {
                 onPress={() => r.select(entry())}
               >
                 <Icon name={entry().directory ? "folder" : "document"} size={15} />
-                <Label flex literal middle>
-                  {entry().name.slice(entry().name.lastIndexOf("/") + 1)}
-                </Label>
-                <If when={entry().name.includes("/")}>
-                  <View class="max-w-[150px] shrink">
+                <View class="flex-1 min-w-0 gap-0.5">
+                  <Label literal middle>
+                    {entry().name.slice(entry().name.lastIndexOf("/") + 1)}
+                  </Label>
+                  <If when={entry().name.includes("/")}>
                     <Label literal middle size={12} color={muted}>
                       {entry().name.slice(0, entry().name.lastIndexOf("/"))}
                     </Label>
-                  </View>
-                </If>
+                  </If>
+                </View>
                 <If when={entry().directory}>
                   <Icon name="right" size={14} />
                 </If>

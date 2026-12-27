@@ -86,6 +86,9 @@ test("daily providers: new OpenCode drafts use the last explicit provider and ke
   await app.press("model-shared");
   await app.waitFor("effort-default");
   expect(app.accessibility("effort-default")?.selected).toBe(true);
+  expect(app.shows("id:effort-default >> text:默认")).toBe(true);
+  expect(app.shows("id:effort-default >> text:Default")).toBe(false);
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · 默认");
   await app.press("effort-high");
   await app.keyboard.press("escape");
   await app.wait(250);
@@ -508,6 +511,17 @@ async function readingWindow() {
   });
 }
 
+test("daily reading: search shows matched history and opens the original conversation", async () => {
+  const app = await readingWindow();
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "REPLY");
+  expect(app.shows("id:session-results >> text:正文 · another reply")).toBe(true);
+  expect(app.shows("id:session-results >> text:/example")).toBe(true);
+  await app.submit("session-search");
+  expect(app.shows("id:chat-title >> text:other")).toBe(true);
+  expect(app.value("message")).toBe("");
+});
+
 test("daily reading: switching at the end resets actions and updates rows with matching indices", async () => {
   const app = await readingWindow();
   await app.press("session-short");
@@ -738,7 +752,10 @@ test("daily OpenCode approval: reused wire IDs need a new decision and only allo
   expect(app.shows("choices=allow,deny")).toBe(true);
   expect(app.shows("decide-always")).toBe(false);
   expect(app.shows("decide-session")).toBe(false);
-  expect(app.texts().some((s) => s.includes("flag.txt") && s.includes("orange") && s.includes("apple"))).toBe(true);
+  expect(app.shows("approval-directory")).toBe(true);
+  expect(app.layout("approval-target")!.y).toBeLessThan(app.layout("approval-patch")!.y);
+  expect(app.texts().some((s) => s.endsWith("flag.txt"))).toBe(true);
+  expect(app.shows("id:approval-patch >> text:-orange\n+apple\n")).toBe(true);
   await app.press("acp-remember");
   await app.press("B");
   await app.waitFor("unbound");

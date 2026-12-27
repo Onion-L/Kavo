@@ -579,6 +579,31 @@ test("daily: search arrows reveal only rows outside the viewport", async () => {
   expect(app.value("message")).toBe("restored");
 });
 
+test("daily: search shows draft and reference context without changing the draft or opening files", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  await rename(app, "核对引用");
+  await app.type("message", "请核对 @composer");
+  await app.waitFor("reference-src/Composer.tsx");
+  await app.keyboard.press("enter");
+  await app.waitFor("remove-reference-src/Composer.tsx");
+  await app.type("message", "中文输入法");
+  const calls = setup.calls.length;
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "输入");
+  expect(app.shows("id:session-results >> text:草稿 · 请核对 中文输入法")).toBe(true);
+  await app.clear("session-search");
+  await app.type("session-search", "composer");
+  expect(app.shows("id:session-results >> text:引用 · src/Composer.tsx")).toBe(true);
+  await app.clear("session-search");
+  await app.type("session-search", "核对引用");
+  expect(app.shows("id:session-results >> text:引用 · src/Composer.tsx")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("请核对 中文输入法");
+  expect(setup.calls.length).toBe(calls);
+});
+
 test("daily: scrolling a long sidebar survives toggling and adjusting both columns", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -1146,6 +1171,9 @@ test("daily references: search nested names once per visit and attach the chosen
   await app.waitFor("reference-src/Composer.tsx");
   await app.type("message", "poser");
   await app.waitFor("reference-tests/Composer.tsx");
+  expect(app.accessibility("reference-tests/Composer.tsx")?.name).toBe("tests/Composer.tsx");
+  const parent = app.layout("id:reference-tests/Composer.tsx >> text:tests")!;
+  expect(parent.y).toBeGreaterThan(app.layout("id:reference-tests/Composer.tsx >> text:Composer.tsx")!.y);
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   await app.waitFor("remove-reference-tests/Composer.tsx");

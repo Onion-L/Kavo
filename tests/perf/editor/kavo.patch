@@ -118,7 +118,7 @@ diff --git a/App.tsx b/App.tsx
 +        }}
 +      >
 +        <Each of={[p.session]}>
-+          {(session) => <Decision app={app} chat={session().chat} onFile={showFile} />}
++          {(session) => <Decision app={app} chat={session().chat} height={p.height} onFile={showFile} />}
 +        </Each>
 +        <Composer
 +          app={app}
@@ -188,7 +188,7 @@ diff --git a/App.tsx b/App.tsx
 +            pointerEvents: empty() ? "auto" : "none",
            }}
          >
--          <Decision app={app} chat={chat} onFile={showFile} />
+-          <Decision app={app} chat={chat} height={p.height} onFile={showFile} />
 -          <Composer
 -            app={app}
 -            chat={chat}
@@ -320,7 +320,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 +            fontSize: 14,
 +            lineHeight: 24,
 +            color: "#FAFAFA",
-+            placeholderColor: "#808080",
++            placeholderColor: "#929292",
 +          }}
 +          onContentSizeChange={(e) => session().content.set(e.size.height)}
 +          onSelectionChange={(range) => session().select(range)}
@@ -447,7 +447,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 -            fontSize: 14,
 -            lineHeight: 24,
 -            color: "#FAFAFA",
--            placeholderColor: "#808080",
+-            placeholderColor: "#929292",
 -          }}
 -          onContentSizeChange={(e) => content.set(e.size.height)}
 -          onSelectionChange={(range) => (selection = range)}
@@ -524,7 +524,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 +          </If>
 +          <View class="flex-1" />
 +          <If when={!solo && p.branch}>
-+            <View class="flex-row gap-1 items-center max-w-[30%]">
++            <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
 +              <Icon name="branch" size={13} />
 +              <View class="shrink">
 +                <Label literal middle color={muted} size={12}>
@@ -536,7 +536,7 @@ diff --git a/components/workspace/daily/Composer.tsx b/components/workspace/dail
 -        </If>
 -        <View class="flex-1" />
 -        <If when={!solo && p.branch}>
--          <View class="flex-row gap-1 items-center max-w-[30%]">
+-          <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
 -            <Icon name="branch" size={13} />
 -            <View class="shrink">
 -              <Label literal middle color={muted} size={12}>

@@ -223,7 +223,7 @@ function Session(
             paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
           }}
         >
-          <Decision app={app} chat={chat} onFile={showFile} />
+          <Decision app={app} chat={chat} height={p.height} onFile={showFile} />
           <Composer
             app={app}
             chat={chat}
