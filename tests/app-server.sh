@@ -80,10 +80,12 @@ resume_fixture() {
         wrong-id) thread=replacement ;;
         wrong-model) model=replacement ;;
         wrong-policy) policy=untrusted ;;
-        normal|duplicate|reuse-turn|conflict-id|conflict-text) ;;
+        normal|duplicate|reuse-turn|conflict-id|conflict-text|paged|paged-conflict|paged-loop) ;;
         *) resume_error 'unknown recovery fixture' ;;
       esac
-      if grep -q '^turn/start$' "$calls"; then
+      if [ "${mode#paged}" != "$mode" ]; then
+        case "$request" in *'"excludeTurns":true'*) history='[]' ;; *) exit 29 ;; esac
+      elif grep -q '^turn/start$' "$calls"; then
         item=m
         text=original-reply
         case "$mode" in
@@ -98,6 +100,22 @@ resume_fixture() {
   id=3
   while IFS= read -r msg; do
     case "$msg" in
+      *'"thread/turns/list"'*)
+        case "$msg" in *'"itemsView":"full"'*'"threadId":"orig"'*) ;; *) exit 28 ;; esac
+        if [ "$id" = 3 ]; then
+          printf '{"id":3,"result":{"data":[{"id":"previous","items":[{"type":"commandExecution","output":"'
+          head -c 1081344 /dev/zero | tr '\000' 'x'
+          printf '"}]}],"nextCursor":"page2"}}\n'
+        else
+          case "$msg" in *'"cursor":"page2"'*) ;; *) exit 27 ;; esac
+          cursor=null
+          text=original-reply
+          if [ "$mode" = paged-conflict ]; then text=conflict; fi
+          if [ "$mode" = paged-loop ]; then cursor='"page2"'; fi
+          printf '{"id":4,"result":{"data":[{"id":"turn1","status":"completed","itemsView":"full","items":[{"type":"agentMessage","id":"m","text":"%s"}]}],"nextCursor":%s}}\n' "$text" "$cursor"
+        fi
+        id=$((id+1))
+        continue ;;
       *'"method":"model/list"'*) catalog "$msg"; continue ;;
       *'"method":"turn/start"'*) echo turn/start >> "$calls" ;;
       *) exit 19 ;;
@@ -139,6 +157,10 @@ id=3
 while IFS= read -r msg; do
   case "$msg" in
     *'"model/list"'*) catalog "$msg"; continue ;;
+    *'"thread/turns/list"'*)
+      printf '{"id":%d,"result":{"data":[],"nextCursor":null}}\n' "$id"
+      id=$((id+1))
+      continue ;;
     *'"turn/start"'*) ;;
     *) exit 3 ;;
   esac

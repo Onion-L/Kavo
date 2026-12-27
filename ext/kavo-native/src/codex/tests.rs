@@ -891,11 +891,13 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
         ("wrong-policy", "approval policy"),
         ("conflict-id", "本地记录不一致"),
         ("conflict-text", "本地记录不一致"),
+        ("paged-conflict", "本地记录不一致"),
+        ("paged-loop", "游标无效"),
     ] {
         let result = Server::launch(peer(mode), &directory, resume, Mode::ReadOnly, model).await;
         assert!(matches!(result,Err(e) if e.contains(expected)), "{mode}");
     }
-    for mode in ["duplicate", "reuse-turn"] {
+    for mode in ["duplicate", "paged", "reuse-turn"] {
         let mut server = Server::launch(peer(mode), &directory, resume, Mode::ReadOnly, model)
             .await
             .unwrap();
@@ -908,7 +910,7 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
                 Update::Event(e) => seen.push((e.kind, e.id, e.text)),
                 Update::End(outcome) => assert_eq!(
                     outcome.status,
-                    if mode == "duplicate" {
+                    if mode != "reuse-turn" {
                         "completed"
                     } else {
                         "unknown"
@@ -916,11 +918,15 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
                 ),
             }
         }
-        if mode == "duplicate" {
+        if mode != "reuse-turn" {
             assert_eq!(
                 seen,
                 [
-                    ("started".into(), "turn2".into(), "".into()),
+                    (
+                        "started".into(),
+                        if mode == "paged" { "turn3" } else { "turn2" }.into(),
+                        "".into()
+                    ),
                     ("message".into(), "m".into(), "resumed-reply".into()),
                 ]
             );
@@ -933,8 +939,8 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
     assert_eq!(
         calls,
         "thread/start\nturn/start\n".to_owned()
-            + &"thread/resume\n".repeat(8)
-            + &"thread/resume\nturn/start\n".repeat(2)
+            + &"thread/resume\n".repeat(10)
+            + &"thread/resume\nturn/start\n".repeat(3)
     );
     assert_eq!(fs::read_dir(project).unwrap().count(), 0);
     fs::remove_dir_all(root).unwrap();

@@ -35,6 +35,8 @@ const IDLE: Duration = Duration::from_secs(180);
 pub const EVENTS: usize = 32;
 const CONTROL_SLOTS: usize = 8;
 const MAX_FRAME: usize = 1024 * 1024;
+// A single historical turn may contain many individually valid live events.
+const MAX_HISTORY_FRAME: usize = 16 * MAX_FRAME;
 const MAX_OUTPUT: usize = 64 * 1024;
 
 pub enum Update {
@@ -259,7 +261,7 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
         let request = if let Some(active) = &mut server {
             tokio::select! {
                 next=requests.recv()=>next,
-                notification=active.read_unprompted()=>{
+                notification=active.read_unprompted(MAX_FRAME)=>{
                     if notification.is_err() {
                         active.terminate().await;
                         server=None;
@@ -619,6 +621,7 @@ impl Server {
         }
         let method = if let Some((id, _)) = resume {
             params["threadId"] = json!(id);
+            params["excludeTurns"] = json!(true);
             "thread/resume"
         } else {
             "thread/start"
@@ -644,9 +647,37 @@ impl Server {
             ));
         }
         if let Some((_, history)) = resume {
-            verify_replay(&result["thread"]["turns"], history)?;
+            let turns = &result["thread"]["turns"];
+            // Legacy servers may include turns despite excludeTurns. Compare
+            // those directly, and never send the stored transcript as input.
+            if turns.as_array().is_none_or(Vec::is_empty) && history.values().any(Option::is_some) {
+                server.verify_pages(history).await?;
+            } else {
+                verify_replay(turns, history)?;
+            }
         }
         Ok(server)
+    }
+
+    async fn verify_pages(&mut self, history: &PriorTurns) -> Result<()> {
+        let mut cursors = HashSet::new();
+        let mut params =
+            json!({"threadId":self.thread,"itemsView":"full","limit":8,"sortDirection":"desc"});
+        loop {
+            let page = self.rpc("thread/turns/list", params.clone()).await?;
+            if !page["data"].is_array() {
+                return Err("Codex 返回的历史记录格式无效。".into());
+            }
+            verify_replay(&page["data"], history)?;
+            if page["nextCursor"].is_null() {
+                return Ok(());
+            }
+            let cursor = field(&page, "/nextCursor")?;
+            if cursor.len() > 4096 || !cursors.insert(cursor.to_owned()) {
+                return Err("Codex 返回的历史分页游标无效。".into());
+            }
+            params["cursor"] = json!(cursor);
+        }
     }
 
     fn encode(message: Value) -> Result<Vec<u8>> {
@@ -670,14 +701,21 @@ impl Server {
     }
 
     async fn read(&mut self) -> Result<Value> {
+        self.read_frame(MAX_FRAME).await
+    }
+
+    async fn read_frame(&mut self, limit: usize) -> Result<Value> {
         // select! can cancel a partial read. Account for bytes already in the frame.
-        let remaining = MAX_FRAME + 1 - self.frame.len();
+        let remaining = limit + 1 - self.frame.len();
         let n = (&mut self.stdout)
             .take(remaining as u64)
             .read_until(b'\n', &mut self.frame)
             .await
             .map_err(|e| e.to_string())?;
-        if self.frame.len() > MAX_FRAME {
+        if self.frame.len() > limit {
+            if limit == MAX_HISTORY_FRAME {
+                return Err("Codex 单页历史超过 16 MiB，已保留草稿，本轮未发送。".into());
+            }
             return Err("Codex response exceeds the frame limit.".into());
         }
         if n == 0 || !self.frame.ends_with(b"\n") {
@@ -686,6 +724,9 @@ impl Server {
         let value =
             serde_json::from_slice(&self.frame).map_err(|e| format!("Invalid Codex message: {e}"));
         self.frame.clear();
+        if self.frame.capacity() > MAX_FRAME {
+            self.frame = Vec::new();
+        }
         value
     }
 
@@ -693,9 +734,9 @@ impl Server {
         self.write(json!({"id":msg["id"],"error":{"code":-32601,"message":"Unsupported or inactive Kavo request"}})).await
     }
 
-    async fn read_unprompted(&mut self) -> Result<Value> {
+    async fn read_unprompted(&mut self, limit: usize) -> Result<Value> {
         loop {
-            let value = self.read().await?;
+            let value = self.read_frame(limit).await?;
             if value.get("id").is_none() || value.get("method").is_none() {
                 return Ok(value);
             }
@@ -715,14 +756,19 @@ impl Server {
 
     async fn rpc(&mut self, method: &str, params: Value) -> Result<Value> {
         let frame = self.prepare(method, params)?;
-        let response = self.rpc_frame(frame).await?;
+        let limit = if matches!(method, "thread/resume" | "thread/turns/list") {
+            MAX_HISTORY_FRAME
+        } else {
+            MAX_FRAME
+        };
+        let response = self.rpc_frame(frame, limit).await?;
         Self::result(method, response)
     }
 
-    async fn rpc_frame(&mut self, frame: Vec<u8>) -> Result<Value> {
+    async fn rpc_frame(&mut self, frame: Vec<u8>, limit: usize) -> Result<Value> {
         let id = self.send_request(frame).await?;
         loop {
-            let msg = self.read_unprompted().await?;
+            let msg = self.read_unprompted(limit).await?;
             if msg["id"] == id {
                 return Ok(msg);
             }
@@ -796,7 +842,7 @@ impl Server {
         request.delivery = Delivery::InFlight;
         let mut stopping = None;
         let result = {
-            let start = timeout(STARTUP, self.rpc_frame(frame));
+            let start = timeout(STARTUP, self.rpc_frame(frame, MAX_FRAME));
             tokio::pin!(start);
             tokio::select! {
                 result = &mut start => result,

@@ -252,7 +252,7 @@ test("daily bridge: model and effort follow each send, not the latest selection"
   expect(app.shows("policy=readOnly")).toBe(true);
   expect(app.shows("no-effort/")).toBe(true);
   await app.press("again");
-  await app.waitFor("messages=expect-high|final3|expect-default|final3");
+  await app.waitFor("messages=expect-high|final3|expect-default|final4");
   expect(app.shows("no-effort/")).toBe(true);
 });
 test("daily bridge: an escaped reference keeps the draft and prevents sending", async () => {

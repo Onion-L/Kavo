@@ -92,7 +92,7 @@ impl Server {
                 "model/list",
                 json!({"cursor":cursor,"limit":100,"includeHidden":false}),
             )?;
-            let response = self.rpc_frame(frame).await?;
+            let response = self.rpc_frame(frame, super::MAX_FRAME).await?;
             if let Some(error) = response.get("error") {
                 let message = error["message"]
                     .as_str()
