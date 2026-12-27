@@ -274,3 +274,43 @@ fn interrupted_or_full_live_migration_rolls_back_and_preserves_earlier_backup() 
         assert_v1(&dir.join("daily-v1-1"), &data);
     }
 }
+
+#[test]
+fn v4_upgrade_keeps_open_code_sources_and_pending_receipts() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let original = super::receipts::pending(dir, "same-native-id");
+    commit(dir, &original).unwrap();
+    let db = open(dir).unwrap();
+    db.execute_batch(
+        "DROP TABLE receipts;
+         CREATE TABLE receipts (
+            session_id TEXT NOT NULL, binding_id TEXT NOT NULL, turn_key TEXT NOT NULL,
+            identity TEXT NOT NULL, command TEXT NOT NULL, thread_id TEXT NOT NULL,
+            phase TEXT NOT NULL CHECK(phase IN ('bound','possible')),
+            harness TEXT NOT NULL CHECK(harness IN ('codex','opencode')),
+            PRIMARY KEY(session_id, binding_id, turn_key)
+         );
+         INSERT INTO receipts VALUES ('s1','binding-s1','t1','1:5','codex','same-native-id','possible','codex');
+         CREATE TABLE opencode_sources(session_id TEXT, binding_id TEXT, thread_id TEXT, source TEXT);
+         INSERT INTO opencode_sources VALUES ('s2','binding-s2','same-native-id','old-source');
+         PRAGMA user_version = 4;",
+    ).unwrap();
+    drop(db);
+    let loaded = persisted(dir);
+    assert_eq!(loaded["snapshot"], original);
+    assert_eq!(loaded["receipts"][0]["phase"], "possible");
+    let backup = database(&dir.join("daily-v4"), DATABASE, true).unwrap();
+    assert!(backup.table_exists(None, "opencode_sources").unwrap());
+    let db = open(dir).unwrap();
+    records::receipts::verify_source(&db, ["s2", "binding-s2", "same-native-id"], "old-source")
+        .unwrap();
+    assert!(
+        db.execute("UPDATE receipts SET harness = 'other'", [])
+            .is_err()
+    );
+    db.execute("UPDATE receipts SET harness = 'claude'", [])
+        .unwrap();
+    assert_eq!(load(&mut open(dir).unwrap()), Err(StoreError::Incompatible));
+    assert!(!dir.join("daily-v4-1").exists());
+}

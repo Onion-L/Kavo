@@ -13,6 +13,7 @@ pub(crate) enum Harness {
     Codex,
     Gemini,
     Opencode,
+    Claude,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -252,7 +253,8 @@ impl OpenCodeModels {
                     }
                     let ids: [String; 3] =
                         serde_json::from_str(&binding).map_err(|_| "无法核对原 OpenCode 绑定。")?;
-                    store::verify_opencode_source(
+                    store::verify_cli_source(
+                        "OpenCode",
                         ids.each_ref().map(String::as_str),
                         catalog.source(),
                     )?;
@@ -302,7 +304,9 @@ impl CodexSession {
             Some(serde_json::from_str(&dispatch).map_err(|_| "Invalid turn binding")?)
         };
         let source = dispatch.as_ref().map_or(Harness::Codex, |d| d.harness);
-        if source == Harness::Gemini || self.harness.is_some_and(|h| h != source) {
+        if matches!(source, Harness::Gemini | Harness::Claude)
+            || self.harness.is_some_and(|h| h != source)
+        {
             return Err("Unsupported harness".into());
         }
         if dispatch.is_none()

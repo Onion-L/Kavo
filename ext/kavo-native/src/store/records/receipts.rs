@@ -61,6 +61,7 @@ pub(in crate::store) fn read_version(
             harness: match row.get::<_, String>(7)?.as_str() {
                 "codex" => Harness::Codex,
                 "opencode" => Harness::Opencode,
+                "claude" => Harness::Claude,
                 _ => return Err(StoreError::Incompatible),
             },
         };
@@ -233,7 +234,7 @@ pub(in crate::store) fn verify_source(
     source: &str,
 ) -> StoreResult<()> {
     db.query_one(
-        "SELECT 1 FROM opencode_sources WHERE session_id=?1 AND binding_id=?2
+        "SELECT 1 FROM cli_sources WHERE session_id=?1 AND binding_id=?2
         AND thread_id=?3 AND source=?4",
         params![session, binding, thread, source],
         |_| Ok(()),
@@ -243,7 +244,7 @@ pub(in crate::store) fn verify_source(
 
 #[derive(Clone, Copy)]
 pub(in crate::store) enum Change<'a> {
-    BindOpenCode(&'a str),
+    BindSource(&'a str),
     Record(Phase),
     RetractPossible,
 }
@@ -266,18 +267,20 @@ pub(in crate::store) fn change(
     {
         return Err(StoreError::Invalid);
     }
-    if let Change::BindOpenCode(source) = change {
-        if dispatch.harness != Harness::Opencode || existing != dispatch.thread_id {
+    if let Change::BindSource(source) = change {
+        if !matches!(dispatch.harness, Harness::Opencode | Harness::Claude)
+            || existing != dispatch.thread_id
+        {
             return Err(StoreError::Invalid);
         }
         if existing.is_empty() {
             tx.execute_batch(
-                "CREATE TABLE IF NOT EXISTS opencode_sources (
+                "CREATE TABLE IF NOT EXISTS cli_sources (
                 session_id TEXT NOT NULL, binding_id TEXT NOT NULL, thread_id TEXT NOT NULL,
                 source TEXT NOT NULL, PRIMARY KEY(session_id, binding_id))",
             )?;
             tx.execute(
-                "INSERT INTO opencode_sources VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO cli_sources VALUES (?1, ?2, ?3, ?4)",
                 params![dispatch.session_id, dispatch.binding_id, thread, source],
             )?;
         } else {
@@ -286,7 +289,7 @@ pub(in crate::store) fn change(
     }
     // Repeating a successful call must never grant a second turn/start.
     let sql = match change {
-        Change::BindOpenCode(_) | Change::Record(Phase::Bound) => {
+        Change::BindSource(_) | Change::Record(Phase::Bound) => {
             "INSERT INTO receipts
             (session_id, binding_id, turn_key, identity, command, thread_id, phase, harness)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'bound', ?7) ON CONFLICT DO NOTHING"
@@ -314,6 +317,7 @@ pub(in crate::store) fn change(
             match dispatch.harness {
                 Harness::Codex => "codex",
                 Harness::Opencode => "opencode",
+                Harness::Claude => "claude",
                 Harness::Gemini => return Err(StoreError::Invalid),
             },
         ],

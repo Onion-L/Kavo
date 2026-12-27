@@ -852,7 +852,7 @@ fn opencode_source_and_binding_commit_together_and_cannot_be_redirected() {
     save_data(&mut db, &data).unwrap();
     db.execute_batch("CREATE TEMP TRIGGER reject_receipt AFTER INSERT ON receipts BEGIN SELECT RAISE(ABORT, 'fail'); END;").unwrap();
     let bind = |db: &mut Connection, stamp| {
-        change(db, &request, "codex", "abc", Change::BindOpenCode(stamp))
+        change(db, &request, "codex", "abc", Change::BindSource(stamp))
     };
     assert!(bind(&mut db, "old").is_err());
     db.execute_batch("DROP TRIGGER reject_receipt").unwrap();

@@ -46,6 +46,10 @@ struct Preferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     opencode_favorites: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    claude_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    claude_favorites: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     last_harness: Option<Harness>,
 }
 
@@ -203,6 +207,20 @@ impl Session {
 }
 
 impl Snapshot {
+    pub(super) fn has_claude(&self) -> bool {
+        self.preferences.claude_command.is_some()
+            || self.preferences.claude_favorites.is_some()
+            || self.preferences.last_harness == Some(Harness::Claude)
+            || self.sessions.iter().any(|s| {
+                s.draft.harness == Harness::Claude
+                    || s.draft
+                        .handoff
+                        .as_ref()
+                        .is_some_and(|h| h.target == Harness::Claude)
+                    || s.bindings.iter().any(|b| b.harness == Harness::Claude)
+            })
+    }
+
     pub(super) fn legacy_bindings(&self) -> bool {
         self.sessions.iter().all(|s| {
             s.bindings.len() <= 1
@@ -257,8 +275,12 @@ impl Snapshot {
                 return false;
             }
             let binding = s.active();
-            if s.bindings.len() > 2
-                || (s.bindings.len() == 2 && s.bindings[0].harness == s.bindings[1].harness)
+            if s.bindings.len() > 3
+                || s.bindings.iter().enumerate().any(|(i, b)| {
+                    s.bindings[..i]
+                        .iter()
+                        .any(|other| other.harness == b.harness)
+                })
                 || s.active_binding_id.as_ref() != binding.map(|b| &b.id)
                 || binding.is_none() != s.bindings.is_empty()
                 || binding.is_some_and(|b| b.harness != s.draft.harness)
@@ -424,8 +446,11 @@ impl Snapshot {
                 }
             }
             if new.bindings.len() > old.bindings.len()
-                && new.bindings.len() == 2
-                && (old.active().is_none() || old.active_binding_id == new.active_binding_id)
+                && (new.bindings.len() != old.bindings.len() + 1
+                    || new
+                        .active_binding_id
+                        .as_deref()
+                        .is_none_or(|id| old.binding(id).is_some()))
             {
                 return Err(StoreError::Invalid);
             }
