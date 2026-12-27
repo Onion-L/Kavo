@@ -4,12 +4,14 @@ const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname)
 const png = project + "/pixel.png";
 const window = { platform: "macos" as const, width: 1120, height: 740 };
 
-async function editor(source: "codex" | "opencode", model: string) {
+async function editor(source: "codex" | "opencode" | "claude", model: string) {
   const app = await open("./App.tsx", window);
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
-  for (const [field, file] of [["codex-command", "app-server.sh"], ["opencode-command", "acp.py"]]) {
+  const paths = [["codex-command", "app-server.sh"], ["opencode-command", "acp.py"]];
+  if (source === "claude") paths.push(["claude-command", "claude.py"]);
+  for (const [field, file] of paths) {
     await app.clear(field);
     await app.paste(field, { text: project + "/" + file });
   }
@@ -92,11 +94,11 @@ test("daily attachments: OpenCode uses an image block and resumes without repeat
   expect(app.accessibility("send")?.disabled).toBe(false);
   await app.type("message", "attachment-image");
   await app.press("send");
-  await app.waitFor("echo:image-received");
+  await app.waitFor("text:echo:image-received");
   await app.waitFor("send");
   await app.type("message", "attachment-followup");
   await app.press("send");
-  await app.waitFor("echo:attachment-followup");
+  await app.waitFor("text:echo:attachment-followup");
 });
 
 test("daily attachments: invalid files and text-only models preserve the draft", async () => {
@@ -114,4 +116,18 @@ test("daily attachments: invalid files and text-only models preserve the draft",
   expect(app.value("message")).toBe("保留内容");
   expect(app.shows("attachment-draft-0")).toBe(true);
   expect(app.shows("attachment-sent-0")).toBe(false);
+});
+
+test("daily attachments: Claude sends only verified image blocks and never repeats them on resume", async () => {
+  const app = await editor("claude", "claude-sonnet-5-6");
+  await app.paste("message", { files: [png] });
+  await app.waitFor("attachment-draft-0");
+  await app.type("message", "image-check");
+  await app.press("send");
+  await app.waitFor("Claude first");
+  await app.waitFor("send");
+  await app.waitFor("attachment-sent-0");
+  await app.type("message", "follow-up");
+  await app.press("send");
+  await app.waitFor("Claude resumed");
 });

@@ -255,7 +255,8 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
             &["--session-id", id, "--model", "local/basic"],
         )
         .unwrap();
-        assert_eq!(conn.initialize(Some(id)).await.unwrap().len(), 1);
+        let models = conn.initialize(Some(id)).await.unwrap();
+        assert!(models.iter().any(|m| m["id"] == "local/basic"));
         let (events, mut rx) = mpsc::channel(codex::EVENTS);
         let (stop, cancelled) = mpsc::channel(2);
         let mut req = Request {
