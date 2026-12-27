@@ -23,7 +23,7 @@ import { Conversation, Decision } from "./components/workspace/Conversation";
 import { Composer } from "./components/workspace/daily/Composer";
 import { Inspector } from "./components/workspace/daily/Inspector";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
-import { Dialogs, Header, navigation, Sidebar } from "./components/workspace/daily/Navigation";
+import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./components/workspace/daily/Navigation";
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
 import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
 import { panelMotion } from "./components/workspace/daily/panelMotion";
@@ -100,7 +100,6 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
 type Shell = {
   nav: ReturnType<typeof navigation>;
   left: boolean;
-  toggleLeft: () => void;
   toggleRight: () => void;
   height: number;
 };
@@ -116,7 +115,6 @@ function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
       <Header
         nav={p.nav}
         left={p.left}
-        toggleLeft={p.toggleLeft}
         toggleRight={p.toggleRight}
         short={p.height < 680}
       />
@@ -272,7 +270,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const captured = signal(false);
   const pinned = () => app.left() && !compact();
   const overlay = () => compact() && drawer();
-  const leftPanel = panelMotion(() => pinned() || overlay(), "left");
+  const leftOpen = () => pinned() || overlay();
+  const leftPanel = panelMotion(leftOpen, "left");
   const rightPanel = panelMotion(right, "right");
   let body: ViewRef;
   const maxLeft = () => (compact() ? 358 : Math.min(358, available() - (right() ? 248 : 0)));
@@ -364,7 +363,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         <Main
           nav={nav}
           left={pinned()}
-          toggleLeft={toggleLeft}
           toggleRight={toggleRight}
           height={height()}
           rightInset={right() ? rightWidth() + 7 : 0}
@@ -448,11 +446,13 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         />
       </If>
       <View
-        class="absolute top-0 bottom-0 left-0"
-        accessibilityElementsHidden={!pinned() && !overlay()}
+        class="absolute top-0 bottom-0 left-0 overflow-hidden"
+        accessibilityElementsHidden={!leftOpen()}
         style={leftPanel.style(leftWidth())}
       >
-        <Sidebar nav={nav} toggleLeft={toggleLeft} />
+        <View class="flex-1" style={!compact() && leftPanel.pinnedContent(leftWidth())}>
+          <Sidebar nav={nav} />
+        </View>
         <Resize
           edge="right"
           value={app.leftWidth}
@@ -462,6 +462,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           max={maxLeft()}
         />
       </View>
+      <SidebarControls nav={nav} open={leftOpen()} progress={leftPanel.progress} toggle={toggleLeft} />
       <Dialogs nav={nav} height={height()} />
       <If when={quit.pending()}>
         <QuitDialog quit={quit} />

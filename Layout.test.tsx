@@ -43,6 +43,42 @@ test("dividers only save the final clamped width on release", async () => {
   expect(setup.widths).toEqual([[358, 344], [358, 520], [216, 520]]);
 });
 
+test("one left toggle stays beside the window controls across resizes, folds and the drawer", async () => {
+  const app = await layout().app;
+  const toggle = "Toggle left sidebar";
+  const check = (open: boolean) => {
+    const button = app.layout(toggle)!;
+    expect(button.x).toBe(88);
+    expect(button.y + button.height / 2).toBe(30);
+    expect(app.accessibility(toggle)?.expanded).toBe(open);
+    if (!open) {
+      const compose = app.layout("New session")!;
+      expect(compose.x).toBeGreaterThanOrEqual(button.x + button.width);
+      expect(compose.x + compose.width).toBeLessThanOrEqual(app.layout("chat-title")!.x);
+    } else {
+      expect(app.layout("New session")?.y).toBeGreaterThan(button.y + button.height);
+    }
+  };
+  check(true);
+  await app.drag("resize-right", { x: 90 });
+  check(true);
+  await app.press(toggle);
+  await app.wait(220);
+  check(false);
+  await app.keyboard.press("mod+b");
+  check(true);
+  expect(app.layout("workspace")?.x).toBe(344);
+  await app.setViewport(780, 520);
+  check(false);
+  await app.press(toggle);
+  await app.wait(220);
+  check(true);
+  expect(app.layout("workspace")?.x).toBe(7);
+  await app.press(toggle);
+  await app.wait(220);
+  check(false);
+});
+
 test("panel reversals preserve the draft, focus and recorded widths with either motion preference", async () => {
   for (const reduced of [false, true]) {
     const { app: window } = layout(reduced);
@@ -56,10 +92,18 @@ test("panel reversals preserve the draft, focus and recorded widths with either 
     expect(app.layout("conversation")!.width).toBeGreaterThanOrEqual(474);
     await app.keyboard.press("escape");
     expect(app.shows("right-panel")).toBe(false);
+    const clock = app.clock!;
+    await clock.pause();
     await app.press("Toggle left sidebar");
+    await clock.runFor(48);
+    expect(app.shows("sidebar")).toBe(!reduced);
+    expect(app.accessibility("Search sessions")).toBeFalsy();
+    expect(app.layout("Toggle left sidebar")?.x).toBe(88);
     await app.press("Toggle left sidebar");
-    await app.wait(220);
+    await clock.runFor(220);
+    await clock.resume();
     expect(app.layout("workspace")?.x).toBe(254);
+    expect(app.accessibility("Search sessions")?.name).toBe("Search sessions");
     await app.setViewport(800, 600);
     await app.press("Toggle left sidebar");
     await app.press("Close sidebar");

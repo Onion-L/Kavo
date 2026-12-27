@@ -1,10 +1,11 @@
-import { computed, keymap, platform, Scroll, signal, type Signal, Text, View } from "nsh";
+import { computed, keymap, platform, Scroll, signal, type AnimatedNode, type Signal, Text, View } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, Choices, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
+import { pressClass, pressTransition } from "../motion";
 import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { panelHeader, titleBarHeight } from "./layout";
@@ -254,7 +255,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   );
 }
 
-export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
+export function Sidebar(p: { nav: Navigation }) {
   const { nav } = p;
   const app = nav.app;
   const independent = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
@@ -265,21 +266,7 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   });
   return (
     <View class="flex-1 px-[11px] pb-2 bg-[#0A0A0A]" testID="sidebar">
-      <View
-        class="flex-row items-center"
-        desktop={{ windowDrag: true }}
-        style={{
-          height: titleBarHeight,
-          paddingBottom: platform.os === "macos" ? 0 : 16,
-          paddingLeft: platform.os === "macos" ? 80 : 9,
-        }}
-      >
-        <Label weight={600} size={15}>
-          Kavo
-        </Label>
-        <View class="flex-1" />
-        <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
-      </View>
+      <View desktop={{ windowDrag: true }} style={{ height: titleBarHeight }} />
       <View class="flex-row items-center h-8" testID="session-toolbar">
         <Button
           class={row + " flex-1 h-8 pl-2.5 pr-1.5 gap-2"}
@@ -366,53 +353,97 @@ export function Sidebar(p: { nav: Navigation; toggleLeft: () => void }) {
   );
 }
 
+// Keep the hit target outside both moving panels, including the compact drawer.
+const toggleInset = platform.os === "macos" ? 80 : 20;
+const actionSlot = 28 + 4;
+
+export function SidebarControls(p: {
+  nav: Navigation;
+  open: boolean;
+  progress: AnimatedNode;
+  toggle: () => void;
+}) {
+  const { nav } = p;
+  const app = nav.app;
+  // Clear the wordmark before the edge passes, then reveal the collapsed actions.
+  const brand = p.progress.interpolate({ inputRange: [0.72, 1], outputRange: [0, 1] });
+  const actions = p.progress.interpolate({ inputRange: [0, 0.32], outputRange: [1, 0] });
+  return (
+    <View
+      class="absolute flex-row items-center gap-1"
+      style={{ left: 8 + toggleInset, top: titleBarHeight / 2 - 14 }}
+    >
+      <Button
+        class={row + " size-7 justify-center " + pressClass}
+        style={pressTransition}
+        expanded={p.open}
+        accessibilityLabel="Toggle left sidebar"
+        tooltip={<Tooltip>{t("Toggle left sidebar") + "  " + keymap.label("mod+b")}</Tooltip>}
+        onPress={p.toggle}
+      >
+        <Icon name="tree" />
+        <View
+          class="absolute left-[9px] top-[9px] w-[3px] h-[10px] bg-[#A1A1A1]"
+          style={{ opacity: p.progress }}
+        />
+      </Button>
+      <View
+        class="absolute top-0 h-7 justify-center"
+        accessibilityElementsHidden={!p.open}
+        style={{ left: actionSlot + 4, opacity: brand, pointerEvents: "none" }}
+      >
+        <Label weight={600} size={15}>Kavo</Label>
+      </View>
+      <If when={!p.open}>
+        <View class="flex-row gap-1" style={{ opacity: actions }}>
+          <If when={app.chat()}>
+            <Action
+              label="New session"
+              icon="compose"
+              onPress={() => nav.create()}
+              disabled={nav.creating()}
+            />
+          </If>
+          <If when={!app.chat()}>
+            <Action
+              label="Add project"
+              icon="dashed"
+              disabled={!app.ready() || nav.creating()}
+              onPress={nav.add}
+            />
+            <Action
+              label="Settings"
+              icon="settings"
+              disabled={!app.ready()}
+              onPress={() => nav.modal.set("settings")}
+            />
+          </If>
+        </View>
+      </If>
+    </View>
+  );
+}
+
 export function Header(p: {
   nav: Navigation;
   left: boolean;
   short: boolean;
-  toggleLeft: () => void;
   toggleRight: () => void;
 }) {
   const { nav } = p;
   const app = nav.app;
   const width = signal(1000);
   const height = () => (p.short || !app.chat()?.messages().length ? 48 : 66);
-  const besideWindowControls = () => !p.left && platform.os === "macos";
   return (
     <View
       class="flex-row items-center pr-[14px] gap-1"
       style={{
-        paddingLeft: besideWindowControls() ? 80 : 20,
+        paddingLeft: p.left ? 20 : toggleInset + actionSlot * (app.chat() ? 2 : 3),
         ...panelHeader(height()),
       }}
       onLayout={(e) => width.set(e.bounds.size.width)}
       desktop={{ windowDrag: true }}
     >
-      <If when={!p.left}>
-        <Action label="Toggle left sidebar" icon="tree" onPress={p.toggleLeft} />
-        <If when={app.chat()}>
-          <Action
-            label="New session"
-            icon="compose"
-            onPress={() => nav.create()}
-            disabled={nav.creating()}
-          />
-        </If>
-        <If when={!app.chat()}>
-          <Action
-            label="Add project"
-            icon="dashed"
-            disabled={!app.ready() || nav.creating()}
-            onPress={nav.add}
-          />
-          <Action
-            label="Settings"
-            icon="settings"
-            disabled={!app.ready()}
-            onPress={() => nav.modal.set("settings")}
-          />
-        </If>
-      </If>
       <If when={app.chat()}>
         {(chat) => (
           <>

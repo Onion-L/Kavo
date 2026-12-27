@@ -30,6 +30,11 @@ export function panelMotion(open: () => boolean, edge: "left" | "right") {
     prepare: () => { requested = true; },
     progress,
     visible: () => open() || moving(),
+    // The pinned list stays in place while its clipping edge moves with the conversation.
+    pinnedContent: (width: number): ViewStyle => ({
+      translate: offset.mul(-width),
+      opacity: progress.interpolate({ inputRange: [0.15, 0.9], outputRange: [0, 1] }),
+    }),
     style: (width: number): ViewStyle => ({
       width,
       display: open() || moving() ? "flex" : "none",
