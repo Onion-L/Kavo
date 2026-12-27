@@ -1,4 +1,4 @@
-import { effect, Image, keymap, Scroll, signal, Text, View } from "nsh";
+import { effect, Image, keymap, linkedSignal, Scroll, Text, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../../ui";
 import type { Attachment } from "../contracts";
@@ -36,16 +36,13 @@ function Preview(p: { file: Attachment; src: string; close: () => void }) {
 }
 
 function FileButton(p: { app: Daily; file: Attachment; index: number; remove?: (file: Attachment) => void }) {
-  const src = signal("");
-  const error = signal(false);
-  const open = signal(false);
+  const src = linkedSignal<string>(() => { void p.file; return ""; });
+  const error = linkedSignal<boolean>(() => { void p.file; return false; });
+  const open = linkedSignal<boolean>(() => { void p.file; return false; });
   const image = () => p.file.mime !== "text/plain";
   effect(() => {
     const file = p.file;
     let current = true;
-    src.set("");
-    error.set(false);
-    open.set(false);
     void p.app.previewAttachment(file).then(
       (value) => { if (current) src.set(value); },
       () => { if (current) error.set(true); },
