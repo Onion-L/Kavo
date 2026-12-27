@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
 import type { Message } from "./components/workspace/preview";
 import type { Snapshot } from "./components/workspace/contracts";
-const project = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "") + "tests";
+const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
 
 async function openCodeDraft(failFirst = false, compact = false) {
   const paths: string[] = [];

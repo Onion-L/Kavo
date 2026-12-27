@@ -1001,7 +1001,7 @@ test("daily models: failed and empty catalogs retry without stale choices or los
   expect(setup.commands.length).toBe(3);
 });
 
-const root = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "");
+const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
 async function localProject() {
   const app = await open("./App.tsx", {
     platform: "macos",

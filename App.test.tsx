@@ -1707,8 +1707,7 @@ test("project identity requires checking an example path before a lookup or send
   expect(app.shows("Stop")).toBe(false);
 });
 
-// NSH exposes the absolute test source as an asset URL.
-const root = import.meta.url.replace(/^asset:/, "").replace(/[^/]+$/, "");
+const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
 const localFolder = root + "tests";
 const peer = localFolder + "/app-server.sh";
 const probe = localFolder + "/no-launch.sh";

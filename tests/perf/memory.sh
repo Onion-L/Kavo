@@ -50,7 +50,7 @@ test -s "$db"
 sqlite3 "$db" "UPDATE workspace SET snapshot=json_set(snapshot,
   '$.sessions[0].title','KavoLong','$.sessions[1].title','KavoShort')"
 CARGO_PROFILE_RELEASE_STRIP=none nsh package --target macos --name KavoBench \
-  --id app.kavo.residency -o "$work/app"
+  --id app.kavo.residency --sign - -o "$work/app"
 mkdir "$work/home"
 HOME="$work/home" CFFIXED_USER_HOME="$work/home" KAVO_DATA_DIR="$work/kavo-test" \
   CODEX_HOME="$work/home/.codex" XDG_CACHE_HOME="$work/home/cache" \
@@ -84,7 +84,7 @@ for step in $steps; do
     vmmap -summary "$pid" >"$work/vm" 2>&1
   fi
   if [ "$scenario" = editor ]; then
-    for class in NshTextView NSScrollView; do
+    for class in NshTextView NshTextScrollView; do
       heap --addresses="$class" --noContent "$pid" >"$work/list"
       awk -v class="$class" '/^0x/ && $2 == class { print $1; n++ } END { if (n != 1) exit 1 }' \
         "$work/list" >"$work/address"

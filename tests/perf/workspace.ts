@@ -42,6 +42,10 @@ const snapshot: Snapshot = {
 const history = JSON.stringify({ snapshot, receipts: [] });
 const empty = JSON.stringify({ snapshot: null, receipts: [] });
 
+// NSH 0.11.1 replaces the driver's performance.now after module evaluation
+// with the app's manual clock. Keep the system timer across open and fastForward.
+const realNow = performance.now.bind(performance);
+
 function boot(data: string, save: (raw: string) => void = () => {}) {
   return open("../../App.tsx", {
     platform: "macos", width: 1512, height: 949, locale: "zh-CN", colorScheme: "dark",
@@ -58,9 +62,9 @@ function boot(data: string, save: (raw: string) => void = () => {}) {
 }
 
 async function measure<T>(id: string, action: () => Promise<T>) {
-  const start = performance.now();
+  const start = realNow();
   const result = await action();
-  console.log("KAVO_PERF " + id + " " + (performance.now() - start));
+  console.log("KAVO_PERF " + id + " " + (realNow() - start));
   return result;
 }
 
@@ -73,7 +77,7 @@ export function suite(samples: number) {
       let saved = "";
       let received = 0;
       const app = await measure("restore", () => boot(history, (raw) => {
-        received = performance.now();
+        received = realNow();
         saved = raw;
       }));
       expect(app.shows("message-19")).toBe(true);
@@ -90,7 +94,7 @@ export function suite(samples: number) {
       expect(app.value("message")).toBe("a");
       // The driver can wait ~100 ms after the mock receives the snapshot.
       saved = "";
-      const start = performance.now();
+      const start = realNow();
       await app.clock!.fastForward(120);
       console.log("KAVO_PERF flush " + (received - start));
       const data: Snapshot = JSON.parse(saved);

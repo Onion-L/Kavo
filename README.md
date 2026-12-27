@@ -4,7 +4,7 @@ Kavo 是可以直接聊天、也可以打开本地项目的桌面工具。当前
 
 ## 在 macOS 上试用
 
-准备 Bun、Rust、Native Shell 0.8.1，以及至少一个已登录、有可用模型的本机执行端。Codex 验证版本为 0.180.0。OpenCode 试用仅开放 1.19.6，其他版本需重新验证权限。
+准备 Bun、Rust 1.97 或更新版本、Native Shell 0.11.1，以及至少一个已登录、有可用模型的本机执行端。Codex 验证版本为 0.180.0。OpenCode 试用仅开放 1.19.6，其他版本需重新验证权限。
 
 ```sh
 bun install --frozen-lockfile

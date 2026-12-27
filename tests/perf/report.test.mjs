@@ -25,8 +25,10 @@ test("discard warmups before sorting and reject incomplete samples", () => {
   lines.push("KAVO_PERF load10 100");
   expect(summarize(lines, "load1")).toEqual([10, 19, 20]);
   expect(() => summarize(lines.slice(1), "load1")).toThrow();
-  lines[12] = "KAVO_PERF load1 NaN";
-  expect(() => summarize(lines, "load1")).toThrow();
+  for (const invalid of ["NaN", "0", "-16.667"]) {
+    lines[12] = "KAVO_PERF load1 " + invalid;
+    expect(() => summarize(lines, "load1")).toThrow();
+  }
 });
 
 test("reuse a comparison table and reject ambiguous or invalid baselines", () => {
