@@ -1,4 +1,4 @@
-import { effect, Image, keymap, linkedSignal, Scroll, Text, View } from "nsh";
+import { effect, Image, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../../ui";
 import type { Attachment } from "../contracts";
@@ -39,6 +39,7 @@ function FileButton(p: { app: Daily; file: Attachment; index: number; remove?: (
   const src = linkedSignal<string>(() => { void p.file; return ""; });
   const error = linkedSignal<boolean>(() => { void p.file; return false; });
   const open = linkedSignal<boolean>(() => { void p.file; return false; });
+  const hovered = signal(false);
   const image = () => p.file.mime !== "text/plain";
   effect(() => {
     const file = p.file;
@@ -50,38 +51,49 @@ function FileButton(p: { app: Daily; file: Attachment; index: number; remove?: (
     return () => { current = false; };
   });
   return (
-    <View class="flex-row items-center gap-1 rounded-lg bg-[#FFFFFF0B]">
+    <View
+      class="relative"
+      onMouseEnter={() => hovered.set(true)}
+      onMouseLeave={() => hovered.set(false)}
+    >
       <Button
         testID={(p.remove ? "attachment-draft-" : "attachment-sent-") + p.index}
         tooltip={<Tooltip>{p.file.name}</Tooltip>}
         accessibilityLabel={p.file.name}
         disabled={error() || !src()}
-        class="rounded-lg hover:bg-[#FFFFFF0B]"
+        class={image() && !error()
+          ? "w-[104px] h-[82px] rounded-[10px] border border-[#FFFFFF1F] overflow-hidden bg-[#181818] hover:border-[#FFFFFF38]"
+          : "rounded-[10px] border border-[#FFFFFF14] bg-[#FFFFFF0B] hover:bg-[#FFFFFF12]"}
         onPress={() => open.set(true)}
       >
         <If when={image() && !error()} else={
-          <View class="flex-row gap-1.5 items-center h-10 max-w-[152px] px-2">
+          <View class="flex-row gap-1.5 items-center h-10 max-w-[152px] px-2.5">
             <Icon name={error() ? "info" : "document"} size={15} />
             <View class="shrink">
               <Label literal middle size={12}>{error() ? "附件不可用" : p.file.name}</Label>
             </View>
           </View>
         }>
-          <View class="w-[60px] h-12 rounded-lg overflow-hidden">
-            <If when={src()}>
-              <Image src={src()} class="size-full" style={{ objectFit: "cover" }} onError={() => error.set(true)} />
-            </If>
-          </View>
+          <If when={src()}>
+            <Image src={src()} class="size-full" style={{ objectFit: "cover" }} onError={() => error.set(true)} />
+          </If>
         </If>
       </Button>
       <If when={p.remove}>
         <Button
-          class="size-5 rounded-full items-center justify-center mr-1 hover:bg-[#FFFFFF14]"
+          class="absolute items-center justify-center rounded-full shadow"
+          style={{
+            top: -6,
+            right: -6,
+            width: 22,
+            height: 22,
+            backgroundColor: hovered() ? "#A6A6A6" : "#808080",
+          }}
           accessibilityLabel={"移除 " + p.file.name}
           testID={"remove-attachment-" + p.index}
           onPress={() => p.remove?.(p.file)}
         >
-          <Icon name="close" size={13} />
+          <Icon name="close" size={12} color="#161616" />
         </Button>
       </If>
       <If when={open()}>
@@ -93,7 +105,7 @@ function FileButton(p: { app: Daily; file: Attachment; index: number; remove?: (
 
 export function Attachments(p: { app: Daily; files: Attachment[]; remove?: (file: Attachment) => void }) {
   const row = () => (
-    <View class={"flex-row gap-2 items-center " + (p.remove ? "px-2" : "flex-wrap mb-2")}>
+    <View class={"flex-row gap-3 items-center " + (p.remove ? "px-2 pt-2 pb-1 pr-3" : "flex-wrap mb-2")}>
       <Each of={p.files}>
         {(file, i) => <FileButton file={file()} index={i()} app={p.app} remove={p.remove} />}
       </Each>
@@ -102,7 +114,7 @@ export function Attachments(p: { app: Daily; files: Attachment[]; remove?: (file
   return (
     <If when={p.files.length}>
       <If when={p.remove} else={row()}>
-        <Scroll horizontal class="h-12 mb-2">{row()}</Scroll>
+        <Scroll horizontal class="mb-2">{row()}</Scroll>
       </If>
     </If>
   );

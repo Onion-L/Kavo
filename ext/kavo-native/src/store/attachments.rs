@@ -101,22 +101,20 @@ fn valid_name(name: &str) -> bool {
 }
 
 pub(super) fn valid(files: &[Attachment]) -> bool {
-    files.len() <= 4
-        && files.iter().all(|file| {
-            let limit = match file.mime.as_str() {
-                "text/plain" => TEXT_LIMIT,
-                "image/jpeg" | "image/png" => IMAGE_LIMIT,
-                _ => return false,
-            };
-            valid_name(&file.name)
-                && file.id.len() == 43
-                && file
-                    .id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
-                && (1..=limit).contains(&file.size)
-        })
-        && files.iter().map(|f| f.size).sum::<usize>() <= 600 * 1024
+    files.iter().all(|file| {
+        let limit = match file.mime.as_str() {
+            "text/plain" => TEXT_LIMIT,
+            "image/jpeg" | "image/png" => IMAGE_LIMIT,
+            _ => return false,
+        };
+        valid_name(&file.name)
+            && file.id.len() == 43
+            && file
+                .id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+            && (1..=limit).contains(&file.size)
+    }) && files.iter().map(|f| f.size).sum::<usize>() <= 600 * 1024
 }
 
 impl Attachment {

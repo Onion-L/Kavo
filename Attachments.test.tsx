@@ -40,6 +40,23 @@ test("daily attachments: paste, preview, remove and persist only the original dr
   expect(app.shows("attachment-draft-0")).toBe(false);
   await app.paste("message", { files: [png] });
   await app.waitFor("attachment-draft-0");
+  expect(app.layout("remove-attachment-0")?.clipped).toBe(false);
+  await app.paste("message", { files: [png] });
+  await app.wait(100);
+  expect(app.shows("attachment-draft-1")).toBe(false);
+  app.onPick(() => [0, 1, 2, 3, 4].map((i) => ({
+    name: `note-${i}.txt`,
+    type: "text/plain",
+    data: new TextEncoder().encode(`content-${i}`),
+  })));
+  await app.keyboard.press("mod+shift+o");
+  await app.waitFor("attachment-draft-5");
+  expect(app.shows("每条消息最多添加 4 个本机附件。")).toBe(false);
+  await app.press("remove-attachment-5");
+  await app.press("remove-attachment-4");
+  await app.press("remove-attachment-3");
+  await app.press("remove-attachment-2");
+  await app.press("remove-attachment-1");
   await app.keyboard.press("mod+alt+n");
   await app.waitUntil(() => app.value("message") === "");
   expect(app.shows("attachment-draft-0")).toBe(false);

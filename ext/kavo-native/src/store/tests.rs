@@ -660,6 +660,15 @@ fn attachment_import_limits_input_and_reencodes_images() {
     assert!(img.data.is_none());
     let decoded = img.read(&db).unwrap();
     assert!(!decoded.ends_with(b"hidden tail"));
+    let items: Vec<_> = (0..6)
+        .map(|i| {
+            serde_json::from_str::<attachments::Attachment>(
+                &attachments::prepare(&format!("item-{i}.txt"), vec![b'a' + i], false).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
+    assert!(attachments::valid(&items));
     assert_eq!(image::load_from_memory(&decoded).unwrap().width(), 1920);
     assert!(
         img.preview(&db)

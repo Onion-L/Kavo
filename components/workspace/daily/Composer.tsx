@@ -261,7 +261,7 @@ export function Composer(p: {
   let mounted = true;
   async function pick() {
     try {
-      const picked = await Picker.pickFiles({ multiple: true, limit: 4, maxSize: fileLimit });
+      const picked = await Picker.pickFiles({ multiple: true, maxSize: fileLimit });
       if (mounted && app.chat() === chat) await app.attachFiles(chat, picked.map((f) => f.file));
     } catch {
       if (mounted) chat.error.set("无法打开所选附件。");

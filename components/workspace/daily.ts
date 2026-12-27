@@ -679,19 +679,28 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   async function importFiles(c: Chat, files: (File | null)[]): Promise<void> {
     if (!files.length || disposed || managing() || chat() !== c) return;
     if (c.importing()) return c.error.set("正在处理附件，请稍后再试。");
-    if (c.attachments().length + files.length > 4) return c.error.set("每条消息最多添加 4 个本机附件。");
     c.importing.set(true);
     c.error.set("");
     try {
+      const existing = c.attachments();
+      const imageKey = (f: Attachment) => f.id + ":" + f.mime + ":" + f.size;
+      const seenImages = new Set(existing.filter((f) => f.mime !== "text/plain").map(imageKey));
       const added: Attachment[] = [];
       for (const file of files) {
         if (!file || file.size > 12 * 1024 * 1024) throw new Error("单个附件不能超过 12 MiB。");
         const bytes = new Uint8Array(await file.arrayBuffer());
         const raw = await LocalStore.prepareAttachment(file.name || "截图.png", bytes, file.type.startsWith("image/"));
         if (disposed || !visibleSessions().includes(c)) return;
-        added.push(JSON.parse(raw));
+        const item = JSON.parse(raw) as Attachment;
+        if (item.mime !== "text/plain") {
+          const key = imageKey(item);
+          if (seenImages.has(key)) continue;
+          seenImages.add(key);
+        }
+        added.push(item);
       }
-      const merged = [...c.attachments(), ...added];
+      if (!added.length) return;
+      const merged = [...existing, ...added];
       if (merged.reduce((n, f) => n + f.size, 0) > 600 * 1024) {
         throw new Error("附件处理后合计超过 600 KiB，请分开发送。");
       }
