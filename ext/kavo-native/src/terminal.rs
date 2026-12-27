@@ -113,17 +113,14 @@ impl Worker {
 pub struct LocalTerminal {
     cwd: String,
     identity: String,
-    sender: Option<SyncSender<Operation>>,
+    sender: SyncSender<Operation>,
+    incoming: Option<Receiver<Operation>>,
     stop: Arc<AtomicBool>,
 }
 
 impl LocalTerminal {
     fn send(&self, op: Operation) -> bool {
-        !self.stop.load(Ordering::Acquire)
-            && self
-                .sender
-                .as_ref()
-                .is_some_and(|tx| tx.try_send(op).is_ok())
+        !self.stop.load(Ordering::Acquire) && self.sender.try_send(op).is_ok()
     }
 }
 
@@ -131,10 +128,13 @@ impl LocalTerminal {
 impl LocalTerminal {
     /// Records the canonical working directory without starting a shell.
     pub fn new(cwd: String, identity: String) -> Self {
+        // Layout may report the first size before the async run() is polled.
+        let (sender, incoming) = mpsc::sync_channel(32);
         Self {
             cwd,
             identity,
-            sender: None,
+            sender,
+            incoming: Some(incoming),
             stop: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -146,15 +146,14 @@ impl LocalTerminal {
         cols: i32,
         on_data: Callback<String>,
     ) -> Result<String, String> {
-        let (tx, incoming) = mpsc::sync_channel(32);
         let (outgoing, mut updates) = output::channel(4);
         let (done, status) = oneshot::channel();
-        let (cwd, identity, stop) = this.with_mut(|s| {
-            if s.sender.is_some() || s.stop.load(Ordering::Acquire) {
+        let (cwd, identity, stop, incoming) = this.with_mut(|s| {
+            if s.stop.load(Ordering::Acquire) {
                 return Err("该终端无法再次启动。");
             }
-            s.sender = Some(tx);
-            Ok((s.cwd.clone(), s.identity.clone(), s.stop.clone()))
+            let incoming = s.incoming.take().ok_or("该终端无法再次启动。")?;
+            Ok((s.cwd.clone(), s.identity.clone(), s.stop.clone(), incoming))
         })?;
         let worker = Worker {
             incoming,
@@ -209,10 +208,16 @@ mod tests {
     #[test]
     fn input_has_backpressure_and_stop_is_not_queued() {
         let mut terminal = LocalTerminal::new(String::new(), String::new());
-        let (tx, _rx) = mpsc::sync_channel(1);
-        terminal.sender = Some(tx);
+        assert!(terminal.resize(24, 100));
+        let incoming = terminal.incoming.take().unwrap();
+        assert!(matches!(
+            incoming.try_recv(),
+            Ok(Operation::Resize(24, 100))
+        ));
         assert!(!terminal.input("x".repeat(16385)));
-        assert!(terminal.input("a".into()));
+        for _ in 0..32 {
+            assert!(terminal.input("a".into()));
+        }
         assert!(!terminal.input("b".into()));
         terminal.stop();
         assert!(!terminal.input("c".into()));
