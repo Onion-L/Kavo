@@ -1318,3 +1318,34 @@ test("daily Claude: narrow model picker, favorites, read-only access and unsuppo
   expect(app.value("message")).toBe("/compact");
   expect(save?.sessions[0].turns).toEqual([]);
 });
+
+test("daily commands: Escape closes suggestions before it can stop an active turn", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: project + "/app-server.sh" });
+  await app.press("confirm");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  await app.keyboard.press("alt+m");
+  await app.press("codex-filter");
+  await app.waitFor("model-other-folder");
+  await app.press("model-other-folder");
+  await app.keyboard.press("escape");
+  await app.type("message", "wait-for-stop");
+  await app.press("send");
+  await app.waitFor("waiting-for-stop");
+  await app.type("message", "/plan");
+  await app.waitFor("command-picker");
+  await app.keyboard.press("escape");
+  await app.waitFor("command-picker", { state: "gone" });
+  expect(app.value("message")).toBe("/plan");
+  expect(app.accessibility("stop")?.disabled).toBe(false);
+  await app.press("stop");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("/plan");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+});

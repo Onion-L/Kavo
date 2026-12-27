@@ -116,6 +116,6 @@ macOS 的窗口按钮、会话标题和右栏操作共用距顶部 30 点的中�
 
 ## 技能和斜杠指令
 
-在消息开头输入 `/`，或在空白后输入 `$` 单独查技能。↑↓ 选择，Enter 或 Tab 应用，Esc 关闭并保留输入。点击候选前可悬停核对来源。`/model`、`/permissions` 打开菜单，`/plan`、`/review`、`/test` 插入提示，完整的 `/compact` 沿用压缩操作。
+在消息开头输入 `/`，或在空白后输入 `$` 单独查技能。↑↓ 选择，Enter 或 Tab 应用，Esc 关闭并保留输入，若有任务在运行会继续执行。点击候选前可悬停核对来源。`/model`、`/permissions` 打开菜单，`/plan`、`/review`、`/test` 插入提示，完整的 `/compact` 沿用压缩操作。
 
 [候选](../../components/workspace/daily/Commands.tsx)还包含[本地 Markdown 指令](PROJECTS.md#本地指令)。例如输入 `/explain 参数` 选中同名模板时，参数替换正文里的 `$ARGUMENTS`，没有占位符时追加到末尾。技能和模板都展开为可编辑的普通文字，确认后再发送。发出后与消息一起存入历史，也可能被选入交接摘录。不会运行插件、导入工具权限或启动模板脚本。验证见 [DailyUI](../../DailyUI.test.tsx) 的 `daily commands`。

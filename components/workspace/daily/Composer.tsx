@@ -285,7 +285,7 @@ export function Composer(p: {
     return keymap.bind("alt+m", () => setMenu("model", true), { when: "always" });
   });
   effect(() => {
-    if (p.blocked || menu() || composing() || files.active() || app.right() || !chat.busy()) return;
+    if (p.blocked || menu() || composing() || files.active() || slash.active() || app.right() || !chat.busy()) return;
     return keymap.bind("escape", () => app.cancel(chat), { when: "always" });
   });
   const canSend = () =>
