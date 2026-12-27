@@ -10,6 +10,8 @@ function Reader() {
   const app = createDaily(),
     visible = signal(true);
   const opened = signal("");
+  let scan: ReturnType<typeof trackTools>;
+  const read = { action: "Read", target: "README.md", cwd: "/example", invocation: "", output: "" };
   const more = () =>
     app
       .chat()
@@ -107,6 +109,40 @@ function Reader() {
         <Button onPress={() => visible.update((v) => !v)}>
           <Text>toggle</Text>
         </Button>
+        <Each of={["codex", "opencode"] as const}>
+          {(provider) => (
+            <Button onPress={() => {
+              const { codex } = app.chat()!;
+              codex.harness.set(provider());
+              codex.status.set("working");
+            }}>
+              <Text>{provider()}</Text>
+            </Button>
+          )}
+        </Each>
+        <Button onPress={() => app.chat()!.codex.status.set("stopping")}><Text>stop</Text></Button>
+        <Button onPress={() => app.chat()!.codex.status.set("idle")}><Text>done</Text></Button>
+        <Button onPress={async () => {
+          if (!app.chat()) await app.add("/example");
+          const chat = app.chat()!;
+          chat.messages.update((list) => [...list, { kind: "user", text: "查看项目" }]);
+          chat.codex.status.set("working");
+          scan = trackTools(chat);
+          scan.item("read", { ...read, state: "running" });
+        }}><Text>scan</Text></Button>
+        <Button onPress={() => scan.item("read", { ...read, state: "done" })}><Text>read</Text></Button>
+        <Button onPress={() => {
+          scan.item("find", { ...read, action: "Search", target: "src", state: "running" });
+        }}><Text>find</Text></Button>
+        <Button onPress={() => {
+          scan.finish("done");
+          scan.item("missing", { ...read, target: "missing.md", state: "failed" });
+        }}><Text>fail</Text></Button>
+        <Button onPress={() => {
+          for (let i = 1; i <= 24; i++) {
+            scan.item("file-" + i, { ...read, target: i + ".md", state: "done" });
+          }
+        }}><Text>batch</Text></Button>
       </View>
       <Text>{opened()}</Text>
       <If when={visible() && !!app.chat()}>

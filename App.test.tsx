@@ -1295,11 +1295,11 @@ test("tool records: nonzero exits reopen a completed group and remain visible in
   expect(app.shows("tool-edit")).toBe(false);
   await app.press("fail");
   expect(app.shows("退出码 1")).toBe(true);
-  expect(app.shows("1 个成功，1 个失败")).toBe(true);
+  expect(app.shows("已修改 2 个文件 · 1 次失败")).toBe(true);
   expect(contrast(app.spanStyle("text:退出码 1").color, "#ffffff")).toBeGreaterThanOrEqual(4.5);
-  await app.press("1 个成功，1 个失败");
+  await app.press("已修改 2 个文件 · 1 次失败");
   expect(app.shows("tool-edit")).toBe(false);
-  expect(app.shows("1 个成功，1 个失败")).toBe(true);
+  expect(app.shows("已修改 2 个文件 · 1 次失败")).toBe(true);
 });
 
 test("tool records: an unconfirmed write still needs verification when collapsed", async () => {

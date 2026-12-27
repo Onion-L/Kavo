@@ -1,4 +1,4 @@
-import { Clipboard, computed, signal, Text, View } from "nsh";
+import { Clipboard, computed, reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../ui";
 import {
@@ -31,7 +31,7 @@ type Phase = ReturnType<typeof phase>;
 function statusColor(state: Phase) {
   if (state === "failed" || state === "denied") return tones().error;
   if (state === "unknown" || state === "waiting" || state === "stopped") return tones().waiting;
-  return state === "running" ? tones().running : tones().muted;
+  return tones().muted;
 }
 
 function actions(calls: ToolState[], done: boolean) {
@@ -43,7 +43,7 @@ function actions(calls: ToolState[], done: boolean) {
     const plural = n === 1 ? "" : noun === "patch" ? "es" : "s";
     parts.push(
       zh
-        ? (done ? "已" : "") + cn.replace("#", String(n))
+        ? (done && !parts.length ? "已" : "") + cn.replace("#", String(n))
         : `${done ? past : verb} ${n} ${noun}${plural}`,
     );
   }
@@ -60,60 +60,40 @@ function actions(calls: ToolState[], done: boolean) {
   return parts.join(" · ");
 }
 
-function primary(states: Phase[]) {
-  const priority: Phase[] = [
-    "waiting",
-    "failed",
-    "unknown",
-    "denied",
-    "stopped",
-    "running",
-    "done",
-  ];
-  return priority.find((s) => states.includes(s)) ?? "done";
+function activity(calls: ToolState[], states: Phase[], active: boolean) {
+  if (states.includes("waiting")) return "";
+  if (!active) return actions(calls.filter((_, i) => states[i] === "done"), true);
+  const verdict = calls[0]?.verdict;
+  if (
+    (verdict === "allow" || verdict === "session") &&
+    calls.every((c, i) => c.verdict === verdict && states[i] === "running")
+  ) {
+    return t(verdict === "session" ? "Allowed for session" : "Allowed once") + " · " + t("Running");
+  }
+  const exploring = calls.every((c) => ["Read", "Search", "Web", "List"].includes(c.action));
+  return t(exploring ? "Exploring project…" : "Running…");
 }
 
-function summary(calls: ToolState[], states: Phase[]) {
-  const state = states[0];
-  const same = states.every((s) => s === state);
-  const unknownWrite = calls.some((c, i) => states[i] === "unknown" && c.action === "Patch");
-  if (same) {
-    if (state === "done") return actions(calls, true);
-    if (state === "waiting") return t("Waiting for approval") + " · " + actions(calls, false);
-    if (state === "running") {
-      const verdict = calls[0].verdict;
-      if (
-        (verdict === "allow" || verdict === "session") &&
-        calls.every((c) => c.verdict === verdict)
-      ) {
-        return (
-          t(verdict === "session" ? "Allowed for session" : "Allowed once") + " · " + t("Running")
-        );
-      }
-      return t("Running") + " · " + actions(calls, false);
+function notice(calls: ToolState[], states: Phase[], active: boolean) {
+  const parts: string[] = [];
+  if (states.includes("waiting")) {
+    const pending = calls.filter((_, i) => states[i] === "waiting");
+    parts.push(t("Waiting for approval") + " · " + actions(pending, false));
+  }
+  if (states.includes("unknown")) {
+    const write = calls.some((c, i) => states[i] === "unknown" && c.action === "Patch");
+    parts.push(t(write ? "Write result unknown. Check the files." : "Status unknown"));
+  }
+  if (states.includes("denied")) parts.push(t("⊘ Denied"));
+  if (states.includes("stopped")) parts.push(t("⊘ Interrupted"));
+  if (states.includes("failed")) {
+    if (active) parts.push(t("Some actions failed"));
+    else {
+      const n = states.filter((s) => s === "failed").length;
+      parts.push(n + (appearance().chinese() ? " 次失败" : " failed"));
     }
-    if (unknownWrite) return t("Write result unknown. Check the files.");
-    if (state === "unknown") return t("Status unknown");
-    if (state === "failed" && calls.length === 1) return t("Failed") + " · " + t(calls[0].action);
-    if (state === "denied") return t("⊘ Denied");
-    if (state === "stopped") return t("⊘ Interrupted");
   }
-  const zh = appearance().chinese();
-  const parts = [];
-  for (const [kind, en, cn] of [
-    ["done", "succeeded", "成功"],
-    ["failed", "failed", "失败"],
-    ["waiting", "awaiting approval", "等待审批"],
-    ["running", "running", "执行中"],
-    ["denied", "denied", "已拒绝"],
-    ["stopped", "interrupted", "已中断"],
-    ["unknown", "unknown", "结果未知"],
-  ]) {
-    const n = states.filter((s) => s === kind).length;
-    if (n) parts.push(n + (zh ? " 个" + cn : " " + en));
-  }
-  if (unknownWrite) parts.push(t("Write result unknown. Check the files."));
-  return parts.join(zh ? "，" : ", ");
+  return parts.join(" · ");
 }
 
 export function ToolBlock(p: { text: string; truncated?: boolean; diff?: boolean }) {
@@ -277,7 +257,11 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
   );
 }
 
-export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[] }) {
+export function Tools(p: {
+  group: ToolGroup | ToolGroup[];
+  approvals: Approval[];
+  turnActive?: boolean;
+}) {
   // The conversation presents one summary, even if text separates the calls.
   // Keep the original records and their expansion state across stream updates.
   const groups = () => (Array.isArray(p.group) ? p.group : [p.group]);
@@ -290,15 +274,18 @@ export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[]
       ),
     ),
   );
-  const title = computed(() =>
-    summary(
-      calls().map((call) => call.value()),
-      states(),
-    ),
-  );
+  // A gap between calls isn't the end of a turn. The preview only has individual groups.
+  const active = computed(() => p.turnActive ?? states().includes("running"));
+  const values = computed(() => calls().map((call) => call.value()));
+  const label = computed(() => activity(values(), states(), active()));
+  const warning = computed(() => notice(values(), states(), active()));
+  const pulse = computed(() => active() && !states().includes("waiting") && !reduceMotion());
+  const warningColor = computed(() => states().includes("failed") ? tones().error : tones().waiting);
+  const title = () => [label(), warning()].filter(Boolean).join(" · ");
   const open = () =>
     groups()[0].expanded() ??
-    states().some((s, i) => s !== "done" && (s !== "running" || !!calls()[i].value().verdict));
+    (!Array.isArray(p.group) &&
+      states().some((s, i) => s !== "done" && (s !== "running" || !!calls()[i].value().verdict)));
   return (
     <View>
       <Button
@@ -307,19 +294,31 @@ export function Tools(p: { group: ToolGroup | ToolGroup[]; approvals: Approval[]
         expanded={open()}
         onPress={() => groups()[0].expanded.set(!open())}
       >
-        <Icon name={open() ? "expanded" : "caret"} size={14} color={muted} />
+        <View
+          style={{
+            animationName: pulse() ? "pulse" : "none",
+            animationDuration: 2000,
+            animationTimingFunction: "ease-in-out",
+            animationIterationCount: "infinite",
+            animationFrameRate: 30,
+          }}
+        >
+          <Icon name={open() ? "expanded" : "caret"} size={14} color={muted} />
+        </View>
         <Text
           style={{
             fontFamily: font.regular,
             fontSize: 13,
             lineHeight: 18,
             flexShrink: 1,
-            numberOfLines: primary(states()) === "done" ? 1 : undefined,
+            numberOfLines: warning() ? undefined : 1,
             textOverflow: "ellipsis",
-            color: statusColor(primary(states())),
+            color: tones().muted,
           }}
         >
-          {title()}
+          {label()}
+          {label() && warning() ? " · " : ""}
+          <Text style={{ color: warningColor() }}>{warning()}</Text>
         </Text>
       </Button>
       <If when={open()}>

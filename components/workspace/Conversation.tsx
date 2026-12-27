@@ -3,7 +3,7 @@ import {
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
-import { Action, font, Icon, Label, muted, tones } from "./controls";
+import { Action, font, Icon, Label, muted, t, tones } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Chat, Daily } from "./daily";
 import { conversationColumn } from "./daily/layout";
@@ -70,6 +70,34 @@ function Answer(p: { index: number; text: string; streaming: boolean; onLink: (u
   );
 }
 
+function ReplyProgress() {
+  return (
+    <View
+      testID="reply-progress"
+      class="flex-row items-center gap-1 h-[26px] self-start"
+      role="status"
+      accessibilityLabel={t("Running")}
+    >
+      <Each of={[0, 160, 320]}>
+        {(delay) => (
+          <View
+            class="size-[5px] rounded-full"
+            style={{
+              backgroundColor: tones().muted,
+              animationName: reduceMotion() ? "none" : "pulse",
+              animationDuration: 1200,
+              animationDelay: delay(),
+              animationTimingFunction: "ease-in-out",
+              animationIterationCount: "infinite",
+              animationFrameRate: 30,
+            }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
 // Native offsets depend on which rows have been measured. Save a row and its
 // intra-row offset instead of assuming the next list has identical estimates.
 const anchors = new WeakMap<Chat, { index: number; offset: number }>();
@@ -79,6 +107,13 @@ export function Conversation(p: Props) {
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
   const compact = () => (p.height ?? 900) <= 770;
+  function statusLabel() {
+    const { codex } = p.chat;
+    if (codex.stopping()) return "正在停止…";
+    if (codex.approvals().length) return "等待你确认";
+    if (codex.status() === "working") return "";
+    return codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…";
+  }
   // A recycled cell can stay under the pointer while its turn changes.
   const hovered = signal<() => Turn>();
   // Only the reply the pointer just left needs inert icons during its fade.
@@ -186,15 +221,9 @@ export function Conversation(p: Props) {
         footer={
           <View class="w-full self-center" style={conversationColumn(p.height)}>
             <If when={p.chat.busy()}>
-              <Label color={muted} size={12}>
-                {p.chat.codex.stopping()
-                  ? "正在停止…"
-                  : p.chat.codex.approvals().length
-                    ? "等待你确认"
-                    : p.chat.codex.status() === "working"
-                      ? (p.chat.codex.harness() === "codex" ? "Codex 正在处理…" : "OpenCode 正在处理…")
-                      : (p.chat.codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…")}
-              </Label>
+              <If when={statusLabel()} else={<ReplyProgress />}>
+                {(label) => <Label color={muted} size={12}>{label()}</Label>}
+              </If>
             </If>
           </View>
         }
@@ -245,7 +274,11 @@ export function Conversation(p: Props) {
               }}
             >
               <If when={turn().tools.length}>
-                <Tools group={turn().tools} approvals={p.chat.codex.approvals()} />
+                <Tools
+                  group={turn().tools}
+                  approvals={p.chat.codex.approvals()}
+                  turnActive={i() === turns().length - 1 && p.chat.codex.busy()}
+                />
               </If>
               <Each of={turn().body} key="index">
                 {(item) => (

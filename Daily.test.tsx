@@ -378,9 +378,10 @@ test("daily reading: deltas reuse completed turns and recover from replacements 
   expect(project([]).length).toBe(0);
 });
 
-function reader() {
+function reader(reducedMotion = false) {
   return open("./tests/Reader.tsx", {
     platform: "macos",
+    reducedMotion,
     width: 800,
     height: 600,
     clock: {},
@@ -396,6 +397,77 @@ function reader() {
   });
 }
 
+test("daily reading: busy turns show dots below tools without repeating the provider", async () => {
+  for (const reduced of [false, true]) {
+    const app = await reader(reduced);
+    await app.press("tools");
+    await app.waitFor("patch-src/test.ts");
+    for (const provider of ["opencode", "codex"]) {
+      await app.press(provider);
+      expect(app.texts().some((text) => text.includes("正在处理"))).toBe(false);
+      expect(app.accessibility("reply-progress")?.name).toBe("执行中");
+      const dots = app.layout("reply-progress")!;
+      expect(dots.width).toBeGreaterThan(0);
+      expect(dots.y).toBeGreaterThan(app.layout("patch-src/test.ts")!.y);
+      await app.wait(500);
+      expect(app.layout("reply-progress")).toEqual(dots);
+      await app.press("stop");
+      expect(app.shows("正在停止…")).toBe(true);
+      expect(app.shows("reply-progress")).toBe(false);
+      await app.press("done");
+      expect(app.shows("正在停止…")).toBe(false);
+    }
+  }
+});
+
+test("daily reading: tool title stays steady between calls and reports only confirmed actions at the end", async () => {
+  const app = await reader();
+  await app.press("scan");
+  const title = "探索项目中…";
+  await app.waitFor(title);
+  expect(app.shows("tool-read")).toBe(false);
+  const initial = app.layout(title)!;
+  const color = app.spanStyle("text:" + title).color;
+  await app.press("read");
+  await app.wait(800);
+  expect(app.layout(title)).toEqual(initial);
+  expect(app.shows("已读取 1 个文件")).toBe(false);
+  await app.press("find");
+  expect(app.layout(title)).toEqual(initial);
+  await app.press(title);
+  expect(app.shows("id:tool-read >> text:成功")).toBe(true);
+  expect(app.shows("id:tool-find >> text:执行中…")).toBe(true);
+  expect(app.spanStyle("id:tool-find >> text:执行中…").color).toBe(color);
+  await app.press("fail");
+  expect(app.shows("探索项目中… · 有操作失败")).toBe(true);
+  expect(app.shows("id:tool-find >> text:成功")).toBe(true);
+  expect(app.shows("id:tool-missing >> text:失败")).toBe(true);
+  await app.press("done");
+  expect(app.shows("已读取 1 个文件 · 搜索 1 次 · 1 次失败")).toBe(true);
+  expect(app.spanStyle("text:已读取 1 个文件").color).toBe(color);
+  expect(app.spanStyle("text:1 次失败").color === color).toBe(false);
+  expect(app.shows("tool-read")).toBe(true);
+  expect(app.shows(title)).toBe(false);
+});
+
+test("daily reading: a failure does not open a collapsed turn or reset earlier results", async () => {
+  const app = await reader(true);
+  await app.press("tools");
+  const previous = "已执行 2 条命令 · 修改 1 个文件";
+  await app.waitFor(previous);
+  await app.press("scan");
+  await app.waitFor("探索项目中…");
+  expect(app.shows(previous)).toBe(true);
+  await app.press("batch");
+  expect(app.shows("探索项目中…")).toBe(true);
+  expect(app.shows("tool-file-24")).toBe(false);
+  await app.press("fail");
+  expect(app.shows("tool-missing")).toBe(false);
+  await app.press("done");
+  expect(app.shows("已读取 25 个文件 · 1 次失败")).toBe(true);
+  expect(app.shows("tool-missing")).toBe(false);
+});
+
 test("daily reading: interleaved replies share one tool summary without a model header", async () => {
   const app = await reader();
   await app.press("tools");
@@ -405,7 +477,7 @@ test("daily reading: interleaved replies share one tool summary without a model 
   expect(app.shows("已完成")).toBe(true);
   expect(app.shows("tool-before")).toBe(false);
   expect(app.shows("tool-after")).toBe(false);
-  await app.press("已执行 2 条命令 · 已修改 1 个文件");
+  await app.press("已执行 2 条命令 · 修改 1 个文件");
   expect(app.shows("tool-before")).toBe(true);
   expect(app.shows("tool-after")).toBe(true);
   await app.press("patch-src/test.ts");
@@ -421,7 +493,7 @@ test("daily reading: interleaved replies share one tool summary without a model 
   await app.press("复制回复");
   expect(app.layout("patch-src/test.ts")!.y).toBe(y);
   expect(app.clipboard()).toBe("已完成");
-  await app.press("已执行 2 条命令 · 已修改 1 个文件");
+  await app.press("已执行 2 条命令 · 修改 1 个文件");
   await app.press("uncertain");
   expect(app.texts().some((t) => t.includes("写入结果未知，请核对文件"))).toBe(true);
   expect(app.shows("tool-unconfirmed")).toBe(false);

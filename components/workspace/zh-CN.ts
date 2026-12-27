@@ -417,6 +417,8 @@ export const translations: Record<string, string> = {
   "⊘ Interrupted": "⊘ 已中断",
   "Status unknown": "执行状态未知",
   "Running…": "执行中…",
+  "Exploring project…": "探索项目中…",
+  "Some actions failed": "有操作失败",
   "Exit code": "退出码",
   "Show more": "展开更多",
   "Output truncated": "输出已截断",
