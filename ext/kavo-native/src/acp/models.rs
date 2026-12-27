@@ -200,3 +200,24 @@ p/b
     assert_eq!(rows[1]["defaultEffort"], "default");
     assert!(!serde_json::to_string(&rows).unwrap().contains("private"));
 }
+
+#[cfg(test)]
+#[test]
+fn image_input_is_declared_by_each_provider_and_model() {
+    let rows = parse(
+        r#"one/basic
+{"providerID":"one","id":"basic","capabilities":{"input":{"image":true}}}
+two/basic
+{"providerID":"two","id":"basic","capabilities":{"output":{"image":true}}}
+one/other
+{"providerID":"one","id":"other","capabilities":{"input":{"image":"true"}}}
+one/old
+{"providerID":"one","id":"old","status":"deprecated","capabilities":{"input":{"image":true}}}"#,
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["id"], "one/basic");
+    assert_eq!(rows[0]["images"], true);
+    assert_eq!(rows[1]["images"], false);
+    assert_eq!(rows[2]["images"], false);
+}

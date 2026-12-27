@@ -75,3 +75,16 @@
 开发前 `26f4818` 的 `bun run check` 通过 235 项。O15 最终通过 283/283，Codex 和 ACP 替身分别命中 58 和 81 次，意外启动真实 CLI 为 0。恢复档位测试曾在存档前取值，改为等两次模型选择各自写入，定向和全量均通过。独立复审确认占用会话跳转、异常响应冻结、配置冲突拦截和登录失败恢复已通过。
 
 运行 `bun run check`，另可用 `sh tests/test.sh Daily.test.tsx --filter 'equal model'` 单测两端重号。原生复验按[第一批验收](HARNESS.md#第一批验收)操作。完全退出前先等在途任务结束，已发生的修改不会回滚。停用按[试用说明](../README.md#在-macos-上试用)改用 Codex 新对话。原绑定离线可读，不删除线程库，不用另一端续接或补发。
+
+## 免费渠道图片识别
+
+2026-12-27 · macOS arm64 · OpenCode 1.19.6。按 [Kavo 的只读环境](../ext/kavo-native/src/acp.rs)使用原 CLI 的登录数据、临时 HOME、独立数据库和空白项目。直接运行 `models --pure --verbose`，`opencode` 有 12 个可选模型，其中 7 个声明图片输入。另一个渠道 `opencode-go` 的目录列出 34 个模型，其中 25 个声明图片输入。Go 上次认证已过期，本次未向它发推理请求。
+
+每次使用独立的 `acp --pure` 会话，确认协议版本、图片与 resume 能力、当前模型、默认档位和 build 模式后，向 `session/prompt` 提交文字与一张 PNG。每张图的随机六位数字只出现在像素中。
+
+| 模型 | 结果 |
+| --- | --- |
+| `opencode/nemotron-3.5-super-vl-free` | ACP 明确返回错误，未验证识别结果 |
+| `opencode/glm-5.3-flash-free` | 探测程序等待 75 秒没有收到终态，保留未知结果，未重发 |
+
+探测程序的等待时限与 Kavo 的 180 秒空闲时限不同。目录声明只用于判断能否发送，不保证登录、额度或推理可用。未据此禁用任何模型。运行 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml acp::models` 检查同名模型跨渠道隔离、输入与输出区分、非布尔能力和弃用模型。真实请求仍需同时通过模型列表与 ACP 握手校验。
