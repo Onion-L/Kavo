@@ -1284,10 +1284,7 @@ test("daily Claude: pending edits and commands keep their own one-time decisions
   await app.clear("claude-command");
   await app.paste("claude-command", { text: project + "/claude.py" });
   await app.press("confirm");
-  await app.press("Add project");
-  await app.waitFor("skills-claude");
-  await app.press("skills-claude");
-  await app.press("add-folder");
+  await app.press("new-standalone");
   await app.waitFor("message");
   await app.keyboard.press("alt+m");
   await app.press("claude-filter");
