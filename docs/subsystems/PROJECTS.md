@@ -64,6 +64,8 @@ NSH 不会缩小粘贴的图片。为限制内存和协议帧大小，原生模�
 
 [Git 变更](../../ext/kavo-native/src/projects/diff.rs)按选中的子项目和原目录身份重新核对路径。暂存比较 HEAD 与索引，未暂存比较索引与工作目录，冲突取 ours 与工作目录，未跟踪文件与空文件比较。禁用外部 diff 和 textconv。列表或单次补丁最多 4 MiB，超限报错，不展示截断的补丁。见 `diff_review_separates_index_worktree_and_new_files_in_a_subproject`。
 
+若冲突中本方没有文件（DU、UA、DD），把仍存在的工作区文件与空文件比较。Git 只有冲突标记时说明仍未解决，禁用复制补丁。合并测试 `merge_review_handles_missing_ours_and_preserves_the_unmerged_index` 核对审查前后的索引和冲突文件内容。
+
 ## 本地指令
 
 [本地 Markdown 目录](../../ext/kavo-native/src/projects/prompts.rs)在输入补全或恢复含技能引用的草稿时加载。项目和个人目录都查 `.agents/skills/<名称>/SKILL.md`，并按当前执行端补充下列路径。指令模板为目录下一层的 `.md` 文件。

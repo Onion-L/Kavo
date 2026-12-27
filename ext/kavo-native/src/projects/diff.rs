@@ -14,6 +14,8 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Keep binary and unmerged markers stable across system locales.
+        .env("LC_ALL", "C")
         .args([
             "--no-optional-locks",
             "--literal-pathspecs",
@@ -149,11 +151,15 @@ pub(super) fn patch(
             "--unified=3"
         },
     ];
-    if code == "??" {
-        if staged {
-            return Err("文件尚未暂存".into());
-        }
-        let item = root.join(file);
+    let conflict = matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU");
+    if staged && (code == "??" || conflict) {
+        return Err("文件尚未暂存或存在冲突，请刷新列表。".into());
+    }
+    // DU, UA and DD have no stage 2. Git --ours only prints an unmerged
+    // marker even when there is a file to review in the working tree.
+    let item = root.join(file);
+    let absent_ours = matches!(code, "DU" | "UA" | "DD") && item.symlink_metadata().is_ok();
+    if code == "??" || absent_ours {
         let meta = item.symlink_metadata().map_err(|_| "文件已失效")?;
         if !meta.is_symlink() && !meta.is_file()
             || !item
@@ -166,7 +172,7 @@ pub(super) fn patch(
         args.extend(["--no-index", "--", "/dev/null", file]);
     } else {
         args.extend(["--relative", "--find-renames", "--ignore-submodules=all"]);
-        if matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU") {
+        if conflict {
             args.push("--ours");
         } else if staged {
             args.push("--cached");
@@ -184,41 +190,78 @@ pub(super) fn patch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{fs, path::PathBuf};
+
+    struct Repo(PathBuf);
+
+    impl Repo {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir()
+                .canonicalize()
+                .unwrap()
+                .join(format!("kavo-review-{name}-{}", std::process::id()));
+            fs::create_dir(&root).unwrap();
+            let repo = Self(root);
+            repo.cmd(&["init", "-qb", "main"]);
+            repo
+        }
+
+        fn cmd(&self, args: &[&str]) {
+            self.expect_exit(args, 0);
+        }
+
+        fn expect_exit(&self, args: &[&str], expected: i32) {
+            let code = Command::new("git")
+                .current_dir(&self.0)
+                .env_remove("GIT_DIR")
+                .env_remove("GIT_WORK_TREE")
+                .env_remove("GIT_INDEX_FILE")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .args([
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "-c",
+                    "user.name=Review",
+                    "-c",
+                    "commit.gpgSign=false",
+                ])
+                .args(args)
+                .stdout(Stdio::null())
+                .status()
+                .unwrap()
+                .code();
+            assert_eq!(code, Some(expected), "{args:?}");
+        }
+
+        fn read(&self, file: &str, staged: bool, full: bool) -> Result<String, String> {
+            let info = super::super::inspect(self.0.to_str().unwrap()).unwrap();
+            patch(&info.path, &info.identity, file, staged, full)
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
     #[test]
     fn diff_review_separates_index_worktree_and_new_files_in_a_subproject() {
-        let base = std::env::temp_dir().join(format!("kavo-review-{}", std::process::id()));
+        let repo = Repo::new("subproject");
+        let base = &repo.0;
         let root = base.join("sub dir");
-        fs::create_dir_all(&root).unwrap();
-        let cmd = |args: &[&str]| {
-            assert!(
-                Command::new("git")
-                    .current_dir(&base)
-                    .args([
-                        "-c",
-                        "core.hooksPath=/dev/null",
-                        "-c",
-                        "user.email=test@example.invalid",
-                        "-c",
-                        "user.name=Review",
-                        "-c",
-                        "commit.gpgSign=false"
-                    ])
-                    .args(args)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-        };
-        cmd(&["init", "-q"]);
+        fs::create_dir(&root).unwrap();
         fs::write(root.join("tracked"), "base\n").unwrap();
         fs::write(root.join("old"), "removed\n").unwrap();
         fs::write(root.join("from"), "original\n").unwrap();
-        cmd(&["add", "."]);
-        cmd(&["commit", "-qm", "base"]);
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "base"]);
         fs::write(root.join("tracked"), "index\n").unwrap();
         fs::rename(root.join("from"), root.join("新 name")).unwrap();
-        cmd(&["add", "-A"]);
+        repo.cmd(&["add", "-A"]);
         fs::write(root.join("tracked"), "work\n").unwrap();
         fs::remove_file(root.join("old")).unwrap();
         fs::write(root.join("--no-index"), "new\n").unwrap();
@@ -236,6 +279,49 @@ mod tests {
         assert!(read("../outside", false).is_err());
         assert!(read(":(glob)*", false).is_err());
         assert!(patch(&info.path, "wrong", "tracked", false, false).is_err());
-        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn merge_review_handles_missing_ours_and_preserves_the_unmerged_index() {
+        let repo = Repo::new("conflict");
+        let root = &repo.0;
+        let write = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        for name in ["both", "gone-here", "gone-there"] {
+            write(name, "base\n");
+        }
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "base"]);
+        repo.cmd(&["checkout", "-qb", "other"]);
+        write("both", "incoming\n");
+        write("gone-here", "incoming\n");
+        fs::remove_file(root.join("gone-there")).unwrap();
+        repo.cmd(&["commit", "-qam", "other"]);
+        repo.cmd(&["checkout", "-q", "main"]);
+        write("both", "ours\n");
+        write("gone-there", "ours\n");
+        fs::remove_file(root.join("gone-here")).unwrap();
+        repo.cmd(&["commit", "-qam", "ours"]);
+        repo.expect_exit(&["merge", "--no-edit", "other"], 1);
+        let index = fs::read(root.join(".git/index")).unwrap();
+        let working = fs::read(root.join("both")).unwrap();
+        assert_eq!(
+            changes(root).unwrap().files,
+            ["UU both", "DU gone-here", "UD gone-there"]
+        );
+        let both = repo.read("both", false, false).unwrap();
+        assert!(both.contains("+<<<<<<< HEAD\n ours\n+=======\n+incoming"));
+        assert!(repo.read("both", true, false).is_err());
+        assert!(
+            repo.read("gone-here", false, false)
+                .unwrap()
+                .contains("+incoming")
+        );
+        assert!(
+            repo.read("gone-there", false, false)
+                .unwrap()
+                .starts_with("* Unmerged path ")
+        );
+        assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
+        assert_eq!(fs::read(root.join("both")).unwrap(), working);
     }
 }

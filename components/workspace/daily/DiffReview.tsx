@@ -21,6 +21,7 @@ export function DiffReview(p: {
   const empty = { added: 0, deleted: 0, hunks: 0 };
   const measured = signal(empty);
   const hasHunks = () => /^@@ /m.test(p.patch);
+  const unresolved = () => p.patch.startsWith("* Unmerged path ") && !p.patch.includes("\ndiff --git ");
   const stats = () => hasHunks() ? measured() : empty;
   let view: DiffViewRef;
   function quote() {
@@ -40,7 +41,7 @@ export function DiffReview(p: {
           <Label color={tones().removed} size={12}>{"−" + stats().deleted}</Label>
           <Action label="上一处变更" icon="up" disabled={!stats().hunks} onPress={() => void view.previousHunk()} />
           <Action label="下一处变更" icon="bottom" disabled={!stats().hunks} onPress={() => void view.nextHunk()} />
-          <Action label="并排对比" icon="split" selected={split()} onPress={() => split.update((v) => !v)} />
+          <Action label="并排对比" icon="split" disabled={!hasHunks()} selected={split()} onPress={() => split.update((v) => !v)} />
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
         </View>
@@ -48,7 +49,8 @@ export function DiffReview(p: {
           <Scroll class="flex-1">
             <View class="p-3 gap-2" selectable>
               <Body>{!p.patch ? "没有可显示的差异，请刷新变更列表。" :
-                p.patch.includes("Binary files ") ? "二进制文件，无法逐行比较" : "文件或权限变更"}</Body>
+                unresolved() ? "冲突尚未解决，工作区与 ours 没有可显示的差异。" :
+                /^Binary files /m.test(p.patch) ? "二进制文件，无法逐行比较" : "文件或权限变更"}</Body>
               <Text style={{ fontFamily: font.mono, color: muted, fontSize: 12 }}>{p.patch}</Text>
             </View>
           </Scroll>
@@ -71,13 +73,13 @@ export function DiffReview(p: {
         </If>
         <View class="flex-row items-center px-2 h-10 gap-1">
           <Label color={muted} flex size={12}>
-            {selected() ? "第 " + selected()?.number + " 行" : "点击行号可引用到草稿"}
+            {!hasHunks() ? "" : selected() ? "第 " + selected()?.number + " 行" : "点击行号可引用到草稿"}
           </Label>
           <If when={selected()}>
             <Action label="引用位置到草稿" icon="pen" onPress={quote} />
           </If>
-          <Action label="完整上下文" icon="document" selected={p.full} onPress={p.context} />
-          <Action label="复制补丁" icon="copy" disabled={!p.patch} onPress={() => void Clipboard.writeText(p.patch)} />
+          <Action label="完整上下文" icon="document" disabled={!hasHunks()} selected={p.full} onPress={p.context} />
+          <Action label="复制补丁" icon="copy" disabled={!p.patch || unresolved()} onPress={() => void Clipboard.writeText(p.patch)} />
         </View>
       </View>
     );
