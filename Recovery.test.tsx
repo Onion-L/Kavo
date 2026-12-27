@@ -473,6 +473,24 @@ test("recovery: OpenCode history stays with its own provider while offline", asy
   expect(saved.draft.harness).toBe("opencode");
 });
 
+test("recovery: context marker survives offline without assuming a usage percentage", async () => {
+  const history = fixture("finished", "保留原文");
+  const row = history.snapshot!.sessions[0];
+  row.turns[0].items.push({
+    kind: "status", id: "k/2", nativeId: "", text: "Context compacted at 2026-01-01T10:00:00.000Z",
+  });
+  row.needsReview = true;
+  const { app, lookups } = await boot(history);
+  expect(app.shows("上下文已压缩")).toBe(true);
+  await app.press("context-meter");
+  await app.waitFor("context-panel");
+  expect(app.shows("暂无当前模型的用量数据")).toBe(true);
+  expect(app.texts("context-panel").join("").includes("%")).toBe(false);
+  expect(app.accessibility("compact-context")?.disabled).toBe(true);
+  expect(app.value("message")).toBe("保留原文");
+  expect(lookups).toEqual([]);
+});
+
 test("recovery: OpenCode resolves the old default for the draft without rewriting history", async () => {
   const history = fixture("finished", "draft", "opencode");
   const row = history.snapshot!.sessions[0];

@@ -7,7 +7,7 @@ import { Action, font, Icon, Label, muted, t, tones } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Chat, Daily } from "./daily";
 import { conversationColumn } from "./daily/layout";
-import type { Approval } from "./codex";
+import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { motion } from "./motion";
 
@@ -111,6 +111,7 @@ export function Conversation(p: Props) {
     const { codex } = p.chat;
     if (codex.stopping()) return "正在停止…";
     if (codex.approvals().length) return "等待你确认";
+    if (codex.compacting()) return "正在压缩上下文…";
     if (codex.status() === "working") return "";
     return codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…";
   }
@@ -243,7 +244,7 @@ export function Conversation(p: Props) {
                 <View class="flex-1 h-px bg-[#FFFFFF12]" />
               </View>
             </If>
-            <If when={turn().user}>
+            <If when={turn().user?.text === "/compact" ? undefined : turn().user}>
               {(user) => (
                 <View
                   testID={"message-" + turn().start}
@@ -298,9 +299,15 @@ export function Conversation(p: Props) {
                         onLink={(url) => link(p, url)}
                       />
                     </If>
-                    <If
-                      when={item().message.kind === "error" || item().message.kind === "status"}
-                    >
+                    <If when={item().message.kind === "status" && compactionTime(item().message.text) !== undefined}>
+                      <View testID="context-compacted" class="flex-row items-center gap-3 py-1">
+                        <View class="flex-1 h-px bg-[#FFFFFF18]" />
+                        <Label size={12} color={muted}>上下文已压缩</Label>
+                        <View class="flex-1 h-px bg-[#FFFFFF18]" />
+                      </View>
+                    </If>
+                    <If when={item().message.kind === "error" ||
+                      (item().message.kind === "status" && compactionTime(item().message.text) === undefined)}>
                       <Text
                         testID={"message-" + item().index}
                         style={{

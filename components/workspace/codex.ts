@@ -5,6 +5,12 @@ import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
 type Target = Pick<Session, "messages" | "draft">;
+// Store the timestamp in a readable status alongside "Stopped". It's only
+// used for presentation, never for deciding whether a command succeeded.
+const compactPrefix = "Context compacted at ";
+export function compactionTime(text: string) {
+  return text.startsWith(compactPrefix) ? Date.parse(text.slice(compactPrefix.length)) : undefined;
+}
 export type Approval = ApprovalInfo & { id: string; call?: ToolRecord; patch?: string };
 export type ToolState = ToolInfo & { verdict?: string; truncated?: boolean };
 
@@ -209,6 +215,9 @@ export function createHarnessChat(initial: Harness = "codex") {
   }
   const mode = signal<Settings["mode"]>("readOnly");
   const threadId = signal("");
+  const usage = signal<{ used: number; size: number; model: string }>();
+  const compacting = signal(false);
+  const lastCompact = signal<number>();
   const turnId = signal("");
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
@@ -231,6 +240,16 @@ export function createHarnessChat(initial: Harness = "codex") {
     const tools = trackTools(target);
     const append = (message: Message) =>
       target.messages.update((list) => withMessage(list, list.length, message));
+    const manual = text === "/compact";
+    let recorded = false;
+    function recordCompaction() {
+      recorded = true;
+      compacting.set(false);
+      const time = Date.now();
+      lastCompact.set(time);
+      append({ kind: "status", text: compactPrefix + new Date(time).toISOString() });
+    }
+    compacting.set(manual);
     status.set("connecting");
     turnId.set("");
     try {
@@ -253,10 +272,19 @@ export function createHarnessChat(initial: Harness = "codex") {
             applied.set(sent.model);
           } else if (event.kind === "started") {
             report("connected");
+            if (manual || usage()?.model !== model()) usage.set(undefined);
             appliedEffort.set(sent.effort);
             appliedMode.set(sent.mode);
             turnId.set(event.id);
             if (!stopping()) status.set("working");
+          } else if (event.kind === "context") {
+            usage.set({ used: Number(event.id), size: Number(event.text), model: model() });
+          } else if (event.kind === "compacting") {
+            compacting.set(true);
+            usage.set(undefined);
+          } else if (event.kind === "compacted") {
+            if (!compacting()) usage.set(undefined);
+            if (!manual) recordCompaction();
           } else if (event.tool) tools.item(event.id, event.tool);
           else if (event.kind === "output") tools.output(event.id, event.text);
           else if (event.kind === "truncated") tools.truncated(event.id);
@@ -314,7 +342,8 @@ export function createHarnessChat(initial: Harness = "codex") {
         throw new Error(result.error || provider + " did not confirm completion.");
       tools.finish(result.status === "interrupted" ? "stopped" : "unknown");
       if (result.status === "interrupted") append({ kind: "status", text: "Stopped" });
-      else if (!items.size)
+      else if (manual) recordCompaction();
+      else if (!items.size && !recorded)
         append({ kind: "status", text: provider + " finished without a text reply." });
     } catch (error) {
       report(connection()?.state === "connected" ? "disconnected" : "failed");
@@ -326,6 +355,7 @@ export function createHarnessChat(initial: Harness = "codex") {
       if (connection()?.state === "connecting") connection.set(null);
       approvals.set([]);
       answering.set("");
+      compacting.set(false);
       if (!threadId() && !needsReview() && !settings) disconnect();
       status.set("idle");
     }
@@ -365,6 +395,9 @@ export function createHarnessChat(initial: Harness = "codex") {
   }
   return {
     status,
+    usage,
+    compacting,
+    lastCompact,
     harness,
     models,
     source: (command: string) => models().source(command),

@@ -161,6 +161,15 @@ while IFS= read -r msg; do
       printf '{"id":%d,"result":{"data":[],"nextCursor":null}}\n' "$id"
       id=$((id+1))
       continue ;;
+    *'"thread/compact/start"'*)
+      case "$msg" in *'"params":{"threadId":"a"}'*) ;; *) exit 30 ;; esac
+      printf '{"id":%d,"result":{}}\n' "$id"
+      printf '{"method":"turn/started","params":{"threadId":"a","turn":{"id":"cp%d"}}}\n' "$id"
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"cp%d","item":{"id":"c","type":"contextCompaction"}}}\n' "$id"
+      printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"cp%d","tokenUsage":{"last":{"totalTokens":12000},"modelContextWindow":200000}}}\n' "$id"
+      printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"cp%d","status":"completed"}}}\n' "$id"
+      id=$((id+1))
+      continue ;;
     *'"turn/start"'*) ;;
     *) exit 3 ;;
   esac
@@ -184,6 +193,10 @@ while IFS= read -r msg; do
   # RPC numbering restarts on reconnect. Codex turn IDs must stay unique.
   turn="$$-$id"
   printf '{"id":%d,"result":{"turn":{"id":"t%s"}}}\n' "$id" "$turn"
+  case "$msg" in
+    *context-probe*)
+      printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t%s","tokenUsage":{"last":{"totalTokens":124000},"total":{"totalTokens":481000},"modelContextWindow":200000}}}\n' "$turn" ;;
+  esac
   case "$msg" in
     *ask-before-completing*)
       printf '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t%s","itemId":"c","command":"example"}}\n' "$turn"

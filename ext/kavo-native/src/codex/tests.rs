@@ -58,6 +58,46 @@ async fn run(script: &str) -> Result<(String, Vec<CodexEvent>)> {
 }
 
 #[tokio::test]
+async fn context_usage_and_compaction_are_bound_to_one_turn() {
+    let (_, events) = run(r#"
+        echo '{"method":"thread/tokenUsage/updated","params":{"threadId":"wrong","turnId":"t","tokenUsage":{"last":{"totalTokens":11},"modelContextWindow":100}}}'
+        echo '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t","tokenUsage":{"last":{"totalTokens":10},"modelContextWindow":null}}}'
+        echo '{"method":"item/started","params":{"threadId":"a","turnId":"t","item":{"type":"contextCompaction","id":"c"}}}'
+        echo '{"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"contextCompaction","id":"c"}}}'
+        echo '{"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"type":"contextCompaction","id":"c"}}}'
+        echo '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t","tokenUsage":{"last":{"totalTokens":12},"total":{"totalTokens":220},"modelContextWindow":100}}}'
+        echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}'
+    "#).await.unwrap();
+    let kinds: Vec<_> = events.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["started", "compacting", "compacted", "context"]);
+    assert_eq!(events[3].id, "12");
+    assert_eq!(events[3].text, "100");
+}
+
+#[tokio::test]
+async fn compact_ack_is_not_completion_and_notifications_can_arrive_first() {
+    for (item, ok) in [("contextCompaction", true), ("unknown", false)] {
+        let script = format!(
+            r#"{READY}
+            expect '"method":"thread/compact/start"'
+            echo '{{"method":"turn/started","params":{{"threadId":"a","turn":{{"id":"cp"}}}}}}'
+            echo '{{"method":"item/completed","params":{{"threadId":"a","turnId":"cp","item":{{"type":"{item}","id":"c"}}}}}}'
+            echo '{{"id":3,"result":{{}}}}'
+            echo '{{"method":"turn/completed","params":{{"threadId":"a","turn":{{"id":"cp","status":"completed"}}}}}}'
+        "#
+        );
+        let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+        let (mut req, _cancel, _events) = request("");
+        req.text = "/compact".into();
+        let result = server.turn(&mut req).await;
+        assert_eq!(result.is_ok(), ok, "{result:?}");
+        if !ok {
+            assert!(matches!(req.delivery, Delivery::InFlight));
+        }
+    }
+}
+
+#[tokio::test]
 async fn interrupt_targets_the_bound_turn_and_waits_for_confirmation() {
     let mut after_ack = false;
     let status=with_approvals(r#"

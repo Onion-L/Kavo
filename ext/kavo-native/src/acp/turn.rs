@@ -163,6 +163,10 @@ impl Connection {
                     deadline = Instant::now() + Duration::from_secs(180)
                 }
                 let update = &msg["params"]["update"];
+                if update["sessionUpdate"] == "usage_update" {
+                    req.usage(&update["used"], &update["size"])?;
+                    continue;
+                }
                 if matches!(
                     update["sessionUpdate"].as_str(),
                     Some("agent_message_chunk" | "tool_call" | "tool_call_update")

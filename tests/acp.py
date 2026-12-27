@@ -211,6 +211,13 @@ for line in sys.stdin:
             assert resumed and 'handoff-codex' in text and 'final3' in text
             assert '你好' not in text and text.endswith('Current user request:\nhandoff-opencode')
             text = 'received'
+        if text == '/compact':
+            assert resumed and p['prompt'] == [dict(type='text', text='/compact')]
+            for session, used in [(sid, 15000), ('other', 99000)]:
+                send(method='session/update', params=dict(sessionId=session, update=dict(
+                    sessionUpdate='usage_update', used=used, size=100000)))
+            send(id=rid, result=dict(stopReason='end_turn'))
+            continue
         if text.endswith('login-expired'):
             send(id=rid, error=dict(code=-32603, message='API key expired'))
             continue

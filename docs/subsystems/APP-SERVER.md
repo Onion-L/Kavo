@@ -25,6 +25,14 @@
 
 Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，按 `thread/turns/list` 的 `nextCursor` 每页读取 8 轮完整条目，逐页核对后释放。旧端直接返回历史时仍核对该响应。重复游标、超限和冲突会在发送前停止，保留原线程及草稿。见[长历史和第二页冲突测试](../../ext/kavo-native/src/codex/tests.rs)。
 
+## 上下文与压缩
+
+[输入框下的圆环](../../components/workspace/daily/ContextMeter.tsx)显示当前线程和模型最近一次报告的用量。Codex 取 `thread/tokenUsage/updated` 的 `last.totalTokens` 与 `modelContextWindow`，OpenCode 取 `usage_update` 的 `used` 与 `size`。单位是 token，不累加历轮费用。只在内存中保存读数，切换到其他模型、离线重开或缺少窗口大小时不猜测百分比。用量事件在队列拥塞时可省略。
+
+手动压缩只作用于已绑定线程。按钮保留草稿和附件，单独发送 `/compact` 也可触发。操作沿用发送前持久化、停止和结果未知时的核对流程。Codex 发送 [`thread/compact/start`](https://developers.openai.com/codex/app-server/)，按原线程的 `turn/started` 绑定轮次，收到 `contextCompaction` 完成事件及成功终态才显示手动压缩成功。自动压缩以该条目的完成事件为准。
+
+已确认的压缩在现有 `status` 条目中记录 `Context compacted at` 和 UTC ISO 时间，仅用于时间线与上次压缩时间。不会覆盖原消息。用 [Daily](../../Daily.test.tsx) 的 `daily context:`、`daily OpenCode: compact` 和[离线恢复测试](../../Recovery.test.tsx) 核对。
+
 ## 模型来源
 
 [模型查询](../../ext/kavo-native/src/codex/models.rs) 分页读取 Codex 可见模型、默认值和推理档位。[本地列表](../../ext/kavo-native/src/codex/catalog.rs)按 CLI 真实路径、`CODEX_HOME` 和配置范围区分。标准 Codex 的独立对话和普通项目共享列表。项目或上级目录有独立的 `.codex/config.toml` 时按目录身份隔离。自定义启动脚本也按项目隔离，独立对话之间可共享。

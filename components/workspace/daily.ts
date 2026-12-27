@@ -517,7 +517,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
   }
   const tasks = new Set<Promise<void>>();
-  async function run(c: Chat) {
+  async function run(c: Chat, compact: boolean) {
     const { path, identity } = c.project;
     const thread = c.codex;
     const transfer = c.handoff();
@@ -533,10 +533,20 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
-    const original = c.draft();
-    const files = [...c.files()];
+    const original = compact ? "/compact" : c.draft();
+    const files = compact ? [] : [...c.files()];
+    const changed = () => !compact &&
+      (original !== c.draft() || JSON.stringify(files) !== JSON.stringify(c.files()));
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
     if (!ready() || !text || c.busy() || thread.needsReview()) return;
+    if (transfer && text === "/compact") {
+      c.error.set("请先取消交接，再压缩上下文。");
+      return;
+    }
+    if (text === "/compact" && !thread.threadId()) {
+      c.error.set("请先开始对话，再压缩上下文。");
+      return;
+    }
     c.writerId.set("");
     if (harness === "opencode" && !settings.model) {
       c.error.set("请先选择可用的 OpenCode 模型");
@@ -575,7 +585,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         return;
       }
       if (c.cancelled || sourceChanged()) return;
-      if (original !== c.draft() || JSON.stringify(files) !== JSON.stringify(c.files())) {
+      if (changed()) {
         c.error.set("草稿已变化，请确认后再发送。");
         return;
       }
@@ -584,18 +594,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       let accepted = false;
       let staleSource = false;
       const saved = await flush((snapshot) => {
-        if (
-          c.cancelled ||
-          sourceChanged() ||
-          original !== c.draft() ||
-          JSON.stringify(files) !== JSON.stringify(c.files())
-        ) {
+        if (c.cancelled || sourceChanged() || changed()) {
           c.error.set("发送准备已取消或草稿已变化。");
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings);
-        if (row.title === "新建会话")
+        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, compact);
+        if (!compact && row.title === "新建会话")
           row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
         return () =>
@@ -615,7 +620,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
             c.messages.update((list) => [...list, { kind: "user", text, requested: settings, handoff: handoffLabel(turn.consumed) }]);
-            if (original === c.draft() && JSON.stringify(files) === JSON.stringify(c.files())) {
+            if (!compact && !changed()) {
               c.draft.set("");
               c.files.set([]);
             }
@@ -649,7 +654,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }
       // A login rejection reached the original thread. Keep its failure in history
       // and only restore editable input when the user has not started another draft.
-      if (restoreDraft && !c.draft() && !c.files().length) {
+      if (!compact && restoreDraft && !c.draft() && !c.files().length) {
         c.draft.set(original);
         c.files.set(files);
       }
@@ -665,9 +670,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           thread.selected.set(prev);
           thread.effort.set(effort);
         }
-        if (!c.draft() && !c.files().length) {
-          c.draft.set(original);
-          c.files.set(files);
+        if (compact || (!c.draft() && !c.files().length)) {
+          if (!compact) {
+            c.draft.set(original);
+            c.files.set(files);
+          }
           c.messages.update((list) => list.slice(0, offset));
         }
       }
@@ -694,8 +701,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.preparing.set(false);
     }
   }
-  function send(c: Chat) {
-    const task = run(c);
+  function send(c: Chat, compact = false) {
+    const task = run(c, compact);
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
     return task;

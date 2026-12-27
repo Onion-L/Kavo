@@ -12,7 +12,7 @@ pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
 pub use models::list_models;
 use serde_json::{Value, json};
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     env,
     path::{Path, PathBuf},
     process::Stdio,
@@ -65,6 +65,22 @@ pub struct Request {
 }
 
 impl Request {
+    pub(crate) fn compact(&self) -> bool {
+        self.text == "/compact"
+    }
+
+    pub(crate) fn usage(&self, used: &Value, size: &Value) -> Result<()> {
+        if let (Some(used), Some(size)) = (used.as_u64(), size.as_u64())
+            && size > 0
+            && size < 1 << 53
+            && used < 1 << 53
+            && self.events.capacity() > CONTROL_SLOTS
+        {
+            self.emit("context", &used.to_string(), &size.to_string())?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn cancellation_pending(&self) -> bool {
         self.cancelled.is_closed() || !self.cancelled.is_empty() || self.events.is_closed()
     }
@@ -91,12 +107,18 @@ impl Request {
             return Err("本轮权限与会话记录不一致。".into());
         }
         let original = (!dispatch.thread_id.is_empty()).then_some(dispatch.thread_id.as_str());
+        if self.compact() && (original.is_none() || !dispatch.files.is_empty()) {
+            return Err("只能压缩已有会话的上下文。".into());
+        }
         if thread.is_some() && thread.as_deref() != original {
             return Err("已连接线程与原会话不匹配。".into());
         }
         dispatch.verify(cwd, original)?;
         let (prior_turns, handoff) = crate::store::verify_dispatch(dispatch, command)?;
         if let Some(prefix) = handoff {
+            if self.compact() {
+                return Err("交接时无法压缩上下文。".into());
+            }
             self.text.insert_str(0, &prefix);
         }
         if Path::new(command).canonicalize().ok().as_deref() != Some(Path::new(command)) {
@@ -799,6 +821,43 @@ impl Server {
     async fn turn(&mut self, request: &mut Request) -> Result<String> {
         self.turn_with_source(request, "", &HashSet::new()).await
     }
+
+    // The compact RPC returns {}, not a turn id. Either the acknowledgement
+    // or the thread's turn/started notification may arrive first.
+    async fn start_compaction(
+        &mut self,
+        frame: Vec<u8>,
+        early: &mut VecDeque<Value>,
+    ) -> Result<Value> {
+        let id = self.send_request(frame).await?;
+        let mut accepted = false;
+        let mut turn = None;
+        loop {
+            let msg = self.read_unprompted(MAX_FRAME).await?;
+            if msg["id"] == id {
+                if !msg["result"].is_object() || msg.get("error").is_some() {
+                    return Ok(msg);
+                }
+                accepted = true;
+            } else if msg["params"]["threadId"] == self.thread {
+                if msg["method"] == "turn/started" {
+                    let started = field(&msg, "/params/turn/id")?;
+                    if turn.as_deref().is_some_and(|known| known != started) {
+                        return Err("Codex 压缩轮次冲突，请核对原线程。".into());
+                    }
+                    turn = Some(started.to_owned());
+                } else if turn.is_some() {
+                    if early.len() >= EVENTS {
+                        return Err("Codex 压缩回执超出缓冲区。".into());
+                    }
+                    early.push_back(msg);
+                }
+            }
+            if accepted && let Some(turn) = &turn {
+                return Ok(json!({"result":{"turn":{"id":turn}}}));
+            }
+        }
+    }
     async fn turn_with_source(
         &mut self,
         request: &mut Request,
@@ -816,7 +875,20 @@ impl Server {
         if !request.effort.is_empty() {
             params["effort"] = json!(request.effort);
         }
-        let frame = self.prepare("turn/start", params)?;
+        let compact = request.compact();
+        let method = if compact {
+            "thread/compact/start"
+        } else {
+            "turn/start"
+        };
+        let frame = self.prepare(
+            method,
+            if compact {
+                json!({"threadId":self.thread})
+            } else {
+                params
+            },
+        )?;
         if request.cancellation_pending() {
             return request.cancelled_before_send();
         }
@@ -844,8 +916,15 @@ impl Server {
         // After dispatch the request may already have run. Wait for its ID before interrupting.
         request.delivery = Delivery::InFlight;
         let mut stopping = None;
+        let mut early = VecDeque::new();
         let result = {
-            let start = timeout(STARTUP, self.rpc_frame(frame, MAX_FRAME));
+            let start = timeout(STARTUP, async {
+                if compact {
+                    self.start_compaction(frame, &mut early).await
+                } else {
+                    self.rpc_frame(frame, MAX_FRAME).await
+                }
+            });
             tokio::pin!(start);
             tokio::select! {
                 result = &mut start => result,
@@ -855,7 +934,7 @@ impl Server {
                     timeout_at(deadline, &mut start).await
                         .map_err(|_| "Codex did not return a turn ID before cancellation timed out")?
                 }
-            }.map_err(|_| "Codex turn/start timed out")??
+            }.map_err(|_| format!("Codex {method} timed out"))??
         };
         // Only an explicit JSON-RPC rejection proves that no turn was started.
         if result.get("result").is_none()
@@ -864,7 +943,7 @@ impl Server {
         {
             request.delivery = Delivery::Confirmed;
         }
-        let result = Self::result("turn/start", result)?;
+        let result = Self::result(method, result)?;
         let turn = field(&result, "/turn/id")?;
         // A new request has already been sent. Never attach its output or
         // cancellation to an old turn when the server reuses its id.
@@ -890,30 +969,34 @@ impl Server {
                     .map_err(|_| "Codex interrupt write timed out")??,
                 );
             }
-            let msg = tokio::select! {
-                biased;
-                _=request.cancelled.recv(),if interrupt.is_none()=>{
-                    stopping = Some(Instant::now()+INTERRUPT);
-                    continue;
-                }
-                Some(answer)=request.answers.recv(),if interrupt.is_none() && state.approvals.waiting()=>{
-                    request.flush_text()?;
-                    if let Some(reply) = state.approvals.reply(&answer) {
-                        self.write(reply).await?;
-                        request.emit("resolved", &answer.id, &answer.choice)?;
+            let msg = if let Some(msg) = early.pop_front() {
+                msg
+            } else {
+                tokio::select! {
+                    biased;
+                    _=request.cancelled.recv(),if interrupt.is_none()=>{
+                        stopping = Some(Instant::now()+INTERRUPT);
+                        continue;
                     }
-                    deadline=Instant::now()+IDLE;
-                    continue;
+                    Some(answer)=request.answers.recv(),if interrupt.is_none() && state.approvals.waiting()=>{
+                        request.flush_text()?;
+                        if let Some(reply) = state.approvals.reply(&answer) {
+                            self.write(reply).await?;
+                            request.emit("resolved", &answer.id, &answer.choice)?;
+                        }
+                        deadline=Instant::now()+IDLE;
+                        continue;
+                    }
+                    _=tokio::time::sleep_until(deadline),if interrupt.is_some() || !state.approvals.waiting()=>{
+                        let message = if interrupt.is_some() {
+                            "Codex did not confirm cancellation. Connection closed."
+                        } else {
+                            "Codex stopped responding. Connection closed."
+                        };
+                        return Err(message.into());
+                    }
+                    next=self.read()=> next?,
                 }
-                _=tokio::time::sleep_until(deadline),if interrupt.is_some() || !state.approvals.waiting()=>{
-                    let message = if interrupt.is_some() {
-                        "Codex did not confirm cancellation. Connection closed."
-                    } else {
-                        "Codex stopped responding. Connection closed."
-                    };
-                    return Err(message.into());
-                }
-                next=self.read()=> next?,
             };
             match state.receive(request, &msg, interrupt)? {
                 Step::End(status) => return Ok(status.into()),

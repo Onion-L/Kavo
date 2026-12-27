@@ -2,7 +2,7 @@ import { handoffLabel } from "./handoff";
 import type { Chat } from "./daily";
 import type { Draft, Harness, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
 import type { Message } from "./preview";
-import { restoreTools } from "./codex";
+import { compactionTime, restoreTools } from "./codex";
 
 export function draftOf(c: Chat): Draft {
   const prev = c.log.draft;
@@ -92,8 +92,12 @@ export function prepare(
   command: string,
   text: string,
   settings: Settings,
+  keepDraft = false,
 ) {
-  const consumed = row.draft;
+  // A menu command consumes neither the editor text nor its attachments.
+  const consumed = keepDraft
+    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [] }
+    : row.draft;
   const turn: Turn = {
     key,
     bindingId,
@@ -118,7 +122,7 @@ export function prepare(
     ...row.draft,
     revision: consumed.revision + 1,
     ...(consumed.handoff && { harness, settings, handoff: undefined }),
-    text: "", files: [],
+    ...(!keepDraft && { text: "", files: [] }),
   };
   return turn;
 }
@@ -250,7 +254,11 @@ export function hydrate(c: Chat, row: RecordRow) {
         });
       else if (item.kind === "reply")
         messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId });
-      else messages.push({ kind: item.kind, text: item.text });
+      else {
+        const time = item.kind === "status" ? compactionTime(item.text) : undefined;
+        if (time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
+        messages.push({ kind: item.kind, text: item.text });
+      }
     }
     if (turn.status === "unknown")
       messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });

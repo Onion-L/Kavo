@@ -19,6 +19,7 @@ pub(super) struct Turn<'a> {
     pub approvals: Approvals,
     output: HashMap<String, usize>,
     started: HashSet<String>,
+    compacted: bool,
 }
 
 impl<'a> Turn<'a> {
@@ -30,6 +31,7 @@ impl<'a> Turn<'a> {
             approvals: Approvals::default(),
             output: HashMap::new(),
             started: HashSet::new(),
+            compacted: false,
         }
     }
 
@@ -74,6 +76,9 @@ impl<'a> Turn<'a> {
         }
         if msg["method"] == "turn/completed" && p["turn"]["id"] == self.id {
             return match field(p, "/turn/status")? {
+                "completed" if request.compact() && !self.compacted => {
+                    Err("Codex 未确认上下文压缩，请核对原线程。".into())
+                }
                 "completed" => Ok(Step::End("completed")),
                 "interrupted" => Ok(Step::End("interrupted")),
                 "failed" => {
@@ -90,6 +95,10 @@ impl<'a> Turn<'a> {
             return Ok(Step::Ignore);
         }
         match msg["method"].as_str() {
+            Some("thread/tokenUsage/updated") => {
+                let usage = &p["tokenUsage"];
+                request.usage(&usage["last"]["totalTokens"], &usage["modelContextWindow"])?;
+            }
             Some("item/agentMessage/delta") => {
                 if let Some(delta) = p["delta"].as_str().filter(|d| !d.is_empty()) {
                     let id = field(p, "/itemId")?;
@@ -109,7 +118,10 @@ impl<'a> Turn<'a> {
                 if done {
                     self.approvals.finish_item(request, id)?;
                 }
-                if done && item["type"] == "agentMessage" {
+                if item["type"] == "contextCompaction" {
+                    self.compacted = done;
+                    request.emit(if done { "compacted" } else { "compacting" }, id, "")?;
+                } else if done && item["type"] == "agentMessage" {
                     if let Some(text) = item["text"].as_str() {
                         request.emit("message", id, text)?;
                     }

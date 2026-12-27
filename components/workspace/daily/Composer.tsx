@@ -9,6 +9,7 @@ import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
 import type { Harness, Settings } from "../contracts";
 import { contextLimit, harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
+import { ContextMeter } from "./ContextMeter";
 import { ReferencePicker, References, references } from "./References";
 
 const modes = ["readOnly", "confirm", "autoEdit", "fullAccess"] as const;
@@ -220,7 +221,7 @@ export function Composer(p: {
   const refreshing = signal<Harness>();
   const models = () => codex.models(chat.nextHarness());
   const loading = () => refreshing() === chat.nextHarness() || models().loading();
-  type Menu = "model" | "permissions" | "handoff";
+  type Menu = "model" | "permissions" | "context" | "handoff";
   const menu = signal<Menu>();
   const modelByButton = signal(false);
   const composing = signal(false);
@@ -504,6 +505,20 @@ export function Composer(p: {
               </Label>
             </View>
           </View>
+        </If>
+        <If when={codex.threadId() && !chat.handoff()}>
+          <ContextMeter
+            chat={chat}
+            active={menu() === "context"}
+            blocked={p.blocked || composing() || files.active() || (!!menu() && menu() !== "context")}
+            change={(open) => setMenu("context", open)}
+            compact={() => {
+              if (app.chat() !== chat || menu() !== "context") return;
+              setMenu("context", false);
+              void app.send(chat, true);
+              focus();
+            }}
+          />
         </If>
         <Permissions
           app={app}

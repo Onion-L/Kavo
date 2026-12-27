@@ -146,6 +146,18 @@ function Flow() {
               if (await app.attach(c(), "acp.py")) send("login-expired");
             })}
             {command("null-error", () => send("null-error"))}
+            {command("acp-compact", async () => {
+              const chat = c();
+              await app.attach(chat, "acp.py");
+              chat.draft.set("保留原文");
+              await app.send(chat, true);
+              const { snapshot }: Recovery = JSON.parse(await LocalStore.load());
+              const row = snapshot!.sessions.find((s) => s.id === chat.id)!;
+              const last = row.turns.at(-1)!;
+              const u = chat.codex.usage();
+              disk.set(["compact", last.status, last.items.map((i) => i.kind).join(","),
+                u?.used, u?.size, row.draft.text, row.draft.files.join(",")].join("|"));
+            })}
             {command("both-results", () => send("both-results"))}
             {command("config-conflict", () => {
               app.apply(c(), "local/conflict", "");

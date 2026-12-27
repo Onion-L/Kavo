@@ -21,7 +21,7 @@ export function contextFor({ turns }: Chat["log"], target: Harness) {
       break;
     }
     if (!handoff && (turn.consumed.harness ?? "codex") === target) continue;
-    if (turn.status !== "completed") continue;
+    if (turn.status !== "completed" || text.trim() === "/compact") continue;
     const reply = turn.items.flatMap((item) =>
       item.kind === "reply" ? [item.text] : []
     ).join("\n");
@@ -58,4 +58,6 @@ export function activate(c: Chat, binding: Binding, settings: Settings) {
   t.applied.set(binding.confirmedModel);
   t.appliedEffort.set("");
   t.appliedMode.set("readOnly");
+  t.usage.set(undefined);
+  t.lastCompact.set(undefined);
 }

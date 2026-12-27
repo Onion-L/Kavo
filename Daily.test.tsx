@@ -293,6 +293,43 @@ test("daily standalone: no default keeps the first message for explicit model se
   expect(app.shows("draft=expect-low")).toBe(true);
 });
 
+test("daily context: live window, hover, manual compaction and unsent draft", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: project + "/app-server.sh" });
+  await app.press("confirm");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  expect(app.shows("context-meter")).toBe(false);
+  await app.type("message", "context-probe");
+  await app.press("send");
+  await app.waitFor("final3");
+  await app.waitFor("send");
+  await app.type("message", "保留草稿");
+  await app.hover("context-meter");
+  await app.waitFor("context-panel");
+  expect(app.shows("62%")).toBe(true);
+  expect(app.shows("已用 124,000 / 200,000 tokens")).toBe(true);
+  expect(app.shows("剩余 76,000 tokens")).toBe(true);
+  await app.press("compact-context");
+  await app.waitFor("context-compacted");
+  await app.waitFor("send");
+  expect(app.count("context-compacted")).toBe(1);
+  expect(app.value("message")).toBe("保留草稿");
+  expect(app.shows("text:/compact")).toBe(false);
+  expect(app.shows("final3")).toBe(true);
+  await app.press("context-meter");
+  await app.waitFor("context-panel");
+  expect(app.shows("6%")).toBe(true);
+  expect(app.shows("上次压缩 · 刚刚")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("context-panel")).toBe(false);
+  await app.press("send");
+  await app.waitFor("final5");
+});
+
 test("daily bridge: model and effort follow each send, not the latest selection", async () => {
   const app = await setup();
   expect(app.shows("only-here,no-effort")).toBe(true);
@@ -863,6 +900,20 @@ test("daily OpenCode: two read-only turns keep the original binding and apply a 
   await app.waitFor("messages=expect-default|echo:expect-default");
   await app.waitFor("idle");
   expect(app.shows("local/smart requested high")).toBe(true);
+});
+
+test("daily OpenCode: compact resumes the same session without consuming text or references", async () => {
+  const app = await openCodeBridge("project");
+  await app.press("acp-first");
+  await app.waitFor("messages=你好|echo:你好");
+  await app.waitFor("idle");
+  await app.press("acp-compact");
+  await app.waitFor("compact|completed|user,status|15000|100000|保留原文|acp.py");
+  expect(app.shows("draft=保留原文")).toBe(true);
+  expect(app.shows("refs=acp.py")).toBe(true);
+  await app.press("acp-next");
+  await app.waitFor("idle");
+  expect(app.shows("unknown")).toBe(false);
 });
 
 test("daily OpenCode: binding mismatches block discovery before the replacement CLI starts", async () => {
