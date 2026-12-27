@@ -14,6 +14,7 @@ pub(crate) struct Catalog {
     key: String,
     cli: String,
     harness: Harness,
+    claude_settings: Option<crate::claude::Settings>,
 }
 
 const UNAVAILABLE: &str = "无法保存 Codex 模型列表，请检查 Kavo 数据目录。";
@@ -34,6 +35,7 @@ impl Catalog {
         Ok(Self {
             path: dir,
             harness: Harness::Codex,
+            claude_settings: None,
             key,
             cli: cli.to_str().ok_or("Invalid Codex path")?.to_owned(),
         })
@@ -55,14 +57,23 @@ impl Catalog {
     }
 
     pub(crate) fn claude(command: &str, identity: &str) -> Result<Self> {
-        Self::scoped(
+        let home = crate::claude::data_home()?;
+        let mut catalog = Self::scoped(
             crate::claude::executable(command)?,
             identity,
             crate::store::data_directory()?,
             Harness::Claude,
             "claude-restricted-v1",
-            crate::claude::data_home()?,
-        )
+            home.clone(),
+        )?;
+        catalog.claude_settings = Some(crate::claude::Settings::load(&home)?);
+        Ok(catalog)
+    }
+
+    pub(crate) fn claude_settings(&self) -> Result<&crate::claude::Settings> {
+        self.claude_settings
+            .as_ref()
+            .ok_or_else(|| "缺少 Claude Code 配置。".into())
     }
 
     fn scoped(
@@ -99,6 +110,7 @@ impl Catalog {
             key,
             cli: cli.to_str().ok_or("Invalid CLI path")?.to_owned(),
             harness,
+            claude_settings: None,
         })
     }
 
@@ -106,10 +118,11 @@ impl Catalog {
         &self.key
     }
 
-    // The old OpenCode cache lost provider order. Expire only the list, not
-    // the source used to verify existing conversation bindings.
-    fn cache_key(&self) -> String {
-        if self.harness == Harness::Opencode {
+    // Expire stale lists without changing the source used to resume threads.
+    pub(crate) fn cache_key(&self) -> String {
+        if let Some(settings) = &self.claude_settings {
+            format!("{}:{}", settings.cache_tag(), self.key)
+        } else if self.harness == Harness::Opencode {
             format!("effort-v2:{}", self.key)
         } else {
             self.key.clone()
@@ -162,7 +175,7 @@ impl Catalog {
 
     pub(crate) async fn load(&self, cwd: &str, identity: &str, refresh: bool) -> Result<String> {
         // Concurrent first uses share discovery. Unrelated providers never wait for it.
-        let lock = provider_lock(&self.key);
+        let lock = provider_lock(&self.cache_key());
         let mut shared = lock.lock().await;
         crate::projects::verify(cwd, identity)?;
         if let Some((forced, result)) = &*shared
@@ -184,7 +197,9 @@ impl Catalog {
             Harness::Opencode => {
                 crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?
             }
-            Harness::Claude => crate::claude::list_models(cwd, &self.cli).await?,
+            Harness::Claude => {
+                crate::claude::list_models(cwd, &self.cli, self.claude_settings()?).await?
+            }
             Harness::Gemini => return Err("Unsupported harness".into()),
         };
         crate::projects::verify(cwd, identity)?;
@@ -348,6 +363,7 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
         cli: cli.to_str().unwrap().into(),
         path: dir.clone(),
         harness: Harness::Opencode,
+        claude_settings: None,
         key: "isolated".into(),
     };
     let (a, b) = tokio::join!(catalog.load(cwd, &id, false), catalog.load(cwd, &id, false));

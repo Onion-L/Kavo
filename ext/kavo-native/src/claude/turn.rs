@@ -85,7 +85,7 @@ async fn run(
     if !req.effort.is_empty() {
         args.extend(["--effort", &req.effort]);
     }
-    let mut conn = Connection::start(cwd, command, &args)?;
+    let mut conn = Connection::start(cwd, command, &args, catalog.claude_settings()?)?;
     let result = conn.dispatch(req, cwd, command, thread, &id, catalog).await;
     conn.close().await;
     result
@@ -133,8 +133,8 @@ impl Connection {
         }
         prompt.push(b'\n');
         d.verify(cwd, Some(id))?;
-        if Catalog::claude(command, &d.identity)?.source() != catalog.source() {
-            return Err("Claude Code 程序已变更，本轮未发送。".into());
+        if Catalog::claude(command, &d.identity)?.cache_key() != catalog.cache_key() {
+            return Err("Claude Code 程序或模型配置已变更，请刷新后重新选择。".into());
         }
         if req.cancellation_pending() {
             return Err(CANCELLED.into());

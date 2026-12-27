@@ -253,6 +253,7 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
             cwd,
             command.to_str().unwrap(),
             &["--session-id", id, "--model", "local/basic"],
+            &super::Settings::default(),
         )
         .unwrap();
         let models = conn.initialize(Some(id)).await.unwrap();

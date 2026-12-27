@@ -1,5 +1,7 @@
+mod settings;
 mod stream;
 mod turn;
+pub(crate) use settings::Settings;
 pub(crate) use turn::spawn;
 
 // Claude Code 2.1.358 print mode. Each process owns at most one user message.
@@ -38,7 +40,7 @@ struct Connection {
 }
 
 impl Connection {
-    fn start(cwd: &str, command: &str, args: &[&str]) -> Result<Self> {
+    fn start(cwd: &str, command: &str, args: &[&str], settings: &Settings) -> Result<Self> {
         crate::isolation::check(command)?;
         let mut process = Command::new(command);
         process.env_clear();
@@ -52,16 +54,13 @@ impl Connection {
             "NO_PROXY",
             "SSL_CERT_FILE",
             "CLAUDE_CONFIG_DIR",
-            "ANTHROPIC_API_KEY",
-            "ANTHROPIC_AUTH_TOKEN",
-            "ANTHROPIC_BASE_URL",
-            "CLAUDE_CODE_OAUTH_TOKEN",
             "KAVO_LAUNCH_LOG",
         ] {
             if let Some(value) = env::var_os(key) {
                 process.env(key, value);
             }
         }
+        settings.apply(&mut process);
         let mut child = process
             .current_dir(cwd)
             .args([
@@ -212,8 +211,12 @@ fn catalog(response: &Value) -> Result<Vec<Value>> {
     Ok(options)
 }
 
-pub(crate) async fn list_models(cwd: &str, command: &str) -> Result<Vec<Value>> {
-    let mut conn = Connection::start(cwd, command, &["--no-session-persistence"])?;
+pub(crate) async fn list_models(
+    cwd: &str,
+    command: &str,
+    settings: &Settings,
+) -> Result<Vec<Value>> {
+    let mut conn = Connection::start(cwd, command, &["--no-session-persistence"], settings)?;
     let models = conn.initialize(None).await;
     conn.close().await;
     models

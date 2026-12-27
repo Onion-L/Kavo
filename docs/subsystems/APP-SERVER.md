@@ -131,7 +131,14 @@ Kavo 的聊天记录不保存注入正文，CLI 自己的线程和模型服务�
 
 ## Claude Code 模型来源
 
-[Claude Code 2.1.358](../CLAUDE-RESULTS.md) 使用 stream-json，查询模型时只发 initialize，禁用会话持久化。模型和强度取自握手，按解析后的模型 ID 合并默认别名。没有默认强度时省略参数。登录交给本机 CLI，列出模型不能证明账户可用。缓存键包含独立的只读配置、CLI 文件身份、Claude 配置目录与项目范围。列模型不会导入账户信息、指令或工具。未确认版本、权限或空闲状态时拒绝使用。验证用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_models`。
+[Claude Code 2.1.358](../CLAUDE-RESULTS.md) 使用 stream-json，查询模型时只发 initialize，禁用会话持久化。模型和强度取自握手，按解析后的模型 ID 合并默认别名。没有默认强度时省略参数。列出模型不能证明账户可用。未确认版本、权限或空闲状态时拒绝使用。
+
+模型查询、发送和续聊共用[个人配置](../../ext/kavo-native/src/claude/settings.rs)。Kavo 读取 `CLAUDE_CONFIG_DIR/settings.json`，未指定目录时使用 `~/.claude/settings.json`。只从 `env` 取以下字符串，传给 Claude Code 子进程。项目配置、脚本和其余变量不参与。
+
+- 连接使用 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_API_KEY` 和 `CLAUDE_CODE_OAUTH_TOKEN`。启动 Kavo 的环境中有任一非空连接项时，整组只取启动环境，避免将其他来源的凭据发给不同的服务。
+- 模型使用 `ANTHROPIC_MODEL` 和 Opus、Sonnet、Haiku、Fable 对应的 `ANTHROPIC_DEFAULT_*_MODEL`。启动环境逐项优先。
+
+没有配置文件时沿用 CLI 自身的登录。配置文件无法读取、格式有误或大于 1 MiB 时停止启动，不回显文件内容。模型缓存按 CLI、配置目录和项目分隔，另用服务地址和模型配置的摘要区分列表。凭据不参与摘要，变更模型映射不改变既有线程绑定。修改配置后可刷新模型列表。验证用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude`。
 
 ### Claude Code 发送和停止
 
