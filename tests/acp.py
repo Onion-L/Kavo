@@ -110,7 +110,7 @@ def command_request():
 
 def fixture_flag():
     # Only the fresh standalone workspaces allocated by tests/test.sh may be edited.
-    root = Path(os.environ['KAVO_LAUNCH_LOG']).resolve().parent / 'kavo-test' / 'Workspaces'
+    root = Path(os.environ['KAVO_LAUNCH_LOG']).resolve().parent / 'kavo-test' / str(os.getppid()) / 'Workspaces'
     folder = Path.cwd()
     if folder.parent != root or folder.parent != home.resolve().parent / 'Workspaces':
         raise RuntimeError('approval fixture requires a temporary standalone workspace')

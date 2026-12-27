@@ -32,6 +32,9 @@ fi
 if [ "${KAVO_PERF_DESKTOP:-}" = 1 ] || [ "${KAVO_PERF_SEND:-}" = 1 ]; then
   export CARGO_PROFILE_RELEASE_STRIP=none
 fi
+# Each NSH process reopens its own database. The desktop benchmark deliberately
+# opens a database populated by a separate Rust process.
+if [ "${KAVO_PERF_DESKTOP:-}" != 1 ]; then export KAVO_TEST_PER_PROCESS=1; fi
 PATH="$work/bin:$PATH" nsh test "$@" || status=$?
 grep -E '^KAVO_PEER (new|next|first|end) [0-9]+ [0-9]+$' "$KAVO_LAUNCH_LOG" || true
 codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)

@@ -349,11 +349,15 @@ fn local_directory() -> StoreResult<PathBuf> {
     if crate::isolation::active() && !LocalStore::is_test_store() {
         return Err(StoreError::Unavailable);
     }
-    directory(
+    let root = directory(
         env::var_os("KAVO_DATA_DIR").map(PathBuf::from),
         env::var_os("KAVO_LAUNCH_LOG").map(PathBuf::from),
         env::home_dir(),
-    )
+    )?;
+    if LocalStore::is_test_store() && env::var_os("KAVO_TEST_PER_PROCESS").is_some() {
+        return Ok(root.join(std::process::id().to_string()));
+    }
+    Ok(root)
 }
 
 fn local_db() -> StoreResult<Connection> {
