@@ -1,13 +1,13 @@
 import { computed, keymap, platform, Scroll, signal, type AnimatedNode, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, Choices, font, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
 import { menuCursor, ranked } from "../menu";
 import { pressClass, pressTransition } from "../motion";
-import { Confirm, Find, Item, NoResults } from "../overlays";
+import { Confirm, Find, Item, NavigationMenu, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { Settings } from "./Settings";
 import { panelHeader, titleBarHeight } from "./layout";
@@ -335,7 +335,7 @@ export function Sidebar(p: { nav: Navigation }) {
           <Icon name="search" />
           <Label color={muted} size={14}>Search</Label>
         </Button>
-        <Choices
+        <NavigationMenu
           end
           label="筛选会话"
           hint="筛选会话"
@@ -347,7 +347,7 @@ export function Sidebar(p: { nav: Navigation }) {
           }))}
         >
           <Icon name="filter" color={nav.filter() === "All" ? muted : "#EEEEEE"} />
-        </Choices>
+        </NavigationMenu>
         <Action
           label="New session"
           icon="compose"
@@ -529,7 +529,7 @@ export function Header(p: {
                   {sessionTitle(chat())}
                 </Label>
               </View>
-              <Choices
+              <NavigationMenu
                 label="Session menu"
                 hint={t("Session menu")}
                 class="size-7 justify-center"
@@ -542,10 +542,13 @@ export function Header(p: {
                   { title: "删除会话", icon: "trash", run: () => nav.manage("delete", chat()) },
                   { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
                   { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
+                  ...(isStandalone(chat().project) ? [] : [
+                    { title: "移除当前项目", icon: "close" as const, run: () => nav.manage("remove", chat().project) },
+                  ]),
                 ]}
               >
                 <Icon name="down" size={14} />
-              </Choices>
+              </NavigationMenu>
             </View>
             <If when={nav.pending().length}>
               <Button

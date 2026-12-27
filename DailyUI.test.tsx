@@ -1645,6 +1645,9 @@ test("daily lifecycle: archive, restore, confirm deletion and re-add a removed p
   const setup = workspace(false);
   const app = await setup.app;
   await app.type("message", "独立原稿");
+  await app.press("Session menu");
+  expect(app.shows("移除当前项目")).toBe(false);
+  await app.keyboard.press("escape");
   await add(app, "/work");
   await app.type("message", "项目原稿");
   await app.press("Session menu");
@@ -1658,8 +1661,8 @@ test("daily lifecycle: archive, restore, confirm deletion and re-add a removed p
   await app.press("confirm");
   await app.waitFor("项目原稿");
   expect(app.value("message")).toBe("项目原稿");
-  await app.hover("project-/work");
-  await app.press("移除项目 /work");
+  await app.press("Session menu");
+  await app.press("移除当前项目");
   await app.press("confirm");
   await app.waitFor("project-/work", { state: "gone" });
   expect(app.value("message")).toBe("独立原稿");

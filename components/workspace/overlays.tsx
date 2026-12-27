@@ -11,6 +11,7 @@ import {
   selectionColor,
   subtle,
   t,
+  type Choice,
   type Glyph,
 } from "./controls";
 import {
@@ -29,6 +30,7 @@ import {
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
 import { popupMotion, popupStart, pressClass, pressTransition } from "./motion";
+import { menuCursor } from "./menu";
 import type { Prompt } from "./preview";
 
 export const field =
@@ -52,6 +54,7 @@ export const returnToComposer = context<() => void>(() => {});
 export function Popup(p: {
   animate?: boolean;
   label: string;
+  hint?: string;
   class?: string;
   above?: boolean;
   end?: boolean;
@@ -110,6 +113,7 @@ export function Popup(p: {
         <View
           testID={p.label}
           accessibilityLabel={p.label}
+          tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
           class={row + " " + (p.class ?? "")}
           onMouseEnter={p.onHover}
           style={
@@ -133,6 +137,38 @@ export function Popup(p: {
     </Popover>
   );
 }
+// Keep navigation actions reachable as buttons, including in draggable window chrome.
+export function NavigationMenu(p: {
+  label: string;
+  hint: string;
+  class: string;
+  end?: boolean;
+  options: Choice[];
+  children: JSX.Element;
+}) {
+  const open = signal(false);
+  function choose(i: number) {
+    const action = p.options[i];
+    if (!open() || !action) return;
+    open.set(false);
+    action.run();
+  }
+  const cursor = menuCursor(open, () => p.options.length,
+    () => Math.max(0, p.options.findIndex((o) => o.selected)), choose, false);
+  return (
+    <Popup label={p.label} hint={p.hint} class={p.class} trigger={p.children}
+      open={open()} change={(value) => open.set(value)} end={p.end} width={198}>
+      <Each of={p.options}>
+        {(option, i) => (
+          <Item name={option().title} icon={option().icon} selected={option().selected}
+            active={cursor.active() === i()} onHover={() => cursor.active.set(i())}
+            onPress={() => choose(i())} />
+        )}
+      </Each>
+    </Popup>
+  );
+}
+
 export function Item(p: {
   rowRef?: (node: ViewRef) => void;
   name: string;
