@@ -22,7 +22,7 @@ const INVALID: &str = "Claude Code 返回的会话或消息不匹配。";
 const VERSION: &str = "2.1.358";
 const FRAME: usize = 1 << 20;
 // 2.1.358 has no modality field. Match the concrete models verified in
-// docs/CLAUDE-RESULTS.md, never an alias from the user's settings.
+// docs/archive/CLAUDE-RESULTS.md, never an alias from the user's settings.
 const IMAGE_MODELS: &[&str] = &[
     "claude-sonnet-5-6",
     "claude-opus-5-5",

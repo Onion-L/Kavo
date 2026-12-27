@@ -1,6 +1,6 @@
 # Kavo
 
-Kavo 是可以直接聊天、也可以打开本地项目的桌面工具。当前版本使用 NSH 和 Rust，可选择本机 Codex、OpenCode 或 Claude Code。每条独立对话有自己的空目录和原生线程。项目内的多条会话共享该项目的文件。
+在 Kavo 里可以直接聊天，也可以打开本地项目，用已安装的 Codex、OpenCode 或 Claude Code 读代码、改文件。每条独立对话都从自己的空目录开始，发送后有独立线程。同一项目下的会话共享项目文件。Kavo 使用 NSH 和 Rust。
 
 ## 在 macOS 上试用
 
@@ -11,22 +11,31 @@ bun install --frozen-lockfile
 nsh run
 ```
 
-1. 首次打开即可输入，直接发送会使用 Codex 默认模型。要在已有目录工作，点输入框上方的「No project」选择本地文件夹，原草稿仍留在 No project 下。若找不到 CLI，在 ⌘,「设置 → 提供商」中填写可执行文件绝对路径，不带参数，点应用。模型列表缓存在本机，切换账号或需要新模型时，在对应提供商下点「刷新模型」。
-2. 点输入框里的模型名或按 ⌥M。左栏用 ⌥← 浏览 Codex，⌥→ 浏览 OpenCode，⌥C 浏览 Claude Code。中间搜索并选择模型，右栏选推理强度。只装 OpenCode 也能在这里直接选，不需要先配置 Codex。选择即时生效，Esc 返回输入框。保持「只读」，发送「只回复 OK」。真实请求会消耗 CLI 账号额度。若选择未被接受，先检查错误和模型可用性。
-3. 手输 `@` 后按文件名查找或逐级浏览项目，Enter 添加引用。可直接粘贴截图，或点回形针 →「添加本机附件」选择图片和 UTF-8 文本。这会向当前执行端发送[附件内容](docs/subsystems/WORKSPACE.md#正式工作区)。Shift+Enter 换行，Enter 发送。⌘N 在当前项目新建会话，有符合条件的空白页时直接复用。未选项目时会在 No project 下新建会话。⌘⌥N 始终在 No project 下新建会话。⌘K 搜索，⌘B 和 ⌘⌥B 分别开关两侧面板。
-4. 重新打开时可以离线阅读和搜索。发送下一条消息才需要继续原线程。在已有会话按 ⌥M 选择另一端的模型，可查看、编辑或清空交接内容。下一次发送时才交接，默认只读。各端分别沿用原 CLI 和线程，共用当前工作目录。若原线程不可用，本地历史可读，可以明确新建另一条会话。
+1. 打开后直接输入，默认用 Codex。要在已有项目里工作，点输入框上方的「No project」选择文件夹，原草稿会留在独立对话里。
+2. 点模型名或按 ⌥M [选择模型和推理强度](docs/subsystems/WORKSPACE.md#选择模型与交接)。只装 OpenCode 也可直接选它。按 Esc 回到输入框，保留「只读」，发送「只回复 OK」。**真实请求会消耗 CLI 账号额度。**
+3. 找不到 CLI 时，按 ⌘, 打开「设置 → 提供商」，填写可执行文件的绝对路径，不带参数，点「应用」。切换账号或查找新模型时点「刷新模型」。若选择被拒，先检查错误提示和模型是否可用。
 
-5. 输入 `/` 查找[指令](docs/subsystems/WORKSPACE.md#技能和斜杠指令)，输入 `$` 查找技能。选中后可在标签后继续输入。Codex 接收技能名，OpenCode 和 Claude Code 会随消息收到所选技能的正文。普通指令模板仍会展开供你编辑。点右栏「变更」逐个文件[审查 Diff](docs/subsystems/WORKSPACE.md#git-审查)，点行号可引用到草稿。
-6. 顶栏终端按钮或 Ctrl + `` ` `` 打开[本机终端](docs/subsystems/TERMINAL.md)。命令以你的系统权限执行，即使会话为只读。收起或切换会话后进程继续运行。
-7. 右键侧栏会话、点行尾「…」或打开顶部会话菜单可以[归档或删除](docs/subsystems/PROJECTS.md#会话可见性与删除)。侧栏筛选「已归档」可恢复。在项目行点「… → 移除项目」可移出列表，重新添加原目录可找回记录。删除会话会清除该会话的 Kavo 记录，项目文件和 CLI 原生历史保留。
+## 常用操作
+
+| 要做什么 | 操作 |
+| --- | --- |
+| 发送消息 | Enter 发送，Shift+Enter 换行。输入 `@` 查找项目文件，按 Enter 添加相对路径引用。粘贴截图或点回形针 →「添加本机附件」后，发送消息时会一并发送[图片或文本内容](docs/subsystems/WORKSPACE.md#输入与附件) |
+| 新建、搜索和切换面板 | ⌘N 在当前项目新建，会优先复用[符合条件的空白页](docs/subsystems/PROJECTS.md#会话可见性与删除)。未选项目或按 ⌘⌥N 时新建独立对话。⌘K 搜索，⌘B 和 ⌘⌥B 分别开关左右栏 |
+| 续聊或换执行端 | 重开后可离线阅读和搜索，发送时才恢复原线程。原线程不可用时仍能读历史或另开会话。用 ⌥M 选另一端的模型，可编辑或清空[交接内容](docs/subsystems/APP-SERVER.md#跨端交接)。下一次发送才交接，默认只读。各端使用原 CLI 和线程，共用当前工作目录 |
+| 使用技能和指令 | 输入 `/` 找[指令](docs/subsystems/WORKSPACE.md#技能和斜杠指令)，输入 `$` 找技能。普通模板展开后可编辑。技能标签后可继续输入。Codex 收到技能名，OpenCode 和 Claude Code 会收到所选技能的正文 |
+| 查看修改 | 点右栏「变更」逐个文件[审查差异](docs/subsystems/WORKSPACE.md#git-审查)，点行号可引用到草稿 |
+| 打开终端 | 点顶栏终端按钮或按 Ctrl + `` ` `` 打开[本机终端](docs/subsystems/WORKSPACE.md#本机终端)。即使会话只读，命令也以你的系统权限执行。收起面板或切换会话后进程继续运行 |
+| 整理会话 | 右键会话或点「…」可[归档或删除](docs/subsystems/PROJECTS.md#会话可见性与删除)。归档后可恢复。删除只清除 Kavo 中的会话记录，保留项目文件和 CLI 历史。移除项目只隐藏项目，重新添加原目录可找回记录 |
 
 ## 权限与中断
 
-OpenCode 使用独立配置和线程库，由原 CLI 读取本机登录，忽略项目配置、全局自定义模型、自定义 Agent 与插件。会继承 HTTP_PROXY、HTTPS_PROXY 和 NO_PROXY 环境变量。请使用可信程序。列出模型后仍需实际发送一次，确认登录和额度。若原程序被替换，请恢复原程序或新建对话。要停用 OpenCode，先停止在途任务并核对未知结果，新建对话选 Codex，旧记录仍可离线读。详见[试用结果与限制](docs/OPENCODE-RESULTS.md)。
+新会话默认「只读」。需要核对修改和命令时选「逐次确认」。切换权限只影响当前会话的下一轮。各档允许的操作见[权限对照表](docs/subsystems/APPROVALS.md)。
 
-[Claude Code](docs/CLAUDE-RESULTS.md) 默认只读。切到[逐次确认](docs/subsystems/APPROVALS.md)可以审查并批准单次文件修改或命令。允许的命令能访问项目外文件和网络。可沿用 CLI 登录，也可直接使用 `~/.claude/settings.json` 中的[认证、服务地址与模型映射](docs/subsystems/APP-SERVER.md#claude-code-模型来源)。Kavo 调用受限模式，关闭用户及项目自定义指令、插件、原生斜杠命令和外部 MCP。企业托管策略和钩子仍适用。会话历史保存在 Claude Code 自己的配置目录下，备份 Kavo 数据目录不能恢复原生线程。要停用时请先停止任务并核对结果，再为新对话选择其他端。
+- **Codex 和 OpenCode** 还支持「自动编辑」和「完全访问」。自动编辑时，OpenCode 执行命令前会询问，Codex 可直接运行沙箱内命令。完全访问允许执行命令、联网和修改项目外文件，开启前会要求确认，重启后回到只读。
+- **[OpenCode](docs/subsystems/APP-SERVER.md#opencode-发送)** 使用独立配置和线程库，由原 CLI 读取本机登录。忽略项目配置、全局自定义模型、自定义 Agent 与插件，继承 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。请使用可信程序。列出模型后还需实际发送一次，确认登录和额度。若原程序被替换，请恢复原程序或新建对话。
+- **[Claude Code](docs/subsystems/APP-SERVER.md#claude-code-发送和停止)** 只支持只读和逐次确认。批准的命令能访问项目外文件和网络。可沿用 CLI 登录，也可使用 `~/.claude/settings.json` 中的[认证、服务地址与模型映射](docs/subsystems/APP-SERVER.md#claude-code-模型来源)。Kavo 关闭用户及项目自定义指令、插件、原生斜杠命令和外部 MCP。企业托管策略和钩子仍适用。原生线程保存在 Claude Code 自己的配置目录下，仅备份 Kavo 数据无法恢复它。
 
-新会话默认「只读」。需要逐项核对修改和命令时选「逐次确认」。选「自动编辑」后，OpenCode 执行命令前会询问，Codex 可直接运行沙箱内命令。「完全访问」允许执行命令、联网和修改项目外文件，开启前会要求确认，重启后回到只读。切换仅影响当前会话的下一轮。详见[执行端权限差异](docs/subsystems/APPROVALS.md)。
+停用某个执行端前，先停止任务并核对结果，再为新对话选择其他端。旧记录仍可离线阅读。
 
 同一工作区、别名与嵌套目录只允许一条可能写入的任务。遇到冲突时可切回占用会话核对，草稿会保留。只读任务可同时运行。停止不会回滚已执行的操作。
 
@@ -34,10 +43,10 @@ OpenCode 使用独立配置和线程库，由原 CLI 读取本机登录，忽略
 
 ## 本地记录
 
-会话正文、工具结果、文件引用、本机附件、草稿、选择与偏好保存在 `~/Library/Application Support/Kavo/daily.sqlite3`。独立对话的文件保留在同级的 `Workspaces` 下。OpenCode 的线程库在同级的 `opencode/threads.sqlite3`，备份时需包含它。新建对话不会继承上一条的线程和工作目录，Codex 的全局配置和用户级指令仍然适用。记录可能包含敏感内容。完全退出后再备份整个 Kavo 数据目录。验证副本时可用 `KAVO_DATA_DIR=/绝对路径/副本 nsh run`，避免覆盖现有记录。验证期间仅离线浏览，副本也可能关联实际项目和原 CLI。
+会话正文、工具结果、文件引用、本机附件、草稿、选择与偏好保存在 `~/Library/Application Support/Kavo/daily.sqlite3`。独立对话的文件保留在同级的 `Workspaces` 下。OpenCode 的线程库在同级的 `opencode/threads.sqlite3`，备份时需包含它。独立对话也会使用 Codex 的全局配置和用户级指令。记录可能包含敏感内容。完全退出后再备份整个 Kavo 数据目录。验证副本时可用 `KAVO_DATA_DIR=/绝对路径/副本 nsh run`，避免覆盖现有记录。验证期间仅离线浏览，副本也可能关联实际项目和原 CLI。
 
 首次打开 v1 至 v5 库会在同级目录按原版本保留副本（如 `daily-v5/`，重名时追加序号），核对后升级为 v6。请预留一份数据库副本的空间。升级失败请保留现场。要用旧程序检查副本，先完全退出，另复制一份备份目录，指定它作为旧程序的 `KAVO_DATA_DIR`，仅离线查看。新库中已有的后续消息不会出现在备份中，不要用旧库覆盖新库。
 
 记录保留到主动清理。清理前先完全退出并备份，移走 Kavo 数据目录可恢复空白工作区。此操作不会删除项目文件和 Codex 的独立历史。
 
-[当前支持范围](docs/subsystems/README.md) · [多 Harness 开发计划](docs/HARNESS.md) · [验证记录](docs/DAILY-RESULTS.md) · [双向交接实测](docs/HANDOFF-RESULTS.md) · [开发与测试](docs/DEVELOPMENT.md) · [维护](docs/MAINTENANCE.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md)
+[按任务查文档](AGENTS.md) · [开发与维护](docs/DEVELOPMENT.md) · [支持范围与验收](docs/PRODUCT.md) · [界面设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md) · [历史记录](docs/archive/)

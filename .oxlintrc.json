@@ -8,7 +8,7 @@
       "error",
       {
         "name": "kavo-native",
-        "message": "原生调用限于 daily.ts、terminalState.ts、Sidebar.tsx 和 codex.ts 的指定接口。见 docs/MAINTENANCE.md。"
+        "message": "原生调用限于 daily.ts、terminalState.ts、Sidebar.tsx 和 codex.ts 的指定接口。见 docs/DEVELOPMENT.md#当前分工。"
       }
     ]
   },

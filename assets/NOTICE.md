@@ -14,7 +14,7 @@
 | `providers/claude.svg` | [Claude Code 文档](https://code.claude.com/docs/en/overview)的[横排标志](https://mintcdn.com/claude-code/c5r9_6tjPMzFdDDT/logo/light.svg) | 取首个独立星形 path，保留原色与坐标，画布为左侧 28×28 的图形区域 |
 | `providers/antigravity.svg` | [Google Antigravity](https://antigravity.google/) IDE 2.9.0 | 与应用内 `Contents/Resources/app/out/media/antigravity-gradient-logo.svg` 逐字节核对 |
 
-Kimi Code、Claude Code、Antigravity 仅在预览夹具中展示。正式工作区支持范围见[子系统说明](../docs/subsystems/README.md)。
+Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当前支持范围](../docs/PRODUCT.md#当前支持范围)。
 
 ## 通用图标和字体
 
