@@ -103,3 +103,7 @@ macOS 的窗口按钮、会话标题和右栏操作共用距顶部 30 点的中�
 - 打开 README.md 和终端后缩至 800×600，再按相反顺序验证。对话列至少 474，终端在审批与输入区放不下时自动让位，放大后恢复。空变更面板默认收起，可从顶栏查看。
 - 依次跑 `nsh check`、[`bun run lint`](../DEVELOPMENT.md#依赖检查) 和 `nsh test App.test.tsx --filter "Usage"`，按表替换过滤词。
 - 通用控件用 `nsh test UiPreview.test.tsx` 和 `nsh run UiPreview.tsx`。输入法、焦点与窗口用 `nsh run` 做[原生验收](../../DESIGN.md#验收方法)。
+
+## Git 审查
+
+右侧「变更」按未暂存、未跟踪、冲突与已暂存列出[实际 Git 补丁](PROJECTS.md)。同一文件两处都有修改时可分别查看。点文件进入 [DiffReview](../../components/workspace/daily/DiffReview.tsx)，前后箭头切文件，上下箭头跳变更。可并排、放大、显示完整上下文或复制补丁。点击行号后可将路径、版本和行号追加到草稿，自行补充意见后发送。二进制和仅改名、改权限等条目显示补丁说明。刷新重新读取当前目标。审查不会写入工作区或索引。验证见 [DailyUI](../../DailyUI.test.tsx) 的 `inspector reads`。

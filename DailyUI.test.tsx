@@ -67,11 +67,16 @@ function workspace(
           if (file === "removed.txt") throw new Error("文件已删除");
           return "文档内容 · " + path;
         },
+        "Projects.patch": (path: string, _identity: string, file: string, staged: boolean, full: boolean) => {
+          calls.push("patch " + path + "/" + file + " " + staged + " " + full);
+          const hunk = file === "removed.txt" ? "@@ -1 +0,0 @@\n-old" : "@@ -1 +1 @@\n-old\n+new";
+          return "diff --git a/file b/file\n--- a/file\n+++ b/file\n" + hunk + "\n";
+        },
         "Projects.changes": (path: string) => {
           calls.push("changes " + path);
           return {
             branch: "feature/new",
-            files: [" M docs/说明.md", "?? 新目录/foo.txt", " D removed.txt", " M tests/说明.md"],
+            files: ["MM docs/说明.md", "?? 新目录/foo.txt", " D removed.txt", " M tests/说明.md"],
           };
         },
         "CodexModels.cached": () => saved,
@@ -782,19 +787,29 @@ test("daily: the inspector reads the selected project only and distinguishes del
   expect(app.shows("id:change-tests/说明.md >> text:tests/")).toBe(true);
   expect(app.shows("id:change-新目录/foo.txt >> text:新目录/foo.txt")).toBe(true);
   await app.press("change-docs/说明.md");
-  expect(app.shows("文档内容 · /work")).toBe(true);
-  await app.press("Back");
-  await app.press("change-新目录/foo.txt");
-  expect(app.shows("文档内容 · /work")).toBe(true);
+  await app.waitFor("git-diff");
+  expect(app.layout("git-diff")!.height).toBeGreaterThan(100);
+  await app.press("并排对比");
+  await app.press("完整上下文");
+  await app.press("下一个文件");
+  await app.waitFor("未跟踪");
   await app.press("Back");
   await app.press("change-removed.txt");
-  expect(app.shows("文件已删除")).toBe(true);
+  await app.waitFor("git-diff");
   expect(app.shows("file-preview")).toBe(false);
-  expect(setup.calls.filter((s) => s.startsWith("read "))).toEqual([
-    "read /other/docs/说明.md",
-    "read /work/docs/说明.md",
-    "read /work/新目录/foo.txt",
-    "read /work/removed.txt",
+  await app.press("Back");
+  await app.press("staged-docs/说明.md");
+  await app.waitFor("git-diff");
+  await app.press("放大差异");
+  await app.waitFor("退出大图");
+  await app.press("退出大图");
+  expect(setup.calls.filter((s) => s.startsWith("read "))).toEqual(["read /other/docs/说明.md"]);
+  expect(setup.calls.filter((s) => s.startsWith("patch "))).toEqual([
+    "patch /work/docs/说明.md false false",
+    "patch /work/docs/说明.md false true",
+    "patch /work/新目录/foo.txt false false",
+    "patch /work/removed.txt false false",
+    "patch /work/docs/说明.md true false",
   ]);
 });
 

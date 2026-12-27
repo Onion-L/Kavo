@@ -1,0 +1,88 @@
+import { Clipboard, Scroll, signal, Text, View } from "nsh";
+import { Dialog, DiffView, type DiffLine, type DiffViewRef } from "nsh/base";
+import { Action, font, Label, muted, tones } from "../controls";
+import type { Chat } from "../daily";
+import { Body } from "../overlays";
+
+export function DiffReview(p: {
+  chat: Chat;
+  path: string;
+  patch: string;
+  full: boolean;
+  context: () => void;
+  stage: string;
+}) {
+  const split = signal(false);
+  const wide = signal(false);
+  const selected = signal<DiffLine>();
+  const stats = signal({ added: 0, deleted: 0, hunks: 0 });
+  let view: DiffViewRef;
+  function quote() {
+    const line = selected();
+    if (!line) return;
+    const location = p.path + ":" + line.number + "（" + p.stage + " · " + (line.side === "old" ? "旧" : "新") + "）";
+    p.chat.draft.update((text) => (text ? text + "\n" : "") + location + " ");
+    selected.set(undefined);
+    wide.set(false);
+  }
+  function body() {
+    return (
+      <View class="flex-1 min-h-0">
+        <View class="flex-row items-center px-2 h-9 gap-1">
+          <Label literal flex middle size={12} color={muted}>{wide() ? p.path : p.stage}</Label>
+          <Label color={tones().added} size={12}>{"+" + stats().added}</Label>
+          <Label color={tones().removed} size={12}>{"−" + stats().deleted}</Label>
+          <Action label="上一处变更" icon="up" disabled={!stats().hunks} onPress={() => void view.previousHunk()} />
+          <Action label="下一处变更" icon="bottom" disabled={!stats().hunks} onPress={() => void view.nextHunk()} />
+          <Action label="并排对比" icon="split" selected={split()} onPress={() => split.update((v) => !v)} />
+          <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
+            onPress={() => wide.update((v) => !v)} />
+        </View>
+        <If when={/^@@ /m.test(p.patch)} else={
+          <Scroll class="flex-1">
+            <View class="p-3 gap-2" selectable>
+              <Body>{!p.patch ? "没有可显示的差异，请刷新变更列表。" :
+                p.patch.includes("Binary files ") ? "二进制文件，无法逐行比较" : "文件或权限变更"}</Body>
+              <Text style={{ fontFamily: font.mono, color: muted, fontSize: 12 }}>{p.patch}</Text>
+            </View>
+          </Scroll>
+        }>
+          <DiffView
+            testID="git-diff"
+            class="flex-1 min-h-0"
+            ref={(node) => (view = node)}
+            patch={p.patch}
+            layout={split() ? "split" : "unified"}
+            inline="word"
+            softWrap
+            indicators="classic"
+            fontFamily={font.mono}
+            fontSize={12}
+            lineHeight={20}
+            onStatsChange={(e) => stats.set(e.stats)}
+            onLineNumberPress={(e) => selected.set(e.line)}
+          />
+        </If>
+        <View class="flex-row items-center px-2 h-10 gap-1">
+          <Label color={muted} flex size={12}>
+            {selected() ? "第 " + selected()?.number + " 行" : "点击行号可引用到草稿"}
+          </Label>
+          <If when={selected()}>
+            <Action label="引用位置到草稿" icon="pen" onPress={quote} />
+          </If>
+          <Action label="完整上下文" icon="document" selected={p.full} onPress={p.context} />
+          <Action label="复制补丁" icon="copy" disabled={!p.patch} onPress={() => void Clipboard.writeText(p.patch)} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <If when={wide()} else={body()}>
+      <Dialog open accessibilityLabel="审查差异" backdropClass="bg-black/60"
+        class="m-auto w-[94%] h-[90%] rounded-xl overflow-hidden bg-[#161616] border border-[#383838]"
+        onOpenChange={(e) => { if (!e.open) wide.set(false); }}>
+        {body()}
+      </Dialog>
+    </If>
+  );
+}

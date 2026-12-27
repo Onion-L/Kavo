@@ -4,21 +4,31 @@ import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { Body } from "../overlays";
+import { DiffReview } from "./DiffReview";
 import { panelHeader } from "./layout";
 
 // Middle truncation can hide the only difference between two paths.
-function changeRows(lines: string[]) {
+function changeRows(lines: string[], originals: string[] = []) {
   const counts = new Map<string, number>();
-  const rows = lines.map((line) => {
+  const rows = lines.map((line, i) => {
     const path = line.slice(3);
     const name = path.slice(path.lastIndexOf("/") + 1);
     counts.set(name, (counts.get(name) ?? 0) + 1);
-    return { path, name, status: line.slice(0, 2) };
+    return { path, name, status: line.slice(0, 2), from: originals[i] };
   });
-  return rows.map(({ path, name, status }) => {
+  const files = rows.map(({ path, name, status, from }) => {
     const parent = counts.get(name)! > 1 ? path.slice(0, path.lastIndexOf("/") + 1) : "";
-    return { path, status, title: parent ? name : path, parent };
+    return { path, status, title: parent ? name : path, parent, from };
   });
+  return [false, true].flatMap((staged) => files.flatMap((file) => {
+    const conflict = /^(DD|AU|UD|UA|DU|AA|UU)$/.test(file.status);
+    const untracked = file.status === "??";
+    const code = file.status[staged ? 0 : 1];
+    if (code === " " || (staged && (conflict || untracked))) return [];
+    const label = conflict ? "冲突 · 对比 ours" : staged ? "已暂存" : untracked ? "未跟踪" : "未暂存";
+    const parent = staged && file.from ? "原路径 " + file.from : file.parent;
+    return [{ ...file, parent, staged, label, status: conflict ? file.status : code }];
+  }));
 }
 
 export function Inspector(p: {
@@ -37,10 +47,21 @@ export function Inspector(p: {
   const entries = signal<{ name: string; directory: boolean }[]>([]);
   const branch = signal(""),
     changes = signal<ReturnType<typeof changeRows>>([]);
+  const staged = signal(false), full = signal(false);
+  const reviewing = () => tab() === "Changes" && !!file();
+  const index = () => changes().findIndex((v) => v.path === file() && v.staged === staged());
+  function review(i: number) {
+    const item = changes()[i];
+    if (!item) return;
+    file.set(item.path);
+    staged.set(item.staged);
+    full.set(false);
+    void load();
+  }
   const loading = signal(false),
     error = signal("");
   // Only a successful read of this exact target can stay visible during refresh.
-  const target = () => JSON.stringify([tab(), dir(), file()]);
+  const target = () => JSON.stringify([tab(), dir(), file(), staged(), full()]);
   const displayed = signal("");
   const ready = () => displayed() === target();
   let generation = 0;
@@ -56,14 +77,14 @@ export function Inspector(p: {
     error.set("");
     try {
       if (file()) {
-        const text = await app.read(chat, file());
+        const text = reviewing() ? await app.patch(chat, file(), staged(), full()) : await app.read(chat, file());
         if (generation === id) content.set(text);
       } else if (tab() === "Changes") {
         const result = await app.changes(chat);
         if (generation !== id) return;
         branch.set(result.branch);
         p.onBranch(result.branch);
-        changes.set(changeRows(result.files));
+        changes.set(changeRows(result.files, result.originals));
       } else {
         const result = await app.entries(chat, dir());
         if (generation === id) entries.set(result);
@@ -136,9 +157,17 @@ export function Inspector(p: {
               {file() || dir()}
             </Label>
           </View>
+          <If when={reviewing()}>
+            <Action label="上一个文件" icon="left" disabled={index() <= 0} onPress={() => review(index() - 1)} />
+            <Action label="下一个文件" icon="right" disabled={index() + 1 >= changes().length} onPress={() => review(index() + 1)} />
+          </If>
         </View>
       </If>
-      <Scroll class="flex-1" testID="inspector-content">
+      <If when={reviewing() && ready()}>
+        <DiffReview chat={chat} patch={content()} path={file()} stage={changes()[index()]?.label ?? ""}
+          full={full()} context={() => { full.update((v) => !v); void load(); }} />
+      </If>
+      <Scroll class="flex-1" testID="inspector-content" style={{ display: reviewing() && ready() ? "none" : "flex" }}>
         <View class="px-3 pt-[7px] pb-4">
           <If when={loading() && !ready()}>
             <Body>Loading…</Body>
@@ -150,7 +179,7 @@ export function Inspector(p: {
             </View>
           </If>
           <If when={ready()}>
-            <If when={file()}>
+            <If when={file() && !reviewing()}>
               <View
                 selectable
                 class="p-2.5 rounded-lg bg-[#111111] border border-[#FFFFFF14]"
@@ -205,14 +234,20 @@ export function Inspector(p: {
                 </View>
               </If>
               <Each of={changes()}>
-                {(change) => (
+                {(change, i) => (
+                  <>
+                  <If when={!i() || changes()[i()-1]?.label !== change().label}>
+                    <View class="px-2 pt-3 pb-1">
+                      <Label size={12} color={muted}>{change().label}</Label>
+                    </View>
+                  </If>
                   <Button
                     class={row + " px-2 gap-2"}
                     style={{ height: change().parent ? 48 : 32 }}
-                    testID={"change-" + change().path}
+                    testID={(change().staged ? "staged-" : "change-") + change().path}
                     accessibilityLabel={change().status.trim() + " " + change().path}
                     tooltip={<Tooltip>{change().path}</Tooltip>}
-                    onPress={() => open(change().path, false)}
+                    onPress={() => review(i())}
                   >
                     <Text
                       style={{
@@ -231,6 +266,7 @@ export function Inspector(p: {
                       </If>
                     </View>
                   </Button>
+                  </>
                 )}
               </Each>
               <If when={!changes().length}>
