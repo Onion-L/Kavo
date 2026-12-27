@@ -64,6 +64,7 @@ export function FolderBrowser(p: {
   const folders = signal<string[]>([]);
   const loading = signal(false);
   const error = signal("");
+  const listHeight = () => 34 * (p.height < 600 ? 6 : 7);
   let scroll: ScrollRef;
   const rows = menuRows(active);
   let generation = 0;
@@ -93,7 +94,7 @@ export function FolderBrowser(p: {
       const result = await p.folders(path);
       if (stale()) return false;
       if (result.errorKind) return failed(result.errorKind);
-      folder.set(result.path);
+      folder.set(result.path === "~/" ? "~" : result.path);
       folders.set(result.entries);
       if (!initial) query.set("");
       active.set(0);
@@ -112,9 +113,10 @@ export function FolderBrowser(p: {
   function path() {
     const q = query().trim();
     if (!q) return folder();
-    if (/^(~$|~\/|\/|[a-z]:[\\/])/i.test(q)) return q;
+    if (/^(~$|~\/|\/|[a-z]:[\\/])/i.test(q)) return q.replace(/^~\/+/, "~/");
     return (folder() === "/" ? "" : folder()) + "/" + (matches()[active()] ?? q);
   }
+  const canAdd = () => !["~", "~/", "/"].includes(path());
   function enter() {
     const child = matches()[active()];
     if (query().trim()) void go(path());
@@ -163,30 +165,10 @@ export function FolderBrowser(p: {
     },
   });
   return (
-    <PickerDialog title="New project" height={p.height} close={close}>
-      <View class={pickerHeader}>
+    <PickerDialog title="Choose project folder" height={p.height} close={close}>
+      <View class="h-[48px] pl-[18px] pr-3 flex-row items-center">
         <View class="flex-1">
-          <Find
-            id="folder-search"
-            placeholder="Folder name or path…"
-            value={query()}
-            set={edit}
-            submit={enter}
-            back={up}
-          />
-        </View>
-        <View class="pr-2">
-          <Label size={12} color={muted}>
-            New project
-          </Label>
-        </View>
-      </View>
-      <View class="px-3 h-10 gap-1 flex-row items-center">
-        <Action label="Up" icon="left" size={28} onPress={up} disabled={folder() === "/"} />
-        <View class="flex-1" tooltip={<Tooltip>{folder()}</Tooltip>}>
-          <Label literal middle weight={500}>
-            {folder()}
-          </Label>
+          <Label size={15} weight={500}>Choose project folder</Label>
         </View>
         <Button class={row + " px-2 h-7 gap-1.5"} onPress={() => go("~")}>
           <Icon name="home" size={14} />
@@ -200,34 +182,59 @@ export function FolderBrowser(p: {
             Locations
           </Label>
         </Button>
+        <View class="w-px h-[14px] mx-1.5 bg-[#FFFFFF24]" />
+        <Action label="Close" icon="close" glyphSize={15} onPress={close} disabled={adding()} />
       </View>
-      <Scroll ref={(node) => (scroll = node)} class="max-h-[252px]">
-        <View class="px-1.5">
+      <View class="mx-3.5 rounded-[9px] bg-[#151515] border border-[#FFFFFF1A] focus-within:border-[#FFFFFF3B]">
+        <Find
+          id="folder-search"
+          placeholder="Folder name or path…"
+          value={query()}
+          set={edit}
+          submit={enter}
+          back={up}
+        />
+      </View>
+      <View class="h-[42px] pl-3 pr-[18px] flex-row gap-1 items-center">
+        <Action label="Up" icon="up" glyphSize={15} onPress={up} disabled={folder() === "/"} />
+        <View class="flex-1 min-w-0 mr-2" tooltip={<Tooltip>{folder()}</Tooltip>}>
+          <Label literal middle size={12.5} weight={500}>
+            {folder() === "~" ? "~/" : folder()}
+          </Label>
+        </View>
+        <View class="flex-row gap-3">
+          <KeyHint keys="↑ ↓" action="Move" />
+          <KeyHint keys="↵" action="Open" />
+          <KeyHint keys="Tab" action="Complete" />
+        </View>
+      </View>
+      <Scroll ref={(node) => (scroll = node)} class="mb-2" style={{ height: listHeight() }}>
+        <View class="px-2">
           <If when={!error() && !loading()}>
             <Each of={matches()} key="index">
               {(n, i) => (
                 <Button
                   ref={(node) => rows.bind(i(), node)}
-                  class={row + " px-3 h-9 gap-2"}
+                  class={row + " px-2.5 h-[34px] gap-2.5"}
                   selected={active() === i()}
-                  selectedStyle={{ backgroundColor: selectionColor("#303030") }}
+                  selectedStyle={{ backgroundColor: selectionColor("#343434") }}
                   onMouseEnter={() => active.set(i())}
                   onPress={() => {
                     active.set(i());
                     enter();
                   }}
                 >
-                  <Icon name="folder" />
+                  <Icon name="folder" color={active() === i() ? "#B8D7FF" : "#8FB4DF"} />
                   <Label literal middle flex>
                     {n()}
                   </Label>
-                  <Icon name="right" size={13} />
+                  <Icon name="right" size={13} color={active() === i() ? "#D4D4D4" : "#717171"} />
                 </Button>
               )}
             </Each>
           </If>
           <If when={loading() || error() || !matches().length}>
-            <View class="items-center justify-center h-[88px] gap-1.5">
+            <View class="items-center justify-center gap-2" style={{ height: listHeight() }}>
               <Icon
                 name={error() ? "info" : "folder"}
                 color={error() ? tones().error : muted}
@@ -243,21 +250,13 @@ export function FolderBrowser(p: {
           </If>
         </View>
       </Scroll>
-      <View class="h-10 px-4 flex-row gap-3 items-center">
-        <KeyHint keys="↑ ↓" action="Move" />
-        <KeyHint keys="←" action="Up" />
-        <KeyHint keys="↵" action="Open" />
-        <KeyHint keys="Tab" action="Complete" />
-        <KeyHint keys="Esc" action="Close" />
-      </View>
-      <View class={pickerFooter + " h-[60px]"}>
-        <View class="flex-1 gap-0.5" tooltip={<Tooltip>{path()}</Tooltip>}>
-          <Label size={12} color={muted}>
-            Folder to add
-          </Label>
-          <Label literal middle weight={500}>
-            {path()}
-          </Label>
+      <View class={pickerFooter + " h-[60px] pl-[18px] pr-3.5"}>
+        <Icon name="finder" size={18} color={canAdd() ? "#B8D7FF" : muted} />
+        <View class="flex-1 min-w-0 gap-0.5" testID="folder-target" tooltip={<Tooltip>{path()}</Tooltip>}>
+          <If when={canAdd()} else={<Label color={muted}>Open a folder to add it</Label>}>
+            <Label size={11.5} color={muted}>Folder to add</Label>
+            <Label literal middle weight={500}>{path()}</Label>
+          </If>
         </View>
         <Label size={12} color={muted} literal>
           {keymap.label("mod+enter")}
@@ -266,7 +265,7 @@ export function FolderBrowser(p: {
           id="add-folder"
           primary
           label="Add project"
-          disabled={adding() || loading() || !!error() || path() === "~" || path() === "/"}
+          disabled={adding() || loading() || !!error() || !canAdd()}
           onPress={add}
         />
       </View>

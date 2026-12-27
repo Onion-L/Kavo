@@ -13,6 +13,8 @@ export XDG_CACHE_HOME="$HOME/.cache" XDG_STATE_HOME="$HOME/.local/state"
 export CODEX_HOME="$HOME/.codex" OPENCODE_CONFIG_DIR="$HOME/.config/opencode"
 unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTENT
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
+# Visible folder for the project picker, alongside the hidden CLI fixtures.
+mkdir -p "$HOME/aa"
 touch "$KAVO_LAUNCH_LOG"
 for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin"; do
   for name in codex opencode; do

@@ -10,7 +10,7 @@ fn resolve(cwd: &str) -> io::Result<PathBuf> {
     } else if let Some(relative) = cwd.strip_prefix("~/") {
         env::home_dir()
             .ok_or_else(|| io::Error::other("Cannot resolve the home directory"))?
-            .join(relative)
+            .join(relative.trim_start_matches('/'))
     } else {
         PathBuf::from(cwd)
     };
@@ -58,6 +58,7 @@ fn list(path: &str) -> io::Result<(String, Vec<String>)> {
     }
     entries.sort_by_key(|n| n.to_lowercase());
     let path = env::home_dir()
+        .and_then(|home| home.canonicalize().ok())
         .and_then(|home| full.strip_prefix(home).ok())
         .map(|sub| PathBuf::from("~").join(sub))
         .unwrap_or(full);
@@ -481,6 +482,11 @@ impl Projects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_slashes_after_tilde_stay_in_home() {
+        assert_eq!(resolve("~//.").unwrap(), resolve("~").unwrap());
+    }
 
     #[test]
     fn standalone_chats_have_private_roots_and_recheck_identity_and_git_ancestors() {

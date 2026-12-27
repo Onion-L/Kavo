@@ -57,7 +57,9 @@ export const translations: Record<string, string> = {
   "Try a different name or add a local folder.": "换个名称搜索，或添加本地文件夹。",
   "Clear search": "清除搜索",
   "New project": "新建项目",
-  "Folder to add": "将添加的目录",
+  "Choose project folder": "选择项目文件夹",
+  "Open a folder to add it": "打开文件夹后即可添加",
+  "Folder to add": "项目目录",
   "Press Enter to open this path.": "按回车尝试打开此路径。",
   "Folder not found. Check the path.": "找不到此文件夹，请检查路径。",
   "Cannot open this folder. Check access and try again.":

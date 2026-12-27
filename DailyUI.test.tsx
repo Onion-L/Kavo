@@ -32,7 +32,7 @@ function workspace(
         "Projects.folders": (path: string) => {
           calls.push("folders " + path);
           if (path === "/missing") return { path, entries: [], errorKind: "notFound" };
-          return { path, entries: path === "~" ? ["work"] : [] };
+          return path === "~" ? { path: "~/", entries: ["work"] } : { path, entries: [] };
         },
         "Projects.inspect": (path: string) => {
           calls.push("inspect " + path);
@@ -151,6 +151,31 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.shows("folder-search")).toBe(false);
   expect(app.value("message")).toBe("a1");
   expect(setup.calls).toEqual(["folders ~"]);
+});
+
+test("daily: folder search keeps the add target and button in place in a small window", async () => {
+  const setup = workspace();
+  const app = await setup.app;
+  await app.setViewport(780, 520);
+  await app.press("add-project");
+  await app.waitFor("work");
+  expect(app.accessibility("add-folder")?.disabled).toBe(true);
+  const button = app.layout("add-folder")!;
+  expect(button.clipped).toBe(false);
+  await app.type("folder-search", "wo");
+  expect(app.shows("id:folder-target >> text:~/work")).toBe(true);
+  expect(app.accessibility("add-folder")?.disabled).toBe(false);
+  await app.submit("folder-search");
+  await app.waitFor("此处没有文件夹");
+  expect(app.layout("add-folder")).toEqual(button);
+  const path = "/example/" + "nested-folder/".repeat(10) + "项目";
+  await app.paste("folder-search", { text: path });
+  expect(app.texts().includes(path)).toBe(true);
+  expect(app.layout("folder-target")!.clipped).toBe(false);
+  expect(app.layout("add-folder")).toEqual(button);
+  await app.press("Close");
+  expect(app.shows("folder-search")).toBe(false);
+  expect(setup.calls).toEqual(["folders ~", "folders ~/work"]);
 });
 
 test("daily: invalid directories stay editable without creating a project or querying models", async () => {
@@ -1096,6 +1121,26 @@ async function openLocal(app: App, name: string) {
   await app.press("add-folder");
   await app.waitFor("project-" + root + name);
 }
+
+test("daily: existing home folder opens by click, search and pasted path", async () => {
+  const app = await localProject();
+  await app.press("add-project");
+  await app.waitFor("aa");
+  await app.press("aa");
+  await app.waitFor("此处没有文件夹");
+  expect(app.shows("id:folder-target >> text:~/aa")).toBe(true);
+  await app.press("Up");
+  await app.waitFor("aa");
+  await app.type("folder-search", "aa");
+  await app.submit("folder-search");
+  await app.waitFor("此处没有文件夹");
+  expect(app.value("folder-search")).toBe("");
+  await app.paste("folder-search", { text: "~//aa" });
+  expect(app.shows("id:folder-target >> text:~/aa")).toBe(true);
+  await app.press("add-folder");
+  await app.waitFor("要在 aa 中构建什么？");
+});
+
 test("daily models: delayed Codex refresh cannot disable an OpenCode choice", async () => {
   const app = await localProject();
   await openLocal(app, "tests");
