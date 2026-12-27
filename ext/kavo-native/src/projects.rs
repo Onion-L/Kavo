@@ -336,7 +336,9 @@ fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
 }
 
 mod diff;
+mod prompts;
 use diff::changes;
+use prompts::Prompt;
 
 /// Directory navigation for the project picker.
 #[module]
@@ -399,6 +401,24 @@ impl Projects {
     /// Read Git status, without refreshing the index or running a filesystem monitor.
     pub async fn changes(path: String, identity: String) -> Result<Changes, String> {
         background(move || changes(&verify(&path, &identity)?)).await
+    }
+
+    /// Read only the local Markdown catalogs for the current provider.
+    pub async fn prompts(
+        path: String,
+        identity: String,
+        harness: String,
+    ) -> Result<Vec<Prompt>, String> {
+        background(move || prompts::catalog(&path, &identity, &harness)).await
+    }
+
+    pub async fn expand(
+        path: String,
+        identity: String,
+        harness: String,
+        key: String,
+    ) -> Result<String, String> {
+        background(move || prompts::expand(&path, &identity, &harness, &key)).await
     }
 
     /// Read a single staged or working-tree patch. Never update the index.

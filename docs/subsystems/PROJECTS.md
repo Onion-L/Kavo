@@ -57,3 +57,15 @@
 通过会话标题菜单归档或删除，侧栏筛选「已归档」后点一条可恢复。归档会话不参加普通搜索。悬停项目行点 × 仅从列表移除项目，重新添加同一路径且目录身份一致时找回历史。删除会话会永久移除当前 Kavo 库内的记录，保留项目文件、独立工作目录、CLI 线程及旧备份。操作都要求确认，保存失败时继续显示原会话。用 [DailyUI](../../DailyUI.test.tsx) 和 [Recovery](../../Recovery.test.tsx) 的 `daily lifecycle` 复验。
 
 [Git 变更](../../ext/kavo-native/src/projects/diff.rs)按选中的子项目和原目录身份重新核对路径。暂存比较 HEAD 与索引，未暂存比较索引与工作目录，冲突取 ours 与工作目录，未跟踪文件与空文件比较。禁用外部 diff 和 textconv。列表或单次补丁最多 4 MiB，超限报错，不展示截断的补丁。见 `diff_review_separates_index_worktree_and_new_files_in_a_subproject`。
+
+## 本地指令
+
+[本地 Markdown 目录](../../ext/kavo-native/src/projects/prompts.rs)只在输入补全时加载。项目和个人目录都查 `.agents/skills/<名称>/SKILL.md`，并按当前执行端补充下列路径。指令模板为目录下一层的 `.md` 文件。
+
+| 执行端 | 技能 | 指令 |
+| --- | --- | --- |
+| Codex | `.codex/skills` | `.codex/prompts` |
+| Claude Code | `.claude/skills` | `.claude/commands` |
+| OpenCode | 项目 `.opencode/skills`，个人 `~/.config/opencode/skills` | 项目 `.opencode/commands`，个人 `~/.config/opencode/commands` |
+
+每目录检查至多 512 项，合计至多 256 条。读取前 4 KiB 的单行 name、description，略过符号链接。选中后复核项目和来源，读取 64 KiB 以内的 UTF-8 正文，移除开头的 Markdown 元数据。不会执行模板内的 shell 表达式。见 `prompt_catalog_is_scoped_and_never_executes_template_contents`。
