@@ -60,8 +60,7 @@ test("daily attachments: paste, preview, remove and persist only the original dr
 test("daily attachments: Codex receives the selected text and image only on their own turn", async () => {
   const app = await editor("codex", "other-folder");
   app.onPick(() => [{ name: "sample.txt", type: "text/plain", data: new TextEncoder().encode("quoted-example") }]);
-  await app.press("attachment");
-  await app.press("pick-attachment");
+  await app.keyboard.press("mod+shift+o");
   await app.waitFor("attachment-draft-0");
   await app.paste("message", { files: [png] });
   await app.waitFor("attachment-draft-1");

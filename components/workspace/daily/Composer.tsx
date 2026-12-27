@@ -305,6 +305,7 @@ export function Composer(p: {
     return keymap.bind({
       "alt+m": () => setMenu("model", true),
       "alt+p": () => setMenu("permissions", true),
+      "mod+shift+o": () => { if (!slash.active()) void pick(); },
     }, { when: "always" });
   });
   effect(() => {
@@ -500,7 +501,7 @@ export function Composer(p: {
             testID="attachment"
             style={pressTransition}
             accessibilityLabel="引用项目文件或添加本机附件"
-            tooltip={<Tooltip>引用项目文件或添加本机附件</Tooltip>}
+            tooltip={<Tooltip>{"引用项目文件或添加本机附件  " + keymap.label("mod+shift+o")}</Tooltip>}
             class={"size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF12] " + pressClass}
             onPress={() => {
               menu.set(undefined);
