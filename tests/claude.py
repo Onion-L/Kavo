@@ -43,6 +43,10 @@ if probe:
 user = json.loads(input())
 assert user["type"] == "user"
 text = user["message"]["content"]
+if isinstance(text, str) and text.startswith("$inline-check verify"):
+    assert text.count("fixture-body-only") == 1 and "description:" not in text
+if isinstance(text, str) and text.startswith("literal $inline-check"):
+    assert text == "literal $inline-check"
 if model == "claude-sonnet-5-6" and not resume:
     prompt, image = text
     assert prompt == {"type":"text","text":"image-check"}

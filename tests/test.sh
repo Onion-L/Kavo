@@ -17,6 +17,11 @@ unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTEN
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
 # Visible folder for the project picker, alongside the hidden CLI fixtures.
 mkdir -p "$HOME/aa"
+for provider in opencode claude; do
+  skill="$HOME/skills-$provider/.agents/skills/inline-check"
+  mkdir -p "$skill"
+  printf '%s\n' '---' 'name: inline-check' 'description: Verify inline skills' '---' 'fixture-body-only' >"$skill/SKILL.md"
+done
 touch "$KAVO_LAUNCH_LOG"
 for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin"; do
   for name in codex opencode claude; do

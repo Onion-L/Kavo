@@ -1385,3 +1385,52 @@ test("daily commands: only a short skill mention is saved, reopened and sent", a
   await again.quitRequest();
   await again.waitUntil(() => again.quit());
 });
+
+for (const harness of ["opencode", "claude"]) {
+  test("daily commands: " + harness + " sends a selected skill privately and reopens the short message", async () => {
+    const launch = () => open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+    const app = await launch();
+    await app.waitFor("Settings");
+    await app.press("Settings");
+    await app.press("settings-Providers");
+    await app.clear(harness + "-command");
+    await app.paste(harness + "-command", { text: project + (harness === "opencode" ? "/acp.py" : "/claude.py") });
+    await app.press("confirm");
+    await app.press("Add project");
+    await app.waitFor("skills-" + harness);
+    await app.press("skills-" + harness);
+    await app.press("add-folder");
+    await app.waitFor("message");
+    await app.keyboard.press("alt+m");
+    await app.press(harness + "-filter");
+    await app.waitFor("model-local/basic");
+    await app.press("model-local/basic");
+    await app.keyboard.press("escape");
+    await app.type("message", "/inline-check verify");
+    await app.waitFor("command-inline-check");
+    await app.press("command-inline-check");
+    await app.waitFor("skill-inline-check");
+    expect(app.value("message")).toBe("$inline-check verify");
+    await app.press("send");
+    const reply = harness === "opencode" ? "text:echo:skill-loaded" : "Claude first";
+    await app.waitFor(reply);
+    await app.waitFor("send");
+    expect(app.shows("id:message-0 >> text:$inline-check verify")).toBe(true);
+    expect(app.texts().join("")).not.toContain("fixture-body-only");
+    await app.quitRequest();
+    await app.waitUntil(() => app.quit());
+    const again = await launch();
+    await again.waitFor(reply);
+    expect(again.shows("id:message-0 >> text:$inline-check verify")).toBe(true);
+    expect(again.texts().join("")).not.toContain("fixture-body-only");
+    await again.type("message", "literal $inline-check");
+    await again.waitFor("command-inline-check");
+    await again.keyboard.press("escape");
+    expect(again.shows("skill-inline-check")).toBe(false);
+    await again.press("send");
+    await again.waitFor(harness === "opencode" ? "text:echo:literal $inline-check" : "Claude resumed");
+    await again.waitFor("send");
+    await again.quitRequest();
+    await again.waitUntil(() => again.quit());
+  });
+}

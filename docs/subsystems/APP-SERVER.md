@@ -127,7 +127,7 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 
 用户从候选中选择的技能随草稿保存名称和来源键。派发时 [核对本轮记录](../../ext/kavo-native/src/store/records/receipts.rs)，再由 [append_skills](../../ext/kavo-native/src/projects/prompts.rs) 按目标端、项目和原始来源重新读取。OpenCode 和 Claude Code 只在发给 CLI 的当前消息中追加去掉头部元数据的指令，Codex 仍接收名称。不会解析附件、交接摘录或技能正文里的其他技能引用。单文件最多 64 KiB，附加指令总计最多 256 KiB。文件失效或超限会在派发前停止。
 
-Kavo 的聊天记录不保存注入正文，CLI 自己的线程和模型服务会收到正文。OpenCode 需要支持 `session/resume`，仅支持 `session/load` 时无法从本地记录核对原文，禁止重新读取可能已经变化的文件拼接历史。见 `selected_skills_are_read_only_for_the_bound_provider_and_current_message`。
+Kavo 的聊天记录不保存注入正文，CLI 自己的线程和模型服务会收到正文。OpenCode 需要支持 `session/resume`，仅支持 `session/load` 时无法从本地记录核对原文，禁止重新读取可能已经变化的文件拼接历史。见[三端实测](../SKILL-RESULTS.md)及 `selected_skills_are_read_only_for_the_bound_provider_and_current_message`。
 
 ## Claude Code 模型来源
 

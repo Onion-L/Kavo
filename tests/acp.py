@@ -227,6 +227,9 @@ for line in sys.stdin:
     elif method == 'session/prompt':
         assert p['sessionId'] == sid
         text = p['prompt'][0]['text']
+        if text.startswith('$inline-check verify'):
+            assert text.count('fixture-body-only') == 1 and 'description:' not in text
+            text = 'skill-loaded'
         if text == 'attachment-image':
             image = p['prompt'][1]
             assert len(p['prompt']) == 2 and image['type'] == 'image'
