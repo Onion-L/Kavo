@@ -95,4 +95,8 @@ export type Snapshot = {
     favorites: string[];
   };
 };
-export type Recovery = { snapshot: Snapshot | null; receipts: Receipt[] };
+export type Recovery = {
+  snapshot: Snapshot | null;
+  receipts: Receipt[];
+  openCodeSummaries?: [messageId: string, threadId: string][];
+};

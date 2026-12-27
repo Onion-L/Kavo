@@ -16,6 +16,7 @@ use tokio::{
 
 mod models;
 mod replay;
+pub(crate) mod summary;
 mod tools;
 mod turn;
 pub(crate) use models::list_models;
@@ -108,7 +109,7 @@ fn command(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("OPENCODE_DB", home.join("threads.sqlite3"))
+        .env("OPENCODE_DB", home.join(summary::DATABASE))
         .env("OPENCODE_DISABLE_AUTOUPDATE", "true")
         .env("OPENCODE_DISABLE_PROJECT_CONFIG", "true")
         .env("OPENCODE_DISABLE_DEFAULT_PLUGINS", "true")

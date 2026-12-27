@@ -30,6 +30,30 @@ def send(**data):
     print(json.dumps(dict(jsonrpc='2.0', **data)), flush=True)
 
 
+def chunk(mid, text):
+    send(method='session/update', params=dict(sessionId=sid, update=dict(
+        sessionUpdate='agent_message_chunk', messageId=mid, content=dict(type='text', text=text))))
+
+
+def auto_compact():
+    import sqlite3
+    db = sqlite3.connect(os.environ['OPENCODE_DB'])
+    db.execute('CREATE TABLE IF NOT EXISTS message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT)')
+    meta = dict(role='assistant', summary=True)
+    for mid, session, data in [('summary', sid, meta), ('other-summary', 'other', meta),
+                               ('answer', sid, dict(role='assistant'))]:
+        db.execute('INSERT OR REPLACE INTO message VALUES (?, ?, ?)', (mid, session, json.dumps(data)))
+    db.commit()
+    chunk('summary', 'internal ')
+    chunk('summary', 'notes')
+    db.execute('UPDATE message SET data=? WHERE id=?', (json.dumps(dict(meta, finish='stop')), 'summary'))
+    db.commit()
+    db.close()
+    chunk('other-summary', 'visible')
+    chunk('answer', '## Objective')
+    chunk('answer', ' and summary')
+
+
 def select(key, value, options):
     return dict(type='select', id=key, currentValue=value, options=[dict(value=o) for o in options])
 
@@ -213,9 +237,14 @@ for line in sys.stdin:
             text = 'received'
         if text == '/compact':
             assert resumed and p['prompt'] == [dict(type='text', text='/compact')]
+            chunk('manual', 'internal notes')
             for session, used in [(sid, 15000), ('other', 99000)]:
                 send(method='session/update', params=dict(sessionId=session, update=dict(
                     sessionUpdate='usage_update', used=used, size=100000)))
+            send(id=rid, result=dict(stopReason='end_turn'))
+            continue
+        if text == 'auto-compact':
+            auto_compact()
             send(id=rid, result=dict(stopReason='end_turn'))
             continue
         if text.endswith('login-expired'):

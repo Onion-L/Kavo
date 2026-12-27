@@ -122,6 +122,7 @@ impl Connection {
         cancel_timeout: Duration,
     ) -> Result<String> {
         let mut tools = super::tools::Tools::default();
+        let mut summaries = super::summary::Filter::new(id);
         let mut stopping = false;
         let mut activity = false;
         let mut deadline = Instant::now() + Duration::from_secs(180);
@@ -180,19 +181,17 @@ impl Connection {
                     update["sessionUpdate"].as_str(),
                     Some("tool_call" | "tool_call_update")
                 ) {
+                    summaries.finish(req)?;
                     tools.update(req, cwd, update)?;
                 }
                 if update["sessionUpdate"] == "agent_message_chunk"
                     && update["content"]["type"] == "text"
                 {
-                    let native_id = update["messageId"]
-                        .as_str()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or(turn);
-                    req.delta(
-                        native_id,
-                        update["content"]["text"].as_str().ok_or(INVALID)?,
-                    )?;
+                    let native_id = update["messageId"].as_str().filter(|v| !v.is_empty());
+                    let text = update["content"]["text"].as_str().ok_or(INVALID)?;
+                    if !summaries.hide(req, native_id.unwrap_or_default())? {
+                        req.delta(native_id.unwrap_or(turn), text)?;
+                    }
                 }
                 continue;
             }
@@ -208,7 +207,10 @@ impl Connection {
                 return Err(explain(error));
             }
             return match msg["result"]["stopReason"].as_str() {
-                Some("end_turn") => Ok("completed".into()),
+                Some("end_turn") => {
+                    summaries.finish(req)?;
+                    Ok("completed".into())
+                }
                 Some("cancelled") => Ok("interrupted".into()),
                 Some("max_tokens" | "max_turn_requests" | "refusal") => {
                     req.delivery = Delivery::Confirmed;

@@ -916,6 +916,15 @@ test("daily OpenCode: compact resumes the same session without consuming text or
   expect(app.shows("unknown")).toBe(false);
 });
 
+test("daily OpenCode: compact automatically keeps real replies and only marks this thread's summary", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-auto-compact");
+  await app.waitFor("completed|user|status|visible|## Objective and summary");
+  await app.waitFor("idle");
+  await app.press("acp-inspect");
+  await app.waitFor("acp=opencode|a|completed");
+});
+
 test("daily OpenCode: binding mismatches block discovery before the replacement CLI starts", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-first");

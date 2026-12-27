@@ -31,6 +31,10 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 
 手动压缩只作用于已绑定线程。按钮保留草稿和附件，单独发送 `/compact` 也可触发。操作沿用发送前持久化、停止和结果未知时的核对流程。Codex 发送 [`thread/compact/start`](https://developers.openai.com/codex/app-server/)，按原线程的 `turn/started` 绑定轮次，收到 `contextCompaction` 完成事件及成功终态才显示手动压缩成功。自动压缩以该条目的完成事件为准。
 
+[OpenCode 1.19.6 的手动压缩](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/service.ts#L570-L588)只生成摘要。Kavo 忽略该轮的回复文本，等 `end_turn` 确认完成。自动压缩和正常回复共用 [ACP 文本事件](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/event.ts#L214-L245)。[原生适配器](../../ext/kavo-native/src/acp/summary.rs)按线程和消息 ID 只读查询 Kavo 专用的 `opencode/threads.sqlite3`，在首个分片过滤 [`summary: true` 的助手消息](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/session/compaction.ts#L395-L419)，确认正常结束后才标记压缩。缺少 ID 或无法读取元数据时保留普通回复，不按文本或用量猜测。
+
+旧记录在加载时按相同标记或独立的手动压缩指令隐藏摘要，不参与搜索或后续交接。原始历史和回放校验保持不变。打开历史不启动 CLI。
+
 已确认的压缩在现有 `status` 条目中记录 `Context compacted at` 和 UTC ISO 时间，仅用于时间线与上次压缩时间。不会覆盖原消息。用 [Daily](../../Daily.test.tsx) 的 `daily context:`、`daily OpenCode: compact` 和[离线恢复测试](../../Recovery.test.tsx) 核对。
 
 ## 模型来源

@@ -2,7 +2,7 @@ import { LocalStore, Projects } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel } from "./handoff";
-import type { Binding, Draft, Handoff, Harness, Project, Recovery, Snapshot, Turn } from "./contracts";
+import type { Binding, Draft, Handoff, Harness, Item, Project, Recovery, Snapshot, Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
 
@@ -31,6 +31,7 @@ function conversation(project: Project, initial: Harness = "codex") {
         settings: { model: "", effort: "", mode: "readOnly" },
       } as Draft,
       turns: [] as Turn[],
+      hiddenReplies: new Set<Item>(),
       bindings: [] as Binding[],
       offset: 0,
       lastCommand: "",
@@ -153,7 +154,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function load() {
     try {
-      const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.load());
+      const { snapshot, receipts, openCodeSummaries }: Recovery = JSON.parse(await LocalStore.load());
       if (disposed) return;
       const interrupted = snapshot?.sessions.some((s) => s.turns.at(-1)?.status === "pending");
       if (snapshot) {
@@ -167,12 +168,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         opencodeFavorites.set(p.opencodeFavorites ?? []);
         lastHarness.set(p.lastHarness ?? "codex");
         favorites.set(p.favorites);
+        const summaries = new Map(openCodeSummaries);
         const chats = snapshot.sessions.map((row) => {
           const project = snapshot.projects.find((pr) => pr.id === row.projectId);
           if (!project) throw new Error("找不到原项目");
           recover(row, receipts);
           const c = conversation(project, row.draft.harness);
-          hydrate(c, row);
+          hydrate(c, row, summaries);
           if (row.draft.harness === "opencode" && row.draft.settings.model) rememberOpenCode(c, true);
           return c;
         });

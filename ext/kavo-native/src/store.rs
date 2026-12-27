@@ -138,6 +138,13 @@ pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, Str
     database(dir, "codex-models-v1.sqlite3", read_only).map_err(StoreError::code)
 }
 
+pub(crate) fn opencode_messages() -> Option<Connection> {
+    let home = local_directory().ok()?.join("opencode");
+    let db = database(&home, crate::acp::summary::DATABASE, true).ok()?;
+    db.busy_timeout(std::time::Duration::from_millis(50)).ok()?;
+    Some(db)
+}
+
 fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     let mut db = database(dir, DATABASE, read_only)?;
     let version: i32 = db.query_one("PRAGMA user_version", [], |r| r.get(0))?;
@@ -297,7 +304,14 @@ fn load(db: &mut Connection) -> StoreResult<String> {
     let snapshot = previous(&tx)?;
     let receipts = receipts::read(&tx, snapshot.as_ref())?;
     tx.commit()?;
-    Ok(json!({"snapshot":snapshot, "receipts":receipts}).to_string())
+    let mut recovery = json!({"snapshot":snapshot, "receipts":receipts});
+    if let Some(snapshot) = &snapshot {
+        let summaries = crate::acp::summary::history(snapshot.opencode_threads());
+        if !summaries.is_empty() {
+            recovery["openCodeSummaries"] = json!(summaries);
+        }
+    }
+    Ok(recovery.to_string())
 }
 
 fn save(db: &mut Connection, json: &str) -> StoreResult<()> {

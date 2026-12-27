@@ -9,7 +9,7 @@ export function handoffLabel(draft: Draft) {
 
 // Do not reintroduce excerpts edited out during a previous transfer.
 // Take only completed pairs from the other thread, never tools or attachments.
-export function contextFor({ turns }: Chat["log"], target: Harness) {
+export function contextFor({ turns, hiddenReplies }: Chat["log"], target: Harness) {
   let seed = "";
   const recent: string[] = [];
   let size = 0;
@@ -23,7 +23,7 @@ export function contextFor({ turns }: Chat["log"], target: Harness) {
     if (!handoff && (turn.consumed.harness ?? "codex") === target) continue;
     if (turn.status !== "completed" || text.trim() === "/compact") continue;
     const reply = turn.items.flatMap((item) =>
-      item.kind === "reply" ? [item.text] : []
+      item.kind === "reply" && !hiddenReplies.has(item) ? [item.text] : []
     ).join("\n");
     const block = [text.trim() && "用户\n" + clip(text.trim(), 2000), reply && "助手\n" + clip(reply, 4000)]
       .filter(Boolean).join("\n\n");

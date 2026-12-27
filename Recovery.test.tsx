@@ -473,6 +473,33 @@ test("recovery: OpenCode history stays with its own provider while offline", asy
   expect(saved.draft.harness).toBe("opencode");
 });
 
+test("recovery: OpenCode hides legacy summaries without rewriting replies or launching the CLI", async () => {
+  const history = fixture("finished", "draft", "opencode");
+  history.openCodeSummaries = [["auto", "orig"], ["answer", "another-thread"]];
+  const row = history.snapshot!.sessions[0];
+  const first = row.turns[0];
+  first.items.splice(1, 0, { id: "k/2", nativeId: "auto", kind: "reply", text: "internal auto" });
+  row.turns.push({
+    ...first,
+    key: "manual",
+    turnId: "manual",
+    items: [
+      { id: "m/0", nativeId: "", kind: "user", text: "/compact" },
+      { id: "m/1", nativeId: "", kind: "reply", text: "internal manual" },
+      { id: "m/2", nativeId: "", kind: "status", text: "Context compacted at 2026-01-01T10:00:00.000Z" },
+    ],
+  });
+  const { app, lookups, saves } = await boot(history);
+  expect(app.shows("recorded answer")).toBe(true);
+  expect(app.shows("internal auto")).toBe(false);
+  expect(app.shows("internal manual")).toBe(false);
+  expect(app.count("context-compacted")).toBe(1);
+  await app.type("message", " more");
+  await app.wait(250);
+  expect(saves.at(-1)!.sessions[0].turns).toEqual(row.turns);
+  expect(lookups).toEqual([]);
+});
+
 test("recovery: context marker survives offline without assuming a usage percentage", async () => {
   const history = fixture("finished", "保留原文");
   const row = history.snapshot!.sessions[0];

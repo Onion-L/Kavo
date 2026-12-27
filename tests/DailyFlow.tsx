@@ -146,6 +146,15 @@ function Flow() {
               if (await app.attach(c(), "acp.py")) send("login-expired");
             })}
             {command("null-error", () => send("null-error"))}
+            {command("acp-auto-compact", async () => {
+              const chat = c();
+              chat.draft.set("auto-compact");
+              await app.send(chat);
+              const { snapshot, openCodeSummaries }: Recovery = JSON.parse(await LocalStore.load());
+              const turn = snapshot!.sessions.find((s) => s.id === chat.id)!.turns.at(-1)!;
+              if (new Map(openCodeSummaries).get("summary") !== chat.codex.threadId()) return;
+              disk.set([turn.status, ...turn.items.map((i) => i.kind === "reply" ? i.text : i.kind)].join("|"));
+            })}
             {command("acp-compact", async () => {
               const chat = c();
               await app.attach(chat, "acp.py");

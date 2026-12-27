@@ -177,7 +177,7 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
   }
 }
 
-export function hydrate(c: Chat, row: RecordRow) {
+export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, string>) {
   c.id = row.id;
   c.title.set(row.title);
   c.updated.set(row.updated);
@@ -241,7 +241,15 @@ export function hydrate(c: Chat, row: RecordRow) {
       t.appliedEffort.set(turn.request.effort);
       t.appliedMode.set(turn.request.mode);
     }
+    const source = row.bindings.find((b) => b.id === turn.bindingId);
+    const first = turn.items[0];
+    const manual = first?.kind === "user" && first.text === "/compact";
     for (const item of turn.items) {
+      if (item.kind === "reply" && source?.harness === "opencode" &&
+          (manual || (source.threadId && summaries.get(item.nativeId) === source.threadId))) {
+        c.log.hiddenReplies.add(item);
+        continue;
+      }
       if (item.kind === "tools") {
         if (item.calls.length) messages.push(restoreTools(item.calls));
       } else if (item.kind === "user")

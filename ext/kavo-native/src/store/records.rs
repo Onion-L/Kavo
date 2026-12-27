@@ -215,6 +215,14 @@ impl Snapshot {
         self.sessions.iter().map(|s| s.id.as_str())
     }
 
+    pub(super) fn opencode_threads(&self) -> impl Iterator<Item = &str> {
+        self.sessions
+            .iter()
+            .flat_map(|s| &s.bindings)
+            .filter(|b| b.harness == Harness::Opencode && !b.thread_id.is_empty())
+            .map(|b| b.thread_id.as_str())
+    }
+
     pub(super) fn parse(json: &str) -> StoreResult<Self> {
         let value: Self = serde_json::from_str(json).map_err(|_| StoreError::Invalid)?;
         if !value.valid() {
