@@ -5,12 +5,20 @@ export type ModelOption = {
   id: string;
   name: string;
   isDefault: boolean;
+  images?: boolean;
   efforts: { id: string; description: string }[];
   defaultEffort: string;
 };
 export type Settings = { model: string; effort: string; mode: "readOnly" | "confirm" | "autoEdit" | "fullAccess" };
 export type Project = { id: string; path: string; name: string; identity: string };
 export type Handoff = { target: Harness; settings: Settings; context: string };
+export type Attachment = {
+  id: string;
+  name: string;
+  mime: "image/jpeg" | "image/png" | "text/plain";
+  size: number;
+  data?: string; // During import only. Discard once the first save commits.
+};
 export type Draft = {
   handoff?: Handoff;
   harness?: Harness;
@@ -18,6 +26,7 @@ export type Draft = {
   revision: number;
   text: string;
   files: string[];
+  attachments?: Attachment[];
   settings: Settings;
 };
 export type Binding = {
@@ -34,9 +43,10 @@ export type Dispatch = {
   turnKey: string;
   identity: string;
   files: string[];
+  attachments?: Attachment[];
   threadId: string;
 };
-export type Receipt = Omit<Dispatch, "files"> & {
+export type Receipt = Omit<Dispatch, "files" | "attachments"> & {
   phase: "bound" | "possible";
   command: string;
 };

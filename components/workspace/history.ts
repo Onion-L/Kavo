@@ -9,18 +9,20 @@ export function draftOf(c: Chat): Draft {
   const handoff = c.handoff();
   const text = c.draft();
   const files = c.files();
+  const attachments = c.attachments().length ? c.attachments() : undefined;
   const settings = { model: c.codex.selected(), effort: c.codex.effort(), mode: c.codex.mode() };
   if (
     (prev.harness ?? "codex") !== c.codex.harness() ||
     prev.handoff !== handoff ||
     prev.text !== text ||
+    prev.attachments !== attachments ||
     prev.files.length !== files.length ||
     files.some((f, i) => f !== prev.files[i]) ||
     prev.settings.model !== settings.model ||
     prev.settings.effort !== settings.effort ||
     prev.settings.mode !== settings.mode
   ) {
-    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, settings };
+    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, attachments, settings };
   }
   return c.log.draft;
 }
@@ -96,7 +98,7 @@ export function prepare(
 ) {
   // A menu command consumes neither the editor text nor its attachments.
   const consumed = keepDraft
-    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [] }
+    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], attachments: undefined }
     : row.draft;
   const turn: Turn = {
     key,
@@ -122,7 +124,7 @@ export function prepare(
     ...row.draft,
     revision: consumed.revision + 1,
     ...(consumed.handoff && { harness, settings, handoff: undefined }),
-    ...(!keepDraft && { text: "", files: [] }),
+    ...(!keepDraft && { text: "", files: [], attachments: undefined }),
   };
   return turn;
 }
@@ -164,6 +166,7 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
   if (
     !row.draft.text &&
     !row.draft.files.length &&
+    !row.draft.attachments?.length &&
     row.draft.revision === turn.consumed.revision + 1
   ) {
     row.draft = { ...turn.consumed, revision: row.draft.revision + 1 };
@@ -185,6 +188,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.log.turns = row.turns;
   c.log.bindings = row.bindings;
   c.files.set(row.draft.files);
+  c.attachments.set(row.draft.attachments ?? []);
   c.draft.set(row.draft.text);
   const t = c.codex;
   t.selected.set(row.draft.settings.model);
@@ -225,10 +229,12 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       c.error.set("上次请求未发送，已保留原稿。");
       if (
         row.draft.text !== turn.consumed.text ||
+        JSON.stringify(row.draft.attachments) !== JSON.stringify(turn.consumed.attachments) ||
         JSON.stringify(row.draft.files) !== JSON.stringify(turn.consumed.files)
       ) {
         messages.push({
           kind: "status",
+          attachments: turn.consumed.attachments,
           text: "未发送 · " + turn.items.map((i) => (i.kind === "user" ? i.text : "")).join(""),
         });
       }
@@ -257,6 +263,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
           kind: "user",
           text: item.text,
           handoff: handoffLabel(turn.consumed),
+          attachments: turn.consumed.attachments,
           requested: turn.request,
           confirmed: turn.confirmedModel,
         });
@@ -295,6 +302,12 @@ export function writer(
       const data = snapshot(revision + 1);
       const applied = typeof edit === "function" ? edit(data) : undefined;
       await save(JSON.stringify(data));
+      // Upload bytes belong only to this commit. Do not clear an attachment
+      // that the user added while the write was in flight.
+      for (const row of data.sessions) {
+        for (const file of row.draft.attachments ?? []) delete file.data;
+        for (const file of row.turns.at(-1)?.consumed.attachments ?? []) delete file.data;
+      }
       revision = data.revision;
       failed = false;
       applied?.();
