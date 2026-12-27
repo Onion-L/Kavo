@@ -11,13 +11,15 @@ export HOME="$work/home" KAVO_LAUNCH_LOG="$work/starts"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CACHE_HOME="$HOME/.cache" XDG_STATE_HOME="$HOME/.local/state"
 export CODEX_HOME="$HOME/.codex" OPENCODE_CONFIG_DIR="$HOME/.config/opencode"
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL
+export CLAUDE_CONFIG_DIR="$HOME/.claude"
 unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTENT
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
 # Visible folder for the project picker, alongside the hidden CLI fixtures.
 mkdir -p "$HOME/aa"
 touch "$KAVO_LAUNCH_LOG"
 for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin"; do
-  for name in codex opencode; do
+  for name in codex opencode claude; do
     cp tests/no-launch.sh "$dir/$name"
   done
 done
@@ -34,11 +36,12 @@ PATH="$work/bin:$PATH" nsh test "$@" || status=$?
 grep -E '^KAVO_PEER (new|next|first|end) [0-9]+ [0-9]+$' "$KAVO_LAUNCH_LOG" || true
 codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)
 acp=$(grep -c '^acp$' "$KAVO_LAUNCH_LOG" || true)
+claude=$(grep -c '^claude$' "$KAVO_LAUNCH_LOG" || true)
 unexpected=$(grep -c '^unexpected$' "$KAVO_LAUNCH_LOG" || true)
-echo "Local CLI starts: Codex $codex, ACP $acp"
+echo "Local CLI starts: Codex $codex, ACP $acp, Claude $claude"
 echo "Unexpected CLI launches: $unexpected"
 test "$unexpected" = 0
 test "$status" = 0 || exit "$status"
 if [ "$#" -eq 0 ]; then
-  test "$codex" -gt 0 && test "$acp" -gt 0 || { echo 'Expected both local CLI fixtures to start' >&2; exit 1; }
+  test "$codex" -gt 0 && test "$acp" -gt 0 && test "$claude" -gt 0 || { echo 'Expected all local CLI fixtures to start' >&2; exit 1; }
 fi

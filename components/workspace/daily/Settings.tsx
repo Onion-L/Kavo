@@ -1,7 +1,8 @@
 import { computed, keymap, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
 import { Button, Dialog, Input, Switch } from "nsh/base";
 import { Action, Choices, Icon, Label, muted, row, t, tones } from "../controls";
-import type { Harness } from "../contracts";
+import { harnesses, type Harness } from "../contracts";
+import { harnessLabel } from "../handoff";
 import type { Daily } from "../daily";
 import { Body, field, Pill } from "../overlays";
 import type { Navigation } from "./Navigation";
@@ -16,7 +17,7 @@ function Provider(p: {
 }) {
   const { app, harness, command } = p;
   const codex = harness === "codex";
-  const name = codex ? "Codex" : "OpenCode";
+  const name = harnessLabel(harness);
   const target = app.chat;
   const models = () => {
     const c = target();
@@ -70,7 +71,7 @@ function Provider(p: {
         </Button>
         <View class="flex-1" />
         <Pill
-          id={codex ? "provider-refresh" : "opencode-refresh"}
+          id={codex ? "provider-refresh" : harness + "-refresh"}
           label={models()?.stale() ? "重新检测" : "刷新模型"}
           icon="refresh"
           disabled={disabled()}
@@ -94,6 +95,9 @@ function Provider(p: {
           <Action label={"恢复默认 " + name + " 命令"} icon="undo" onPress={() => command.set(harness)} />
         </If>
       </View>
+      <If when={harness === "claude"}>
+        <Label color={muted} size={12}>仅支持 Claude Code 2.1.358 · 只读</Label>
+      </If>
       <If when={pinned()}>
         {(path) => <Label literal middle color={muted} size={12}>{"刷新当前会话绑定的 CLI · " + path()}</Label>}
       </If>
@@ -198,7 +202,7 @@ const shortcuts = [
     ["发送消息", "enter"], ["插入换行", "shift+enter"], ["选择模型", "alt+m"], ["引用文件", "@"],
   ]],
   ["模型选择器", [
-    ["切换到 Codex", "alt+left"], ["切换到 OpenCode", "alt+right"], ["搜索模型", "mod+f"],
+    ["切换到 Codex", "alt+left"], ["切换到 OpenCode", "alt+right"], ["切换到 Claude Code", "alt+c"], ["搜索模型", "mod+f"],
     ["选择前九个模型", "alt+1…9"],
   ]],
   ["设置", [["搜索设置", "mod+f"], ["清空搜索或关闭设置", "escape"]]],
@@ -273,8 +277,11 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const query = signal("");
   const search = () => query().trim().toLowerCase();
   const narrow = () => p.width < 990 || p.height < 675;
-  const commands = { codex: signal(app.command()), opencode: signal(app.providerCommand("opencode")()) };
-  const providers = ["codex", "opencode"] as const;
+  const commands = {
+    codex: signal(app.command()),
+    opencode: signal(app.providerCommand("opencode")()),
+    claude: signal(app.providerCommand("claude")()),
+  };
   let input: InputRef;
   let content: ScrollRef;
   const matches = (page: Page, ...terms: string[]) => search()
@@ -287,8 +294,8 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const keys = computed(() => shortcuts.map(([title, entries]) => ({
     title, rows: entries.filter(([label, combo]) => matches("Shortcuts", title, label, combo)),
   })).filter((g) => g.rows.length));
-  const sources = computed(() => providers.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录", h)));
-  const dirty = () => providers.some((h) => commands[h]().trim() !== app.providerCommand(h)());
+  const sources = computed(() => harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录", harnessLabel(h))));
+  const dirty = () => harnesses.some((h) => commands[h]().trim() !== app.providerCommand(h)());
   const keyboardLabel = (combo: string) => {
     if (combo === "@") return combo;
     if (combo === "alt+1…9") return keymap.label("alt+1") + " – " + keymap.label("alt+9");
@@ -299,7 +306,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
     return keymap.label(combo);
   };
   function apply() {
-    for (const h of providers) app.setCommand(commands[h](), h);
+    for (const h of harnesses) app.setCommand(commands[h](), h);
     nav.close();
   }
   function reset() {

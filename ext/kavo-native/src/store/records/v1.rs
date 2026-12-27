@@ -38,7 +38,7 @@ impl Snapshot {
         for session in old.sessions {
             match session.binding.as_ref().map(|b| b.harness) {
                 Some(Harness::Gemini) => return Err(StoreError::UnsupportedGemini),
-                Some(Harness::Opencode) => return Err(StoreError::Incompatible),
+                Some(Harness::Opencode | Harness::Claude) => return Err(StoreError::Incompatible),
                 Some(Harness::Codex) | None => {}
             }
             if session.draft.harness != Harness::Codex {

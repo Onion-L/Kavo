@@ -5,7 +5,7 @@ use super::*;
 pub(super) fn upgrade(db: &mut Connection, dir: &Path) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_one("PRAGMA user_version", [], |row| row.get(0))?;
-    if !matches!(version, 1..=3) {
+    if !matches!(version, 1..=4) {
         // Another process may have upgraded the database while we waited.
         return initialize(&tx);
     }
@@ -78,6 +78,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     if version < 4 && data.as_ref().is_some_and(|s| !s.legacy_bindings()) {
         return Err(StoreError::Incompatible);
     }
+    if version < 5 && data.as_ref().is_some_and(Snapshot::has_claude) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -117,6 +120,22 @@ fn convert(
     }
     // v4 extends the JSON snapshot. Old snapshots are already valid v4.
     // Guard older readers from opening a workspace once it has multiple bindings.
+    if version < 4 {
+        tx.pragma_update(None, "user_version", 4)?;
+        if &contents(tx, 4)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    tx.execute_batch("ALTER TABLE receipts RENAME TO old_receipts")?;
+    create_receipts(tx)?;
+    tx.execute_batch(
+        "INSERT INTO receipts SELECT session_id, binding_id, turn_key, identity, command,
+         thread_id, phase, harness FROM old_receipts;
+         DROP TABLE old_receipts;",
+    )?;
+    if tx.table_exists(None, "opencode_sources")? {
+        tx.execute_batch("ALTER TABLE opencode_sources RENAME TO cli_sources")?;
+    }
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

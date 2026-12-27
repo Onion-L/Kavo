@@ -1,6 +1,7 @@
 // Wire format for the local workspace. Empty strings mean "not confirmed" for
 // native ids and options. Live callbacks and approval tokens never cross it.
-export type Harness = "codex" | "opencode";
+export const harnesses = ["codex", "opencode", "claude"] as const;
+export type Harness = (typeof harnesses)[number];
 export type ModelOption = {
   id: string;
   name: string;
@@ -93,6 +94,8 @@ export type Snapshot = {
     command: string;
     opencodeCommand?: string;
     opencodeFavorites?: string[];
+    claudeCommand?: string;
+    claudeFavorites?: string[];
     lastHarness?: Harness;
     favorites: string[];
   };

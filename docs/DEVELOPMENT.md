@@ -8,7 +8,7 @@
 
 验证启动次数用 `sh tests/test.sh App.test.tsx --filter Scheduled`。脚本使用临时 HOME、XDG 目录、CLI 配置和 SQLite 库，保留构建工具目录。[原生测试入口](../ext/kavo-native/src/isolation.rs)跳过系统与应用内的自动查找，只允许本地替身。直接运行 Rust 或无界面测试时，缺少隔离目录就拒绝使用日常库。
 
-全量运行要求 [Codex](../tests/app-server.sh) 和 [ACP](../tests/acp.py) 替身各启动至少一次，意外启动为零。ACP 替身使用 Python 3 标准库，验证握手、目录缓存与配置顺序。单跑 `sh tests/check-isolation.sh` 验证默认名和用户目录备用路径被误调时，即使调用方忽略退出码，外层检查仍会失败。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml isolation::` 核对原生拦截和握手。
+全量运行要求 [Codex](../tests/app-server.sh)、[ACP](../tests/acp.py) 和 [Claude Code](../tests/claude.py) 替身各启动至少一次，意外启动为零。ACP 和 Claude Code 替身使用 Python 3 标准库，分别验证握手、配置、流式响应和停止。单跑 `sh tests/check-isolation.sh` 验证默认名和用户目录备用路径被误调时，即使调用方忽略退出码，外层检查仍会失败。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml isolation::` 核对原生拦截和握手。
 
 | 范围 | 自动检查 | 手动验证 |
 | --- | --- | --- |

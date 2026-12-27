@@ -50,7 +50,7 @@
           "error",
           {
             "name": "kavo-native",
-            "allowImportNames": ["CodexModels", "OpenCodeModels", "CodexSession", "ApprovalInfo", "ToolInfo"]
+            "allowImportNames": ["CodexModels", "OpenCodeModels", "ClaudeModels", "CodexSession", "ApprovalInfo", "ToolInfo"]
           }
         ]
       }

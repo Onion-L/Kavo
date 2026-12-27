@@ -1,5 +1,6 @@
 // Disposable provider data, independent of conversation history and its revision.
 use super::{MAX_FRAME, Result, executable, list_models, models};
+use crate::Harness;
 use rusqlite::params;
 use serde_json::Value;
 use std::{
@@ -12,7 +13,7 @@ pub(crate) struct Catalog {
     path: PathBuf,
     key: String,
     cli: String,
-    opencode: bool,
+    harness: Harness,
 }
 
 const UNAVAILABLE: &str = "无法保存 Codex 模型列表，请检查 Kavo 数据目录。";
@@ -32,7 +33,7 @@ impl Catalog {
             .map_err(|e| e.to_string())?;
         Ok(Self {
             path: dir,
-            opencode: false,
+            harness: Harness::Codex,
             key,
             cli: cli.to_str().ok_or("Invalid Codex path")?.to_owned(),
         })
@@ -43,13 +44,41 @@ impl Catalog {
     }
 
     fn opencode_in(command: &str, identity: &str, path: PathBuf) -> Result<Self> {
-        let cli = crate::acp::executable(command)?;
+        Self::scoped(
+            crate::acp::executable(command)?,
+            identity,
+            path,
+            Harness::Opencode,
+            "opencode-pure-v1",
+            crate::acp::data_home()?,
+        )
+    }
+
+    pub(crate) fn claude(command: &str, identity: &str) -> Result<Self> {
+        Self::scoped(
+            crate::claude::executable(command)?,
+            identity,
+            crate::store::data_directory()?,
+            Harness::Claude,
+            "claude-restricted-v1",
+            crate::claude::data_home()?,
+        )
+    }
+
+    fn scoped(
+        cli: PathBuf,
+        identity: &str,
+        path: PathBuf,
+        harness: Harness,
+        profile: &str,
+        home: PathBuf,
+    ) -> Result<Self> {
         let scope = if identity.starts_with("solo:") {
             "solo"
         } else {
             identity
         };
-        let meta = cli.metadata().map_err(|_| "无法核对 OpenCode 程序。")?;
+        let meta = cli.metadata().map_err(|_| "无法核对 CLI 程序。")?;
         #[cfg(unix)]
         let file = {
             use std::os::unix::fs::MetadataExt;
@@ -63,19 +92,13 @@ impl Catalog {
         };
         #[cfg(not(unix))]
         let file = (meta.modified().ok(), meta.len());
-        let key = serde_json::to_string(&(
-            "opencode-pure-v1",
-            &cli,
-            file,
-            crate::acp::data_home()?,
-            scope,
-        ))
-        .map_err(|e| e.to_string())?;
+        let key = serde_json::to_string(&(profile, &cli, file, home, scope))
+            .map_err(|e| e.to_string())?;
         Ok(Self {
             path,
             key,
             cli: cli.to_str().ok_or("Invalid CLI path")?.to_owned(),
-            opencode: true,
+            harness,
         })
     }
 
@@ -86,7 +109,7 @@ impl Catalog {
     // The old OpenCode cache lost provider order. Expire only the list, not
     // the source used to verify existing conversation bindings.
     fn cache_key(&self) -> String {
-        if self.opencode {
+        if self.harness == Harness::Opencode {
             format!("effort-v2:{}", self.key)
         } else {
             self.key.clone()
@@ -152,17 +175,22 @@ impl Catalog {
         if !refresh && let Some(raw) = self.read() {
             return Ok(raw);
         }
-        let options = if self.opencode {
-            crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?
-        } else {
-            list_models(cwd, &self.cli).await?
+        let options = match self.harness {
+            Harness::Codex => list_models(cwd, &self.cli).await?,
+            Harness::Opencode => {
+                crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?
+            }
+            Harness::Claude => crate::claude::list_models(cwd, &self.cli).await?,
+            Harness::Gemini => return Err("Unsupported harness".into()),
         };
         crate::projects::verify(cwd, identity)?;
         let raw = serde_json::to_string(&options).map_err(|e| e.to_string())?;
         if !options.is_empty() {
             self.write(&raw).map_err(|e| {
-                if self.opencode {
+                if self.harness == Harness::Opencode {
                     "无法保存 OpenCode 模型列表。".into()
+                } else if self.harness == Harness::Claude {
+                    "无法保存 Claude Code 模型列表。".into()
                 } else {
                     e
                 }
@@ -314,7 +342,7 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
     let catalog = Catalog {
         cli: cli.to_str().unwrap().into(),
         path: dir.clone(),
-        opencode: true,
+        harness: Harness::Opencode,
         key: "isolated".into(),
     };
     let (a, b) = tokio::join!(catalog.load(cwd, &id, false), catalog.load(cwd, &id, false));

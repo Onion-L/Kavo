@@ -43,7 +43,7 @@ async fn run(
         .ok_or(INVALID)?;
     let catalog = Catalog::opencode(command, &dispatch.identity)?;
     if !dispatch.thread_id.is_empty() {
-        store::verify_opencode_source(dispatch.binding(), catalog.source())?;
+        store::verify_cli_source("OpenCode", dispatch.binding(), catalog.source())?;
     }
     catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
     let home = store::data_directory()?.join("opencode");
@@ -84,7 +84,7 @@ impl Connection {
         if Catalog::opencode(command, &d.identity)?.source() != catalog.source() {
             return Err("OpenCode 程序已变更，本轮未发送。".into());
         }
-        store::bind_opencode(d, command, &id, catalog.source())?;
+        store::bind_source(d, command, &id, catalog.source())?;
         *thread = Some(id.clone());
         req.emit("connected", &id, &req.model)?;
         self.sequence += 1;

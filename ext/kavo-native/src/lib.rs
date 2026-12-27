@@ -1,4 +1,5 @@
 mod acp;
+mod claude;
 mod codex;
 mod isolation;
 mod projects;
@@ -13,6 +14,7 @@ pub(crate) enum Harness {
     Codex,
     Gemini,
     Opencode,
+    Claude,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -38,6 +40,7 @@ fn native(registry: &mut Registry) {
         .class::<CodexSession>()
         .module::<CodexModels>()
         .module::<OpenCodeModels>()
+        .module::<ClaudeModels>()
         .module::<store::LocalStore>()
         .module::<projects::Projects>();
 }
@@ -197,42 +200,123 @@ impl CodexModels {
     }
 }
 
-/// Local model discovery for the configured OpenCode CLI.
+fn find_cli(name: &str, default: &str, missing: &str) -> Result<std::path::PathBuf, String> {
+    use std::{
+        env,
+        path::{Path, PathBuf},
+    };
+    let path = if name == default {
+        if crate::isolation::active() {
+            return crate::isolation::default_cli();
+        }
+        let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+            .filter(|d| d.is_absolute())
+            .collect();
+        if let Some(home) = env::home_dir() {
+            if default == "opencode" {
+                dirs.push(home.join(".opencode/bin"));
+            }
+            dirs.extend([home.join(".local/bin"), home.join(".bun/bin")]);
+        }
+        dirs.extend([
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+        ]);
+        dirs.into_iter()
+            .map(|d| d.join(default))
+            .find(|p| p.is_file())
+            .ok_or(missing)?
+    } else {
+        let p = Path::new(name);
+        if !p.is_absolute() || !p.is_file() {
+            return Err(missing.into());
+        }
+        p.to_owned()
+    };
+    let path = path.canonicalize().map_err(|_| missing)?;
+    crate::isolation::check(path.to_str().ok_or(missing)?)?;
+    Ok(path)
+}
+
+async fn provider_source(
+    command: String,
+    resolve: fn(&str) -> Result<std::path::PathBuf, String>,
+) -> Result<String, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    codex::run_worker(async move {
+        let path = resolve(&command).and_then(|p| {
+            p.into_os_string()
+                .into_string()
+                .map_err(|_| "Invalid CLI path".into())
+        });
+        let _ = tx.send(path);
+    })?;
+    rx.await.map_err(|_| "找不到 CLI。")?
+}
+
+type ProviderCatalog = fn(&str, &str) -> Result<codex::Catalog, String>;
+
+async fn provider_cache(command: String, identity: String, build: ProviderCatalog) -> String {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _ = codex::run_worker(async move {
+        let _ = tx.send(build(&command, &identity).ok().and_then(|c| c.read()));
+    });
+    rx.await.ok().flatten().unwrap_or_default()
+}
+
+async fn provider_list(
+    cwd: String,
+    command: String,
+    identity: String,
+    binding: String,
+    refresh: bool,
+    label: &'static str,
+    build: ProviderCatalog,
+) -> Result<String, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    codex::run_worker(async move {
+        let result = async {
+            projects::verify(&cwd, &identity)?;
+            let catalog = build(&command, &identity)?;
+            if !binding.is_empty() {
+                let path = std::path::Path::new(&command);
+                if path.canonicalize().ok().as_deref() != Some(path) {
+                    return Err(format!("原 {label} 路径不可用或已变更。"));
+                }
+                let ids: [String; 3] = serde_json::from_str(&binding)
+                    .map_err(|_| format!("无法核对原 {label} 绑定。"))?;
+                store::verify_cli_source(
+                    label,
+                    ids.each_ref().map(String::as_str),
+                    catalog.source(),
+                )?;
+            }
+            catalog.load(&cwd, &identity, refresh).await
+        }
+        .await;
+        let _ = tx.send(result);
+    })?;
+    rx.await.map_err(|_| format!("无法加载 {label} 模型。"))?
+}
+
+/// Discover models through the local OpenCode CLI.
 #[module]
 pub struct OpenCodeModels;
 
 #[module]
 impl OpenCodeModels {
-    /// Pin the executable path for the life of the local binding.
+    /// Resolve the executable for a local binding.
     pub async fn source(command: String) -> Result<String, String> {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        codex::run_worker(async move {
-            let path = acp::executable(&command).and_then(|p| {
-                p.canonicalize()
-                    .map_err(|e| e.to_string())?
-                    .into_os_string()
-                    .into_string()
-                    .map_err(|_| "Invalid CLI path".into())
-            });
-            let _ = tx.send(path);
-        })?;
-        rx.await.map_err(|_| "Cannot locate OpenCode")?
+        provider_source(command, acp::executable).await
     }
 
-    /// Local only. A cold start or switching conversations never runs a CLI.
+    /// Read locally without launching the CLI.
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        let _ = codex::run_worker(async move {
-            let _ = cwd;
-            let raw = codex::Catalog::opencode(&command, &identity)
-                .ok()
-                .and_then(|catalog| catalog.read());
-            let _ = tx.send(raw);
-        });
-        rx.await.ok().flatten().unwrap_or_default()
+        let _ = cwd;
+        provider_cache(command, identity, codex::Catalog::opencode).await
     }
 
-    /// Query the configured provider without starting a conversation.
+    /// Query the CLI when missing or explicitly refreshed.
     pub async fn list(
         cwd: String,
         command: String,
@@ -240,29 +324,54 @@ impl OpenCodeModels {
         binding: String,
         refresh: bool,
     ) -> Result<String, String> {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        codex::run_worker(async move {
-            let result = async {
-                projects::verify(&cwd, &identity)?;
-                let catalog = codex::Catalog::opencode(&command, &identity)?;
-                if !binding.is_empty() {
-                    let path = std::path::Path::new(&command);
-                    if path.canonicalize().ok().as_deref() != Some(path) {
-                        return Err("原 OpenCode 路径不可用或已变更。".into());
-                    }
-                    let ids: [String; 3] =
-                        serde_json::from_str(&binding).map_err(|_| "无法核对原 OpenCode 绑定。")?;
-                    store::verify_opencode_source(
-                        ids.each_ref().map(String::as_str),
-                        catalog.source(),
-                    )?;
-                }
-                catalog.load(&cwd, &identity, refresh).await
-            }
-            .await;
-            let _ = tx.send(result);
-        })?;
-        rx.await.map_err(|_| "Could not load OpenCode models")?
+        provider_list(
+            cwd,
+            command,
+            identity,
+            binding,
+            refresh,
+            "OpenCode",
+            codex::Catalog::opencode,
+        )
+        .await
+    }
+}
+
+/// Discover models through the local Claude Code CLI.
+#[module]
+pub struct ClaudeModels;
+
+#[module]
+impl ClaudeModels {
+    /// Resolve the executable for a local binding.
+    pub async fn source(command: String) -> Result<String, String> {
+        provider_source(command, claude::executable).await
+    }
+
+    /// Read locally without launching the CLI.
+    pub async fn cached(cwd: String, command: String, identity: String) -> String {
+        let _ = cwd;
+        provider_cache(command, identity, codex::Catalog::claude).await
+    }
+
+    /// Query the CLI when missing or explicitly refreshed.
+    pub async fn list(
+        cwd: String,
+        command: String,
+        identity: String,
+        binding: String,
+        refresh: bool,
+    ) -> Result<String, String> {
+        provider_list(
+            cwd,
+            command,
+            identity,
+            binding,
+            refresh,
+            "Claude Code",
+            codex::Catalog::claude,
+        )
+        .await
     }
 }
 
@@ -317,10 +426,11 @@ impl CodexSession {
         let worker = match &self.worker {
             Some(worker) => worker,
             None => {
-                let spawn = if source == Harness::Opencode {
-                    acp::spawn
-                } else {
-                    codex::spawn
+                let spawn = match source {
+                    Harness::Codex => codex::spawn,
+                    Harness::Opencode => acp::spawn,
+                    Harness::Claude => claude::spawn,
+                    Harness::Gemini => return Err("Unsupported harness".into()),
                 };
                 let worker = spawn(self.cwd.clone(), self.command.clone())?;
                 self.harness = Some(source);

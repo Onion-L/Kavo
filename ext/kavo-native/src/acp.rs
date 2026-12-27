@@ -32,38 +32,7 @@ const INVALID: &str = "OpenCode 返回了无效的 ACP 消息。";
 const INCOMPATIBLE: &str = "尚未验证此 OpenCode 版本的权限，请使用 1.19.6。";
 
 pub(crate) fn executable(name: &str) -> Result<PathBuf> {
-    let path = if name == "opencode" {
-        if crate::isolation::active() {
-            return crate::isolation::default_cli();
-        }
-        let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
-            .filter(|d| d.is_absolute())
-            .collect();
-        if let Some(home) = env::home_dir() {
-            dirs.extend([
-                home.join(".opencode/bin"),
-                home.join(".local/bin"),
-                home.join(".bun/bin"),
-            ]);
-        }
-        dirs.extend([
-            PathBuf::from("/opt/homebrew/bin"),
-            PathBuf::from("/usr/local/bin"),
-        ]);
-        dirs.into_iter()
-            .map(|d| d.join("opencode"))
-            .find(|p| p.is_file())
-            .ok_or(MISSING)?
-    } else {
-        let p = Path::new(name);
-        if !p.is_absolute() || !p.is_file() {
-            return Err(MISSING.into());
-        }
-        p.to_owned()
-    };
-    let path = path.canonicalize().map_err(|_| MISSING)?;
-    crate::isolation::check(path.to_str().ok_or(MISSING)?)?;
-    Ok(path)
+    crate::find_cli(name, "opencode", MISSING)
 }
 
 pub(crate) fn data_home() -> Result<PathBuf> {

@@ -14,7 +14,7 @@
 | --- | --- | --- |
 | 窗口、焦点、快捷键、主题 | [App.tsx](../App.tsx) 组合[工作区](subsystems/WORKSPACE.md)，[通用控件](../components/ui/index.ts)通过参数接收内容和动作 | 通用控件不依赖页面、会话或原生业务模块。页面卸载时释放本页的监听、定时器和临时资源 |
 | 项目、导航、草稿、预览 | [createDaily](../components/workspace/daily.ts) 管正式入口，createPreview 限测试夹具。[FolderPicker](../components/workspace/daily/Folders.tsx) 通过 [Projects.folders](../ext/kavo-native/src/projects.rs) 查目录 | 目录有效性和规范路径由 Rust 判定。预览数据、计时器和队列不得启动真实任务。改名前后验证[项目归属](subsystems/PROJECTS.md) |
-| 真实发送、模型和消息 | [codex.ts](../components/workspace/codex.ts) 把操作交给 [CodexSession / CodexModels / OpenCodeModels](../ext/kavo-native/src/lib.rs)，将事件写回发送时的会话 | UI 只提交选择。生效配置、轮次和工具结果取自[执行端回执](subsystems/APP-SERVER.md)，不得用当前页面、显示文案或图标推断 |
+| 真实发送、模型和消息 | [codex.ts](../components/workspace/codex.ts) 把操作交给 [CodexSession / CodexModels / OpenCodeModels / ClaudeModels](../ext/kavo-native/src/lib.rs)，将事件写回发送时的会话 | UI 只提交选择。生效配置、轮次和工具结果取自[执行端回执](subsystems/APP-SERVER.md)，不得用当前页面、显示文案或图标推断 |
 | 子进程、协议、停止、审批 | [serve 与 Server](../ext/kavo-native/src/codex.rs) 管连接与轮次，[Approvals](../ext/kavo-native/src/codex/approvals.rs) 管请求寿命，[tools](../ext/kavo-native/src/codex/tools.rs) 解释工具事件 | 协议字段留在 Rust。授权范围和终态按[审批与停止](subsystems/APPROVALS.md)核对。失联后保留不确定性，遵循 [ADR-007](ADR.md#adr-007-未知结果) |
 
 [Oxlint](../.oxlintrc.json) 检查 TS 运行时循环依赖、通用控件反向导入和 `kavo-native` 的静态导入。移动入口时同步移动限制，按[依赖检查](DEVELOPMENT.md#依赖检查)试反例。间接转发、动态加载和执行时序仍需审查和行为测试。

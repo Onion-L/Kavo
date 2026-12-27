@@ -2,7 +2,8 @@ import type { Binding, Draft, Harness, Settings } from "./contracts";
 import type { Chat } from "./daily";
 
 export const contextLimit = 16000;
-export const harnessLabel = (h: Harness) => h === "codex" ? "Codex" : "OpenCode";
+export const harnessNames = { codex: "Codex", opencode: "OpenCode", claude: "Claude Code" };
+export const harnessLabel = (h: Harness) => harnessNames[h];
 export function handoffLabel(draft: Draft) {
   return draft.handoff && harnessLabel(draft.harness ?? "codex") + " → " + harnessLabel(draft.handoff.target);
 }

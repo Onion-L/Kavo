@@ -19,7 +19,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 4;
+const VERSION: i32 = 5;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -148,7 +148,7 @@ pub(crate) fn opencode_messages() -> Option<Connection> {
 fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     let mut db = database(dir, DATABASE, read_only)?;
     let version: i32 = db.query_one("PRAGMA user_version", [], |r| r.get(0))?;
-    if matches!(version, 1..=3) {
+    if matches!(version, 1..=4) {
         migration::upgrade(&mut db, dir)?;
         return Ok(db);
     }
@@ -177,8 +177,18 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
         "CREATE TABLE workspace (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             snapshot TEXT NOT NULL
-        );
-        CREATE TABLE receipts (
+        );",
+    )?;
+    create_receipts(tx)?;
+    create_selection(tx)?;
+    tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+    tx.pragma_update(None, "user_version", VERSION)?;
+    Ok(())
+}
+
+fn create_receipts(tx: &Transaction<'_>) -> StoreResult<()> {
+    tx.execute_batch(
+        "CREATE TABLE receipts (
             session_id TEXT NOT NULL,
             binding_id TEXT NOT NULL,
             turn_key TEXT NOT NULL,
@@ -186,13 +196,10 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
             command TEXT NOT NULL,
             thread_id TEXT NOT NULL,
             phase TEXT NOT NULL CHECK (phase IN ('bound', 'possible')),
-            harness TEXT NOT NULL CHECK (harness IN ('codex', 'opencode')),
+            harness TEXT NOT NULL CHECK (harness IN ('codex', 'opencode', 'claude')),
             PRIMARY KEY (session_id, binding_id, turn_key)
         );",
     )?;
-    create_selection(tx)?;
-    tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-    tx.pragma_update(None, "user_version", VERSION)?;
     Ok(())
 }
 
@@ -324,9 +331,9 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
     if let Some(id) = &incoming.delete_session
-        && tx.table_exists(None, "opencode_sources")?
+        && tx.table_exists(None, "cli_sources")?
     {
-        tx.execute("DELETE FROM opencode_sources WHERE session_id=?1", [id])?;
+        tx.execute("DELETE FROM cli_sources WHERE session_id=?1", [id])?;
     }
     let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
     write_snapshot(&tx, &updated)?;
@@ -372,15 +379,19 @@ pub(crate) fn opencode_transcript(d: &Dispatch, command: &str) -> Result<Transcr
         .map_err(|_| "无法核对 OpenCode 的原始记录，已停止恢复。".into())
 }
 
-pub(crate) fn verify_opencode_source(binding: [&str; 3], source: &str) -> Result<(), String> {
+pub(crate) fn verify_cli_source(
+    label: &str,
+    binding: [&str; 3],
+    source: &str,
+) -> Result<(), String> {
     let db = local_directory()
         .and_then(|dir| connect(&dir, true))
         .map_err(StoreError::code)?;
     receipts::verify_source(&db, binding, source)
-        .map_err(|_| "原 OpenCode 程序或配置目录已变更，请恢复原环境或新建对话。".into())
+        .map_err(|_| format!("原 {label} 程序或配置目录已变更，请恢复原环境或新建对话。"))
 }
 
-pub(crate) fn bind_opencode(
+pub(crate) fn bind_source(
     d: &Dispatch,
     command: &str,
     thread: &str,
@@ -388,7 +399,7 @@ pub(crate) fn bind_opencode(
 ) -> Result<(), String> {
     local_db()
         .and_then(|mut db| {
-            receipts::change(&mut db, d, command, thread, Change::BindOpenCode(source))
+            receipts::change(&mut db, d, command, thread, Change::BindSource(source))
         })
         .map_err(StoreError::code)
 }

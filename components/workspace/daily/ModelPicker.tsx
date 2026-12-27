@@ -2,7 +2,7 @@ import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef,
 import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
-import type { Harness, ModelOption } from "../contracts";
+import { harnesses, type Harness, type ModelOption } from "../contracts";
 import { harnessLabel as title } from "../handoff";
 import type { Chat, Daily } from "../daily";
 import { popupMotion } from "../motion";
@@ -25,7 +25,7 @@ type Props = {
 };
 
 const recent = new WeakMap<object, Map<string, string>>();
-const sources: Harness[] = ["codex", "opencode"];
+const shortcuts = { codex: "⌥←", opencode: "⌥→", claude: "⌥C" };
 
 // ACP also accepts "default" to clear a previous override. It isn't a level.
 const levelsOf = (model: ModelOption) => model.efforts.filter((e) => e.id !== "default");
@@ -201,6 +201,7 @@ function Catalog(p: Props) {
       escape: close,
       "alt+left": () => browse("codex"),
       "alt+right": () => browse("opencode"),
+      "alt+c": () => browse("claude"),
       "mod+f": () => {
         effortIndex.set(-1);
         input.focus();
@@ -256,12 +257,12 @@ function Catalog(p: Props) {
             <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
           </Button>
           <View class="w-[26px] h-px mb-0.5 bg-[#FFFFFF14]" />
-          <Each of={sources}>
+          <Each of={harnesses}>
             {(h) => (
               <Button
                 testID={h() + "-filter"}
                 accessibilityLabel={title(h())}
-                tooltip={<Tooltip>{title(h()) + (h() === "codex" ? "  ⌥←" : "  ⌥→")}</Tooltip>}
+                tooltip={<Tooltip>{title(h()) + "  " + shortcuts[h()]}</Tooltip>}
                 class={row + " size-9 justify-center rounded-[9px]"}
                 selected={!favoritesOnly() && source() === h()}
                 selectedStyle={{ backgroundColor: "#FFFFFF13" }}

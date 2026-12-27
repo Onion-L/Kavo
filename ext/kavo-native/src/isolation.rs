@@ -59,7 +59,7 @@ fn fixture(path: &Path) -> bool {
         return true;
     }
     fixtures().canonicalize().is_ok_and(|dir| {
-        ["app-server.sh", "acp.py", "no-launch.sh"]
+        ["app-server.sh", "acp.py", "claude.py", "no-launch.sh"]
             .iter()
             .any(|name| dir.join(name) == path)
     })

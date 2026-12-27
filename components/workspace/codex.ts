@@ -1,6 +1,7 @@
-import { CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
+import { ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
 import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
+import { harnessLabel } from "./handoff";
 import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
@@ -119,7 +120,8 @@ export function trackTools(target: Target) {
 
 // A picker can inspect the other provider without changing the draft or its binding.
 function modelCatalog(harness: Harness) {
-  const api = harness === "codex" ? CodexModels : OpenCodeModels;
+  const local = harness === "claude" ? ClaudeModels : OpenCodeModels;
+  const api = harness === "codex" ? CodexModels : local;
   const options = signal<ModelOption[]>([]);
   const catalog = signal<string[]>([]);
   const selected = signal("");
@@ -157,9 +159,9 @@ function modelCatalog(harness: Harness) {
     lookup = source;
     loading.set(true);
     try {
-      if (harness === "opencode" && pinned && !binding) throw new Error("无法核对原 OpenCode 绑定。");
-      const raw = harness === "opencode"
-        ? await OpenCodeModels.list(cwd, command, identity, binding, refresh)
+      if (harness !== "codex" && pinned && !binding) throw new Error("无法核对原 " + harnessLabel(harness) + " 绑定。");
+      const raw = harness !== "codex"
+        ? await local.list(cwd, command, identity, binding, refresh)
         : await CodexModels.list(cwd, command, identity, pinned, refresh);
       if (lookup !== source) return;
       const available: ModelOption[] = JSON.parse(raw);
@@ -187,7 +189,7 @@ let connectionOrder = 0;
 // Callbacks always reference the sending conversation, even in the background.
 export function createHarnessChat(initial: Harness = "codex") {
   const harness = signal<Harness>(initial);
-  const providers = { codex: modelCatalog("codex"), opencode: modelCatalog("opencode") };
+  const providers = { codex: modelCatalog("codex"), opencode: modelCatalog("opencode"), claude: modelCatalog("claude") };
   const models = (source = harness()) => providers[source];
   let client: CodexSession | undefined;
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
@@ -234,7 +236,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     let restoreDraft = false;
     const sent = settings ?? { model: models().selected(), effort: models().effort(), mode: mode() };
     const source = harness();
-    const provider = source === "opencode" ? "OpenCode" : "Codex";
+    const provider = harnessLabel(source);
     let outcome: Turn["status"] = "notSent";
     const items = new Map<string, number>();
     const tools = trackTools(target);
@@ -318,7 +320,7 @@ export function createHarnessChat(initial: Harness = "codex") {
                     ? before?.kind === "reply"
                       ? (before.partial ?? previous)
                       : ""
-                    : source === "opencode" ? previous : undefined,
+                    : source !== "codex" ? previous : undefined,
                 text: event.kind === "delta" ? previous + event.text : event.text,
               });
             });
@@ -326,7 +328,7 @@ export function createHarnessChat(initial: Harness = "codex") {
         },
       );
       const state = result.status;
-      restoreDraft = state === "failed" && source === "opencode" && result.restoreDraft;
+      restoreDraft = state === "failed" && source !== "codex" && result.restoreDraft;
       outcome =
         state === "completed" ||
         state === "interrupted" ||

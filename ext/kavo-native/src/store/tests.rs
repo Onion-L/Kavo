@@ -569,3 +569,20 @@ fn lifecycle_never_hides_an_unresolved_session() {
     data["deleteSession"] = json!("s2");
     assert_eq!(commit(&root.0, &data), Err(StoreError::Invalid));
 }
+
+#[test]
+fn v5_three_providers_can_share_native_ids_but_never_repeat_a_provider() {
+    let root = Temp::new();
+    let mut data = workspace(&root.0);
+    let b = data["sessions"][0]["bindings"][0].clone();
+    let mut second = b.clone();
+    second["id"] = json!("open");
+    second["harness"] = json!("opencode");
+    let mut third = b.clone();
+    third["id"] = json!("third");
+    data["sessions"][0]["bindings"] = json!([b, second, third]);
+    assert_eq!(commit(&root.0, &data), Err(StoreError::Invalid));
+    data["sessions"][0]["bindings"][2]["harness"] = json!("claude");
+    commit(&root.0, &data).unwrap();
+    assert_eq!(persisted(&root.0)["snapshot"], data);
+}

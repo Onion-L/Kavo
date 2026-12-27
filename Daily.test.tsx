@@ -1242,3 +1242,77 @@ test("quit: OpenCode stops only the selected approval and saves both interrupted
   await restored.press("acp-check-quit");
   await restored.waitFor("saved=a/interrupted/echo:quit-stream-tail|a/interrupted/approval-tail");
 });
+
+test("daily Claude: three bound providers keep edited excerpts private and resume after restart", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.setViewport(1900, 1120);
+  await app.press("acp-first");
+  await app.waitFor("messages=你好|echo:你好");
+  await app.waitFor("idle");
+  await app.press("same-peer");
+  await app.waitFor("target=codex");
+  await app.press("to-claude");
+  await app.waitFor("messages=你好|echo:你好|claude-ask|Claude first high");
+  await app.waitFor("idle");
+  expect(app.shows("policy=readOnly")).toBe(true);
+  await app.press("same-peer");
+  await app.waitFor("target=codex");
+  await app.press("to-codex");
+  await app.waitFor("text:handoff-codex|final3");
+  await app.waitFor("idle");
+  await app.press("to-claude");
+  await app.waitFor("text:final3|claude-ask|Claude resumed high");
+  await app.waitFor("idle");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 1900, height: 1120 });
+  await restored.waitFor("ready");
+  await restored.press("open-existing");
+  await restored.waitFor("local/basic/high");
+  await restored.press("continue-claude");
+  await restored.waitFor("text:Claude resumed high|follow-up|Claude resumed high");
+  await restored.waitFor("idle");
+});
+
+test("daily Claude: narrow model picker, favorites, read-only access and unsupported compression", async () => {
+  let save: Snapshot | undefined;
+  const app = await open("./App.tsx", {
+    platform: "macos", width: 780, height: 520, clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
+        "LocalStore.save": (raw: string) => { save = JSON.parse(raw); },
+        "Projects.standalone": () => ({ path: "/example", identity: "solo:1:2" }),
+        "Projects.validate": () => {},
+        "CodexModels.cached": () => "",
+        "CodexModels.list": () => "[]",
+        "ClaudeModels.list": () => JSON.stringify([
+          { id: "sonnet", name: "Sonnet", isDefault: true, efforts: [], defaultEffort: "" },
+        ]),
+      },
+    },
+  });
+  await app.waitFor("message");
+  await app.type("message", "/compact");
+  await app.keyboard.press("alt+m");
+  await app.waitFor("claude-filter");
+  await app.keyboard.press("alt+c");
+  await app.waitFor("model-sonnet");
+  await app.press("favorite-sonnet");
+  await app.press("model-sonnet");
+  await app.keyboard.press("escape");
+  await app.wait(200);
+  expect(save?.preferences.claudeFavorites).toEqual(["sonnet"]);
+  expect(save?.sessions[0].draft.harness).toBe("claude");
+  expect(app.accessibility("model-picker")?.name).toBe("Claude Code · Sonnet");
+  await app.press("permissions");
+  await app.waitFor("mode-readOnly");
+  expect(app.shows("mode-confirm")).toBe(false);
+  expect(app.shows("mode-autoEdit")).toBe(false);
+  expect(app.shows("mode-fullAccess")).toBe(false);
+  await app.press("mode-readOnly");
+  await app.submit("message");
+  await app.waitFor("Claude Code 仅支持只读对话，无法手动压缩上下文。");
+  expect(app.value("message")).toBe("/compact");
+  expect(save?.sessions[0].turns).toEqual([]);
+});

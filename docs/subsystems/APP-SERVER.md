@@ -93,7 +93,7 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 
 ## 跨端交接
 
-同一项目或独立对话可在 Codex 和 OpenCode 间双向交接。每端最多一个绑定，分别保存 CLI、原生线程和已用模型。浏览另一端不改变当前绑定。空闲时选择另一端模型，下一轮默认只读。执行、审批或等待核对期间禁止交接。
+同一项目或独立对话可在 Codex、OpenCode 和 Claude Code 间交接。每端最多一个绑定，分别保存 CLI、原生线程和已用模型。浏览另一端不改变当前绑定。空闲时选择另一端模型，下一轮默认只读。执行、审批或等待核对期间禁止交接。
 
 [本地摘录](../../components/workspace/handoff.ts)只取本会话已完成轮次的用户正文与回答，保留早期请求和近期内容，长文本会截断。切回时排除目标端自己的轮次及上次已交接的范围。不会附加工具记录、附件或原生线程数据。用户编辑后的原文随草稿保存，发送时作为引用文本放在新消息之前。清空后只发送新消息，目标端已有线程的记忆仍在。
 
@@ -114,3 +114,15 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 优先按原 ID 请求 `session/resume`，失败不换方法。只声明 load 的端需要[逐段核对回放](../../ext/kavo-native/src/acp/replay.rs)。用户原文、回复顺序、回复编号和正文须全部匹配，历史工具不执行，旧审批取消，缺失或冲突时不发正文。恢复后再次确认模型、档位与 build 模式。配置阶段收到的配置更新必须与返回的完整选项一致，冲突时保留草稿并阻止派发。派发后配置不符、断线、结果与错误并存、错误格式异常或终态缺失均需核对。若模型在生成回复或调用工具前明确拒绝登录，保留这条失败记录。输入框还是空的才恢复原文和引用，重新登录之后由用户决定是否发送。
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml load_only` 验证回放，`cargo test --locked --manifest-path ext/kavo-native/Cargo.toml opencode_source` 检查首次保存失败和旧绑定。运行 `sh tests/test.sh Recovery.test.tsx` 和上面的 Daily 测试，核对离线草稿、待核对状态和审批失效。
+
+## Claude Code 模型来源
+
+[Claude Code 2.1.358](../CLAUDE-RESULTS.md) 使用 stream-json，查询模型时只发 initialize，禁用会话持久化。模型和强度取自握手，按解析后的模型 ID 合并默认别名。没有默认强度时省略参数。登录交给本机 CLI，列出模型不能证明账户可用。缓存键包含独立的只读配置、CLI 文件身份、Claude 配置目录与项目范围。列模型不会导入账户信息、指令或工具。未确认版本、权限或空闲状态时拒绝使用。验证用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_models`。
+
+### Claude Code 发送和停止
+
+[只读适配器](../../ext/kavo-native/src/claude/turn.rs)每轮独立启动进程。新线程用独立 UUID，恢复时只传原 UUID。项目、文件引用、CLI 文件身份、模型与强度通过校验后，先写绑定和可能派发回执，再写出唯一的 user 消息。仅允许 Read、Glob、Grep，命令、编辑、原生斜杠命令、手动压缩和外部 MCP 均关闭。受组织管理的策略和钩子仍由 CLI 决定。
+
+[流式输出](../../ext/kavo-native/src/claude/stream.rs)校验会话 ID、用户消息 ID、目录、模型和只读模式。分片按消息 ID 追加，完整文本替换分片，工具结果按调用 ID 关联。控制响应不能证明停止，最多发一次 interrupt，在 8 秒内收到同一轮的中断结果才显示已停止。启动等待 20 秒，写入 2 秒，消息帧上限 1 MiB，空闲等待 180 秒，关闭 stdin 后等待 2 秒再强制回收。派发后中断失联、线程冲突和缺失结果需要核对。登录明确被拒且无模型活动时恢复原稿，不自动重发。
+
+用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_turn` 验证[本地替身](../../tests/claude.py)的停止、错号、配置冲突、退出和工具回执。

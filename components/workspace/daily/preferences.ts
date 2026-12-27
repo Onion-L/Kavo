@@ -1,4 +1,5 @@
 import { Notifications, signal, Storage } from "nsh";
+import { harnessNames } from "../handoff";
 
 // Device preferences never change a thread's binding, permissions or draft.
 export const defaults = {
@@ -25,7 +26,7 @@ export const defaults = {
 export const choices = {
   projectOrder: { added: "添加顺序", recent: "最近活跃", name: "项目名称" },
   textSize: { small: "小 · 13", medium: "标准 · 15", large: "大 · 17" },
-  newChat: { last: "上次使用", codex: "Codex", opencode: "OpenCode" },
+  newChat: { last: "上次使用", ...harnessNames },
 };
 
 export type Preference = keyof typeof defaults;
