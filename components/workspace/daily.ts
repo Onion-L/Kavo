@@ -718,8 +718,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n")
       || (attachments.length ? "请查看附件。" : "");
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
-    if (harness === "claude" && (settings.mode !== "readOnly" || text === "/compact")) {
-      c.error.set("Claude Code 仅支持只读对话，无法手动压缩上下文。");
+    if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || text === "/compact")) {
+      c.error.set("Claude Code 仅支持只读和逐次确认，无法手动压缩上下文。");
       return;
     }
     if (attachments.length && text === "/compact") {

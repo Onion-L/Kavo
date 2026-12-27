@@ -96,7 +96,7 @@ function Provider(p: {
         </If>
       </View>
       <If when={harness === "claude"}>
-        <Label color={muted} size={12}>仅支持 Claude Code 2.1.358 · 只读</Label>
+        <Label color={muted} size={12}>仅支持 Claude Code 2.1.358 · 只读或逐次确认</Label>
       </If>
       <If when={pinned()}>
         {(path) => <Label literal middle color={muted} size={12}>{"刷新当前会话绑定的 CLI · " + path()}</Label>}

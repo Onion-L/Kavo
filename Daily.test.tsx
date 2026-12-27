@@ -1276,7 +1276,42 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
   await restored.waitFor("idle");
 });
 
-test("daily Claude: narrow model picker, favorites, read-only access and unsupported compression", async () => {
+test("daily Claude: pending edits and commands keep their own one-time decisions", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.clear("claude-command");
+  await app.paste("claude-command", { text: project + "/claude.py" });
+  await app.press("confirm");
+  await app.press("Add project");
+  await app.waitFor("skills-claude");
+  await app.press("skills-claude");
+  await app.press("add-folder");
+  await app.waitFor("message");
+  await app.keyboard.press("alt+m");
+  await app.press("claude-filter");
+  await app.waitFor("model-local/basic");
+  await app.press("model-local/basic");
+  await app.keyboard.press("escape");
+  await app.press("permissions");
+  await app.press("mode-confirm");
+  await app.type("message", "approval-check");
+  await app.press("send");
+  await app.waitFor("decide-deny");
+  await app.waitFor("Claude Code · 2 项待确认");
+  expect(app.shows("approval-patch")).toBe(true);
+  expect(app.texts().join("")).toContain("+example");
+  await app.press("decide-deny");
+  await app.waitFor("id:approval-bar >> text:printf ok");
+  expect(app.shows("approval-patch")).toBe(false);
+  await app.press("decide-allow");
+  await app.waitFor("Claude first");
+  await app.waitFor("send");
+  expect(app.shows("approval-bar")).toBe(false);
+});
+
+test("daily Claude: narrow model picker, favorites, supported permissions and unsupported compression", async () => {
   let save: Snapshot | undefined;
   const app = await open("./App.tsx", {
     platform: "macos", width: 780, height: 520, clock: {},
@@ -1309,12 +1344,12 @@ test("daily Claude: narrow model picker, favorites, read-only access and unsuppo
   expect(app.accessibility("model-picker")?.name).toBe("Claude Code · Sonnet");
   await app.press("permissions");
   await app.waitFor("mode-readOnly");
-  expect(app.shows("mode-confirm")).toBe(false);
+  expect(app.shows("mode-confirm")).toBe(true);
   expect(app.shows("mode-autoEdit")).toBe(false);
   expect(app.shows("mode-fullAccess")).toBe(false);
   await app.press("mode-readOnly");
   await app.submit("message");
-  await app.waitFor("Claude Code 仅支持只读对话，无法手动压缩上下文。");
+  await app.waitFor("Claude Code 仅支持只读和逐次确认，无法手动压缩上下文。");
   expect(app.value("message")).toBe("/compact");
   expect(save?.sessions[0].turns).toEqual([]);
 });

@@ -12,6 +12,7 @@ import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
+import { harnessLabel } from "./handoff";
 import { motion } from "./motion";
 
 type Props = {
@@ -122,7 +123,7 @@ export function Conversation(p: Props) {
     if (codex.approvals().length) return "等待你确认";
     if (codex.compacting()) return "正在压缩上下文…";
     if (codex.status() === "working") return "";
-    return codex.harness() === "codex" ? "正在连接 Codex…" : "正在连接 OpenCode…";
+    return "正在连接 " + harnessLabel(codex.harness()) + "…";
   }
   // A recycled cell can stay under the pointer while its turn changes.
   const hovered = signal<() => Turn>();
@@ -445,7 +446,7 @@ function Request(p: Props & { request: Approval }) {
           {request.title}
         </Label>
         <Label size={12} color={muted}>
-          {(chat.codex.harness() === "codex" ? "Codex · " : "OpenCode · ") + chat.codex.approvals().length + " 项待确认"}
+          {harnessLabel(chat.codex.harness()) + " · " + chat.codex.approvals().length + " 项待确认"}
         </Label>
         <Action label="停止" icon="stop" onPress={() => app.cancel(chat)} />
       </View>
@@ -517,7 +518,7 @@ export function Decision(p: Props) {
           >
             {"结果未知，已暂停发送。先核对原线程及项目文件，避免重复执行。\n" +
               c.project.path +
-              (c.codex.threadId() ? (c.codex.harness() === "codex" ? "\nCodex · " : "\nOpenCode · ") + c.codex.threadId() : "")}
+              (c.codex.threadId() ? "\n" + harnessLabel(c.codex.harness()) + " · " + c.codex.threadId() : "")}
           </Text>
           <Button
             testID="acknowledge"

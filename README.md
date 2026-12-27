@@ -24,7 +24,7 @@ nsh run
 
 OpenCode 使用独立配置和线程库，由原 CLI 读取本机登录，忽略项目配置、全局自定义模型、自定义 Agent 与插件。会继承 HTTP_PROXY、HTTPS_PROXY 和 NO_PROXY 环境变量。请使用可信程序。列出模型后仍需实际发送一次，确认登录和额度。若原程序被替换，请恢复原程序或新建对话。要停用 OpenCode，先停止在途任务并核对未知结果，新建对话选 Codex，旧记录仍可离线读。详见[试用结果与限制](docs/OPENCODE-RESULTS.md)。
 
-[Claude Code](docs/CLAUDE-RESULTS.md) 目前只支持只读对话，可读取和搜索项目文件。可沿用 CLI 登录，也可直接使用 `~/.claude/settings.json` 中的[认证、服务地址与模型映射](docs/subsystems/APP-SERVER.md#claude-code-模型来源)。Kavo 调用受限模式，关闭用户及项目自定义指令、插件、原生斜杠命令和外部 MCP。企业托管策略和钩子仍适用。会话历史保存在 Claude Code 自己的配置目录下，备份 Kavo 数据目录不能恢复原生线程。要停用时请先停止任务并核对结果，再为新对话选择其他端。
+[Claude Code](docs/CLAUDE-RESULTS.md) 默认只读。切到[逐次确认](docs/subsystems/APPROVALS.md)可以审查并批准单次文件修改或命令。允许的命令能访问项目外文件和网络。可沿用 CLI 登录，也可直接使用 `~/.claude/settings.json` 中的[认证、服务地址与模型映射](docs/subsystems/APP-SERVER.md#claude-code-模型来源)。Kavo 调用受限模式，关闭用户及项目自定义指令、插件、原生斜杠命令和外部 MCP。企业托管策略和钩子仍适用。会话历史保存在 Claude Code 自己的配置目录下，备份 Kavo 数据目录不能恢复原生线程。要停用时请先停止任务并核对结果，再为新对话选择其他端。
 
 新会话默认「只读」。需要逐项核对修改和命令时选「逐次确认」。选「自动编辑」后，OpenCode 执行命令前会询问，Codex 可直接运行沙箱内命令。「完全访问」允许执行命令、联网和修改项目外文件，开启前会要求确认，重启后回到只读。切换仅影响当前会话的下一轮。详见[执行端权限差异](docs/subsystems/APPROVALS.md)。
 

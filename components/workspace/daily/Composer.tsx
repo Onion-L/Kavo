@@ -29,7 +29,7 @@ function permissionHint(mode: Settings["mode"], source: Harness) {
     case "readOnly":
       return source !== "codex" ? "仅读取文件，不执行命令" : "只读沙箱，禁止提权";
     case "confirm":
-      return source === "opencode" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
+      return source !== "codex" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
     case "autoEdit":
       return source === "opencode" ? "自动编辑项目文件，执行命令前询问" : "可自动编辑项目文件并在沙箱内执行命令";
     case "fullAccess":
@@ -86,7 +86,7 @@ function Permissions(p: {
   const { app, chat } = p;
   const focus = returnToComposer();
   const warning = signal<"autoEdit" | "fullAccess">();
-  const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 1) : modes;
+  const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 2) : modes;
   const selected = () => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const current = () => permissions[selected()];
   function close() {
