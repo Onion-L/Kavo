@@ -16,6 +16,10 @@ nsh run
 3. 手输 `@` 后按文件名查找或逐级浏览项目，Enter 添加引用。可直接粘贴截图，或点回形针 →「添加本机附件」选择图片和 UTF-8 文本。这会向当前执行端发送[附件内容](docs/subsystems/WORKSPACE.md#正式工作区)。Shift+Enter 换行，Enter 发送。⌘N 在当前项目新建会话，在独立对话中会再开一条独立对话。⌘⌥N 始终新建独立对话。⌘K 搜索，⌘B 和 ⌘⌥B 分别开关两侧面板。
 4. 重新打开时可以离线阅读和搜索。发送下一条消息才需要继续原线程。在已有会话按 ⌥M 选择另一端的模型，可查看、编辑或清空交接内容。下一次发送时才交接，默认只读。各端分别沿用原 CLI 和线程，共用当前工作目录。若原线程不可用，本地历史可读，可以明确新建另一条会话。
 
+5. 输入 `/` 查找[指令](docs/subsystems/WORKSPACE.md#技能和斜杠指令)，输入 `$` 查找技能。选中本地模板后先检查展开的正文，再发送。点右栏「变更」逐个文件[审查 Diff](docs/subsystems/WORKSPACE.md#git-审查)，点行号可引用到草稿。
+6. 顶栏终端按钮或 Ctrl + `` ` `` 打开[本机终端](docs/subsystems/TERMINAL.md)。命令以你的系统权限执行，即使会话为只读。收起或切换会话后进程继续运行。
+7. 会话标题菜单可以[归档或删除](docs/subsystems/PROJECTS.md#会话可见性与删除)。侧栏筛选「已归档」可恢复。悬停项目点 × 可移出列表，重新添加原目录可找回记录。删除会话会清除该会话的 Kavo 记录，项目文件和 CLI 原生历史保留。
+
 ## 权限与中断
 
 OpenCode 使用独立配置和线程库，由原 CLI 读取本机登录，忽略项目配置、全局自定义模型、自定义 Agent 与插件。会继承 HTTP_PROXY、HTTPS_PROXY 和 NO_PROXY 环境变量。请使用可信程序。列出模型后仍需实际发送一次，确认登录和额度。若原程序被替换，请恢复原程序或新建对话。要停用 OpenCode，先停止在途任务并核对未知结果，新建对话选 Codex，旧记录仍可离线读。详见[试用结果与限制](docs/OPENCODE-RESULTS.md)。
@@ -36,4 +40,4 @@ OpenCode 使用独立配置和线程库，由原 CLI 读取本机登录，忽略
 
 记录保留到主动清理。清理前先完全退出并备份，移走 Kavo 数据目录可恢复空白工作区。此操作不会删除项目文件和 Codex 的独立历史。
 
-[当前支持范围](docs/subsystems/README.md) · [多 Harness 开发计划](docs/HARNESS.md) · [验证记录](docs/DAILY-RESULTS.md) · [开发与测试](docs/DEVELOPMENT.md) · [维护](docs/MAINTENANCE.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md)
+[当前支持范围](docs/subsystems/README.md) · [多 Harness 开发计划](docs/HARNESS.md) · [验证记录](docs/DAILY-RESULTS.md) · [双向交接实测](docs/HANDOFF-RESULTS.md) · [开发与测试](docs/DEVELOPMENT.md) · [维护](docs/MAINTENANCE.md) · [设计](DESIGN.md) · [架构](docs/ARCHITECTURE.md)

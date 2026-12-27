@@ -2,7 +2,7 @@
 
 用每次交接检验 100 年维护目标。换机器、维护者或执行端后，接手人仍能构建应用、解释一次操作的结果、读出已保存的记录，并安全地停止或回退变更。每次发布都要留下这四项的验证依据。
 
-[当前能力](subsystems/README.md)以源码和测试为准。[目标架构](ARCHITECTURE.md)中的应用级 Rust Core与 SQLite 分阶段接入。SQLite 从首次写入起遵守下方历史规则。ACP 未接入。
+[当前能力](subsystems/README.md)以源码和测试为准。[目标架构](ARCHITECTURE.md)中的应用级 Rust Core与 SQLite 分阶段接入。SQLite 从首次写入起遵守下方历史规则。OpenCode 通过本机 ACP 接入。
 
 ## 当前分工
 
