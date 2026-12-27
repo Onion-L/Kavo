@@ -63,6 +63,7 @@ export function rowOf(c: Chat): RecordRow {
   return {
     id: c.id,
     projectId: c.project.id,
+    archived: c.archived() || undefined,
     identity: c.project.identity,
     title: c.title(),
     updated: c.updated(),
@@ -179,6 +180,7 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
 
 export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, string>) {
   c.id = row.id;
+  c.archived.set(!!row.archived);
   c.title.set(row.title);
   c.updated.set(row.updated);
   c.log.draft = row.draft;

@@ -391,7 +391,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   session={c()}
                   editor={(node) => (editor = node)}
                   height={height()}
-                  blocked={quit.pending() || !!nav.modal() || overlay()}
+                  blocked={quit.pending() || app.managing() || !!nav.modal() || overlay()}
                   capture={captured.set}
                   onQuote={() => {
                     const chat = c().chat;

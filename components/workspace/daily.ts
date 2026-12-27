@@ -38,6 +38,7 @@ function conversation(project: Project, initial: Harness = "codex") {
       lastCommand: "",
     },
     project,
+    archived: signal(false),
     title: signal("新建会话"),
     updated: signal(Date.now()),
     draft: signal(""),
@@ -76,8 +77,12 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const roots = signal<Project[]>([]);
   const device = devicePreferences();
   const sessions = signal<Chat[]>([]);
+  const managing = signal(false);
+  const available = (c: Chat) => !c.project.removed && !c.archived();
+  const visibleSessions = computed(() => sessions().filter(available));
+  const archives = computed(() => sessions().filter((c) => !c.project.removed && c.archived()));
   const projects = computed(() => {
-    const list = roots().filter((p) => !isStandalone(p));
+    const list = roots().filter((p) => !isStandalone(p) && !p.removed);
     const order = device.values().projectOrder;
     if (order === "name") return list.sort((a, b) => a.name.localeCompare(b.name));
     if (order === "recent") {
@@ -198,7 +203,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         });
         roots.set(snapshot.projects);
         sessions.set(chats);
-        chat.set(chats.find((c) => c.id === snapshot.current) ?? chats[0]);
+        chat.set(chats.find((c) => c.id === snapshot.current && available(c)) ?? chats.find(available));
       }
       commit = writer(
         image,
@@ -285,7 +290,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
   });
   function select(c: Chat) {
-    if (chat() !== c && sessions().includes(c)) {
+    if (!managing() && chat() !== c && visibleSessions().includes(c)) {
       chat.set(c);
       void restoreModels(c);
       void flush(timer === undefined ? { current: c.id } : undefined);
@@ -495,6 +500,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     error.set("");
     try {
       await Projects.validate(project.path, project.identity, []);
+      if (!projects().includes(project) || managing() || disposed) return false;
       start(project);
       return true;
     } catch (e) {
@@ -510,9 +516,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         error.set("这是独立对话的工作目录，请从独立对话中打开。");
         return false;
       }
-      const match = projects().find((p) => p.path === info.path && p.identity === info.identity);
+      if (managing() || disposed) return false;
+      const match = roots().find((p) => p.path === info.path && p.identity === info.identity);
       if (match) {
-        const previous = sessions().find((c) => c.project === match);
+        if (match.removed) {
+          match.removed = false;
+          roots.set([...roots()]);
+          sessions.set([...sessions()]);
+          await flush();
+        }
+        const previous = visibleSessions().find((c) => c.project === match);
         if (previous) select(previous);
         else start(match);
       } else {
@@ -522,6 +535,53 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     } catch (e) {
       error.set(reason(e));
       return false;
+    }
+  }
+  // Serialize the removal with pending draft writes. Update the UI only after SQLite commits.
+  async function manage(action: "archive" | "restore" | "delete" | "remove", target: Chat | Project) {
+    if (!ready() || disposed || managing()) return;
+    const project = "project" in target ? target.project : target;
+    const affected = sessions().filter((c) => action === "remove" ? c.project === project : c === target);
+    if (!roots().includes(project) || project.removed || (action !== "remove" && affected.length !== 1)) return;
+    if (affected.some((c) => c.busy() || c.codex.needsReview() || c.codex.approvals().length)) {
+      error.set("请先结束任务并核对未知结果。");
+      return;
+    }
+    error.set("");
+    managing.set(true);
+    try {
+      // A just-created session may not yet exist on disk.
+      if (action === "delete" && !await flush()) return;
+      const next = action === "restore" ? affected[0] : affected.includes(chat()!)
+        ? visibleSessions().find((c) => !affected.includes(c)) : chat();
+      const ok = await flush((data) => {
+        data.current = next?.id ?? "";
+        if (action === "remove") {
+          data.projects = data.projects.map((p) => p === project ? { ...p, removed: true } : p);
+        } else if (action === "delete") {
+          data.deleteSession = target.id;
+          data.sessions = data.sessions.filter((s) => s.id !== target.id);
+          if (isStandalone(project)) data.projects = data.projects.filter((p) => p !== project);
+        } else {
+          data.sessions.find((s) => s.id === target.id)!.archived = action === "archive";
+        }
+        return () => batch(() => {
+          for (const c of affected) c.codex.detach();
+          if (action === "remove") {
+            project.removed = true;
+            roots.set([...roots()]);
+            sessions.set([...sessions()]);
+          } else if (action === "delete") {
+            sessions.update((list) => list.filter((c) => c !== target));
+            if (isStandalone(project)) roots.set(data.projects);
+          } else affected[0].archived.set(action === "archive");
+          chat.set(next);
+        });
+      });
+      if (ok && next) void restoreModels(next);
+      if (ok && !next) await standalone();
+    } finally {
+      managing.set(false);
     }
   }
   async function attach(c: Chat, path: string, current: () => boolean = () => true) {
@@ -559,7 +619,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const changed = () => !compact &&
       (original !== c.draft() || JSON.stringify(files) !== JSON.stringify(c.files()));
     const text = [...files.map((f) => "@" + f), original.trim()].filter(Boolean).join("\n");
-    if (!ready() || !text || c.busy() || thread.needsReview()) return;
+    if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || thread.needsReview()) return;
     if (transfer && text === "/compact") {
       c.error.set("请先取消交接，再压缩上下文。");
       return;
@@ -767,7 +827,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     error,
     unsaved,
     projects,
-    sessions,
+    sessions: visibleSessions,
+    archives,
+    manage,
+    managing,
     chat,
     active,
     command,

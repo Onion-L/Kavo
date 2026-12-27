@@ -4,6 +4,7 @@ import { Tooltip } from "../../ui";
 import { Action, Choices, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
+import type { Prompt } from "../preview";
 import { menuCursor, ranked } from "../menu";
 import { pressClass, pressTransition } from "../motion";
 import { Confirm, Find, Item, NoResults } from "../overlays";
@@ -11,7 +12,7 @@ import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { Settings } from "./Settings";
 import { panelHeader, titleBarHeight } from "./layout";
 
-const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts"] as const;
+const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Archived"] as const;
 type SessionFilter = (typeof filters)[number];
 
 function matchesFilter(c: Chat, filter: SessionFilter) {
@@ -21,7 +22,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
 }
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | Chat | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | Chat | Prompt | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
   function configure(h: Harness) {
@@ -38,6 +39,7 @@ export function navigation(app: Daily, resume: () => void) {
   const filter = signal<SessionFilter>("All");
   const visible = computed(() => {
     const selected = filter();
+    if (selected === "Archived") return app.archives();
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
   const waiting = computed(() => app.sessions().filter((c) => c.codex.approvals().length));
@@ -50,8 +52,26 @@ export function navigation(app: Daily, resume: () => void) {
   function reveal(project: Project) {
     collapsed.update((list) => list.filter((id) => id !== project.id));
   }
+  function manage(action: Parameters<Daily["manage"]>[0], target: Chat | Project) {
+    const label = "project" in target ? sessionTitle(target) : target.path;
+    const [title, body, button] = {
+      remove: ["移除项目？", "保留本地会话、草稿和项目文件。重新添加同一目录即可恢复。", "移除"],
+      archive: ["归档会话？", "之后可以在侧栏筛选「已归档」并恢复。", "归档"],
+      restore: ["恢复会话？", "恢复到会话列表并打开原草稿。", "恢复"],
+      delete: ["删除会话？", "永久删除 Kavo 里的消息和草稿。项目文件、独立工作目录和 CLI 线程会保留。", "删除"],
+    }[action];
+    modal.set({
+      title, body: label + "\n\n" + body, action: button, danger: action === "delete",
+      accept: () => {
+        filter.set("All");
+        if ("project" in target) reveal(target.project);
+        void app.manage(action, target);
+      },
+    });
+  }
   function select(c: Chat) {
-    if (creating()) return;
+    if (creating() || app.managing()) return;
+    if (c.archived()) return manage("restore", c);
     if (!matchesFilter(c, filter())) filter.set("All");
     reveal(c.project);
     app.select(c);
@@ -97,6 +117,7 @@ export function navigation(app: Daily, resume: () => void) {
   return {
     app,
     modal,
+    manage,
     creating,
     configure,
     configuring,
@@ -228,7 +249,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
         testID={"project-row-" + project.path}
       >
         <Button
-          class="flex-1 flex-row items-center h-full pl-[9px] pr-[34px] gap-2"
+          class="flex-1 flex-row items-center h-full pl-[9px] pr-[60px] gap-2"
           accessibilityState={{ expanded: !collapsed() }}
           testID={"project-" + project.path}
           accessibilityLabel={project.path}
@@ -247,6 +268,18 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
               {t("{n} pending").replace("{n}", String(pending()))}
             </Label>
           </If>
+        </Button>
+        <Button
+          class={"absolute right-[31px] top-1 size-[26px] items-center justify-center rounded-md " +
+            "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto " +
+            "focus-visible:opacity-100 hover:bg-[#FFFFFF14] " + pressClass}
+          style={pressTransition}
+          testID={"remove-project-" + project.id}
+          accessibilityLabel={"移除项目 " + project.path}
+          tooltip={<Tooltip>移除项目</Tooltip>}
+          onPress={() => nav.manage("remove", project)}
+        >
+          <Icon name="close" size={14} />
         </Button>
         <Button
           class={
@@ -503,6 +536,8 @@ export function Header(p: {
                     ? [{ title: t("New standalone chat"), icon: "compose" as const, run: nav.standalone }]
                     : []),
                   { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
+                  { title: "归档会话", icon: "archive", run: () => nav.manage("archive", chat()) },
+                  { title: "删除会话", icon: "trash", run: () => nav.manage("delete", chat()) },
                   { title: t("Search sessions"), icon: "search", run: () => nav.modal.set("search") },
                   { title: t("Settings"), icon: "settings", run: () => nav.modal.set("settings") },
                 ]}
@@ -763,6 +798,7 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
   const { nav } = p;
   const rename = () => {
     const current = nav.modal();
+    if (typeof current === "object" && "accept" in current) return current;
     return typeof current === "object"
       ? {
           title: "Rename session",

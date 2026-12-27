@@ -53,3 +53,5 @@
 ## 会话可见性与删除
 
 [快照](../../ext/kavo-native/src/store/records.rs)的会话 `archived` 和项目 `removed` 缺省为 false。不可见会话保留原绑定，不进入快速切换索引。普通保存不能丢弃旧会话。仅删除操作在本次写入携带单个 `deleteSession`，与快照和索引一并提交，指令本身不落库。未完成和待核对的记录不能删除或隐藏。见[事务测试](../../ext/kavo-native/src/store/tests.rs)的 `lifecycle_`。
+
+通过会话标题菜单归档或删除，侧栏筛选「已归档」后点一条可恢复。归档会话不参加普通搜索。悬停项目行点 × 仅从列表移除项目，重新添加同一路径且目录身份一致时找回历史。删除会话会永久移除当前 Kavo 库内的记录，保留项目文件、独立工作目录、CLI 线程及旧备份。操作都要求确认，保存失败时继续显示原会话。用 [DailyUI](../../DailyUI.test.tsx) 和 [Recovery](../../Recovery.test.tsx) 的 `daily lifecycle` 复验。

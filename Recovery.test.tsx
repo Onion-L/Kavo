@@ -718,3 +718,15 @@ test("recovery: editing a zero-turn bound draft preserves its original thread", 
   expect(saved.bindings).toEqual(row.bindings);
   expect(lookups).toEqual([]);
 });
+
+test("daily lifecycle: failed deletion and unresolved turns both keep the original thread", async () => {
+  for (const unknown of [false, true]) {
+    const { app, saves } = await boot(fixture(unknown ? "possible" : "finished", "keep me"), unknown ? undefined : "write");
+    await app.press("Session menu");
+    await app.press("删除会话");
+    await app.press("confirm");
+    await app.waitFor(unknown ? "请先结束任务并核对未知结果。" : "未保存 · 历史库只读，请检查目录权限。");
+    expect(app.value("message")).toBe("keep me");
+    expect(saves.some((s) => !s.sessions.length)).toBe(false);
+  }
+});
