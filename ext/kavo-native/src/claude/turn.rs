@@ -106,8 +106,10 @@ impl Connection {
             _=req.cancelled.recv()=>return Err(CANCELLED.into()),
             models=self.initialize(Some(id))=>models?,
         };
+        let d = req.dispatch.as_ref().ok_or(INVALID)?;
         if !options.iter().any(|o| {
             o["id"] == req.model
+                && (!d.images() || o["images"] == true)
                 && (req.effort.is_empty()
                     || o["efforts"]
                         .as_array()
@@ -116,16 +118,20 @@ impl Connection {
             return Err(STALE.into());
         }
         let turn = uuid()?;
+        let content = if d.attachments.is_empty() {
+            json!(req.text)
+        } else {
+            serde_json::Value::Array(req.inputs()?)
+        };
         let mut prompt = serde_json::to_vec(
             &json!({"type":"user","uuid":turn,"session_id":id,"parent_tool_use_id":null,
-            "message":{"role":"user","content":req.text}}),
+            "message":{"role":"user","content":content}}),
         )
         .map_err(|_| INVALID)?;
         if prompt.len() > FRAME {
             return Err("请求超过 Claude Code 消息上限。".into());
         }
         prompt.push(b'\n');
-        let d = req.dispatch.as_ref().ok_or(INVALID)?;
         d.verify(cwd, Some(id))?;
         if Catalog::claude(command, &d.identity)?.source() != catalog.source() {
             return Err("Claude Code 程序已变更，本轮未发送。".into());

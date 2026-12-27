@@ -132,3 +132,5 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 [流式输出](../../ext/kavo-native/src/claude/stream.rs)校验会话 ID、用户消息 ID、目录、模型和只读模式。分片按消息 ID 追加，完整文本替换分片，工具结果按调用 ID 关联。控制响应不能证明停止，最多发一次 interrupt，在 8 秒内收到同一轮的中断结果才显示已停止。启动等待 20 秒，写入 2 秒，消息帧上限 1 MiB，空闲等待 180 秒，关闭 stdin 后等待 2 秒再强制回收。派发后中断失联、线程冲突和缺失结果需要核对。登录明确被拒且无模型活动时恢复原稿，不自动重发。
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_turn` 验证[本地替身](../../tests/claude.py)的停止、错号、配置冲突、退出和工具回执。
+
+Claude Code 2.1.358 的模型目录未声明图片能力。按[实测的输入格式](../CLAUDE-RESULTS.md)，仅对解析后的 `claude-sonnet-5-6` 开放图片，发送前再核对版本和模型。其他型号允许 UTF-8 文本附件。CLI 可能另存图片副本。传输验证不能证明云端模型已识别图片。

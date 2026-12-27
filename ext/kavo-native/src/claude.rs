@@ -201,7 +201,9 @@ fn catalog(response: &Value) -> Result<Vec<Value>> {
             .map(|e| json!({"id":e,"description":""}))
             .collect();
         options.push(
-            json!({"id":id, "name":id, "isDefault":default,"efforts":efforts,"defaultEffort":""}),
+            // This CLI version does not advertise modalities. Only enable the verified route.
+            json!({"id":id, "name":id, "isDefault":default,"efforts":efforts,"defaultEffort":"",
+                "images":id == "claude-sonnet-5-6"}),
         );
     }
     if options.is_empty() {
@@ -226,9 +228,11 @@ mod tests {
         let mut hello = json!({"request_id":"init","subtype":"success","pending_permission_requests":[],
             "response":{"claude_code_version": VERSION,"current_permission_mode":"dontAsk","session_state":"idle",
             "models":[{"value":"default","resolvedModel":"a","supportedEffortLevels":["low","other"]},
-            {"value":"alias","resolvedModel":"a"}, {"value":"b","resolvedModel":"b"}]}});
+            {"value":"alias","resolvedModel":"a"}, {"value":"b","resolvedModel":"claude-sonnet-5-6"}]}});
         let models = catalog(&hello).unwrap();
         assert_eq!(models.len(), 2);
+        assert_eq!(models[0]["images"], false);
+        assert_eq!(models[1]["images"], true);
         assert_eq!(models[0]["isDefault"], true);
         assert_eq!(models[0]["efforts"], json!([{"id":"low","description":""}]));
         assert_eq!(models[1]["efforts"], json!([]));

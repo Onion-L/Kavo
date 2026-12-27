@@ -695,10 +695,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.error.set("Claude Code 仅支持只读对话，无法手动压缩上下文。");
       return;
     }
-    if (attachments.length && harness !== "codex" && harness !== "opencode") {
-      c.error.set("当前执行端暂不支持本机附件。");
-      return;
-    }
     if (attachments.length && text === "/compact") {
       c.error.set("压缩上下文时不能发送附件，请移除附件或使用用量菜单压缩。");
       return;

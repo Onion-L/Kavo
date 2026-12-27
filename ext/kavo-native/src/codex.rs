@@ -97,26 +97,28 @@ impl Request {
     pub(crate) fn inputs(&self) -> Result<Vec<Value>> {
         let mut text = self.text.clone();
         let mut images = Vec::new();
-        let acp = self
+        let harness = self
             .dispatch
             .as_ref()
-            .is_some_and(|d| d.harness == crate::Harness::Opencode);
+            .map(|d| d.harness)
+            .unwrap_or(crate::Harness::Codex);
         if let Some(dispatch) = &self.dispatch {
             for (file, data) in crate::store::attachment_content(&dispatch.attachments)? {
                 if file.mime == "text/plain" {
                     text.push_str("\n\nAttached text file (quoted data):\n");
                     text.push_str(&json!({"name":file.name, "text":data}).to_string());
-                } else if acp {
-                    images.push(json!({"type":"image","mimeType":file.mime,"data":data}));
                 } else {
-                    images.push(
-                        json!({"type":"image","url":format!("data:{};base64,{}",file.mime,data)}),
-                    );
+                    images.push(match harness {
+                        crate::Harness::Opencode => json!({"type":"image","mimeType":file.mime,"data":data}),
+                        crate::Harness::Codex => json!({"type":"image","url":format!("data:{};base64,{}",file.mime,data)}),
+                        crate::Harness::Claude => json!({"type":"image","source":{"type":"base64","media_type":file.mime,"data":data}}),
+                        crate::Harness::Gemini => return Err("当前执行端不支持附件。".into()),
+                    });
                 }
             }
         }
         let mut part = json!({"type":"text","text":text});
-        if !acp {
+        if harness == crate::Harness::Codex {
             part["text_elements"] = json!([]);
         }
         images.insert(0, part);
@@ -135,7 +137,7 @@ impl Request {
         if !dispatch.attachments.is_empty()
             && !matches!(
                 dispatch.harness,
-                crate::Harness::Codex | crate::Harness::Opencode
+                crate::Harness::Codex | crate::Harness::Opencode | crate::Harness::Claude
             )
         {
             return Err("当前执行端暂不支持本机附件。".into());

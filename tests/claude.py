@@ -27,13 +27,15 @@ assert hello["request"]["subtype"] == "initialize"
 if not probe:
     session = option("--resume" if resume else "--session-id")
     assert ("--session-id" in args) != resume
-    assert option("--model") == "local/basic"
+    model = option("--model")
+    assert model in ("local/basic", "claude-sonnet-5-6")
     if resume:
         assert len(session) == 36
     emit(type="system", subtype="ui_invalidate", session_id=session)
 emit(type="control_response", response=dict(request_id=hello["request_id"],subtype="success",pending_permission_requests=[],
     response=dict(current_permission_mode="dontAsk", session_state="idle", claude_code_version="2.1.358",
-                  models=[dict(value="default", resolvedModel="local/basic", supportedEffortLevels=["low","high"])])))
+                  models=[dict(value="default", resolvedModel="local/basic", supportedEffortLevels=["low","high"]),
+                          dict(value="sonnet", resolvedModel="claude-sonnet-5-6")])))
 if probe:
     assert not sys.stdin.read()
     sys.exit()
@@ -41,6 +43,12 @@ if probe:
 user = json.loads(input())
 assert user["type"] == "user"
 text = user["message"]["content"]
+if model == "claude-sonnet-5-6" and not resume:
+    prompt, image = text
+    assert prompt == {"type":"text","text":"image-check"}
+    assert image["type"] == "image" and image["source"]["type"] == "base64"
+    assert image["source"]["media_type"] == "image/png" and image["source"]["data"].startswith("iVBOR")
+    text = prompt["text"]
 uid = user["uuid"]
 if text.endswith("claude-ask"):
     assert "only for Codex" not in text
@@ -50,7 +58,7 @@ if text == "follow-up":
     assert resume
 def frame(kind, **kw):
     emit(type=kind, session_id=session, **kw)
-frame("system", subtype="init", cwd=str(Path.cwd()), model="other" if text=="mismatch" else "local/basic", permissionMode="dontAsk",
+frame("system", subtype="init", cwd=str(Path.cwd()), model="other" if text=="mismatch" else model, permissionMode="dontAsk",
       tools=["Read","Grep","Glob"], mcp_servers=[], user_message_uuids=[uid])
 if text.endswith("missing-result"):
     sys.exit()
@@ -73,7 +81,7 @@ else:
         frame("user",message=dict(content=[dict(type="tool_result", tool_use_id="item", content="apple")]))
     for part in answer.split():
         frame("stream_event",api_message_id="m",event=dict(type="content_block_delta",index=0,delta=dict(type="text_delta",text=part+" ")))
-    frame("assistant",message=dict(model="local/basic",id="m",content=[dict(type="text",text=answer)]))
+    frame("assistant",message=dict(model=model,id="m",content=[dict(type="text",text=answer)]))
     frame("result", user_message_uuid=uid, user_message_uuids=[uid], subtype="success",is_error=False,
           terminal_reason="completed",stop_reason="end_turn",result=answer)
 assert not sys.stdin.read()
