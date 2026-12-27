@@ -1,4 +1,4 @@
-import { Clipboard, effect, Scroll, signal, Text, View } from "nsh";
+import { Clipboard, linkedSignal, Scroll, signal, Text, View } from "nsh";
 import { Dialog, DiffView, type DiffLine, type DiffViewRef } from "nsh/base";
 import { Action, font, Label, muted, tones } from "../controls";
 import type { Chat } from "../daily";
@@ -14,14 +14,15 @@ export function DiffReview(p: {
 }) {
   const split = signal(false);
   const wide = signal(false);
-  const selected = signal<DiffLine>();
-  const stats = signal({ added: 0, deleted: 0, hunks: 0 });
-  let view: DiffViewRef;
-  effect(() => {
-    const patch = p.patch;
-    selected.set(undefined);
-    if (!/^@@ /m.test(patch)) stats.set({ added: 0, deleted: 0, hunks: 0 });
+  const selected = linkedSignal<DiffLine | undefined>(() => {
+    void p.patch;
+    return undefined;
   });
+  const empty = { added: 0, deleted: 0, hunks: 0 };
+  const measured = signal(empty);
+  const hasHunks = () => /^@@ /m.test(p.patch);
+  const stats = () => hasHunks() ? measured() : empty;
+  let view: DiffViewRef;
   function quote() {
     const line = selected();
     if (!line) return;
@@ -43,7 +44,7 @@ export function DiffReview(p: {
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
         </View>
-        <If when={/^@@ /m.test(p.patch)} else={
+        <If when={hasHunks()} else={
           <Scroll class="flex-1">
             <View class="p-3 gap-2" selectable>
               <Body>{!p.patch ? "没有可显示的差异，请刷新变更列表。" :
@@ -64,7 +65,7 @@ export function DiffReview(p: {
             fontFamily={font.mono}
             fontSize={12}
             lineHeight={20}
-            onStatsChange={(e) => stats.set(e.stats)}
+            onStatsChange={(e) => measured.set(e.stats)}
             onLineNumberPress={(e) => selected.set(e.line)}
           />
         </If>
