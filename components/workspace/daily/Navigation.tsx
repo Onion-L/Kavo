@@ -30,7 +30,11 @@ export function navigation(app: Daily, resume: () => void) {
     configuring.set(h);
     modal.set("settings");
   }
-  const collapsed = signal<string[]>([]);
+  // A single group represents all per-chat workspaces, regardless of their IDs.
+  const collapsed = signal<(string | null)[]>([]);
+  function toggleGroup(id: string | null) {
+    collapsed.update((list) => list.includes(id) ? list.filter((key) => key !== id) : [...list, id]);
+  }
   const history = computed(() => {
     const list = app.sessions().filter((c) => !isStandalone(c.project) || hasContent(c));
     if (app.device.values().runningFirst) list.sort((a, b) => Number(b.busy()) - Number(a.busy()));
@@ -50,7 +54,8 @@ export function navigation(app: Daily, resume: () => void) {
     resume();
   }
   function reveal(project: Project) {
-    collapsed.update((list) => list.filter((id) => id !== project.id));
+    const group = isStandalone(project) ? null : project.id;
+    collapsed.update((list) => list.filter((id) => id !== group));
   }
   function manage(action: Parameters<Daily["manage"]>[0], target: Chat | Project) {
     const label = "project" in target ? sessionTitle(target) : target.path;
@@ -96,7 +101,7 @@ export function navigation(app: Daily, resume: () => void) {
       const current = app.chat();
       if (ok && current) {
         filter.set("All");
-        if (!isStandalone(current.project)) reveal(current.project);
+        reveal(current.project);
         if (!fromFolders) resume();
       }
       return ok;
@@ -122,6 +127,7 @@ export function navigation(app: Daily, resume: () => void) {
     configure,
     configuring,
     collapsed,
+    toggleGroup,
     filter,
     visible,
     history,
@@ -195,7 +201,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
   const { nav, chat } = p;
   return (
     <Button
-      class={row + " pr-2.5 gap-2 " + (isStandalone(chat.project) ? "pl-2.5" : "pl-[34px]")}
+      class={row + " pr-2.5 gap-2 pl-[34px]"}
       style={{ height: nav.app.device.values().compactRows ? 28 : 34 }}
       testID={"session-" + chat.id}
       tooltip={<Tooltip>{sessionTitle(chat)}</Tooltip>}
@@ -239,9 +245,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
   const duplicate = () =>
     nav.app.projects().some((other) => other.id !== project.id && other.name === project.name);
   function toggle() {
-    nav.collapsed.update((list) =>
-      collapsed() ? list.filter((id) => id !== project.id) : [...list, project.id],
-    );
+    nav.toggleGroup(project.id);
   }
   return (
     <View class="mb-3">
@@ -315,7 +319,9 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
 export function Sidebar(p: { nav: Navigation }) {
   const { nav } = p;
   const app = nav.app;
-  const independent = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
+  const unassigned = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
+  const expanded = () => !nav.collapsed().includes(null) && unassigned().length > 0;
+  const pending = () => unassigned().filter((c) => c.codex.approvals().length).length;
   const projects = computed(() => {
     if (nav.filter() === "All") return app.projects();
     const ids = new Set(nav.visible().map((c) => c.project.id));
@@ -367,25 +373,7 @@ export function Sidebar(p: { nav: Navigation }) {
         </Button>
       </If>
       <Scroll class="flex-1 my-2" testID="projects">
-        <Button
-          class={row + " group h-[34px] pl-2.5 pr-1.5 gap-2"}
-          testID="new-standalone"
-          accessibilityLabel={t("New standalone chat")}
-          disabled={!app.ready() || nav.creating()}
-          onPress={nav.standalone}
-        >
-          <Label flex size={12} color="#929292">
-            Standalone chats
-          </Label>
-          <View class="flex-row items-center gap-2 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
-            <Label literal color="#929292" size={12}>
-              {keymap.label("mod+alt+n")}
-            </Label>
-            <Icon name="plus" />
-          </View>
-        </Button>
-        <Each of={independent()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
-        <View class="flex-row items-center mt-3 h-[34px] pl-2.5">
+        <View class="flex-row items-center h-[34px] pl-2.5">
           <Label flex size={12} color="#929292">
             Projects
           </Label>
@@ -396,6 +384,48 @@ export function Sidebar(p: { nav: Navigation }) {
             onPress={nav.add}
           />
         </View>
+        <If when={nav.filter() === "All" || unassigned().length > 0}>
+          <View class="mb-3">
+            <View class="group h-8 mb-0.5 rounded-[10px] hover:bg-[#181818] focus-within:bg-[#181818]">
+              <Button
+                class="flex-1 flex-row items-center px-2.5 gap-2"
+                testID="project-no-project"
+                accessibilityLabel="No project"
+                expanded={expanded()}
+                disabled={!app.ready() || nav.creating()}
+                onPress={() => {
+                  if (unassigned().length) nav.toggleGroup(null);
+                  else void nav.standalone();
+                }}
+              >
+                <Icon name="folderDashed" color={expanded() ? "#D6D6D6" : "#AAAAAA"} />
+                <Label flex size={13.5} color={expanded() ? "#D6D6D6" : "#AAAAAA"}>No project</Label>
+                <If when={!expanded() && pending()}>
+                  <Label color={tones().waiting} size={12}>
+                    {t("{n} pending").replace("{n}", String(pending()))}
+                  </Label>
+                </If>
+                <View class="w-6" />
+                <Icon name={expanded() ? "down" : "right"} size={13} />
+              </Button>
+              <Button
+                class={"absolute right-7 top-1 size-6 items-center justify-center rounded-md " +
+                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#FFFFFF14] " + pressClass}
+                style={pressTransition}
+                testID="new-standalone"
+                accessibilityLabel={t("New chat in No project")}
+                tooltip={<Tooltip>{t("New chat in No project") + "  " + keymap.label("mod+alt+n")}</Tooltip>}
+                disabled={!app.ready() || nav.creating()}
+                onPress={nav.standalone}
+              >
+                <Icon name="compose" size={14} />
+              </Button>
+            </View>
+            <If when={expanded()}>
+              <Each of={unassigned()}>{(c) => <SessionRow nav={nav} chat={c()} />}</Each>
+            </If>
+          </View>
+        </If>
         <Each of={projects()}>
           {(project) => <ProjectGroup nav={nav} project={project()} />}
         </Each>
@@ -535,7 +565,7 @@ export function Header(p: {
                 class="size-7 justify-center"
                 options={[
                   ...(!p.left && !isStandalone(chat().project)
-                    ? [{ title: t("New standalone chat"), icon: "compose" as const, run: nav.standalone }]
+                    ? [{ title: t("New chat in No project"), icon: "compose" as const, run: nav.standalone }]
                     : []),
                   { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat()) },
                   { title: "归档会话", icon: "archive", run: () => nav.manage("archive", chat()) },
@@ -588,7 +618,7 @@ function Projects(p: { nav: Navigation; height: number }) {
   const matches = computed(() => {
     const projects = nav.app.projects();
     return ranked(fresh ? [null, ...projects] : projects, query(), (project) =>
-      project ? project.name + "\n" + project.path : t("No project") + "\n" + t("Standalone chats"),
+      project ? project.name + "\n" + project.path : "No project\n无项目",
     );
   });
   function open(project: Project | null) {
@@ -652,7 +682,7 @@ function Projects(p: { nav: Navigation; height: number }) {
                 name={project()?.name ?? t("No project")}
                 literal
                 path={project()?.path}
-                icon={project() ? "folder" : "compose"}
+                icon={project() ? "folder" : "folderDashed"}
                 meta={shortcut(project())}
                 hideCheck={fresh}
                 rowRef={(node) => cursor.row(i(), node)}
@@ -718,7 +748,7 @@ function searchSessions(chats: Chat[], query: string) {
   for (const chat of chats) {
     const title = sessionTitle(chat);
     const solo = isStandalone(chat.project);
-    const path = solo ? t("Standalone chats") : chat.project.path;
+    const path = solo ? "No project" : chat.project.path;
     const start = title.toLowerCase().indexOf(term);
     const visible = start >= 0 || path.toLowerCase().includes(term) ||
       (!solo && chat.project.name.toLowerCase().includes(term));

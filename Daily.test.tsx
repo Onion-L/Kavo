@@ -238,7 +238,7 @@ test("daily standalone: direct sends start from separate workspaces and preserve
   await app.press("A");
   expect(app.shows("draft=first draft")).toBe(true);
   await app.press("as-project");
-  await app.waitFor("这是独立对话的工作目录，请从独立对话中打开。");
+  await app.waitFor("这是会话专用的工作目录，请从 No project 中打开原会话。");
   expect(app.shows("draft=first draft")).toBe(true);
   expect(app.shows("independent")).toBe(true);
 });

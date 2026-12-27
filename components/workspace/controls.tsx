@@ -15,6 +15,7 @@ import forward from "../../assets/icons/arrow-right.svg";
 import up from "../../assets/icons/arrow-up.svg";
 import bottom from "../../assets/icons/arrow-down.svg";
 import folder from "../../assets/icons/folder.svg";
+import folderDashed from "../../assets/kavo/folder-dashed.svg";
 import dashed from "../../assets/icons/folder-plus.svg";
 import sort from "../../assets/icons/arrow-down-wide-narrow.svg";
 import settings from "../../assets/icons/settings.svg";
@@ -141,6 +142,7 @@ const icons = {
   up,
   bottom,
   folder,
+  folderDashed,
   dashed,
   sort,
   settings,

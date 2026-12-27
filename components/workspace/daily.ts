@@ -517,8 +517,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const root = await Projects.standalone();
       if (disposed) return false;
       if (roots().some((p) => p.path === root.path))
-        throw new Error("独立对话目录已存在，请重新新建。");
-      register({ ...root, id: "solo:" + key(), name: "独立对话" });
+        throw new Error("工作目录已存在，请重新创建会话。");
+      register({ ...root, id: "solo:" + key(), name: "No project" });
       return true;
     } catch (e) {
       error.set(reason(e));
@@ -543,7 +543,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     try {
       const info = await Projects.inspect(path);
       if (roots().some((p) => isStandalone(p) && p.path === info.path)) {
-        error.set("这是独立对话的工作目录，请从独立对话中打开。");
+        error.set("这是会话专用的工作目录，请从 No project 中打开原会话。");
         return false;
       }
       if (managing() || disposed) return false;

@@ -122,7 +122,7 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.windowIds()).toEqual(["main"]);
   expect(app.shows("从本地项目开始")).toBe(false);
   expect(app.shows("我们来做些什么？")).toBe(true);
-  expect(app.shows("无项目")).toBe(true);
+  expect(app.shows("id:add-project >> text:No project")).toBe(true);
   expect(app.accessibility("add-project")?.name).toBe("选择项目");
   const composer = app.layout("composer")!;
   const conversation = app.layout("conversation")!;
@@ -281,6 +281,7 @@ test("daily: toolbar filters apply to both kinds of chat without limiting search
   await app.press("筛选会话");
   await app.press("执行中");
   expect(app.shows("执行中 · 0")).toBe(true);
+  expect(app.shows("project-no-project")).toBe(false);
   expect(app.shows("project-/project")).toBe(false);
   expect(app.shows("独立草稿")).toBe(false);
   await app.press("Search sessions");
@@ -1038,6 +1039,30 @@ test("daily standalone: each shortcut opens an empty chat, the picker and inspec
   expect(setup.calls).toEqual(["validate /isolated/1", "models /isolated/1", "entries /isolated/2/"]);
 });
 
+test("daily standalone: No project folds separately and reveals drafts on search and creation", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  const group = "project-no-project";
+  expect(app.shows("id:projects >> text:No project")).toBe(true);
+  await app.type("message", "临时草稿");
+  await add(app, "/work");
+  await app.type("message", "项目草稿");
+  await app.press(group);
+  expect(app.shows("临时草稿")).toBe(false);
+  expect(app.shows("id:projects >> text:项目草稿")).toBe(true);
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "No project");
+  expect(app.shows("id:session-results >> text:临时草稿")).toBe(true);
+  expect(app.shows("id:session-results >> text:No project")).toBe(true);
+  await app.submit("session-search");
+  expect(app.value("message")).toBe("临时草稿");
+  expect(app.shows("id:projects >> text:临时草稿")).toBe(true);
+  await app.press(group);
+  await app.press("new-standalone");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("id:projects >> text:临时草稿")).toBe(true);
+});
+
 test("daily standalone: a project is optional and changing context preserves both drafts", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -1057,7 +1082,7 @@ test("daily standalone: a project is optional and changing context preserves bot
   expect(app.value("message")).toBe("项目草稿");
   await app.keyboard.press("mod+b");
   await app.press("Session menu");
-  await app.press("新建独立对话");
+  await app.press("在 No project 新建会话");
   expect(app.shows("greeting")).toBe(true);
   expect(app.value("message")).toBe("");
   await app.keyboard.press("mod+b");
@@ -1081,7 +1106,7 @@ test("daily standalone: long project headings fit beside the inspector and can s
   expect(app.layout("start-without-project")?.clipped).toBe(false);
   expect(app.layout("send")?.clipped).toBe(false);
   await app.press("start-without-project");
-  expect(app.shows("无项目")).toBe(true);
+  expect(app.shows("id:composer-project >> text:No project")).toBe(true);
   expect(app.value("message")).toBe("");
   await app.press("composer-project");
   await app.press("jump-project-" + path);

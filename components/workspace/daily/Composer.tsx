@@ -208,7 +208,7 @@ export function Composer(p: {
   const { codex } = chat;
   const solo = isStandalone(chat.project);
   const projectLabel = () => {
-    if (solo) return "独立工作区";
+    if (solo) return "No project";
     return chat.messages().length ? t("Local working copy") : chat.project.name;
   };
   const width = signal(736);
@@ -564,7 +564,7 @@ export function Composer(p: {
             class="flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C]"
             tooltip={<Tooltip>{chat.project.path}</Tooltip>}
           >
-            <Icon name="folder" size={14} />
+            <Icon name={solo ? "folderDashed" : "folder"} size={14} />
             <View class="shrink">
               <Label literal middle size={12} color={muted}>
                 {projectLabel()}

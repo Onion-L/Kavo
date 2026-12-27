@@ -71,7 +71,7 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
           class={row + " h-7 px-2 gap-1.5"}
           onPress={nav.chooseProject}
         >
-          <Icon name="folder" size={14} />
+          <Icon name="folderDashed" size={14} />
           <Label size={14}>No project</Label>
           <Icon name="down" size={14} />
         </Button>

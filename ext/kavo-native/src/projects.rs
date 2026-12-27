@@ -199,7 +199,7 @@ fn standalone(data: &Path) -> Result<ProjectInfo, String> {
     builder.create(&dir).map_err(fail)?;
     let mut project = inspect(dir.to_str().ok_or("无法读取工作区路径")?)?;
     if Path::new(&project.path) != dir || fs::read_dir(&dir).map_err(fail)?.next().is_some() {
-        return Err("新工作区已被更改，请重新创建独立对话。".into());
+        return Err("新工作区已被更改，请重新创建会话。".into());
     }
     project.identity.insert_str(0, SOLO);
     Ok(project)

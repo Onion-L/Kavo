@@ -498,8 +498,7 @@ export function createPreview() {
     if (!count) return;
     const first = targets[0];
     const zh = chinese();
-    const projectLabel = (s: Session) =>
-      zh && s.project() === noProject ? "无项目" : projectOption(s.project());
+    const projectLabel = (s: Session) => projectOption(s.project());
     const scope =
       count === 1
         ? `${zh ? "「" : "“"}${first.title()}${zh ? "」" : "”"} · ${projectLabel(first)}`

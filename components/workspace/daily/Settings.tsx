@@ -188,14 +188,14 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
   {
     page: "Projects", title: "项目导航", rows: [
       ["projectPaths", "显示项目路径", "在侧边栏的项目名称下显示完整路径。同名项目始终显示路径。"],
-      ["changesFirst", "优先显示变更", "首次打开项目的右侧栏时，先查看 Git 变更。独立对话仍打开文件列表。"],
+      ["changesFirst", "优先显示变更", "首次打开项目的右侧栏时，先查看 Git 变更。No project 下的会话仍打开文件列表。"],
       ["showBranch", "显示 Git 分支", "读取项目变更后，在输入框下方显示当前分支。"],
     ],
   },
 ];
 const shortcuts = [
   ["工作区", [
-    ["新建会话", "mod+n"], ["新建独立对话", "mod+alt+n"], ["搜索会话", "mod+k"],
+    ["新建会话", "mod+n"], [t("New chat in No project"), "mod+alt+n"], ["搜索会话", "mod+k"],
     ["切换左侧栏", "mod+b"], ["切换右侧栏", "mod+alt+b"], ["切换终端", "ctrl+`"], ["打开设置", "mod+,"],
   ]],
   ["输入与对话", [
