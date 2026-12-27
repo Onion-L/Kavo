@@ -114,3 +114,7 @@ Codex 重连请求 `excludeTurns: true`。存在可比对的历史回复时，�
 优先按原 ID 请求 `session/resume`，失败不换方法。只声明 load 的端需要[逐段核对回放](../../ext/kavo-native/src/acp/replay.rs)。用户原文、回复顺序、回复编号和正文须全部匹配，历史工具不执行，旧审批取消，缺失或冲突时不发正文。恢复后再次确认模型、档位与 build 模式。配置阶段收到的配置更新必须与返回的完整选项一致，冲突时保留草稿并阻止派发。派发后配置不符、断线、结果与错误并存、错误格式异常或终态缺失均需核对。若模型在生成回复或调用工具前明确拒绝登录，保留这条失败记录。输入框还是空的才恢复原文和引用，重新登录之后由用户决定是否发送。
 
 用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml load_only` 验证回放，`cargo test --locked --manifest-path ext/kavo-native/Cargo.toml opencode_source` 检查首次保存失败和旧绑定。运行 `sh tests/test.sh Recovery.test.tsx` 和上面的 Daily 测试，核对离线草稿、待核对状态和审批失效。
+
+## Claude Code 模型来源
+
+[Claude Code 2.1.358](../CLAUDE-RESULTS.md) 使用 stream-json，查询模型时只发 initialize，禁用会话持久化。模型和强度取自握手，按解析后的模型 ID 合并默认别名。没有默认强度时省略参数。登录交给本机 CLI，列出模型不能证明账户可用。缓存键包含独立的只读配置、CLI 文件身份、Claude 配置目录与项目范围。列模型不会导入账户信息、指令或工具。未确认版本、权限或空闲状态时拒绝使用。验证用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude_models`。

@@ -1,0 +1,243 @@
+// Claude Code 2.1.358 print mode. Each process owns at most one user message.
+use serde_json::{Value, json};
+use std::{env, path::PathBuf, process::Stdio, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::{Child, ChildStdin, ChildStdout, Command},
+    time::timeout,
+};
+
+type Result<T> = std::result::Result<T, String>;
+const MISSING: &str = "找不到 Claude Code，请在设置的提供商中指定 CLI 绝对路径。";
+const CLOSED: &str = "Claude Code 连接已断开，请检查原线程、版本和登录。";
+const INVALID: &str = "Claude Code 返回的会话或消息不匹配。";
+const VERSION: &str = "2.1.358";
+const FRAME: usize = 1 << 20;
+
+pub(crate) fn executable(name: &str) -> Result<PathBuf> {
+    crate::find_cli(name, "claude", MISSING)
+}
+
+pub(crate) fn data_home() -> Result<PathBuf> {
+    env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|p| p.join(".claude")))
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| "请为 Claude Code 配置绝对路径。".into())
+}
+
+struct Connection {
+    child: Child,
+    input: ChildStdin,
+    out: BufReader<ChildStdout>,
+    frame: Vec<u8>,
+}
+
+impl Connection {
+    fn start(cwd: &str, command: &str, args: &[&str]) -> Result<Self> {
+        crate::isolation::check(command)?;
+        let mut process = Command::new(command);
+        process.env_clear();
+        for key in [
+            "HOME",
+            "PATH",
+            "LANG",
+            "TMPDIR",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "NO_PROXY",
+            "SSL_CERT_FILE",
+            "CLAUDE_CONFIG_DIR",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "KAVO_LAUNCH_LOG",
+        ] {
+            if let Some(value) = env::var_os(key) {
+                process.env(key, value);
+            }
+        }
+        let mut child = process
+            .current_dir(cwd)
+            .args([
+                "-p",
+                "--verbose",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--include-partial-messages",
+                "--replay-user-messages",
+                "--safe-mode",
+                "--restricted",
+                "--strict-mcp-config",
+                "--disable-slash-commands",
+                "--tools",
+                "Read,Glob,Grep",
+                "--permission-mode",
+                "dontAsk",
+                "--permission-prompts",
+                "none",
+            ])
+            .args(args)
+            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .env("DISABLE_AUTOUPDATER", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|_| MISSING)?;
+        Ok(Self {
+            input: child.stdin.take().ok_or(CLOSED)?,
+            out: BufReader::new(child.stdout.take().ok_or(CLOSED)?),
+            child,
+            frame: Vec::new(),
+        })
+    }
+
+    async fn close(mut self) {
+        drop(self.input);
+        if timeout(Duration::from_secs(2), self.child.wait())
+            .await
+            .is_err()
+        {
+            let _ = self.child.kill().await;
+        }
+    }
+
+    async fn write(&mut self, bytes: &[u8]) -> Result<()> {
+        timeout(Duration::from_secs(2), self.input.write_all(bytes))
+            .await
+            .map_err(|_| "Claude Code 写入超时。")?
+            .map_err(|_| CLOSED.into())
+    }
+
+    // Keep partial frames across cancellation in select!.
+    async fn read(&mut self) -> Result<Value> {
+        let limit = FRAME + 1 - self.frame.len();
+        let n = (&mut self.out)
+            .take(limit as u64)
+            .read_until(b'\n', &mut self.frame)
+            .await
+            .map_err(|_| CLOSED)?;
+        if n == 0 {
+            return Err(CLOSED.into());
+        }
+        if !self.frame.ends_with(b"\n") {
+            return Err(INVALID.into());
+        }
+        let msg: Value = serde_json::from_slice(&self.frame).map_err(|_| INVALID)?;
+        self.frame.clear();
+        Ok(msg)
+    }
+
+    async fn initialize(&mut self, expected: Option<&str>) -> Result<Vec<Value>> {
+        self.write(b"{\"type\":\"control_request\",\"request_id\":\"init\",\"request\":{\"subtype\":\"initialize\"}}\n").await?;
+        timeout(Duration::from_secs(20), async {
+            loop {
+                let msg = self.read().await?;
+                if let Some(id) = expected
+                    && msg.get("session_id").is_some_and(|v| v != id)
+                {
+                    return Err(INVALID.into());
+                }
+                match msg["type"].as_str() {
+                    Some("system") => continue,
+                    Some("control_response") => return catalog(&msg["response"]),
+                    Some("result") if msg["is_error"] == true => {
+                        return Err("无法恢复原 Claude Code 线程，请检查原线程和登录。".into());
+                    }
+                    _ => return Err(INVALID.into()),
+                }
+            }
+        })
+        .await
+        .map_err(|_| "Claude Code 启动超时。")?
+    }
+}
+
+fn catalog(response: &Value) -> Result<Vec<Value>> {
+    let data = &response["response"];
+    if response["request_id"] != "init"
+        || response["subtype"] != "success"
+        || data["current_permission_mode"] != "dontAsk"
+        || data["session_state"] != "idle"
+        || response["pending_permission_requests"] != json!([])
+    {
+        return Err("Claude Code 未确认空闲的只读会话。".into());
+    }
+    if data["claude_code_version"] != VERSION {
+        return Err(format!(
+            "尚未验证此 Claude Code 版本的权限，请使用 {VERSION}。"
+        ));
+    }
+    let mut options = Vec::<Value>::new();
+    for model in data["models"].as_array().ok_or(INVALID)? {
+        let Some(id) = model["resolvedModel"].as_str().filter(|id| {
+            !id.is_empty() && !id.starts_with('-') && !id.contains(char::is_whitespace)
+        }) else {
+            continue;
+        };
+        let default = model["value"] == "default";
+        // The default and an explicit alias often resolve to the same model.
+        if let Some(option) = options.iter_mut().find(|v| v["id"] == id) {
+            if default {
+                option["isDefault"] = json!(true);
+            }
+            continue;
+        }
+        let efforts: Vec<_> = model["supportedEffortLevels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.as_str())
+            .filter(|e| matches!(*e, "low" | "medium" | "high" | "xhigh" | "max"))
+            .map(|e| json!({"id":e,"description":""}))
+            .collect();
+        options.push(
+            json!({"id":id, "name":id, "isDefault":default,"efforts":efforts,"defaultEffort":""}),
+        );
+    }
+    if options.is_empty() {
+        return Err("Claude Code 没有返回可用模型。".into());
+    }
+    Ok(options)
+}
+
+pub(crate) async fn list_models(cwd: &str, command: &str) -> Result<Vec<Value>> {
+    let mut conn = Connection::start(cwd, command, &["--no-session-persistence"])?;
+    let models = conn.initialize(None).await;
+    conn.close().await;
+    models
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_models_use_concrete_ids_and_reject_unverified_sessions() {
+        let mut hello = json!({"request_id":"init","subtype":"success","pending_permission_requests":[],
+            "response":{"claude_code_version": VERSION,"current_permission_mode":"dontAsk","session_state":"idle",
+            "models":[{"value":"default","resolvedModel":"a","supportedEffortLevels":["low","other"]},
+            {"value":"alias","resolvedModel":"a"}, {"value":"b","resolvedModel":"b"}]}});
+        let models = catalog(&hello).unwrap();
+        assert_eq!(models.len(), 2);
+        assert_eq!(models[0]["isDefault"], true);
+        assert_eq!(models[0]["efforts"], json!([{"id":"low","description":""}]));
+        assert_eq!(models[1]["efforts"], json!([]));
+        for (key, value) in [
+            ("current_permission_mode", "plan"),
+            ("session_state", "running"),
+            ("claude_code_version", "other"),
+        ] {
+            let mut bad = hello.clone();
+            bad["response"][key] = json!(value);
+            assert!(catalog(&bad).is_err());
+        }
+        hello["pending_permission_requests"] = json!([{}]);
+        assert!(catalog(&hello).is_err());
+    }
+}
