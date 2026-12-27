@@ -19,7 +19,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 2;
+const VERSION: i32 = 3;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -140,7 +140,8 @@ pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, Str
 
 fn connect(dir: &Path, read_only: bool) -> StoreResult<Connection> {
     let mut db = database(dir, DATABASE, read_only)?;
-    if db.query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))? == 1 {
+    let version: i32 = db.query_one("PRAGMA user_version", [], |r| r.get(0))?;
+    if matches!(version, 1 | 2) {
         migration::upgrade(&mut db, dir)?;
         return Ok(db);
     }
@@ -182,8 +183,41 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
             PRIMARY KEY (session_id, binding_id, turn_key)
         );",
     )?;
+    create_selection(tx)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     tx.pragma_update(None, "user_version", VERSION)?;
+    Ok(())
+}
+
+fn create_selection(tx: &Transaction<'_>) -> StoreResult<()> {
+    tx.execute_batch(
+        "CREATE TABLE selection (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            revision INTEGER NOT NULL,
+            current TEXT NOT NULL
+        );
+        CREATE TABLE session_ids (id TEXT PRIMARY KEY) WITHOUT ROWID;",
+    )?;
+    Ok(())
+}
+
+fn write_selection(
+    tx: &Transaction<'_>,
+    data: &Snapshot,
+    old: Option<&Snapshot>,
+) -> StoreResult<()> {
+    // check_update forbids removing or replacing sessions. Only creation grows the index.
+    if old.is_none_or(|s| s.session_ids().len() != data.session_ids().len()) {
+        let mut insert = tx.prepare("INSERT OR IGNORE INTO session_ids VALUES (?1)")?;
+        for id in data.session_ids() {
+            insert.execute([id])?;
+        }
+    }
+    tx.execute(
+        "INSERT INTO selection (id, revision, current) VALUES (1, ?1, ?2)
+         ON CONFLICT (id) DO UPDATE SET revision = excluded.revision, current = excluded.current",
+        (data.revision as i64, &data.current),
+    )?;
     Ok(())
 }
 
@@ -204,11 +238,58 @@ fn write_snapshot(tx: &Transaction<'_>, json: &str) -> StoreResult<()> {
     Ok(())
 }
 
-fn previous(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
+fn stored_snapshot(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
     snapshot(tx)?
         .map(|json| Snapshot::parse(&json))
         .transpose()
         .map_err(|_| StoreError::Incompatible)
+}
+
+fn previous(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
+    let data = stored_snapshot(tx)?;
+    let selection = tx
+        .query_row(
+            "SELECT revision, current FROM selection WHERE id = 1",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    let (mut data, revision, current) = match (data, selection) {
+        (None, None) => return Ok(None),
+        (Some(data), Some((revision, current))) => (data, revision as u64, current),
+        _ => return Err(StoreError::Incompatible),
+    };
+    if !(data.revision..=records::MAX_REVISION).contains(&revision)
+        || (revision == data.revision && current != data.current)
+        || (revision > data.revision && !data.session_ids().any(|id| id == current))
+    {
+        return Err(StoreError::Incompatible);
+    }
+    data.revision = revision;
+    data.current = current;
+    Ok(Some(data))
+}
+
+fn select(db: &mut Connection, current: &str, revision: u64) -> StoreResult<()> {
+    if !(1..=records::MAX_REVISION).contains(&revision) {
+        return Err(StoreError::Invalid);
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !tx
+        .prepare("SELECT 1 FROM session_ids WHERE id = ?1")?
+        .exists([current])?
+    {
+        return Err(StoreError::Invalid);
+    }
+    if tx.execute(
+        "UPDATE selection SET current = ?1, revision = ?2 WHERE id = 1 AND revision = ?2 - 1",
+        (current, revision as i64),
+    )? != 1
+    {
+        return Err(StoreError::StaleRevision);
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 fn load(db: &mut Connection) -> StoreResult<String> {
@@ -229,6 +310,7 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
     let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
     write_snapshot(&tx, &updated)?;
+    write_selection(&tx, &incoming, old.as_ref())?;
     tx.commit()?;
     Ok(())
 }
@@ -349,6 +431,13 @@ impl LocalStore {
     /// Resolves only after the new revision has committed.
     pub async fn save(json: String) -> Result<(), String> {
         run(move |db| save(db, &json))
+            .await
+            .map_err(StoreError::code)
+    }
+
+    /// A navigation-only commit shares the revision sequence with full saves.
+    pub async fn select(current: String, revision: u64) -> Result<(), String> {
+        run(move |db| select(db, &current, revision))
             .await
             .map_err(StoreError::code)
     }

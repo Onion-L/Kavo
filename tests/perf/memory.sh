@@ -49,6 +49,7 @@ db="$work/kavo-test/daily.sqlite3"
 test -s "$db"
 sqlite3 "$db" "UPDATE workspace SET snapshot=json_set(snapshot,
   '$.sessions[0].title','KavoLong','$.sessions[1].title','KavoShort')"
+sqlite3 "$db" "SELECT snapshot FROM workspace WHERE id=1" >"$work/initial"
 CARGO_PROFILE_RELEASE_STRIP=none nsh package --target macos --name KavoBench \
   --id app.kavo.residency --sign - -o "$work/app"
 mkdir "$work/home"
@@ -113,6 +114,10 @@ for step in $steps; do
         n, rest, proc, alloc, frag, views, inputs, deps, contexts, bytes / 1000000, extra
     }' "$work/heap" "$work/vm"
 done
+if ! sqlite3 -readonly "$db" "SELECT snapshot FROM workspace WHERE id=1" | cmp -s "$work/initial" -; then
+  echo '切换期间完整快照发生了变化' >&2
+  exit 1
+fi
 # leaks returns 1 when it finds leaks. Report the count without object contents.
 leaks --noContent --nostacks "$pid" >"$work/leaks" 2>&1 || test "$?" = 1
 grep 'leaks for .*total leaked bytes' "$work/leaks"

@@ -164,6 +164,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       commit = writer(
         image,
         options?.save ?? ((json) => LocalStore.save(json)),
+        (id, revision) => LocalStore.select(id, revision),
         snapshot?.revision,
       );
       // Settle crash recovery before enabling any user action, including review.
@@ -190,6 +191,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (owner && !owner.busy() && !owner.codex.needsReview() && !unsaved()) c.writerId.set("");
     }
   });
+  let observing = false;
   effect(() => {
     if (!ready()) return;
     // Track only visible state. Model discovery and browsing must not start a turn.
@@ -202,7 +204,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     opencodeCommand();
     opencodeFavorites();
     lastHarness();
-    chat();
     roots();
     for (const c of sessions()) {
       c.title();
@@ -224,6 +225,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
       }
     }
+    // The first pass subscribes to the restored state without rewriting it.
+    if (!observing) {
+      observing = true;
+      return;
+    }
     if (timer !== undefined) return;
     if (
       sessions().length ||
@@ -238,11 +244,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       timer = setTimeout(() => void flush(), 120);
     }
   });
-  function select(c: Chat, discoverIfMissing = false) {
+  function select(c: Chat) {
     if (chat() !== c && sessions().includes(c)) {
       chat.set(c);
-      void restoreModels(c, discoverIfMissing);
-      void flush();
+      void restoreModels(c);
+      void flush(timer === undefined ? { current: c.id } : undefined);
     }
   }
   function writerConflict(c: Chat) {
@@ -371,7 +377,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   function start(project: Project) {
     const c = conversation(project, lastHarness());
     sessions.update((list) => [c, ...list]);
-    select(c, !isStandalone(project) && c.codex.harness() === "codex");
+    chat.set(c);
+    void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
+    void flush();
   }
   function register(project: Project) {
     batch(() => {

@@ -12,7 +12,7 @@ fn record(
     change(db, dispatch, command, thread, Change::Record(phase))
 }
 
-fn pending(root: &Path, thread: &str) -> Value {
+pub(super) fn pending(root: &Path, thread: &str) -> Value {
     let mut data = history(root);
     let row = &mut data["sessions"][0];
     row["bindings"][0]["threadId"] = json!(thread);
@@ -262,7 +262,11 @@ fn snapshot_refresh_does_not_replace_worker_receipts() {
     let request = dispatch(&data["sessions"][0]);
     save_data(&mut db, &data).unwrap();
     record(&mut db, &request, "codex", "thread", Phase::Bound).unwrap();
-    data["revision"] = json!(2);
+    let before = persisted(dir);
+    select(&mut db, "s2", 2).unwrap();
+    assert_eq!(persisted(dir)["receipts"], before["receipts"]);
+    assert_eq!(read(dir).unwrap(), before["snapshot"]);
+    data["revision"] = json!(3);
     data["current"] = json!("s2");
     save_data(&mut db, &data).unwrap();
     assert_eq!(

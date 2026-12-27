@@ -58,6 +58,32 @@ fn perf_desktop() {
 }
 
 #[test]
+#[ignore = "compare two persistence paths with identical session switches"]
+fn perf_selection() {
+    let full = Temp::new();
+    let small = Temp::new();
+    let mut data = fixture(200);
+    commit(&full.0, &data).unwrap();
+    commit(&small.0, &data).unwrap();
+    for revision in 2..=24 {
+        let current = if revision % 2 == 0 { "s200" } else { "s1" };
+        data["current"] = json!(current);
+        data["revision"] = json!(revision);
+        let raw = data.to_string();
+        let start = Instant::now();
+        save(&mut open(&full.0).unwrap(), &raw).unwrap();
+        let full_ms = start.elapsed().as_secs_f64() * 1000.0;
+        let start = Instant::now();
+        select(&mut open(&small.0).unwrap(), current, revision).unwrap();
+        let small_ms = start.elapsed().as_secs_f64() * 1000.0;
+        println!("KAVO_PERF full200 {full_ms}");
+        println!("KAVO_PERF select200 {small_ms}");
+    }
+    assert_eq!(read(&small.0).unwrap()["revision"], 1);
+    assert_eq!(persisted(&full.0), persisted(&small.0));
+}
+
+#[test]
 #[ignore = "run with bun run perf"]
 fn perf_store() {
     println!("KAVO_INFO SQLite {}", rusqlite::version());

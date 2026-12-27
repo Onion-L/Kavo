@@ -226,18 +226,27 @@ export function hydrate(c: Chat, row: RecordRow) {
 export function writer(
   snapshot: (revision: number) => Snapshot,
   save: (json: string) => Promise<void>,
+  select: (current: string, revision: number) => Promise<void>,
   revision = 0,
 ) {
   let queue = Promise.resolve();
-  return (edit?: (s: Snapshot) => (() => void) | void) => {
+  let failed = false;
+  return (edit?: { current: string } | ((s: Snapshot) => (() => void) | void)) => {
     const current = queue.then(async () => {
+      // A queued switch must never hide a failed draft save.
+      if (typeof edit === "object" && !failed) {
+        await select(edit.current, revision + 1);
+        revision++;
+        return;
+      }
       const data = snapshot(revision + 1);
-      const applied = edit?.(data);
+      const applied = typeof edit === "function" ? edit(data) : undefined;
       await save(JSON.stringify(data));
       revision = data.revision;
+      failed = false;
       applied?.();
     });
-    queue = current.catch(() => {});
+    queue = current.catch(() => { failed = true; });
     return current;
   };
 }

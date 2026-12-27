@@ -95,6 +95,7 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", h
 async function boot(history: Recovery, fault?: "write" | "directory" | "writer") {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
+  const selections: { current: string; revision: number }[] = [];
   let fail = fault === "write";
   const app = await open("./App.tsx", {
     platform: "macos",
@@ -104,6 +105,10 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer")
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify(history),
+        "LocalStore.select": (current: string, revision: number) => {
+          if (fail) throw new Error("store.readOnly");
+          selections.push({ current, revision });
+        },
         "LocalStore.save": (raw: string) => {
           if (fail) throw new Error("store.readOnly");
           const next: Snapshot = JSON.parse(raw);
@@ -149,6 +154,7 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer")
   return {
     app,
     saves,
+    selections,
     lookups,
     repair: () => {
       fail = false;
@@ -194,6 +200,54 @@ test("recovery: a possible dispatch freezes sending and never replays an old app
   expect(lookups).toEqual([]);
 });
 
+test("recovery: clean switches persist only the ID, switching with a pending edit flushes both drafts", async () => {
+  const history = fixture("finished", "first");
+  const row = history.snapshot!.sessions[0];
+  row.draft.files = ["saved.md"];
+  history.snapshot!.sessions.push({
+    ...row, id: "second", bindings: [], activeBindingId: null, turns: [],
+    draft: { ...row.draft, id: "d2", text: "second", files: [] },
+  });
+  const { app, saves, selections } = await boot(history);
+  await app.press("session-second");
+  await app.press("session-s");
+  await app.wait(250);
+  expect(selections).toEqual([{ current: "second", revision: 8 }, { current: "s", revision: 9 }]);
+  expect(saves).toEqual([]);
+  await app.paste("message", { text: "!" });
+  const edited = app.value("message");
+  await app.press("session-second");
+  expect(app.value("message")).toBe("second");
+  expect(saves.length).toBe(1);
+  expect(saves[0]).toMatchObject({ current: "second", revision: 10 });
+  expect(saves[0].sessions[0].draft).toMatchObject({ text: edited, files: ["saved.md"], revision: 3 });
+  await app.press("session-s");
+  await app.wait(250);
+  expect(app.value("message")).toBe(edited);
+  expect(saves.length).toBe(1);
+  expect(selections.at(-1)).toEqual({ current: "s", revision: 11 });
+});
+
+test("recovery: a queued switch retries a failed save without skipping a revision", async () => {
+  const data = fixture("finished", "latest draft").snapshot!;
+  const attempts: Snapshot[] = [];
+  const commit = writer(
+    (revision) => ({ ...data, revision }),
+    async (raw) => {
+      attempts.push(JSON.parse(raw));
+      if (attempts.length === 1) throw new Error("store.readOnly");
+    },
+    async () => { throw new Error("unsaved draft skipped"); },
+    data.revision,
+  );
+  const failed = commit();
+  const switched = commit({ current: "s" });
+  await expect(failed).rejects.toThrow("store.readOnly");
+  await switched;
+  expect(attempts.map((s) => s.revision)).toEqual([8, 8]);
+  expect(attempts[1].sessions[0].draft.text).toBe("latest draft");
+});
+
 test("recovery: a writer conflict opens the exact same-title owner and leaves the other draft unsent", async () => {
   const history = fixture("possible", "owner draft");
   const snapshot = history.snapshot!;
@@ -212,7 +266,7 @@ test("recovery: a writer conflict opens the exact same-title owner and leaves th
       harness: "opencode", settings: { ...settings, mode: "confirm" },
     },
   });
-  const { app, saves, lookups } = await boot(history, "writer");
+  const { app, saves, selections, lookups } = await boot(history, "writer");
   await app.setViewport(780, 520);
   await app.press("send");
   await app.waitFor("open-writer");
@@ -221,7 +275,7 @@ test("recovery: a writer conflict opens the exact same-title owner and leaves th
   await app.press("open-writer");
   await app.waitFor("acknowledge");
   expect(app.value("message")).toBe("owner draft");
-  expect(saves.at(-1)?.current).toBe(owner.id);
+  expect(selections.at(-1)?.current).toBe(owner.id);
   await app.press("acknowledge");
   await app.setViewport(1060, 720);
   await app.press("session-second");
@@ -367,10 +421,14 @@ test("recovery: OpenCode preserves the draft when validation or the pre-dispatch
       await app.press("save-retry");
     }
     await app.wait(250);
-    const saved = saves.at(-1)!.sessions[0];
-    expect(saved.turns).toEqual(row.turns);
-    expect(saved.bindings).toEqual(row.bindings);
-    expect(saved.draft).toEqual(row.draft);
+    if (fault === "directory") {
+      expect(saves).toEqual([]);
+    } else {
+      const saved = saves.at(-1)!.sessions[0];
+      expect(saved.turns).toEqual(row.turns);
+      expect(saved.bindings).toEqual(row.bindings);
+      expect(saved.draft).toEqual(row.draft);
+    }
     expect(lookups).toEqual(fault === "directory" ? ["project"] : ["project", "source /missing/opencode"]);
   }
 });
@@ -412,6 +470,7 @@ test("recovery: OpenCode loses an uncommitted final reply and retries only the s
       if (!writable) throw new Error("store.readOnly");
       durable = JSON.parse(json);
     },
+    async () => { throw new Error("unexpected switch"); },
     snapshot.revision,
   );
   await expect(commit()).rejects.toThrow("store.readOnly");

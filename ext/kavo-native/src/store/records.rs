@@ -11,15 +11,15 @@ use std::{
     path::{Component, Path},
 };
 
-const MAX_REVISION: u64 = (1 << 53) - 1;
+pub(super) const MAX_REVISION: u64 = (1 << 53) - 1;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Snapshot {
-    revision: u64,
+    pub(super) revision: u64,
     projects: Vec<Project>,
     sessions: Vec<Session>,
-    current: String,
+    pub(super) current: String,
     preferences: Preferences,
 }
 
@@ -182,6 +182,10 @@ impl Draft {
 }
 
 impl Snapshot {
+    pub(super) fn session_ids(&self) -> impl ExactSizeIterator<Item = &str> {
+        self.sessions.iter().map(|s| s.id.as_str())
+    }
+
     pub(super) fn parse(json: &str) -> StoreResult<Self> {
         let value: Self = serde_json::from_str(json).map_err(|_| StoreError::Invalid)?;
         if !value.valid() {

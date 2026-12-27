@@ -505,6 +505,7 @@ async function readingWindow() {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
         "LocalStore.save": () => {},
+        "LocalStore.select": () => {},
         "CodexModels.cached": () => "",
       },
     },

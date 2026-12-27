@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
 
         sqlite3 *db;
         sqlite3_stmt *query;
-        const char *sql = "SELECT json_extract(snapshot,'$.current') FROM workspace WHERE id=1";
+        const char *sql = "SELECT current FROM selection WHERE id=1";
         if (sqlite3_open_v2(argv[2], &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK ||
             sqlite3_busy_timeout(db, 1000) != SQLITE_OK ||
             sqlite3_prepare_v2(db, sql, -1, &query, NULL) != SQLITE_OK || !selected(query, "s1"))

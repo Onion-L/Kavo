@@ -114,14 +114,14 @@ fn empty_then_reopen_and_restore_closed_copy_preserves_distinct_bindings() {
         files.push(file);
     }
     assert_eq!(read(&dir), None);
-    write(&dir, &data).unwrap();
+    commit(&dir, &data).unwrap();
     assert_eq!(read(&dir), Some(data.clone()));
     fs::create_dir(&copy).unwrap();
     fs::copy(dir.join(DATABASE), copy.join(DATABASE)).unwrap();
     let mut next = data.clone();
     next["revision"] = json!(2);
     next["current"] = json!("s2");
-    write(&dir, &next).unwrap();
+    commit(&dir, &next).unwrap();
     assert_eq!(read(&copy), Some(data));
     assert_eq!(read(&dir), Some(next));
     for file in files {
@@ -197,7 +197,7 @@ fn private_creation_and_read_only_failure_leave_the_original_untouched() {
     let dir = root.0.join("private");
     let file = dir.join(DATABASE);
     let data = workspace(&root.0);
-    write(&dir, &data).unwrap();
+    commit(&dir, &data).unwrap();
     for path in [&dir, &file] {
         assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
     }
@@ -206,6 +206,10 @@ fn private_creation_and_read_only_failure_leave_the_original_untouched() {
     let mut next = data.clone();
     next["revision"] = json!(2);
     assert_eq!(commit(&dir, &next), Err(StoreError::ReadOnly));
+    assert_eq!(
+        select(&mut open(&dir).unwrap(), "s2", 2),
+        Err(StoreError::ReadOnly)
+    );
     assert_eq!(fs::read(&file).unwrap(), bytes);
     assert_eq!(read(&dir), Some(data));
     symlink(&file, root.0.join(DATABASE)).unwrap();
@@ -220,6 +224,46 @@ fn persisted(dir: &Path) -> Value {
 
 fn commit(dir: &Path, data: &Value) -> StoreResult<()> {
     save(&mut open(dir)?, &data.to_string())
+}
+
+#[test]
+fn navigation_commits_only_the_selection_and_serializes_with_draft_writes() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    let second = data["sessions"].as_array_mut().unwrap().pop().unwrap();
+    commit(dir, &data).unwrap();
+    let mut db = open(dir).unwrap();
+    assert_eq!(select(&mut db, "s2", 2), Err(StoreError::Invalid));
+    data["sessions"].as_array_mut().unwrap().push(second);
+    data["revision"] = json!(2);
+    commit(dir, &data).unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER no_snapshot BEFORE UPDATE ON workspace
+         BEGIN SELECT RAISE(ABORT, 'unexpected snapshot write'); END;",
+    )
+    .unwrap();
+    select(&mut db, "s2", 3).unwrap();
+    assert_eq!(select(&mut db, "s1", 3), Err(StoreError::StaleRevision));
+    assert_eq!(select(&mut db, "s1", 5), Err(StoreError::StaleRevision));
+    assert_eq!(
+        select(&mut db, "s1", records::MAX_REVISION + 1),
+        Err(StoreError::Invalid)
+    );
+    assert_eq!(read(dir).unwrap(), data);
+    data["revision"] = json!(3);
+    assert_eq!(commit(dir, &data), Err(StoreError::StaleRevision));
+    data["current"] = json!("s2");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    data["revision"] = json!(4);
+    data["sessions"][1]["draft"]["text"] = json!("新草稿");
+    data["sessions"][1]["draft"]["revision"] = json!(2);
+    commit(dir, &data).unwrap();
+    assert_eq!(select(&mut db, "s1", 4), Err(StoreError::StaleRevision));
+    select(&mut db, "s1", 5).unwrap();
+    data["revision"] = json!(5);
+    data["current"] = json!("s1");
+    assert_eq!(persisted(dir)["snapshot"], data);
 }
 
 fn history(root: &Path) -> Value {

@@ -70,6 +70,69 @@ fn assert_v1(dir: &Path, original: &Value) {
 }
 
 #[test]
+fn v2_upgrade_preserves_the_last_selection_draft_and_pending_receipt() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = super::receipts::pending(dir, "same-native-id");
+    data["revision"] = json!(42);
+    data["current"] = json!("s2");
+    data["sessions"][1]["draft"]["text"] = json!("保留新草稿");
+    let db = Connection::open(dir.join(DATABASE)).unwrap();
+    db.execute_batch(
+        "CREATE TABLE workspace (id INTEGER PRIMARY KEY CHECK(id=1), snapshot TEXT NOT NULL);
+         CREATE TABLE receipts (
+            session_id TEXT NOT NULL, binding_id TEXT NOT NULL, turn_key TEXT NOT NULL,
+            identity TEXT NOT NULL, command TEXT NOT NULL, thread_id TEXT NOT NULL,
+            phase TEXT NOT NULL CHECK(phase IN ('bound', 'possible')),
+            harness TEXT NOT NULL CHECK(harness IN ('codex', 'opencode')),
+            PRIMARY KEY(session_id, binding_id, turn_key)
+         );
+         INSERT INTO receipts VALUES ('s1','binding-s1','t1','1:5','codex','same-native-id','possible','codex');
+         PRAGMA user_version = 2;",
+    ).unwrap();
+    db.pragma_update(None, "application_id", APPLICATION_ID)
+        .unwrap();
+    db.execute("INSERT INTO workspace VALUES(1, ?1)", [data.to_string()])
+        .unwrap();
+    drop(db);
+    let original = fs::read(dir.join(DATABASE)).unwrap();
+    let mut db = Connection::open(dir.join(DATABASE)).unwrap();
+    let pages: i64 = db.query_one("PRAGMA page_count", [], |r| r.get(0)).unwrap();
+    db.pragma_update(None, "max_page_count", pages).unwrap();
+    assert_eq!(
+        super::super::migration::upgrade(&mut db, dir),
+        Err(StoreError::Unavailable)
+    );
+    drop(db);
+    assert_eq!(fs::read(dir.join(DATABASE)).unwrap(), original);
+    let loaded = persisted(dir);
+    assert_eq!(loaded["snapshot"], data);
+    assert_eq!(loaded["receipts"][0]["phase"], "possible");
+    let backup = database(&dir.join("daily-v2"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        2
+    );
+    assert!(backup.prepare("SELECT * FROM selection").is_err());
+    assert_eq!(
+        backup
+            .query_one("SELECT snapshot FROM workspace", [], |r| r
+                .get::<_, String>(0))
+            .unwrap(),
+        data.to_string()
+    );
+    select(&mut open(dir).unwrap(), "s1", 43).unwrap();
+    data["revision"] = json!(43);
+    data["current"] = json!("s1");
+    let reopened = persisted(dir);
+    assert_eq!(reopened["snapshot"], data);
+    assert_eq!(reopened["receipts"], loaded["receipts"]);
+    assert!(!dir.join("daily-v2-2").exists());
+}
+
+#[test]
 fn v1_wal_backup_keeps_pending_receipts_order_and_unbound_drafts() {
     for phase in ["bound", "possible"] {
         let root = Temp::new();

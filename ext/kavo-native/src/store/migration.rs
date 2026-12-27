@@ -5,47 +5,47 @@ use super::*;
 pub(super) fn upgrade(db: &mut Connection, dir: &Path) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_one("PRAGMA user_version", [], |row| row.get(0))?;
-    if version != 1 {
+    if !matches!(version, 1 | 2) {
         // Another process may have upgraded the database while we waited.
         return initialize(&tx);
     }
-    check_v1(&tx)?;
-    let expected = contents(&tx, true)?;
-    let copy = backup(dir)?;
+    check_source(&tx, version)?;
+    let expected = contents(&tx, version)?;
+    let copy = backup(dir, version)?;
     let mut backup = database(&copy, DATABASE, false)?;
     let trial = backup.transaction()?;
-    check_v1(&trial)?;
-    if contents(&trial, true)? != expected {
+    check_source(&trial, version)?;
+    if contents(&trial, version)? != expected {
         return Err(StoreError::Incompatible);
     }
-    convert(&trial, &expected)?;
+    convert(&trial, version, &expected)?;
     // Leave the verified backup usable by the previous release.
     trial.rollback()?;
-    convert(&tx, &expected)?;
+    convert(&tx, version, &expected)?;
     tx.commit()?;
     Ok(())
 }
 
-fn check_v1(tx: &Transaction<'_>) -> StoreResult<()> {
+fn check_source(tx: &Transaction<'_>, expected: i32) -> StoreResult<()> {
     let app: i32 = tx.query_one("PRAGMA application_id", [], |r| r.get(0))?;
     let version: i32 = tx.query_one("PRAGMA user_version", [], |r| r.get(0))?;
     let integrity: String = tx.query_one("PRAGMA integrity_check", [], |r| r.get(0))?;
-    if (app, version) != (APPLICATION_ID, 1) || integrity != "ok" {
+    if (app, version) != (APPLICATION_ID, expected) || integrity != "ok" {
         return Err(StoreError::Incompatible);
     }
     Ok(())
 }
 
-fn backup(dir: &Path) -> StoreResult<PathBuf> {
+fn backup(dir: &Path, version: i32) -> StoreResult<PathBuf> {
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     builder.mode(0o700);
-    let mut target = dir.join("daily-v1");
+    let mut target = dir.join(format!("daily-v{version}"));
     for index in 1.. {
         match builder.create(&target) {
             Ok(()) => break,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                target = dir.join(format!("daily-v1-{index}"));
+                target = dir.join(format!("daily-v{version}-{index}"));
             }
             Err(e) => return Err(e.into()),
         }
@@ -66,16 +66,16 @@ fn backup(dir: &Path) -> StoreResult<PathBuf> {
 
 // Comparing the complete normalized state includes order, ownership and all
 // pending delivery phases. Neither the live DB nor the backup may lose a row.
-fn contents(tx: &Transaction<'_>, legacy: bool) -> StoreResult<(Option<String>, String)> {
-    let data = if legacy {
-        snapshot(tx)?
+fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, String)> {
+    let data = match version {
+        1 => snapshot(tx)?
             .as_deref()
             .map(Snapshot::from_v1)
-            .transpose()?
-    } else {
-        previous(tx)?
+            .transpose()?,
+        2 => stored_snapshot(tx)?,
+        _ => previous(tx)?,
     };
-    let receipts = receipts::read_version(tx, data.as_ref(), legacy)?;
+    let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
         .map(serde_json::to_string)
@@ -84,16 +84,30 @@ fn contents(tx: &Transaction<'_>, legacy: bool) -> StoreResult<(Option<String>, 
     Ok((encoded, json!(receipts).to_string()))
 }
 
-fn convert(tx: &Transaction<'_>, expected: &(Option<String>, String)) -> StoreResult<()> {
-    tx.execute_batch(
-        "ALTER TABLE receipts ADD COLUMN harness TEXT NOT NULL DEFAULT 'codex'
-                      CHECK (harness IN ('codex', 'opencode'))",
-    )?;
+fn convert(
+    tx: &Transaction<'_>,
+    version: i32,
+    expected: &(Option<String>, String),
+) -> StoreResult<()> {
+    if version == 1 {
+        tx.execute_batch(
+            "ALTER TABLE receipts ADD COLUMN harness TEXT NOT NULL DEFAULT 'codex'
+                          CHECK (harness IN ('codex', 'opencode'))",
+        )?;
+        if let Some(encoded) = &expected.0 {
+            write_snapshot(tx, encoded)?;
+        }
+        tx.pragma_update(None, "user_version", 2)?;
+        if &contents(tx, 2)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    create_selection(tx)?;
     if let Some(encoded) = &expected.0 {
-        write_snapshot(tx, encoded)?;
+        write_selection(tx, &Snapshot::parse(encoded)?, None)?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
-    if &contents(tx, false)? != expected {
+    if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);
     }
     Ok(())

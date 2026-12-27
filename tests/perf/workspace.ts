@@ -46,7 +46,7 @@ const empty = JSON.stringify({ snapshot: null, receipts: [] });
 // with the app's manual clock. Keep the system timer across open and fastForward.
 const realNow = performance.now.bind(performance);
 
-function boot(data: string, save: (raw: string) => void = () => {}) {
+function boot(data: string, save: (raw: string) => void = () => {}, select: (id: string, revision: number) => void = () => {}) {
   return open("../../App.tsx", {
     platform: "macos", width: 1512, height: 949, locale: "zh-CN", colorScheme: "dark",
     clock: { time: 1_800_000_000_000 },
@@ -54,6 +54,7 @@ function boot(data: string, save: (raw: string) => void = () => {}) {
       "kavo-native": {
         "LocalStore.load": () => data,
         "LocalStore.save": save,
+        "LocalStore.select": select,
         "Projects.standalone": () => ({ path: "/perf/solo", identity: "solo:1:3" }),
         "CodexModels.cached": () => "",
       },
@@ -75,11 +76,12 @@ export function suite(samples: number) {
       const fresh = await measure("empty", () => boot(empty));
       expect(fresh.shows("message")).toBe(true);
       let saved = "";
+      let selected = "";
       let received = 0;
       const app = await measure("restore", () => boot(history, (raw) => {
         received = realNow();
         saved = raw;
-      }));
+      }, (id, revision) => { selected = id + "/" + revision; }));
       expect(app.shows("message-19")).toBe(true);
       await measure("search", () => app.keyboard.press("mod+k"));
       expect(app.shows("session-search")).toBe(true);
@@ -87,7 +89,8 @@ export function suite(samples: number) {
       expect(app.value("session-search")).toBe(keyword);
       await measure("switch", () => app.submit("session-search"));
       expect(app.shows("message-199")).toBe(true);
-      expect(JSON.parse(saved).current).toBe("s100");
+      expect(selected).toBe("s100/2");
+      expect(saved).toBe("");
       await measure("scroll", () => app.scroll("transcript", -480));
       expect(app.shows("回到底部")).toBe(true);
       await measure("input", () => app.type("message", "a"));
@@ -98,6 +101,8 @@ export function suite(samples: number) {
       await app.clock!.fastForward(120);
       console.log("KAVO_PERF flush " + (received - start));
       const data: Snapshot = JSON.parse(saved);
+      expect(data.current).toBe("s100");
+      expect(data.revision).toBe(3);
       expect(data.sessions.length).toBe(101);
       expect(data.sessions.find((s) => s.id === "s100")?.draft.text).toBe("a");
     });

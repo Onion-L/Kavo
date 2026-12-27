@@ -25,7 +25,8 @@
 | 入口 | 能回答的问题 | 边界 |
 | --- | --- | --- |
 | [性能基线](BASELINE-87B2300E4.md)的 `empty`、`restore`、`scroll`、`input` | 相同工作区在 NSH 测试引擎里打开、滚动、输入是否变慢 | 没有真实绘制。不能由 `scroll` 换算帧率，也不能把 `empty` 当进程启动时间 |
-| [工作区样本](../../tests/perf/workspace.ts)的 `search`、`filter`、`switch`、`flush` | 打开结果列表、正文过滤、切换长会话、生成并交出快照各花多久 | 切换含保存调用。定时保存只计到内存替身收到快照，跳过 120 ms 等待 |
+| [工作区样本](../../tests/perf/workspace.ts)的 `search`、`filter`、`switch`、`flush` | 打开结果列表、正文过滤、切换长会话、生成并交出快照各花多久 | 纯切换只交出会话 ID 和工作区版本。定时保存只计到内存替身收到完整快照，跳过 120 ms 等待 |
+| [切换保存对照](SESSION-SELECTION.md)的 `full200`、`select200` | 同一份 200 会话历史，只改变当前会话时，两种写法各耗时多久 | 同一版本的 Rust 与 SQLite，含开库和事务，排除界面生成 JSON 与绘制 |
 | [Rust 样本](../../ext/kavo-native/src/store/tests/perf.rs)的 `load1/200`、`save1/200` | 只改一份草稿，历史增大后本地读写成本怎样变化 | 真实临时 SQLite，含开库与事务。与界面样本规模不同，不能把两组分位数相加 |
 | [原生发送](BASELINE-87B2300E4.md#发送链路) `bun run perf:native send` | 同一轮的本地准备、收尾、替身处理和混合耗时，延迟正文和终态对首段的不同影响 | 已选模型，真实协议、SQLite 和替身进程。计到界面状态与保存完成，无真实模型与正文绘制 |
 | [原生窗口](BASELINE-87B2300E4.md#原生窗口滚动) `bun run perf:native desktop` | 长会话滚动和[会话切换](BASELINE-87B2300E4.md#会话切换复测)的主线程帧耗时、挂载操作量，150 次切换前后的进程内存、JS 堆和节点数 | 同一 macOS Release 宿主，离线，无执行端。进程内存含测试驱动。NSH 每秒给出滚动统计，无法推算屏幕呈现卡顿率 |

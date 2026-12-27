@@ -23,6 +23,7 @@ function workspace(
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
+        "LocalStore.select": () => {},
         "Projects.standalone": () => {
           solo++;
           if (failFirst && solo === 1) throw new Error("目录不可写");
@@ -397,6 +398,7 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
+        "LocalStore.select": () => {},
         "Projects.standalone": () => ({ path: "/example", identity: "solo:1:2" }),
         "Projects.validate": () => {},
         "CodexModels.cached": () => "",
@@ -1011,6 +1013,7 @@ async function localProject() {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
+        "LocalStore.select": () => {},
         "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
         "OpenCodeModels.list": catalog,
       },
