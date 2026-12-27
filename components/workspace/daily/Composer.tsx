@@ -210,8 +210,10 @@ export function Composer(p: {
   };
   const width = signal(736);
   const hint = () => {
+    if (!app.device.values().hints) return "想问什么都可以。";
     const base = t("Ask anything. Type @ to reference a file");
     if (width() < 548) return base;
+    if (app.device.values().commandEnter) return base + "，" + keymap.label("mod+enter") + " 发送";
     return base + t(", {model} to choose a model, {newline} for a new line")
       .replace("{model}", keymap.label("alt+m"))
       .replace("{newline}", keymap.label("shift+enter"));
@@ -288,6 +290,10 @@ export function Composer(p: {
     if (files.active()) return files.cursor.submit();
     send();
   }
+  effect(() => {
+    if (!app.device.values().commandEnter || !focused() || p.blocked || menu() || composing() || files.active()) return;
+    return keymap.bind("mod+enter", submit, { when: "always", overFocused: true });
+  });
   const retry = () => discover(true);
   async function discover(refresh: boolean) {
     if (loading()) return;
@@ -393,7 +399,7 @@ export function Composer(p: {
           }}
           placeholder={hint()}
           value={chat.draft()}
-          submitBehavior="submit"
+          submitBehavior={app.device.values().commandEnter && !files.active() ? "newline" : "submit"}
           class="mx-2"
           style={{
             height: textHeight(),
@@ -496,7 +502,7 @@ export function Composer(p: {
           </Button>
         </If>
         <View class="flex-1" />
-        <If when={!solo && p.branch}>
+        <If when={!solo && app.device.values().showBranch && p.branch}>
           <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
             <Icon name="branch" size={14} />
             <View class="shrink">
@@ -506,7 +512,7 @@ export function Composer(p: {
             </View>
           </View>
         </If>
-        <If when={codex.threadId() && !chat.handoff()}>
+        <If when={app.device.values().contextMeter && codex.threadId() && !chat.handoff()}>
           <ContextMeter
             chat={chat}
             active={menu() === "context"}

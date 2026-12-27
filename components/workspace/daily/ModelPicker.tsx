@@ -151,9 +151,7 @@ function Catalog(p: Props) {
     input.focus();
   }
   function toggle(id: string) {
-    app.providerFavorites(source()).update((list) =>
-      list.includes(id) ? list.filter((v) => v !== id) : [id, ...list],
-    );
+    app.toggleFavorite(source(), id);
     reset();
     input.focus();
   }

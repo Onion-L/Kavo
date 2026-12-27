@@ -5,6 +5,7 @@ import { activate, contextFor, handoffLabel } from "./handoff";
 import type { Binding, Draft, Handoff, Harness, Item, Project, Recovery, Snapshot, Turn } from "./contracts";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
+import { devicePreferences } from "./daily/preferences";
 
 function key() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -73,8 +74,19 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     unsaved = signal("");
   // Private workspaces belong in the snapshot, never in the user's project picker.
   const roots = signal<Project[]>([]);
-  const projects = computed(() => roots().filter((p) => !isStandalone(p)));
+  const device = devicePreferences();
   const sessions = signal<Chat[]>([]);
+  const projects = computed(() => {
+    const list = roots().filter((p) => !isStandalone(p));
+    const order = device.values().projectOrder;
+    if (order === "name") return list.sort((a, b) => a.name.localeCompare(b.name));
+    if (order === "recent") {
+      const latest = new Map<string, number>();
+      for (const c of sessions()) latest.set(c.project.id, Math.max(latest.get(c.project.id) ?? 0, c.updated()));
+      list.sort((a, b) => (latest.get(b.id) ?? 0) - (latest.get(a.id) ?? 0));
+    }
+    return list;
+  });
   const chat = signal<Chat>();
   const left = signal(true),
     right = signal(false),
@@ -96,6 +108,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   const providerCommand = (h: Harness) => h === "codex" ? command : opencodeCommand;
   const providerFavorites = (h: Harness) => h === "codex" ? favorites : opencodeFavorites;
+  function toggleFavorite(h: Harness, id: string) {
+    providerFavorites(h).update((list) =>
+      list.includes(id) ? list.filter((v) => v !== id) : [id, ...list],
+    );
+  }
   const providerModels = (c: Chat, h: Harness) => c.codex.models(h);
   function pinnedSource(c: Chat, h: Harness) {
     if (h === c.codex.harness()) return c.command;
@@ -154,7 +171,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function load() {
     try {
-      const { snapshot, receipts, openCodeSummaries }: Recovery = JSON.parse(await LocalStore.load());
+      const [raw] = await Promise.all([LocalStore.load(), device.load()]);
+      const { snapshot, receipts, openCodeSummaries }: Recovery = JSON.parse(raw);
       if (disposed) return;
       const interrupted = snapshot?.sessions.some((s) => s.turns.at(-1)?.status === "pending");
       if (snapshot) {
@@ -415,7 +433,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.handoff.set({
           target: h,
           settings: { model, effort, mode: staged?.settings.mode ?? "readOnly" },
-          context: staged?.context ?? contextFor(c.log, h),
+          context: staged?.context ?? (device.values().includeHistory ? contextFor(c.log, h) : ""),
         });
       } else {
         if (staged && c.busy()) return;
@@ -444,7 +462,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (current && !pinnedSource(current, h) && current.nextHarness() === h) void restoreModels(current);
   }
   function start(project: Project) {
-    const c = conversation(project, lastHarness());
+    const choice = device.values().newChat;
+    const c = conversation(project, choice === "codex" || choice === "opencode" ? choice : lastHarness());
     sessions.update((list) => [c, ...list]);
     chat.set(c);
     void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
@@ -742,6 +761,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   });
   return {
     ready,
+    device,
     initialized,
     flush,
     error,
@@ -759,6 +779,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     setCommand,
     providerCommand,
     providerFavorites,
+    toggleFavorite,
     providerModels,
     pinnedSource,
     cancelHandoff,

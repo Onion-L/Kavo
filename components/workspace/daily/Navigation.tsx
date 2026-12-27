@@ -1,13 +1,14 @@
-import { computed, keymap, platform, Scroll, signal, type AnimatedNode, type Signal, Text, View } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
+import { computed, keymap, platform, Scroll, signal, type AnimatedNode, Text, View } from "nsh";
+import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, Choices, font, Icon, Label, muted, row, t, tones } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
 import { pressClass, pressTransition } from "../motion";
-import { Body, Confirm, field, Find, Item, NoResults, Pill } from "../overlays";
+import { Confirm, Find, Item, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
+import { Settings } from "./Settings";
 import { panelHeader, titleBarHeight } from "./layout";
 
 const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts"] as const;
@@ -29,9 +30,11 @@ export function navigation(app: Daily, resume: () => void) {
     modal.set("settings");
   }
   const collapsed = signal<string[]>([]);
-  const history = computed(() =>
-    app.sessions().filter((c) => !isStandalone(c.project) || hasContent(c)),
-  );
+  const history = computed(() => {
+    const list = app.sessions().filter((c) => !isStandalone(c.project) || hasContent(c));
+    if (app.device.values().runningFirst) list.sort((a, b) => Number(b.busy()) - Number(a.busy()));
+    return list;
+  });
   const filter = signal<SessionFilter>("All");
   const visible = computed(() => {
     const selected = filter();
@@ -112,7 +115,7 @@ export function navigation(app: Daily, resume: () => void) {
     create,
   };
 }
-type Navigation = ReturnType<typeof navigation>;
+export type Navigation = ReturnType<typeof navigation>;
 
 function ProjectIcon(p: { project: Project }) {
   const colors = [
@@ -170,7 +173,8 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
   const { nav, chat } = p;
   return (
     <Button
-      class={row + " h-[34px] pr-2.5 gap-2 " + (isStandalone(chat.project) ? "pl-2.5" : "pl-[34px]")}
+      class={row + " pr-2.5 gap-2 " + (isStandalone(chat.project) ? "pl-2.5" : "pl-[34px]")}
+      style={{ height: nav.app.device.values().compactRows ? 28 : 34 }}
       testID={"session-" + chat.id}
       tooltip={<Tooltip>{sessionTitle(chat)}</Tooltip>}
       accessibilityLabel={sessionTitle(chat)}
@@ -184,9 +188,11 @@ function SessionRow(p: { nav: Navigation; chat: Chat }) {
       <If
         when={status(chat)}
         else={
-          <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: "#929292" }}>
-            {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
-          </Text>
+          <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
+            <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: "#929292" }}>
+              {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
+            </Text>
+          </If>
         }
       >
         {(s) => (
@@ -258,7 +264,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project }) {
           <Icon name="plus" size={15} />
         </Button>
       </View>
-      <If when={duplicate()}>
+      <If when={duplicate() || nav.app.device.values().projectPaths}>
         <View class="pl-[34px] pr-2.5 mb-1" tooltip={<Tooltip>{project.path}</Tooltip>}>
           <Label color={muted} size={12} literal middle>
             {project.path}
@@ -753,175 +759,7 @@ function Search(p: { nav: Navigation; height: number }) {
   );
 }
 
-function Provider(p: {
-  app: Daily;
-  harness: Harness;
-  command: Signal<string>;
-  focus: boolean;
-  apply: () => void;
-}) {
-  const { app, harness, command } = p;
-  const codex = harness === "codex";
-  const name = codex ? "Codex" : "OpenCode";
-  const target = app.chat;
-  const models = () => {
-    const c = target();
-    return c && app.providerModels(c, harness);
-  };
-  const pinned = () => target()?.codex.harness() === harness && target()?.command;
-  const updating = signal(false);
-  const updated = signal(false);
-  const changed = () => command().trim() !== app.providerCommand(harness)();
-  const loading = () => updating() || models()?.loading();
-  const disabled = () => !target() || loading() || changed() || target()?.busy();
-  const status = () => {
-    if (changed()) return "先应用 CLI 路径";
-    if (loading()) return "正在更新…";
-    if (models()?.stale()) return "更新失败";
-    const count = models()?.choices().length;
-    return count ? (updated() ? "已更新 · " : "") + count + " 个模型" : "尚未加载";
-  };
-  async function refresh() {
-    const chat = target();
-    if (!chat || disabled()) return;
-    updating.set(true);
-    updated.set(false);
-    try {
-      updated.set(!!(await app.loadProvider(chat, harness, true)));
-    } finally {
-      updating.set(false);
-    }
-  }
-  return (
-    <View class="gap-1.5">
-      <View class="flex-row items-center gap-2">
-        <View class="flex-row items-center gap-2 w-[108px]">
-          <Icon name={harness} size={17} />
-          <Label size={14} weight={500} literal>{name}</Label>
-        </View>
-        <Label flex size={12} color={muted}>{status()}</Label>
-        <Pill
-          id={codex ? "provider-refresh" : "opencode-refresh"}
-          label={models()?.stale() ? "重新检测" : "刷新模型"}
-          icon="refresh"
-          disabled={disabled()}
-          onPress={refresh}
-        />
-      </View>
-      <Input
-        testID={harness + "-command"}
-        accessibilityLabel={name + " CLI 路径"}
-        class={field}
-        autoFocus={p.focus}
-        selectTextOnFocus
-        placeholder={harness}
-        value={command()}
-        onChange={(e) => command.set(e.value)}
-        onSubmit={p.apply}
-      />
-      <If when={pinned()}>
-        {(path) => <Label literal middle color={muted} size={12}>{"刷新当前会话绑定的 CLI · " + path()}</Label>}
-      </If>
-      <If when={!changed() && models()?.error()}>
-        {(error) => (
-          <Scroll class="max-h-10">
-            <Body color={tones().error}>{error()}</Body>
-          </Scroll>
-        )}
-      </If>
-    </View>
-  );
-}
-
-function Settings(p: { nav: Navigation }) {
-  const { nav } = p;
-  const sections = ["Providers", "Shortcuts"] as const;
-  const section = signal<(typeof sections)[number]>("Providers");
-  const codex = signal(nav.app.providerCommand("codex")());
-  const opencode = signal(nav.app.providerCommand("opencode")());
-  const focus = nav.configuring() ?? nav.app.chat()?.codex.harness() ?? "codex";
-  const shortcuts = [
-    ["Model", "alt+m"],
-    ["Start new session", "mod+n"],
-    ["New standalone chat", "mod+alt+n"],
-    ["Search sessions", "mod+k"],
-    ["Toggle left sidebar", "mod+b"],
-    ["Toggle right sidebar", "mod+alt+b"],
-    ["Insert line break", "shift+enter"],
-  ];
-  function apply() {
-    nav.app.setCommand(codex(), "codex");
-    nav.app.setCommand(opencode(), "opencode");
-    nav.close();
-  }
-  keymap.bind("escape", nav.close, { when: "always", overFocused: true });
-  return (
-    <Dialog
-      open
-      animation="fade"
-      accessibilityLabel={t("Settings")}
-      backdropClass="bg-black/60"
-      onOpenChange={(e) => {
-        if (!e.open) nav.close();
-      }}
-      class="m-auto flex-row overflow-hidden w-[860px] max-w-[94%] h-[540px] max-h-[90%] rounded-2xl border border-[#FFFFFF16] bg-[#161616]"
-    >
-      <View class="w-[22%] bg-[#101010] border-r border-[#FFFFFF14] p-2 gap-1">
-        <Each of={sections}>
-          {(name) => (
-            <Button
-              testID={"settings-" + name()}
-              class={row + " h-8 gap-2 px-2.5"}
-              selected={section() === name()}
-              selectedStyle={{ backgroundColor: "#222222" }}
-              onPress={() => section.set(name())}
-            >
-              <Icon name={name() === "Providers" ? "cube" : "keyboard"} />
-              <Label color={section() === name() ? "#EDEDED" : muted}>{name()}</Label>
-            </Button>
-          )}
-        </Each>
-      </View>
-      <View class="flex-1 min-w-0">
-        <View class="flex-row h-12 items-center gap-3 pl-6 pr-[18px] border-b border-[#FFFFFF14]">
-          <Label color={muted}>Settings</Label>
-          <Label color={muted}>/</Label>
-          <Label flex weight={500}>{section()}</Label>
-          <Action label="Close settings" icon="close" onPress={nav.close} />
-        </View>
-        <Scroll class="flex-1" style={{ display: section() === "Providers" ? "flex" : "none" }}>
-          <View class="p-6 gap-5">
-            <Provider app={nav.app} harness="codex" command={codex} focus={focus === "codex"} apply={apply} />
-            <Provider app={nav.app} harness="opencode" command={opencode} focus={focus === "opencode"} apply={apply} />
-            <Body>填写默认命令或 CLI 绝对路径。请在对应 CLI 中登录后刷新模型。已绑定的会话继续使用原路径。</Body>
-          </View>
-        </Scroll>
-        <If when={section() === "Providers"}>
-          <View class="flex-row items-center justify-end gap-2 px-6 h-16 border-t border-[#FFFFFF14]">
-            <Pill label="Cancel" onPress={nav.close} />
-            <Pill id="confirm" label="Apply" primary onPress={apply} />
-          </View>
-        </If>
-        <If when={section() === "Shortcuts"}>
-          <Scroll class="flex-1">
-            <View class="px-6 py-3">
-              <Each of={shortcuts}>
-                {(shortcut) => (
-                  <View class="flex-row items-center h-11 border-b border-[#FFFFFF10]">
-                    <Label flex>{shortcut()[0]}</Label>
-                    <Label literal color={muted} size={12}>{keymap.label(shortcut()[1])}</Label>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-        </If>
-      </View>
-    </Dialog>
-  );
-}
-
-export function Dialogs(p: { nav: Navigation; height: number }) {
+export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
   const { nav } = p;
   const rename = () => {
     const current = nav.modal();
@@ -954,7 +792,7 @@ export function Dialogs(p: { nav: Navigation; height: number }) {
         <Search nav={nav} height={p.height} />
       </If>
       <If when={nav.modal() === "settings"}>
-        <Settings nav={nav} />
+        <Settings nav={nav} width={p.width} height={p.height} />
       </If>
       <If when={rename()}>{(prompt) => <Confirm close={nav.close} prompt={prompt()} />}</If>
     </>

@@ -30,7 +30,7 @@ export function Inspector(p: {
 }) {
   const { app, chat } = p;
   const standalone = isStandalone(chat.project);
-  const tab = signal<"Files" | "Changes">("Files");
+  const tab = signal<"Files" | "Changes">(!standalone && app.device.values().changesFirst ? "Changes" : "Files");
   const dir = signal(""),
     file = signal(""),
     content = signal("");

@@ -50,6 +50,21 @@ async function openCodeDraft(failFirst = false, compact = false) {
   return { app, paths, queries, saved: () => writes.at(-1)! };
 }
 
+test("daily settings: new provider applies only to new chats and keeps the draft and last selection", async () => {
+  const { app, saved, queries } = await openCodeDraft();
+  await app.press("Settings");
+  await app.press("preference-newChat");
+  await app.press("Codex");
+  await app.keyboard.press("escape");
+  expect(app.shows("id:model-picker >> text:选择模型")).toBe(true);
+  expect(app.value("message")).toBe("未发草稿");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitUntil(() => app.accessibility("model-picker")?.name === "Codex");
+  await app.wait(200);
+  expect(saved().preferences.lastHarness).toBe("opencode");
+  expect(queries).toEqual([]);
+});
+
 test("daily providers: narrow picker previews OpenCode without Codex and commits only an explicit choice", async () => {
   const { app, queries, saved } = await openCodeDraft(false, true);
   await app.keyboard.press("alt+m");
@@ -293,10 +308,36 @@ test("daily standalone: no default keeps the first message for explicit model se
   expect(app.shows("draft=expect-low")).toBe(true);
 });
 
+test("daily settings: a foreground notice returns to the completed chat without losing another draft", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("preference-inApp");
+  await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: project + "/app-server.sh" });
+  await app.press("confirm");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  await app.type("message", "slow-reply");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitFor("send");
+  await app.type("message", "留在这里");
+  await app.waitFor("session-notice");
+  await app.press("session-notice");
+  await app.waitFor("final3");
+  expect(app.shows("session-notice")).toBe(false);
+  await app.press("留在这里");
+  expect(app.value("message")).toBe("留在这里");
+});
+
 test("daily context: live window, hover, manual compaction and unsent draft", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
+  await app.press("settings-Providers");
   await app.clear("codex-command");
   await app.paste("codex-command", { text: project + "/app-server.sh" });
   await app.press("confirm");

@@ -344,6 +344,7 @@ export type Choice = {
 
 export function Choices(p: {
   label: string;
+  testID?: string;
   options: Choice[];
   children: JSX.Element;
   above?: boolean;
@@ -359,7 +360,7 @@ export function Choices(p: {
       popupClass="min-w-[190px] gap-0.5 rounded-xl border border-[#dedede] dark:border-[#323232] bg-[#fdfdfd] dark:bg-[#191919] p-1.5 shadow-lg"
       trigger={
         <View
-          testID={p.label}
+          testID={p.testID ?? p.label}
           accessibilityLabel={p.label}
           tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
           class={row + " " + (p.class ?? "")}

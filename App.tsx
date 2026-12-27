@@ -27,12 +27,12 @@ import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./compone
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
 import { minConversationWidth, Resize } from "./components/workspace/daily/Resize";
 import { panelMotion } from "./components/workspace/daily/panelMotion";
+import { SessionNotices } from "./components/workspace/daily/SessionNotices";
 import { motion } from "./components/workspace/motion";
 import { Body, Pill } from "./components/workspace/overlays";
 
 const display = {
   chinese: () => true,
-  font: () => "Geist",
   accent: () => "#EEEEEE",
   canvas: () => "#161616",
 };
@@ -204,7 +204,7 @@ function Session(
             }}
             style={{
               opacity,
-              ...conversationColumn(p.height),
+              ...conversationColumn(p.height, app.device.values().wideChat),
               position: empty() ? "relative" : "absolute",
               top: empty() ? undefined : greetingY,
               pointerEvents: empty() ? "auto" : "none",
@@ -217,7 +217,7 @@ function Session(
           class="w-full self-center"
           ref={(node) => (composer = node)}
           style={{
-            ...conversationColumn(p.height),
+            ...conversationColumn(p.height, app.device.values().wideChat),
             paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
           }}
         >
@@ -463,7 +463,10 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         />
       </View>
       <SidebarControls nav={nav} open={leftOpen()} progress={leftPanel.progress} toggle={toggleLeft} />
-      <Dialogs nav={nav} height={height()} />
+      <If when={app.ready() && (app.device.values().inApp || app.device.values().notifications)}>
+        <SessionNotices nav={nav} />
+      </If>
+      <Dialogs nav={nav} width={width()} height={height()} />
       <If when={quit.pending()}>
         <QuitDialog quit={quit} />
       </If>
@@ -475,6 +478,7 @@ function App() {
   setColorScheme("dark");
   // The application owns the connections even when its last window is gone.
   const app = createDaily();
+  const appearanceSettings = { ...display, font: () => app.device.values().systemFont ? "System" : "Geist" };
   const quit = createQuit(app);
   return (
     <Window
@@ -494,7 +498,7 @@ function App() {
       }
     >
       {() => (
-        <appearance.Provider value={display}>
+        <appearance.Provider value={appearanceSettings}>
           <Workspace app={app} quit={quit} />
         </appearance.Provider>
       )}

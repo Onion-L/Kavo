@@ -38,7 +38,7 @@ function link(p: Props, url: string) {
   }
 }
 
-function Answer(p: { index: number; text: string; streaming: boolean; onLink: (url: string) => void }) {
+function Answer(p: { index: number; text: string; size: number; streaming: boolean; onLink: (url: string) => void }) {
   return (
     <TextView
       testID={"message-" + p.index}
@@ -51,17 +51,17 @@ function Answer(p: { index: number; text: string; streaming: boolean; onLink: (u
       styles={{
         root: {
           fontFamily: font.regular,
-          fontSize: 15,
-          lineHeight: 26,
+          fontSize: p.size,
+          lineHeight: p.size + 11,
           color: "#DEDEDE",
         },
         strong: { color: "#F5F5F5", fontWeight: 600 },
-        code: { fontFamily: font.mono, fontSize: 13, backgroundColor: "#FFFFFF12" },
+        code: { fontFamily: font.mono, fontSize: p.size - 2, backgroundColor: "#FFFFFF12" },
         codeBlock: { backgroundColor: "#101010", borderRadius: 10, padding: 12 },
         codeBlockCode: {
           fontFamily: font.mono,
-          fontSize: 12.5,
-          lineHeight: 19,
+          fontSize: p.size - 2.5,
+          lineHeight: p.size + 4,
           color: "#E9E9E9",
         },
         link: { color: "#ACC3FC" },
@@ -104,6 +104,8 @@ const anchors = new WeakMap<Chat, { index: number; offset: number }>();
 const followDistance = 42;
 
 export function Conversation(p: Props) {
+  const prefs = p.app.device.values;
+  const textSize = () => prefs().textSize === "large" ? 17 : prefs().textSize === "small" ? 13 : 15;
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
   const compact = () => (p.height ?? 900) <= 770;
@@ -220,7 +222,7 @@ export function Conversation(p: Props) {
           if (!p.chat.follow) remember();
         }}
         footer={
-          <View class="w-full self-center" style={conversationColumn(p.height)}>
+          <View class="w-full self-center" style={conversationColumn(p.height, prefs().wideChat)}>
             <If when={p.chat.busy()}>
               <If when={statusLabel()} else={<ReplyProgress />}>
                 {(label) => <Label color={muted} size={12}>{label()}</Label>}
@@ -233,7 +235,7 @@ export function Conversation(p: Props) {
           <View
             class="w-full self-center"
             style={{
-              ...conversationColumn(p.height),
+              ...conversationColumn(p.height, prefs().wideChat),
               paddingTop: i() ? (compact() ? 14 : 18) : 0,
             }}
           >
@@ -260,8 +262,8 @@ export function Conversation(p: Props) {
                     style={{
                       fontFamily: font.regular,
                       color: "#F3F3F3",
-                      fontSize: 15,
-                      lineHeight: 25,
+                      fontSize: textSize(),
+                      lineHeight: textSize() + 10,
                     }}
                   >
                     {user().text}
@@ -284,6 +286,7 @@ export function Conversation(p: Props) {
               <If when={turn().tools.length}>
                 <Tools
                   group={turn().tools}
+                  defaultOpen={prefs().expandTools}
                   approvals={p.chat.codex.approvals()}
                   turnActive={i() === turns().length - 1 && p.chat.codex.busy()}
                 />
@@ -293,6 +296,7 @@ export function Conversation(p: Props) {
                   <>
                     <If when={item().message.kind === "reply"}>
                       <Answer
+                        size={textSize()}
                         index={item().index}
                         text={item().message.text}
                         streaming={p.chat.codex.busy() && item().index === p.chat.messages().length - 1}

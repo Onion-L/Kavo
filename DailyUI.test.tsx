@@ -6,7 +6,7 @@ function workspace(
   models?: (path: string, refresh: boolean) => string,
   failFirst = false,
   saved = "",
-  { entry = "./App.tsx", reducedMotion = false } = {},
+  { entry = "./App.tsx", reducedMotion = false, storage = {} as Record<string, string> } = {},
 ) {
   let solo = 0;
   const calls: string[] = [];
@@ -18,6 +18,7 @@ function workspace(
     width: 1512,
     height: 949,
     reducedMotion,
+    storage,
     clock: {},
     modules: {
       "kavo-native": {
@@ -293,6 +294,7 @@ test("daily: toolbar actions only expose supported panels and preserve the draft
     expect(app.shows(name)).toBe(false);
   await app.type("message", "保留草稿");
   await app.press("Settings");
+  await app.press("settings-Providers");
   expect(app.shows("codex-command")).toBe(true);
   await app.press("settings-Shortcuts");
   expect(app.shows("codex-command")).toBe(false);
@@ -471,15 +473,123 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   expect(app.value("message")).toBe("乙的草稿");
 });
 
+test("daily settings: search across pages, keep device preferences on restart and reset just one page", async () => {
+  const setup = workspace();
+  const app = await setup.app;
+  await app.type("message", "保留草稿");
+  await app.keyboard.press("mod+,");
+  expect(app.shows("preference-timestamps")).toBe(true);
+  expect(app.shows("codex-command")).toBe(false);
+  await app.press("preference-timestamps");
+  await app.type("settings-search", "字号");
+  expect(app.shows("preference-timestamps")).toBe(false);
+  expect(app.shows("reset-settings")).toBe(false);
+  await app.press("preference-textSize");
+  await app.press("大 · 17");
+  await app.keyboard.press("escape");
+  expect(app.value("settings-search")).toBe("");
+  await app.press("settings-Appearance");
+  await app.press("preference-wideChat");
+  await app.keyboard.press("escape");
+  expect(app.layout("composer")?.width).toBe(960);
+  expect(app.value("message")).toBe("保留草稿");
+  expect(setup.commands).toEqual([]);
+  const again = await workspace(true, undefined, false, "", { storage: app.storage() }).app;
+  await again.waitFor("message");
+  expect(again.layout("composer")?.width).toBe(960);
+  await again.press("Settings");
+  await again.press("settings-Appearance");
+  expect(again.shows("大 · 17")).toBe(true);
+  await again.press("reset-settings");
+  expect(again.shows("标准 · 15")).toBe(true);
+  await again.press("settings-General");
+  expect(again.accessibility("preference-timestamps")?.checked).toBe("false");
+  await again.keyboard.press("escape");
+  expect(again.layout("composer")?.width).toBe(736);
+});
+
+test("daily settings: ignore unknown or invalid preferences without blocking valid ones", async () => {
+  const storage = {
+    "kavo.device.v1": JSON.stringify({ wideChat: true, textSize: "giant", commandEnter: "false", unknown: 3 }),
+  };
+  const app = await workspace(true, undefined, false, "", { storage }).app;
+  await app.waitFor("message");
+  expect(app.layout("composer")?.width).toBe(960);
+  await app.press("Settings");
+  await app.press("settings-Appearance");
+  expect(app.shows("标准 · 15")).toBe(true);
+  await app.press("settings-Chat");
+  expect(app.accessibility("preference-commandEnter")?.checked).toBe("false");
+});
+
+test("daily settings: project preferences reorder the sidebar and open changes for projects only", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/alpha");
+  await add(app, "/beta");
+  const y = (path: string) => app.layout("project-" + path)!.y;
+  expect(y("/beta")).toBeLessThan(y("/alpha"));
+  await app.press("Settings");
+  await app.press("preference-projectOrder");
+  await app.press("项目名称");
+  await app.press("settings-Projects");
+  await app.press("preference-changesFirst");
+  await app.press("preference-showBranch");
+  await app.keyboard.press("escape");
+  expect(y("/alpha")).toBeLessThan(y("/beta"));
+  await app.press("Toggle right sidebar");
+  await app.waitFor("change-docs/说明.md");
+  expect(app.count("text:feature/new")).toBe(1);
+  await app.keyboard.press("mod+alt+n");
+  await app.waitFor("file-api.ts");
+  expect(setup.calls.filter((item) => item.startsWith("changes "))).toEqual(["changes /beta"]);
+});
+
+test("daily settings: Esc dismisses the open menu and CLI paths can contain slash", async () => {
+  const app = await workspace().app;
+  await app.press("Settings");
+  await app.press("preference-projectOrder");
+  await app.keyboard.press("escape");
+  expect(app.shows("settings-search")).toBe(true);
+  await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.keyboard.press("/");
+  await app.keyboard.press("x");
+  expect(app.value("codex-command")).toBe("/x");
+  await app.press("settings-Chat");
+  await app.press("settings-Providers");
+  expect(app.value("codex-command")).toBe("/x");
+  await app.keyboard.press("escape");
+});
+
+test("daily settings: send shortcut follows chat preference and keeps Enter available for newlines", async () => {
+  const setup = workspace();
+  const app = await setup.app;
+  await app.press("Settings");
+  await app.press("settings-Chat");
+  await app.press("preference-commandEnter");
+  await app.keyboard.press("escape");
+  await app.type("message", "第一行");
+  await app.keyboard.press("enter");
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe("第一行\nx");
+  expect(setup.commands).toEqual([]);
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("Codex CLI 未安装");
+  expect(setup.commands).toEqual(["codex"]);
+});
+
 test("daily: setting a CLI is explicit and never launches it on apply or cancel", async () => {
   const setup = workspace(false);
   const app = await setup.app;
   await app.press("Settings");
+  await app.press("settings-Providers");
   await app.clear("codex-command");
   await app.type("codex-command", "/path with space/codex");
   expect(app.accessibility("provider-refresh")?.disabled).toBe(true);
   await app.press("Cancel");
   await app.keyboard.press("mod+,");
+  await app.press("settings-Providers");
   expect(app.value("codex-command")).toBe("codex");
   await app.clear("codex-command");
   await app.type("codex-command", "/path with space/codex");
@@ -526,6 +636,7 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   await app.waitFor("message");
   await app.type("message", "保留原稿");
   await app.keyboard.press("mod+,");
+  await app.press("settings-Providers");
   await app.waitFor("opencode-command");
   expect(app.shows("provider-logo-codex")).toBe(true);
   expect(app.shows("provider-logo-opencode")).toBe(true);
@@ -533,7 +644,10 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   expect(app.layout("opencode-refresh")?.clipped).toBe(false);
   expect(app.layout("confirm")?.clipped).toBe(false);
   const applyY = app.layout("confirm")!.y;
-  expect(app.layout("settings-Providers")!.y + 16).toBe(app.layout("Close settings")!.y + 14);
+  const search = app.layout("settings-search")!;
+  expect(search.y).toBeGreaterThan(38);
+  const close = app.layout("Close settings")!;
+  expect(Math.abs(search.y + search.height / 2 - close.y - close.height / 2)).toBeLessThan(2);
   expect(calls).toEqual([]);
   await app.press("opencode-refresh");
   await app.waitFor("找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。");
@@ -544,6 +658,7 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   await app.press("confirm");
   expect(calls).toEqual(["opencode refresh"]);
   await app.keyboard.press("mod+,");
+  await app.press("settings-Providers");
   expect(app.value("opencode-command")).toBe("/my tools/opencode");
   expect(app.value("codex-command")).toBe("codex");
   await app.press("opencode-refresh");
@@ -562,6 +677,7 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   await app.type("opencode-command", "cancelled");
   await app.press("Cancel");
   await app.keyboard.press("mod+,");
+  await app.press("settings-Providers");
   expect(app.value("opencode-command")).toBe("/my tools/opencode");
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("保留原稿");
@@ -823,8 +939,12 @@ test("daily models: use saved options until an explicit provider refresh, includ
   await app.keyboard.press("escape");
   await app.type("message", "保留草稿");
   await app.press("Settings");
+  await app.press("settings-Providers");
   expect(app.shows("提供商")).toBe(true);
   expect(app.shows("2 个模型")).toBe(true);
+  await app.press("codex-catalog");
+  await app.press("settings-favorite-codex-pro");
+  expect(app.accessibility("settings-favorite-codex-pro")?.selected).toBe(true);
   expect(setup.commands).toEqual([]);
   await app.press("provider-refresh");
   await app.waitFor("已更新 · 1 个模型");
@@ -1232,6 +1352,7 @@ async function localProject() {
   });
   await app.waitFor("Settings");
   await app.press("Settings");
+  await app.press("settings-Providers");
   await app.clear("codex-command");
   await app.paste("codex-command", { text: root + "tests/app-server.sh" });
   await app.press("confirm");

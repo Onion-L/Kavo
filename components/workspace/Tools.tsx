@@ -261,6 +261,7 @@ export function Tools(p: {
   group: ToolGroup | ToolGroup[];
   approvals: Approval[];
   turnActive?: boolean;
+  defaultOpen?: boolean;
 }) {
   // The conversation presents one summary, even if text separates the calls.
   // Keep the original records and their expansion state across stream updates.
@@ -283,7 +284,7 @@ export function Tools(p: {
   const warningColor = computed(() => states().includes("failed") ? tones().error : tones().waiting);
   const title = () => [label(), warning()].filter(Boolean).join(" · ");
   const open = () =>
-    groups()[0].expanded() ??
+    groups()[0].expanded() ?? p.defaultOpen ??
     (!Array.isArray(p.group) &&
       states().some((s, i) => s !== "done" && (s !== "running" || !!calls()[i].value().verdict)));
   return (

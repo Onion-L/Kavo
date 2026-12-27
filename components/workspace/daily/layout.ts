@@ -8,9 +8,9 @@ export function panelHeader(height = panelRowHeight) {
   return { height, paddingBottom: platform.os === "macos" ? height - panelRowHeight : 0 };
 }
 
-export function conversationColumn(height = 900) {
+export function conversationColumn(height = 900, wide = false) {
   const inset = height < 680 ? 16 : 31;
-  return { maxWidth: 736 + inset * 2, paddingHorizontal: inset };
+  return { maxWidth: (wide ? 960 : 736) + inset * 2, paddingHorizontal: inset };
 }
 
 // macOS overlays can use the whole display. Reserve the title controls and
