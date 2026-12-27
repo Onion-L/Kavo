@@ -50,6 +50,7 @@ function workspace(
         },
         "Projects.prompts": () => [
           { key: "./.agents/skills/check/SKILL.md", name: "check", description: "核对变更", skill: true },
+          { key: "~/.agents/skills/notes/SKILL.md", name: "notes", description: "笔记", skill: true },
           { key: "~/.codex/prompts/demo.md", name: "demo", description: "示例", skill: false },
         ],
         "Projects.expand": (_path: string, _id: string, _harness: string, key: string) =>
@@ -1685,7 +1686,10 @@ test("daily commands: choose a skill or slash template without dispatching or re
   expect(app.shows("command-demo")).toBe(false);
   await app.keyboard.press("enter");
   await app.waitFor("command-picker", { state: "gone" });
-  expect(app.value("message")).toBe("请帮忙 使用技能 check：\n先检查文件");
+  expect(app.value("message")).toBe("请帮忙 $check ");
+  expect(app.shows("skill-check")).toBe(true);
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe("请帮忙 $check x");
   await app.clear("message");
   await app.type("message", "/demo src");
   await app.waitFor("command-demo");
@@ -1728,4 +1732,49 @@ test("daily lifecycle: failed project restoration leaves the folder picker open 
   await app.waitFor("project-/work");
   await app.waitFor("folder-search", { state: "gone" });
   expect(app.value("message")).toBe("原项目草稿");
+});
+
+test("daily commands: slash skills retain arguments, accept another skill and survive a chat switch", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await app.setViewport(1000, 700);
+  await app.type("message", "/check 帮我审查");
+  await app.press("command-check");
+  await app.waitFor("skill-check");
+  expect(app.value("message")).toBe("$check 帮我审查");
+  await app.keyboard.press("space");
+  await app.keyboard.press("shift+4");
+  await app.waitFor("command-notes");
+  await app.press("command-notes");
+  await app.waitFor("skill-notes");
+  expect(app.shows("skill-check")).toBe(true);
+  expect(app.value("message")).toBe("$check 帮我审查 $notes ");
+  await app.keyboard.press("x");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitFor("skill-notes", { state: "gone" });
+  await app.press("$check 帮我审查 $notes x");
+  await app.waitFor("skill-check");
+  await app.waitFor("skill-notes");
+  expect(app.value("message")).toBe("$check 帮我审查 $notes x");
+  expect(setup.commands.length).toBe(0);
+});
+
+test("daily commands: Backspace removes a skill as a unit without opening the menu", async () => {
+  const app = await workspace(false).app;
+  await app.type("message", "前缀 ");
+  await app.keyboard.press("shift+4");
+  await app.waitFor("command-check");
+  await app.keyboard.press("tab");
+  await app.waitFor("skill-check");
+  expect(app.value("message")).toBe("前缀 $check ");
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe("前缀 $check x");
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("backspace");
+  expect(app.shows("command-picker")).toBe(false);
+  await app.keyboard.press("backspace");
+  expect(app.shows("skill-check")).toBe(false);
+  expect(app.value("message")).toBe("前缀 ");
+  await app.keyboard.press("z");
+  expect(app.value("message")).toBe("前缀 z");
 });

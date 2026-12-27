@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, Picker, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
+import { cleanup, effect, keymap, Picker, Scroll, signal, View, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tones } from "../controls";
@@ -9,6 +9,7 @@ import { Body, Item, Pill, Popup, returnToComposer } from "../overlays";
 import type { Harness, Settings } from "../contracts";
 import { contextLimit, harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
+import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
@@ -197,7 +198,7 @@ function Permissions(p: {
 export function Composer(p: {
   app: Daily;
   chat: Chat;
-  editor: (ref: InputRef) => void;
+  editor: (ref: ComposerRef) => void;
   height: number;
   branch: string;
   onProject: () => void;
@@ -232,11 +233,31 @@ export function Composer(p: {
   const modelByButton = signal(false);
   const composing = signal(false);
   let committed = -Infinity;
-  let input: InputRef;
+  let input: ComposerRef;
   let selection: { start: number; end: number } | undefined;
   let composer!: ViewRef;
   const files = references(app, chat, composing, focus);
   const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
+  function register(node: ComposerRef) {
+    input = node;
+    p.editor(node);
+  }
+  function edit(value: string) {
+    const before = chat.draft();
+    files.edit(value, selection);
+    if (files.trigger()) slash.close();
+    else slash.edit(before, value, selection);
+    selection = undefined;
+  }
+  function compose(active: boolean) {
+    if (composing() && !active) committed = Date.now();
+    composing.set(active);
+  }
+  function paste(files: File[], tooLarge: number, uris: number) {
+    if (tooLarge) chat.error.set("单个附件不能超过 12 MiB。");
+    else if (files.length) void app.attachFiles(chat, files);
+    else if (uris) chat.error.set("请用回形针中的「添加本机附件」选择本机文件。");
+  }
   let mounted = true;
   async function pick() {
     try {
@@ -423,52 +444,55 @@ export function Composer(p: {
         <If when={files.active()}>
           <ReferencePicker pick={pick} picker={files} anchor={composer} height={p.height} />
         </If>
-        <Input
-          multiline
-          autoFocus
-          testID="message"
-          accessibilityLabel="Message"
-          ref={(node) => {
-            input = node;
-            p.editor(node);
-          }}
-          placeholder={hint()}
-          value={chat.draft()}
-          submitBehavior={app.device.values().commandEnter && !files.active() && !slash.active() ? "newline" : "submit"}
-          class="mx-2"
-          style={{
-            height: textHeight(),
-            fontFamily: font.regular,
-            fontSize: 14,
-            lineHeight: 24,
-            color: "#FAFAFA",
-            placeholderColor: "#929292",
-          }}
-          pasteMaxSize={fileLimit}
-          onPaste={(e) => {
-            if (e.tooLarge.length) chat.error.set("单个附件不能超过 12 MiB。");
-            else if (e.files.length) void app.attachFiles(chat, e.files);
-            else if (e.uris.length) chat.error.set("请用回形针中的「添加本机附件」选择本机文件。");
-          }}
-          onContentSizeChange={(e) => content.set(e.size.height)}
-          onSelectionChange={(range) => (selection = range)}
-          onChange={(e) => {
-            files.edit(e.value, selection);
-            if (files.trigger()) slash.close();
-            else slash.edit(e.value);
-            selection = undefined;
-          }}
-          onCompositionChange={(e) => {
-            if (composing() && !e.composing) committed = Date.now();
-            composing.set(e.composing);
-          }}
-          onFocus={() => {
-            focused.set(true);
-            menu.set(undefined);
-          }}
-          onBlur={() => focused.set(false)}
-          onSubmit={submit}
-        />
+        <If when={slash.rich()} else={
+          <Input
+            multiline
+            autoFocus
+            testID="message"
+            accessibilityLabel="Message"
+            ref={register}
+            placeholder={hint()}
+            value={chat.draft()}
+            submitBehavior={app.device.values().commandEnter && !files.active() && !slash.active() ? "newline" : "submit"}
+            class="mx-2"
+            style={{
+              height: textHeight(),
+              fontFamily: font.regular,
+              fontSize: 14,
+              lineHeight: 24,
+              color: "#FAFAFA",
+              placeholderColor: "#929292",
+            }}
+            pasteMaxSize={fileLimit}
+            onPaste={(e) => paste(e.files, e.tooLarge.length, e.uris.length)}
+            onContentSizeChange={(e) => content.set(e.size.height)}
+            onSelectionChange={(range) => (selection = range)}
+            onChange={(e) => edit(e.value)}
+            onCompositionChange={(e) => compose(e.composing)}
+            onFocus={() => {
+              focused.set(true);
+              menu.set(undefined);
+            }}
+            onBlur={() => focused.set(false)}
+            onSubmit={submit}
+          />
+        }>
+          <SkillEditor
+            ref={register}
+            skills={slash.skills()}
+            value={chat.draft()}
+            height={textHeight()}
+            maxSize={fileLimit}
+            edit={edit}
+            compose={compose}
+            focus={(active) => { focused.set(active); if (active) menu.set(undefined); }}
+            size={content.set}
+            paste={(e) => paste(e.files.map((f) => new File([f.data], f.name, { type: f.mime })), e.tooLarge.length, e.uris.length)}
+            enter={focused() && !p.blocked && !menu() && !composing() &&
+              (!app.device.values().commandEnter || files.active() || slash.active())}
+            submit={submit}
+          />
+        </If>
         <View class="flex-row items-center gap-2 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
           <Button
             testID="attachment"

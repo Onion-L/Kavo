@@ -1,9 +1,10 @@
-import { cleanup, computed, effect, keymap, Overlay, Scroll, signal, View, type ViewRef } from "nsh";
+import { batch, cleanup, computed, effect, keymap, linkedSignal, Overlay, Scroll, signal, untracked, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Icon, Label, muted, row, tones } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
+import { editedEnd } from "./mention";
 import { composerMenuRoom } from "./layout";
 
 type Entry = Awaited<ReturnType<Daily["prompts"]>>[number];
@@ -18,8 +19,22 @@ const builtins = [
 
 export function commands(app: Daily, chat: Chat, composing: () => boolean,
   focus: (caret?: number) => void, open: (name: "model" | "permissions") => void) {
-  const token = signal<{ skill: boolean; query: string; args: string; prefix: string }>();
+  const token = signal<{ skill: boolean; query: string; args: string; prefix: string; suffix: string }>();
   const loading = signal(false), error = signal(""), catalog = signal<Entry[]>([]);
+  const skills = linkedSignal<Entry[]>(() => { void chat.nextHarness(); return []; });
+  const rich = () => !!chat.draft() && skills().some((entry) => chat.draft().includes("$" + entry.name));
+  // Restored drafts contain only mentions. Look up labels in the active provider.
+  effect(() => {
+    const harness = chat.nextHarness();
+    const draft = untracked(chat.draft);
+    if (!/(?:^|\s)\$\S/.test(draft)) return;
+    let current = true;
+    void app.prompts(chat).then((entries) => {
+      if (current && harness === chat.nextHarness() && chat.draft() === draft)
+        skills.set(entries.filter((e) => e.skill && draft.includes("$" + e.name)));
+    }).catch(() => {});
+    return () => { current = false; };
+  });
   const active = () => !!token() && !composing();
   const matches = computed(() => {
     const t = token();
@@ -51,20 +66,40 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       if (id === generation) loading.set(false);
     }
   }
-  function edit(text: string) {
+  function edit(before: string, text: string, selection?: { start: number; end: number }) {
+    if (!token() && text.length < before.length) {
+      if (!rich() && skills().length) {
+        skills.set([]);
+        focus(editedEnd(before, text, selection));
+      }
+      return;
+    }
+    const end = editedEnd(before, text, selection);
+    const head = text.slice(0, end);
     const match = text.match(/^(\/)([^\s/]*)(?: +([^\n]*))?$/) ??
-      text.match(/(?:^|\s)(\$)([^\s/$]*)$/);
+      head.match(/(?:^|\s)(\$)([^\s/$]*)$/);
     if (!match) return close();
     const first = !token();
     const skill = match[1] === "$";
-    const prefix = skill ? text.slice(0, -match[2].length - 1) : "";
-    token.set({ skill, query: match[2], args: match[3] ?? "", prefix });
+    const prefix = skill ? head.slice(0, -match[2].length - 1) : "";
+    token.set({ skill, query: match[2], args: match[3] ?? "", prefix, suffix: skill ? text.slice(end) : "" });
     if (first) void load(++generation);
     cursor.reset(match[2]);
   }
   async function choose(entry?: Entry) {
     const t = token();
     if (!t || !entry || app.chat() !== chat) return;
+    if (entry.skill) {
+      const prefix = t.prefix + "$" + entry.name + " ";
+      const draft = prefix + (t.args || t.suffix.replace(/^ /, ""));
+      batch(() => {
+        close();
+        skills.update((items) => [entry, ...items.filter((e) => e.name !== entry.name)]);
+        chat.draft.set(draft);
+      });
+      focus(t.args ? draft.length : prefix.length);
+      return;
+    }
     let body = entry.description;
     if (entry.key) {
       const id = ++generation;
@@ -87,15 +122,14 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     close();
     const expanded = body.includes("$ARGUMENTS") ? body.replaceAll("$ARGUMENTS", () => t.args)
       : body + (t.args ? "\n" + t.args : "");
-    const draft = t.prefix + (entry.skill ? "使用技能 " + entry.name + "：\n" : "") + expanded;
-    chat.draft.set(draft);
-    focus(draft.length);
+    chat.draft.set(expanded);
+    focus(expanded.length);
   }
   effect(() => {
     if (!active()) return;
     return keymap.bind({ escape: close, tab: cursor.submit }, { when: "always", overFocused: true });
   });
-  return { active, token, cursor, matches, edit, close, loading, error, choose };
+  return { active, token, skills, rich, cursor, matches, edit, close, loading, error, choose };
 }
 
 export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: ViewRef }) {

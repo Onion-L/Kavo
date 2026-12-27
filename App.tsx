@@ -10,7 +10,6 @@ import {
   setColorScheme,
   signal,
   View,
-  type InputRef,
   type JSX,
   type ViewRef,
 } from "nsh";
@@ -20,6 +19,7 @@ import { Tooltip } from "./components/ui";
 import { appearance, Icon, Label, row, t, tones } from "./components/workspace/controls";
 import { createDaily, isStandalone, type Chat, type Daily } from "./components/workspace/daily";
 import { Conversation, Decision } from "./components/workspace/Conversation";
+import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
 import { Composer } from "./components/workspace/daily/Composer";
 import { Inspector } from "./components/workspace/daily/Inspector";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
@@ -155,7 +155,7 @@ function Session(
     nav: Shell["nav"];
     height: number;
     toggleRight: () => void;
-    editor: (ref: InputRef) => void;
+    editor: (ref: ComposerRef) => void;
     session: ReturnType<typeof sessionView>;
     onQuote: () => void;
     blocked: boolean;
@@ -294,7 +294,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   effect(() => {
     if (right()) current()[0]?.inspected.set(true);
   });
-  let editor: InputRef | undefined;
+  let editor: ComposerRef | undefined;
   let frame = 0;
   function resume() {
     drawer.set(false);

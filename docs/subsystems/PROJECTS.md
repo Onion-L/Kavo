@@ -66,7 +66,7 @@ NSH 不会缩小粘贴的图片。为限制内存和协议帧大小，原生模�
 
 ## 本地指令
 
-[本地 Markdown 目录](../../ext/kavo-native/src/projects/prompts.rs)只在输入补全时加载。项目和个人目录都查 `.agents/skills/<名称>/SKILL.md`，并按当前执行端补充下列路径。指令模板为目录下一层的 `.md` 文件。
+[本地 Markdown 目录](../../ext/kavo-native/src/projects/prompts.rs)在输入补全或恢复含技能引用的草稿时加载。项目和个人目录都查 `.agents/skills/<名称>/SKILL.md`，并按当前执行端补充下列路径。指令模板为目录下一层的 `.md` 文件。
 
 | 执行端 | 技能 | 指令 |
 | --- | --- | --- |
@@ -74,4 +74,4 @@ NSH 不会缩小粘贴的图片。为限制内存和协议帧大小，原生模�
 | Claude Code | `.claude/skills` | `.claude/commands` |
 | OpenCode | 项目 `.opencode/skills`，个人 `~/.config/opencode/skills` | 项目 `.opencode/commands`，个人 `~/.config/opencode/commands` |
 
-每目录检查至多 512 项，合计至多 256 条。读取前 4 KiB 的单行 name、description，略过符号链接。选中后复核项目和来源，读取 64 KiB 以内的 UTF-8 正文，移除开头的 Markdown 元数据。不会执行模板内的 shell 表达式。见 `prompt_catalog_is_scoped_and_never_executes_template_contents`。
+每目录检查至多 512 项，合计至多 256 条。读取前 4 KiB 的单行 name、description，略过符号链接。选中技能只插入 [名称引用](WORKSPACE.md#技能和斜杠指令)。选中普通指令模板后复核项目和来源，读取 64 KiB 以内的 UTF-8 正文，移除开头的 Markdown 元数据。不会执行模板内的 shell 表达式。见 `prompt_catalog_is_scoped_and_never_executes_template_contents`。
