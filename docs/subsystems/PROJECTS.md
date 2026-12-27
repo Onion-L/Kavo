@@ -66,6 +66,8 @@ NSH 不会缩小粘贴的图片。为限制内存和协议帧大小，原生模�
 
 若冲突中本方没有文件（DU、UA、DD），把仍存在的工作区文件与空文件比较。Git 只有冲突标记时说明仍未解决，禁用复制补丁。合并测试 `merge_review_handles_missing_ours_and_preserves_the_unmerged_index` 核对审查前后的索引和冲突文件内容。
 
+Git 判定为二进制时只显示补丁说明，非 UTF-8 补丁提示改用外部编辑器。完整上下文超限后可按「仅查看变更附近」，重新请求每处修改前后各三行。若局部补丁也超限则继续显示错误。见 `binary_reviews_do_not_emit_file_contents`、`oversized_patches_are_rejected_without_losing_compact_review` 和 [DiffReview.test.tsx](../../DiffReview.test.tsx)。
+
 ## 本地指令
 
 [本地 Markdown 目录](../../ext/kavo-native/src/projects/prompts.rs)在输入补全或恢复含技能引用的草稿时加载。项目和个人目录都查 `.agents/skills/<名称>/SKILL.md`，并按当前执行端补充下列路径。指令模板为目录下一层的 `.md` 文件。

@@ -138,6 +138,10 @@ pub(super) fn patch(
         .position(|s| &s[3..] == file)
         .ok_or("文件已无变更，请刷新列表。")?;
     let code = &list.files[i][..2];
+    // Every context line costs at least one byte. A smaller line count
+    // could silently omit the tail of a patch that fits the byte limit.
+    let context = if full { LIMIT } else { 3 };
+    let unified = format!("--unified={context}");
     let mut args = vec![
         "diff",
         "--no-color",
@@ -145,11 +149,7 @@ pub(super) fn patch(
         "--no-textconv",
         "--src-prefix=a/",
         "--dst-prefix=b/",
-        if full {
-            "--unified=1000000"
-        } else {
-            "--unified=3"
-        },
+        &unified,
     ];
     let conflict = matches!(code, "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU");
     if staged && (code == "??" || conflict) {
@@ -323,5 +323,56 @@ mod tests {
         );
         assert_eq!(fs::read(root.join(".git/index")).unwrap(), index);
         assert_eq!(fs::read(root.join("both")).unwrap(), working);
+    }
+
+    #[test]
+    fn binary_reviews_do_not_emit_file_contents() {
+        let repo = Repo::new("binary");
+        let file = repo.0.join("image");
+        fs::write(&file, b"\0old-pixels").unwrap();
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "base"]);
+        fs::write(&file, b"\0staged-pixels").unwrap();
+        repo.cmd(&["add", "."]);
+        fs::write(&file, b"\0current-pixels").unwrap();
+        for staged in [true, false] {
+            let result = repo.read("image", staged, false).unwrap();
+            assert!(result.contains("\nBinary files a/image and b/image differ"));
+            assert!(!result.contains("pixels"));
+        }
+        fs::write(repo.0.join("invalid-utf8"), [255, 254]).unwrap();
+        assert!(
+            repo.read("invalid-utf8", false, true)
+                .unwrap_err()
+                .contains("非 UTF-8")
+        );
+    }
+
+    #[test]
+    fn oversized_patches_are_rejected_without_losing_compact_review() {
+        let repo = Repo::new("limit");
+        let file = repo.0.join("large");
+        let lines = ("x".repeat(127) + "\n").repeat(LIMIT as usize / 128);
+        fs::write(&file, &lines).unwrap();
+        assert!(
+            repo.read("large", false, false)
+                .unwrap_err()
+                .contains("4 MiB")
+        );
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "base"]);
+        let index = fs::read(repo.0.join(".git/index")).unwrap();
+        let updated = lines + "last row\n";
+        fs::write(&file, &updated).unwrap();
+        assert!(
+            repo.read("large", false, true)
+                .unwrap_err()
+                .contains("4 MiB")
+        );
+        let compact = repo.read("large", false, false).unwrap();
+        assert!(compact.contains("+last row\n"));
+        assert!(compact.len() < 1024);
+        assert_eq!(fs::read_to_string(file).unwrap(), updated);
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
     }
 }

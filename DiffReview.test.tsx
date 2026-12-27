@@ -9,7 +9,7 @@ async function review(files: string[], patch: (file: string, full: boolean) => s
         "LocalStore.save": () => {},
         "LocalStore.select": () => {},
         "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
-        "Projects.folders": () => ({ path: "~/", entries: ["work"] }),
+        "Projects.folders": (path: string) => path === "~" ? { path: "~/", entries: ["work"] } : { path, entries: [] },
         "Projects.inspect": () => ({ path: "/work", identity: "3:81" }),
         "Projects.entries": () => [],
         "Projects.changes": () => ({ branch: "review", files }),
@@ -46,4 +46,22 @@ test("review: unchanged ours and binary files have no line actions", async () =>
   }
   await app.press("复制补丁");
   await app.waitUntil(() => !!app.clipboard()?.includes("Binary files a/logo and b/logo differ"));
+});
+
+test("review: an oversized full patch can be retried with three context lines", async () => {
+  const reads: boolean[] = [];
+  const app = await review([" M large"], (_name, full) => {
+    reads.push(full);
+    if (full) throw new Error("无法完整读取变更，单次最多显示 4 MiB。");
+    return "diff --git a/large b/large\n--- a/large\n+++ b/large\n@@ -45000 +45000 @@\n-old\n+new\n";
+  });
+  await app.press("change-large");
+  await app.waitFor("git-diff");
+  await app.press("完整上下文");
+  await app.waitFor("仅查看变更附近");
+  expect(app.shows("git-diff")).toBe(false);
+  expect(app.shows("复制补丁")).toBe(false);
+  await app.press("仅查看变更附近");
+  await app.waitFor("git-diff");
+  expect(reads).toEqual([false, true, false]);
 });

@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
-import { Body } from "../overlays";
+import { Body, Pill } from "../overlays";
 import { DiffReview } from "./DiffReview";
 import { panelHeader } from "./layout";
 
@@ -176,6 +176,9 @@ export function Inspector(p: {
             <View class="px-2 py-2 gap-1">
               <Icon name="info" color={tones().error} />
               <Body color={tones().error}>{error()}</Body>
+              <If when={reviewing() && full()}>
+                <Pill label="仅查看变更附近" onPress={() => { full.set(false); void load(); }} />
+              </If>
             </View>
           </If>
           <If when={ready()}>
