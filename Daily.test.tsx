@@ -1258,10 +1258,12 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
   await app.press("same-peer");
   await app.waitFor("target=codex");
   await app.press("to-codex");
-  await app.waitFor("text:handoff-codex|final3");
+  const switched = "messages=你好|echo:你好|claude-ask|Claude first high|handoff-codex|final3";
+  await app.waitFor(switched);
   await app.waitFor("idle");
   await app.press("to-claude");
-  await app.waitFor("text:final3|claude-ask|Claude resumed high");
+  const resumed = switched + "|claude-ask|Claude resumed high";
+  await app.waitFor(resumed);
   await app.waitFor("idle");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
@@ -1270,7 +1272,7 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
   await restored.press("open-existing");
   await restored.waitFor("local/basic/high");
   await restored.press("continue-claude");
-  await restored.waitFor("text:Claude resumed high|follow-up|Claude resumed high");
+  await restored.waitFor(resumed + "|follow-up|Claude resumed high");
   await restored.waitFor("idle");
 });
 
