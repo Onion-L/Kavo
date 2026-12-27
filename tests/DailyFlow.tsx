@@ -399,9 +399,12 @@ function Flow() {
           {command("hold", () => send("hold-terminal"))}
           {command("inspect", async () => {
             await app.flush();
-            const { snapshot } = JSON.parse(await LocalStore.load());
-            const t = snapshot.sessions[0].turns.at(-1);
-            disk.set("disk=" + t.status + "/" + t.items.at(-1).text);
+            const { snapshot }: Recovery = JSON.parse(await LocalStore.load());
+            const row = snapshot!.sessions.find((s) => s.id === c().id)!;
+            const t = row.turns.at(-1);
+            const item = t?.items.at(-1);
+            if (!t) disk.set("disk=draft/" + row.draft.text);
+            else if (item && "text" in item) disk.set("disk=" + t.status + "/" + item.text);
           })}
           {command("slow", () => send("slow-reply"))}
           {command("stop", () => app.cancel(c()))}

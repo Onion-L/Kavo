@@ -412,6 +412,8 @@ test("daily bridge: editing the CLI during preflight cannot redirect an in-fligh
   await app.waitFor("执行端已变化，请核对后重新发送。");
   expect(app.shows("draft=expect-high")).toBe(true);
   expect(app.shows("messages=")).toBe(true);
+  await app.press("inspect");
+  await app.waitFor("disk=draft/expect-high");
 });
 
 test("daily bridge: a second writer keeps the draft and never queues behind a pending approval", async () => {
