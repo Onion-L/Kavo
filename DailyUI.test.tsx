@@ -13,6 +13,7 @@ function workspace(
   const commands: string[] = [];
   const references: string[][] = [];
   let missingFile = false;
+  let readOnly = false;
   const app = open(entry, {
     platform: "macos",
     width: 1512,
@@ -23,7 +24,7 @@ function workspace(
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
-        "LocalStore.save": () => {},
+        "LocalStore.save": () => { if (readOnly) throw new Error("store.readOnly"); },
         "LocalStore.select": () => {},
         "Projects.standalone": () => {
           solo++;
@@ -107,6 +108,7 @@ function workspace(
     calls,
     commands,
     references,
+    setReadOnly: (value: boolean) => { readOnly = value; },
     removeFile: () => {
       missingFile = true;
     },
@@ -1701,4 +1703,29 @@ test("daily commands: choose a skill or slash template without dispatching or re
   await app.type("message", "tmp/file");
   expect(app.shows("command-picker")).toBe(false);
   expect(setup.commands.length).toBe(0);
+});
+
+test("daily lifecycle: failed project restoration leaves the folder picker open and the project hidden", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  await add(app, "/work");
+  await app.type("message", "原项目草稿");
+  await app.hover("project-/work");
+  await app.press("移除项目 /work");
+  await app.press("confirm");
+  await app.waitFor("project-/work", { state: "gone" });
+  await app.wait(250);
+  setup.setReadOnly(true);
+  await app.press("Add project");
+  await app.waitFor("work");
+  await app.paste("folder-search", { text: "/work" });
+  await app.press("add-folder");
+  await app.waitFor("未保存 · 历史库只读，请检查目录权限。");
+  expect(app.shows("project-/work")).toBe(false);
+  expect(app.shows("folder-search")).toBe(true);
+  setup.setReadOnly(false);
+  await app.press("add-folder");
+  await app.waitFor("project-/work");
+  await app.waitFor("folder-search", { state: "gone" });
+  expect(app.value("message")).toBe("原项目草稿");
 });

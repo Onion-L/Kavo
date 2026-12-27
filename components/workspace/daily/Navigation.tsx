@@ -88,7 +88,7 @@ export function navigation(app: Daily, resume: () => void) {
     if (app.ready() && !creating() && !modal()) modal.set("new");
   }
   async function start(action: () => Promise<boolean>, fromFolders = false) {
-    if (creating() || !app.ready() || modal() !== (fromFolders ? "folders" : undefined))
+    if (creating() || app.managing() || !app.ready() || modal() !== (fromFolders ? "folders" : undefined))
       return false;
     creating.set(true);
     try {

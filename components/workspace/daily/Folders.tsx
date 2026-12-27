@@ -132,7 +132,7 @@ export function FolderBrowser(p: {
   }
   async function add() {
     if (adding()) return;
-    if (query().trim() && !(await go(path()))) return;
+    if ((query().trim() || error()) && !(await go(path()))) return;
     if (loading() || error()) return;
     const full = folder();
     const base = full.split("/").filter(Boolean).at(-1);
@@ -265,7 +265,7 @@ export function FolderBrowser(p: {
           id="add-folder"
           primary
           label="Add project"
-          disabled={adding() || loading() || !!error() || !canAdd()}
+          disabled={adding() || loading() || !canAdd()}
           onPress={add}
         />
       </View>

@@ -538,10 +538,18 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const match = roots().find((p) => p.path === info.path && p.identity === info.identity);
       if (match) {
         if (match.removed) {
-          match.removed = false;
-          roots.set([...roots()]);
-          sessions.set([...sessions()]);
-          await flush();
+          const restored = await flush((data) => {
+            data.projects = data.projects.map((p) => p === match ? { ...p, removed: false } : p);
+            return () => batch(() => {
+              match.removed = false;
+              roots.set([...roots()]);
+              sessions.set([...sessions()]);
+            });
+          });
+          if (!restored) {
+            error.set(unsaved());
+            return false;
+          }
         }
         const previous = visibleSessions().find((c) => c.project === match);
         if (previous) select(previous);
