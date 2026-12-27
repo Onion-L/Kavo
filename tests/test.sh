@@ -18,6 +18,7 @@ unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTEN
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
 # Visible folder for the project picker, alongside the hidden CLI fixtures.
 mkdir -p "$HOME/aa"
+sh tests/diff-fixture.sh "$HOME/.kavo-diff"
 for provider in opencode claude; do
   skill="$HOME/skills-$provider/.agents/skills/inline-check"
   mkdir -p "$skill"

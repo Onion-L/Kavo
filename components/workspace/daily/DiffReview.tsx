@@ -18,12 +18,31 @@ export function DiffReview(p: {
     void p.patch;
     return undefined;
   });
+  const jumped = linkedSignal<number | null>(() => {
+    void p.patch;
+    void wide();
+    return null;
+  });
   const empty = { added: 0, deleted: 0, hunks: 0 };
   const measured = signal(empty);
   const hasHunks = () => /^@@ /m.test(p.patch);
   const unresolved = () => p.patch.startsWith("* Unmerged path ") && !p.patch.includes("\ndiff --git ");
   const stats = () => hasHunks() ? measured() : empty;
   let view: DiffViewRef;
+  async function jump(forward: boolean) {
+    const screen = view;
+    const patch = p.patch;
+    const index = await (forward ? screen.nextHunk() : screen.previousHunk());
+    if (index === null || screen !== view || patch !== p.patch) return;
+    selected.set(undefined);
+    jumped.set(index + 1);
+  }
+  function hint() {
+    if (!hasHunks()) return "";
+    if (selected()) return "第 " + selected()?.number + " 行";
+    if (jumped()) return "已跳至 " + jumped() + " / " + stats().hunks;
+    return "点击行号可引用到草稿";
+  }
   function quote() {
     const line = selected();
     if (!line) return;
@@ -39,8 +58,8 @@ export function DiffReview(p: {
           <Label literal flex middle size={12} color={muted}>{wide() ? p.path : p.stage}</Label>
           <Label color={tones().added} size={12}>{"+" + stats().added}</Label>
           <Label color={tones().removed} size={12}>{"−" + stats().deleted}</Label>
-          <Action label="上一处变更" icon="up" disabled={!stats().hunks} onPress={() => void view.previousHunk()} />
-          <Action label="下一处变更" icon="bottom" disabled={!stats().hunks} onPress={() => void view.nextHunk()} />
+          <Action label="上一处变更" icon="up" disabled={!stats().hunks} onPress={() => void jump(false)} />
+          <Action label="下一处变更" icon="bottom" disabled={!stats().hunks} onPress={() => void jump(true)} />
           <Action label="并排对比" icon="split" disabled={!hasHunks()} selected={split()} onPress={() => split.update((v) => !v)} />
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
@@ -72,9 +91,7 @@ export function DiffReview(p: {
           />
         </If>
         <View class="flex-row items-center px-2 h-10 gap-1">
-          <Label color={muted} flex size={12}>
-            {!hasHunks() ? "" : selected() ? "第 " + selected()?.number + " 行" : "点击行号可引用到草稿"}
-          </Label>
+          <Label color={muted} flex size={12}>{hint()}</Label>
           <If when={selected()}>
             <Action label="引用位置到草稿" icon="pen" onPress={quote} />
           </If>
