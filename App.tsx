@@ -108,7 +108,12 @@ type Shell = {
   height: number;
 };
 
-function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
+function Main(p: Shell & {
+  children: JSX.Element;
+  rightInset?: number;
+  showChanges: () => void;
+  onSwitch: (branch: string) => void;
+}) {
   const { app } = p.nav;
   return (
     <View
@@ -121,7 +126,9 @@ function Main(p: Shell & { children: JSX.Element; rightInset?: number }) {
         left={p.left}
         toggleRight={p.toggleRight}
         toggleTerminal={p.toggleTerminal}
-        short={p.height < 680}
+        showChanges={p.showChanges}
+        onSwitch={p.onSwitch}
+        height={p.height}
       />
       <If when={app.unsaved()}>
         <Button
@@ -148,6 +155,7 @@ function sessionView(chat: Chat, reader: object) {
     branch: signal(""),
     requested: signal<{ path: string; changes: boolean }>(),
     inspected: signal(false),
+    revision: signal(0),
     rightPreview: signal<number>(),
     editingQuote: signal<EditingQuote | undefined>(),
   };
@@ -409,6 +417,15 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           nav={nav}
           left={pinned()}
           toggleRight={toggleRight}
+          showChanges={() => {
+            current()[0]?.requested.set({ path: "", changes: true });
+            if (!app.right()) toggleRight();
+          }}
+          onSwitch={(branch) => {
+            const session = current()[0];
+            session?.branch.set(branch);
+            session?.revision.update((n) => n + 1);
+          }}
           toggleTerminal={toggleTerminal}
           height={height()}
           rightInset={right() ? rightWidth() + 7 : 0}
@@ -478,6 +495,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   app={app}
                   chat={c().chat}
                   close={toggleRight}
+                  revision={c().revision()}
                   requested={c().requested()}
                   onBranch={c().branch.set}
                 />

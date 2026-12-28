@@ -20,6 +20,9 @@ import dashed from "../../assets/icons/folder-plus.svg";
 import sort from "../../assets/icons/arrow-down-wide-narrow.svg";
 import settings from "../../assets/icons/settings.svg";
 import grid from "../../assets/icons/layout-grid.svg";
+import laptop from "../../assets/icons/laptop.svg";
+import bot from "../../assets/icons/bot.svg";
+import diff from "../../assets/icons/file-diff.svg";
 import dots from "../../assets/icons/ellipsis.svg";
 import tuning from "../../assets/icons/sliders-horizontal.svg";
 import terminal from "../../assets/icons/square-terminal.svg";
@@ -161,6 +164,9 @@ const icons = {
   sort,
   settings,
   grid,
+  laptop,
+  bot,
+  diff,
   dots,
   tuning,
   terminal,

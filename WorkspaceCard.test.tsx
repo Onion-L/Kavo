@@ -1,0 +1,198 @@
+import { expect, open, test } from "nsh/test";
+import type { Recovery, StoredTool, Turn } from "./components/workspace/contracts";
+
+const settings = { model: "saved", effort: "high", mode: "confirm" as const };
+const agent = (id: string, target: string, invocation: string, states: object): StoredTool => ({
+  id, action: "Tool", target, invocation, cwd: "", output: JSON.stringify(states), state: "done",
+});
+
+function history(calls: StoredTool[], needsReview = false): Recovery {
+  const draft = { id: "d", revision: 2, text: "", files: [], settings };
+  const turn: Turn = {
+    key: "k", bindingId: "b", turnId: "t", consumed: { ...draft, text: "first" }, request: settings,
+    confirmedModel: "saved", status: "completed",
+    items: [
+      { id: "k/0", nativeId: "", kind: "user", text: "first" },
+      ...(calls.length ? [{ id: "k/1", nativeId: "", kind: "tools" as const, calls }] : []),
+      { id: "k/2", nativeId: "", kind: "reply", text: "recorded answer" },
+    ],
+  };
+  return {
+    receipts: [],
+    snapshot: {
+      revision: 7,
+      current: "s",
+      preferences: { left: true, right: false, leftWidth: 254, rightWidth: 344, command: "/missing/codex", favorites: [] },
+      projects: [{ id: "p", path: "/repo/app", name: "app", identity: "1:2" }],
+      sessions: [{
+        id: "s", projectId: "p", identity: "1:2", title: "Offline", updated: 20, draft, needsReview,
+        activeBindingId: "b",
+        bindings: [{ id: "b", harness: "codex", command: "/missing/codex", threadId: "orig", confirmedModel: "saved" }],
+        turns: [turn],
+      }],
+    },
+  };
+}
+
+async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
+  const calls: string[] = [];
+  const state = { branch: "main", failOpen: false, failHook: false };
+  const app = await open("./App.tsx", {
+    platform: "macos", width, height, reducedMotion: true, storage: {},
+    modules: { "kavo-native": {
+      "LocalStore.load": () => JSON.stringify(record),
+      "LocalStore.save": () => {},
+      "LocalStore.select": () => {},
+      "CodexModels.cached": () => "",
+      "Projects.workspace": () => ({
+        computer: "onion的MacBook Pro", editors: ["zed", "vscode", "finder"], repository: "/repo", linked: false,
+        branch: state.branch, branches: ["main", "topic/card"], base: "origin/main", added: 2064, removed: 365,
+      }),
+      "Projects.openIn": (path: string, _identity: string, editor: string) => {
+        if (state.failOpen) throw new Error("应用未能打开此目录。");
+        calls.push("open " + path + " " + editor);
+      },
+      "Projects.switchBranch": (path: string, _identity: string, branch: string) => {
+        calls.push("switch " + path + " " + branch);
+        state.branch = branch;
+        if (state.failHook) throw new Error("当前已在 topic/card 分支，但 Git 返回错误。");
+      },
+      "Projects.changes": () => {
+        calls.push("changes");
+        return { branch: state.branch, files: [" M src/a.ts"], originals: [""] };
+      },
+      "Projects.entries": () => [],
+    } },
+  });
+  await app.waitFor("message");
+  return { app, calls, state };
+}
+
+test("workspace card: shows the machine, Git totals and past agents", async () => {
+  const { app } = await boot(history([
+    agent("1", "spawnAgent", "核对审批流程\n细节", { a: { status: "running", message: null } }),
+    agent("2", "spawnAgent", "查找布局问题", { b: { status: "pendingInit", message: null } }),
+    agent("3", "wait", "", { a: { status: "errored", message: "超出限额" }, b: { status: "completed", message: "ok" } }),
+    agent("4", "closeAgent", "", { b: { status: "shutdown", message: null } }),
+    agent("5", "wait", "", { c: { status: "running", message: null } }),
+    // Another tool may reuse the name with an unrelated result.
+    agent("6", "wait", "", { other: { status: "fine" } }),
+  ]));
+  expect(app.shows("workspace-card")).toBe(false);
+  await app.press("workspace-card-toggle");
+  await app.waitFor("onion的MacBook Pro");
+  for (const text of ["本地工作副本", "在 Zed 中打开", "添加项目脚本", "对比 origin/main", "+2,064", "−365", "会话关系", "1 失败"])
+    expect(app.shows(text)).toBe(true);
+  expect(app.shows("id:previous-agents >> text:3")).toBe(true);
+  expect(app.shows("核对审批流程")).toBe(false);
+  await app.press("previous-agents");
+  for (const text of ["核对审批流程", "失败", "查找布局问题", "已完成", "智能体 3", "状态未知"])
+    expect(app.shows("id:agent-list >> text:" + text)).toBe(true);
+  expect(app.layout("workspace-card")!.clipped).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("workspace-card", { state: "gone" });
+});
+
+test("workspace card: remembers the chosen editor and keeps failures visible", async () => {
+  const { app, calls, state } = await boot(history([]));
+  await app.press("workspace-card-toggle");
+  await app.waitFor("在 Zed 中打开");
+  expect(app.shows("会话关系")).toBe(false);
+  await app.press("选择其他应用");
+  await app.press("open-vscode");
+  await app.waitFor("workspace-card", { state: "gone" });
+  await app.press("workspace-card-toggle");
+  await app.waitFor("在 VS Code 中打开");
+  state.failOpen = true;
+  await app.press("workspace-open");
+  await app.waitFor("应用未能打开此目录。");
+  expect(calls).toEqual(["open /repo/app vscode"]);
+});
+
+test("workspace card: switching a branch refreshes the open panel", async () => {
+  const { app, calls } = await boot(history([]));
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-changes");
+  await app.press("workspace-changes");
+  await app.waitFor("change-src/a.ts");
+  expect(app.shows("workspace-card")).toBe(false);
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-branch");
+  await app.press("workspace-branch");
+  await app.press("branch-topic/card");
+  await app.waitFor("id:right-panel >> text:topic/card");
+  expect(app.shows("branch-list")).toBe(false);
+  expect(app.shows("id:workspace-branch >> text:topic/card")).toBe(true);
+  expect(calls).toEqual(["changes", "switch /repo/app topic/card", "changes"]);
+});
+
+test("workspace card: refresh after a failing post-checkout hook without a second switch", async () => {
+  const { app, calls, state } = await boot(history([]));
+  state.failHook = true;
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-branch");
+  await app.press("workspace-branch");
+  await app.press("branch-topic/card");
+  await app.waitFor("workspace-card-error");
+  await app.waitFor("id:workspace-branch >> text:topic/card");
+  expect(calls).toEqual(["switch /repo/app topic/card"]);
+});
+
+test("workspace card: an unresolved turn in the repository blocks branch changes", async () => {
+  const { app, calls } = await boot(history([], true));
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-branch");
+  await app.press("workspace-branch");
+  await app.press("branch-topic/card");
+  await app.waitFor("workspace-card-error");
+  expect(app.texts().some((text) => text.includes("工作区正在被「Offline」使用"))).toBe(true);
+  expect(calls).toEqual([]);
+});
+
+test("workspace card: scripts run in the chat's terminal on the smallest window", async () => {
+  // A real repository in the middle of a merge, and the echo peer as its shell.
+  const app = await open("./App.tsx", {
+    platform: "macos", width: 1180, height: 680, reducedMotion: true, storage: {},
+    modules: { "kavo-native": {
+      "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
+      "LocalStore.save": () => {},
+      "LocalStore.select": () => {},
+      "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
+      "CodexModels.cached": () => "",
+      "CodexModels.list": () => "[]",
+    } },
+  });
+  await app.waitFor("message");
+  await app.press("Add project");
+  await app.waitFor("aa");
+  await app.paste("folder-search", { text: "~/.kavo-diff" });
+  await app.press("add-folder");
+  await app.waitFor("folder-search", { state: "gone" });
+  await app.setViewport(780, 520);
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-branch");
+  expect(app.shows("未提交")).toBe(true);
+  await app.press("workspace-branch");
+  await app.press("branch-incoming");
+  await app.waitFor("workspace-card-error");
+  expect(app.shows("id:workspace-branch >> text:main")).toBe(true);
+  await app.press("script-add");
+  expect(app.accessibility("script-save")?.disabled).toBe(true);
+  await app.type("script-name", "开发服务");
+  await app.type("script-command", "bun run dev");
+  expect(app.layout("workspace-card")!.clipped).toBe(false);
+  await app.press("script-save");
+  await app.press("script-0");
+  await app.waitFor("received [bun run dev]");
+  expect(app.shows("workspace-card")).toBe(false);
+  expect(app.value("message")).toBe("");
+  // An open terminal receives the command without being toggled shut.
+  await app.press("workspace-card-toggle");
+  await app.press("script-0");
+  await app.waitUntil(() => app.texts().join("\n").split("received [bun run dev]").length === 3);
+  await app.press("workspace-card-toggle");
+  await app.press("移除脚本 开发服务");
+  expect(app.shows("script-0")).toBe(false);
+  await app.press("Toggle terminal");
+  await app.waitFor("terminal-panel", { state: "gone" });
+}, 30000);

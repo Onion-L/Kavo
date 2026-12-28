@@ -1,6 +1,8 @@
 import { Notifications, signal, Storage } from "nsh";
 import { harnessNames } from "../handoff";
 
+export type ProjectScript = { name: string; command: string };
+
 // Device preferences never change a thread's binding, permissions or draft.
 export const defaults = {
   notifications: false,
@@ -21,6 +23,9 @@ export const defaults = {
   projectPaths: false,
   changesFirst: false,
   showBranch: true,
+  // The workspace card keeps the last editor used and a few commands per project.
+  editor: "",
+  scripts: {} as Record<string, ProjectScript[]>,
 };
 
 export const choices = {
@@ -44,7 +49,7 @@ export function devicePreferences() {
       const saved = JSON.parse(raw);
       const prefs = { ...defaults };
       for (const k of Object.keys(defaults) as Preference[]) {
-        if (typeof saved?.[k] !== typeof defaults[k]) continue;
+        if (saved?.[k] === null || typeof saved?.[k] !== typeof defaults[k]) continue;
         if (k in choices && !Object.hasOwn(choices[k as keyof typeof choices], saved[k])) continue;
         Object.assign(prefs, { [k]: saved[k] });
       }

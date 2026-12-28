@@ -14,6 +14,7 @@ import { Confirm, Find, Item, NavigationMenu, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
+import { WorkspaceCard } from "./WorkspaceCard";
 import { panelHeader, titleBarHeight } from "./layout";
 
 const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
@@ -727,14 +728,16 @@ export function SidebarControls(p: {
 export function Header(p: {
   nav: Navigation;
   left: boolean;
-  short: boolean;
+  height: number;
+  showChanges: () => void;
+  onSwitch: (branch: string) => void;
   toggleRight: () => void;
   toggleTerminal: (chat: Chat) => void;
 }) {
   const { nav } = p;
   const app = nav.app;
   const width = signal(1000);
-  const height = () => (p.short || !app.chat()?.messages().length ? 48 : 66);
+  const height = () => (p.height < 680 || !app.chat()?.messages().length ? 48 : 66);
   return (
     <View
       class="flex-row items-center pr-[14px] gap-1"
@@ -802,6 +805,17 @@ export function Header(p: {
                 </Label>
               </Button>
             </If>
+            <Each of={[chat()]}>
+              {(c) => (
+                <WorkspaceCard
+                  app={app}
+                  chat={c()}
+                  room={p.height - titleBarHeight}
+                  showChanges={p.showChanges}
+                  onSwitch={p.onSwitch}
+                />
+              )}
+            </Each>
             <Action
               label="Toggle terminal"
               icon="terminal"
