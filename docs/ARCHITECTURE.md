@@ -51,6 +51,8 @@ flowchart LR
 
 v9 为每轮增加可选的 `sentAt`（提交待发记录时的本地 Unix 毫秒时间戳）和 `durationMs`（从开始派发至收到终态的单调计时，含等待审批）。未发出或结果未知时不写耗时，旧记录不补估算值。
 
+v10 兼容两种开发版 v9 库，升级前保留原库副本。助手回复保存可选的 `updatedAt`（本机收到最后一次更新时的 Unix 毫秒数），旧回复不补时间。`Draft.quotes` 中最多一项带 `reply: true`。`Session.fork` 保存来源会话、可选轮次键和截至所选回答的对话文本，保存后不可改写。删除原会话不会移除这份副本。首次发送时再[核对分叉位置](subsystems/APP-SERVER.md#续聊与回放)。
+
 [显式回退](../ext/kavo-native/src/store/records/rewind.rs)是截短已完成对话的唯一入口。`rewind` 只用于本次提交，核对目标轮次、保留前缀和原草稿后清空原生线程绑定。保留下来的 `retained` 轮供阅读，`retainedSummaries` 记录需要继续隐藏的 OpenCode 摘要。新线程首轮可附带同一执行端此前已完成的用户消息和最终答复摘录，最多 16,000 个字符。工具输出和附件内容不参与摘录。旧线程的回执、原生轮次 ID 与回放记录不得混入新线程。文件范围见[从这里编辑](subsystems/PROJECTS.md#从这里编辑)。
 
 ### 当前会话与快照

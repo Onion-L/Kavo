@@ -27,6 +27,20 @@ export function clockTime(at: number) {
   return (hours % 12 || 12) + ":" + String(date.getMinutes()).padStart(2, "0") + (hours < 12 ? " AM" : " PM");
 }
 
+export function replyTime(ms: number, now = new Date()) {
+  const date = new Date(ms);
+  if (!Number.isFinite(date.getTime())) return;
+  const time = clockTime(ms);
+  const day = (date.getMonth() + 1) + "/" + date.getDate();
+  const full = date.getFullYear() + "/" + day + " " + time;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const label = date.toDateString() === now.toDateString() ? time
+    : date.toDateString() === yesterday.toDateString() ? "昨天 " + time
+    : date.getFullYear() === now.getFullYear() ? day + " " + time : full;
+  return { label, full };
+}
+
 export function elapsed(ms: number, chinese: boolean) {
   const total = Math.floor(Math.max(ms, 0) / 1000);
   const hours = Math.floor(total / 3600);

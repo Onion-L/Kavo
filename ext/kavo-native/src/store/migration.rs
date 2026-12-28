@@ -90,7 +90,11 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     if version < 8 && data.as_ref().is_some_and(Snapshot::has_background) {
         return Err(StoreError::Incompatible);
     }
-    if version < 9 && data.as_ref().is_some_and(Snapshot::has_timeline) {
+    if version < 9
+        && data
+            .as_ref()
+            .is_some_and(|s| s.has_timeline() || s.has_response_actions())
+    {
         return Err(StoreError::Incompatible);
     }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
@@ -175,7 +179,14 @@ fn convert(
             return Err(StoreError::Incompatible);
         }
     }
-    // v9 adds optional turn timing and separates retained history from live CLI turns.
+    // The two v9 writers recorded either turn timing and rewind or reply actions.
+    if version < 9 {
+        tx.pragma_update(None, "user_version", 9)?;
+        if &contents(tx, 9)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    // v10 can preserve both sets of fields. Neither v9 reader can do that.
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

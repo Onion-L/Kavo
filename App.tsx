@@ -185,6 +185,7 @@ function Session(
   const { nav } = p;
   const { app } = nav;
   const empty = computed(() => !p.session.chat.messages().length);
+  let jumpToReply: ((start: number) => void) | undefined;
   const blocked = () => p.blocked;
   const editingQuote = () => {
     const active = p.session.editingQuote();
@@ -272,6 +273,7 @@ function Session(
             height={p.height}
             branch={branch()}
             configure={nav.configure}
+            onJumpToReply={(start) => jumpToReply?.(start)}
             onEditQuote={(id, anchor) => p.session.editingQuote.set({ id, anchor })}
             blocked={p.blocked || chat.terminal.focused()}
             capture={p.capture}
@@ -291,6 +293,8 @@ function Session(
           chat={p.session.chat}
           height={p.height}
           onFile={showFile}
+          onReply={p.onQuote}
+          jumpRef={(jump) => (jumpToReply = jump)}
           onEditQuote={(editing) => p.session.editingQuote.set(editing)}
           editingQuote={p.session.editingQuote()}
           blocked={p.blocked}

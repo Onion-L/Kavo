@@ -5,7 +5,7 @@ mod records;
 
 use crate::projects::Dispatch;
 use nsh_core::prelude::{blocking, module};
-pub(crate) use records::receipts::{Phase, PriorTurns, Transcript};
+pub(crate) use records::receipts::{ForkPoint, Phase, PriorTurns, Transcript};
 use records::{
     Snapshot,
     receipts::{self, Change},
@@ -21,7 +21,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 9;
+const VERSION: i32 = 10;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -405,7 +405,7 @@ pub(crate) fn attachment_content(
 pub(crate) fn verify_dispatch(
     dispatch: &Dispatch,
     command: &str,
-) -> Result<(PriorTurns, Option<String>), String> {
+) -> Result<(PriorTurns, Option<String>, Option<ForkPoint>), String> {
     local_directory()
         .and_then(|dir| connect(&dir, true))
         .and_then(|mut db| receipts::verify(&mut db, dispatch, command))

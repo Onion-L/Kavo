@@ -391,9 +391,10 @@ test("recovery: browsing and searching restored answers never launch Codex", asy
   expect(lookups).toEqual([]);
 });
 
-test("recovery: only the hovered reply offers actions without moving the next turn", async () => {
+function twoReplies() {
   const history = fixture("finished");
   const turns = history.snapshot!.sessions[0].turns;
+  Object.assign(turns[0].items[1], { updatedAt: new Date(2024, 0, 2, 12, 15).getTime() });
   turns.push({
     ...turns[0],
     key: "k2",
@@ -403,21 +404,128 @@ test("recovery: only the hovered reply offers actions without moving the next tu
       { id: "k2/1", nativeId: "answer2", kind: "reply", text: "second answer" },
     ],
   });
+  return history;
+}
+
+test("recovery: only the hovered reply offers actions without moving the next turn", async () => {
+  const history = twoReplies();
   const { app } = await boot(history);
   const nextY = () => app.layout("message-2")!.y;
   const y = nextY();
   expect(app.shows("复制回复")).toBe(false);
   await app.hover("message-1");
+  const buttons = ["复制回复", "从这条回复分叉", "回复这条回答", "2024/1/2 12:15 PM"];
+  expect(buttons.every((label) => app.shows(label))).toBe(true);
+  const positions = buttons.map((label) => app.layout(label)!.x);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
   await app.hover("复制回复");
   await app.press("复制回复");
   expect(app.clipboard()).toBe("recorded answer");
   expect(nextY()).toBe(y);
   await app.hover("message-3");
+  await app.wait(150);
+  expect(app.shows("reply-time")).toBe(false);
   await app.press("复制回复");
   expect(app.clipboard()).toBe("second answer");
   await app.hover("message-2");
   expect(app.shows("复制回复")).toBe(false);
   expect(nextY()).toBe(y);
+});
+
+test("recovery: reply to an answer replaces only the reply and keeps the draft across restart", async () => {
+  const history = twoReplies();
+  const session = history.snapshot!.sessions[0];
+  session.draft.text = "保留原稿";
+  session.draft.files = ["saved.md"];
+  session.draft.quotes = [{ id: "q1", turnStart: 0, messageIndex: 0, text: "first", comment: "备注" }];
+  session.turns[0].items[1] = {
+    id: "k/1", nativeId: "m", kind: "reply", text: "**开头**" + "x".repeat(297) + "🚀尾部",
+  };
+  const { app, saves, lookups } = await boot(history);
+  await app.hover("message-1");
+  await app.press("回复这条回答");
+  await app.wait(170);
+  expect(app.value("message")).toBe("保留原稿");
+  expect(app.shows("remove-reference-saved.md")).toBe(true);
+  expect(app.shows("quote-chip-1")).toBe(true);
+  expect(app.shows("quote-pin-2")).toBe(false);
+  expect(app.shows("reply-banner")).toBe(true);
+  expect(saves.at(-1)!.sessions[0].draft.quotes?.[1].text).toBe("开头" + "x".repeat(297));
+  await app.hover("message-3");
+  await app.press("回复这条回答");
+  await app.wait(170);
+  const saved = saves.at(-1)!;
+  expect(saved.sessions[0].draft.quotes?.map((q) => q.text)).toEqual(["first", "second answer"]);
+  expect(lookups).toEqual([]);
+  const restored = await boot({ snapshot: saved, receipts: [] });
+  expect(restored.app.shows("id:reply-banner >> text:second answer")).toBe(true);
+  await restored.app.press("取消回复");
+  expect(restored.app.shows("reply-banner")).toBe(false);
+  expect(restored.app.shows("quote-chip-1")).toBe(true);
+  expect(restored.app.value("message")).toBe("保留原稿");
+});
+
+test("recovery: fork at a completed response keeps only earlier conversation and no live binding", async () => {
+  const history = twoReplies();
+  const source = history.snapshot!.sessions[0];
+  source.draft = { ...source.draft, text: "原会话草稿", settings: { ...settings, mode: "autoEdit" } };
+  const { app, saves, lookups } = await boot(history);
+  await app.hover("message-1");
+  await app.press("从这条回复分叉");
+  await app.waitFor("id:chat-title >> text:Offline 的分叉");
+  expect(app.shows("recorded answer")).toBe(true);
+  expect(app.shows("second answer")).toBe(false);
+  expect(app.value("message")).toBe("");
+  const data = saves.at(-1)!;
+  const branch = data.sessions.find((s) => s.id === data.current)!;
+  expect(branch.id === source.id).toBe(false);
+  expect(branch.draft.id === source.draft.id).toBe(false);
+  expect(branch.projectId).toBe(source.projectId);
+  expect(branch.bindings).toEqual([]);
+  expect(branch.draft.settings).toEqual(settings);
+  expect(lookups).toEqual([]);
+  const restored = await boot({ snapshot: data, receipts: [] });
+  expect(restored.app.shows("recorded answer")).toBe(true);
+  expect(restored.app.shows("second answer")).toBe(false);
+  await restored.app.press("session-s");
+  expect(restored.app.shows("second answer")).toBe(true);
+  expect(restored.app.value("message")).toBe("原会话草稿");
+});
+
+test("recovery: deleting the original standalone chat leaves its fork and directory available", async () => {
+  const history = twoReplies();
+  const { projects, sessions } = history.snapshot!;
+  projects[0].id = sessions[0].projectId = "solo:original";
+  const { app, saves } = await boot(history);
+  await app.hover("message-1");
+  await app.press("从这条回复分叉");
+  await app.waitFor("id:chat-title >> text:Offline 的分叉");
+  await app.rightClick("session-s");
+  await app.press("删除会话");
+  await app.press("confirm");
+  await app.waitFor("session-s", { state: "gone" });
+  const saved = saves.at(-1)!;
+  expect(saved.projects).toEqual(projects);
+  expect(saved.sessions.length).toBe(1);
+  const restored = await boot({ snapshot: saved, receipts: [] });
+  expect(restored.app.shows("recorded answer")).toBe(true);
+  expect(restored.app.shows("second answer")).toBe(false);
+});
+
+test("recovery: fork cannot bypass an uncertain result or open an unsaved copy", async () => {
+  const history = twoReplies();
+  const source = history.snapshot!.sessions[0];
+  source.needsReview = true;
+  source.turns[1].status = "unknown";
+  const { app } = await boot(history);
+  await app.hover("message-1");
+  expect(app.shows("从这条回复分叉")).toBe(false);
+  const failed = await boot(twoReplies(), "write");
+  await failed.app.hover("message-1");
+  await failed.app.press("从这条回复分叉");
+  await failed.app.waitFor("未保存 · 历史库只读，请检查目录权限。");
+  expect(failed.app.shows("id:chat-title >> text:Offline")).toBe(true);
+  expect(failed.app.shows("Offline 的分叉")).toBe(false);
 });
 
 test("recovery: copying an offline answer keeps the draft and references untouched", async () => {
@@ -959,8 +1067,7 @@ test("attachments: handoff never adds past file names or contents to the excerpt
   session.turns[0].consumed.attachments = [
     { name: "unshared.txt", id: "one", size: 8, mime: "text/plain", data: "unshared-payload" },
   ];
-  const text = contextFor({ turns: session.turns, draft: session.draft, hiddenReplies: new Set(),
-    bindings: session.bindings, lastCommand: "", retained: 0, retainedSummaries: undefined, offset: 0 }, "opencode");
+  const text = contextFor({ turns: session.turns, hiddenReplies: new Set() }, "opencode");
   expect(text.includes("first message")).toBe(true);
   expect(text.includes("unshared")).toBe(false);
 });

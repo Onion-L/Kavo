@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
+import { replyTime } from "./components/workspace/daily/timeline";
 import {
   annotateDocument, commentTooLong, quoteError, formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
 } from "./components/workspace/daily/quoteState";
@@ -208,6 +209,7 @@ async function setup() {
     platform: "macos",
     width: 720,
     height: 640,
+    storage: { "kavo.device.v1": JSON.stringify({ newChat: "codex" }) },
   });
   await app.waitFor("ready");
   await app.type("root", project);
@@ -412,6 +414,82 @@ test("daily bridge: model and effort follow each send, not the latest selection"
   await app.waitFor("messages=expect-high|final3|expect-default|final4");
   expect(app.shows("no-effort/")).toBe(true);
 });
+
+test("daily bridge: fork and reply continue at the selected answer after reopening", async () => {
+  const source = await setup();
+  await source.press("high");
+  await source.press("submit");
+  await source.waitFor("final3");
+  await source.waitFor("idle");
+  await source.press("submit");
+  await source.waitFor("final4");
+  await source.quitRequest();
+  await source.waitUntil(() => source.quit());
+
+  const openChat = () => open("./App.tsx", { platform: "macos", width: 1080, height: 760 });
+  const chat = await openChat();
+  await chat.waitFor("final4");
+  await chat.hover("message-1");
+  expect(chat.shows("reply-time")).toBe(true);
+  await chat.press("从这条回复分叉");
+  await chat.waitFor("id:chat-title >> text:expect-high 的分叉");
+  expect(chat.shows("final4")).toBe(false);
+  await chat.hover("message-1");
+  await chat.press("回复这条回答");
+  await chat.type("message", "fork-probe");
+  await chat.press("send");
+  await chat.waitFor("child-reply");
+  await chat.waitFor("send");
+  expect(chat.shows("reply-banner")).toBe(false);
+  await chat.quitRequest();
+  await chat.waitUntil(() => chat.quit());
+  const restored = await openChat();
+  await restored.waitFor("child-reply");
+  expect(restored.shows("final3")).toBe(true);
+  expect(restored.shows("final4")).toBe(false);
+  await restored.hover("message-0");
+  expect(restored.shows("从这里编辑")).toBe(false);
+  await restored.hover("message-2");
+  await restored.press("从这里编辑");
+  await restored.press("rewind-keep");
+  await restored.waitUntil(() => restored.value("message") === "fork-probe");
+  expect(restored.shows("id:reply-banner >> text:final3")).toBe(true);
+  expect(restored.shows("message-1")).toBe(true);
+  expect(restored.shows("child-reply")).toBe(false);
+});
+
+test("daily bridge: OpenCode forks into a new session and receives the quoted history only once", async () => {
+  const source = await openCodeBridge("standalone");
+  await source.press("acp-first");
+  await source.waitFor("text:echo:你好");
+  await source.waitFor("idle");
+  await source.quitRequest();
+  await source.waitUntil(() => source.quit());
+
+  const chat = await open("./App.tsx", { platform: "macos", width: 1080, height: 760 });
+  await chat.waitFor("text:echo:你好");
+  await chat.hover("message-1");
+  await chat.press("从这条回复分叉");
+  await chat.waitFor("id:chat-title >> text:你好 的分叉");
+  await chat.type("message", "branch-opencode");
+  await chat.press("send");
+  await chat.waitFor("text:echo:branch-ok");
+  await chat.waitFor("send");
+  await chat.type("message", "继续");
+  await chat.press("send");
+  await chat.waitFor("text:echo:继续");
+});
+
+test("daily reading: reply times use local calendar days and distinguish noon and midnight", () => {
+  const now = new Date(2026, 0, 1, 16);
+  const label = (ms: number) => replyTime(ms, now)?.label;
+  expect(label(new Date(2026, 0, 1, 0, 5).getTime())).toBe("12:05 AM");
+  expect(label(new Date(2026, 0, 1, 12, 15).getTime())).toBe("12:15 PM");
+  expect(label(new Date(2025, 11, 31, 23, 59).getTime())).toBe("昨天 11:59 PM");
+  expect(label(new Date(2025, 11, 30, 1, 2).getTime())).toBe("2025/12/30 1:02 AM");
+  expect(label(NaN)).toBeUndefined();
+});
+
 test("daily bridge: an escaped reference keeps the draft and prevents sending", async () => {
   const app = await setup();
   await app.press("lost");
@@ -1115,6 +1193,22 @@ test("daily reading: switching at the end resets actions and updates rows with m
   expect(app.layout("message-199")?.clipped).toBe(false);
   expect(app.shows("another reply")).toBe(false);
   expect(app.value("message")).toBe("");
+});
+
+test("daily reading: the reply preview returns to its source after scrolling away", async () => {
+  const app = await readingWindow();
+  await app.hover("timeline-minimap");
+  await app.press("timeline-minimap");
+  await app.wait(300);
+  await app.hover("message-101");
+  await app.press("回复这条回答");
+  await app.press("回到底部");
+  expect(app.shows("message-199")).toBe(true);
+  expect(app.shows("message-101")).toBe(false);
+  await app.press("跳到原回复");
+  await app.wait(300);
+  expect(app.layout("message-101")?.clipped).toBe(false);
+  expect(app.shows("取消回复")).toBe(true);
 });
 
 test("daily reading: a recycled long history reopens at the same row and offset", async () => {

@@ -46,12 +46,14 @@ export function itemsOf(c: Chat, turn: Turn): Item[] {
           calls: m.calls().map((t) => ({ id: t.id, ...t.value() })),
         };
       }
-      if (m.kind === "user" || m.kind === "reply") {
+      if (m.kind === "user") return { id, nativeId: m.nativeId ?? "", kind: "user", text: m.text };
+      if (m.kind === "reply") {
         return {
           id,
           nativeId: m.nativeId ?? "",
           kind: m.kind,
-          text: turn.status === "pending" && m.kind === "reply" ? (m.partial ?? m.text) : m.text,
+          updatedAt: m.updatedAt,
+          text: turn.status === "pending" ? (m.partial ?? m.text) : m.text,
         };
       }
       return { id, nativeId: "", kind: m.kind === "error" ? "error" : "status", text: m.text };
@@ -69,6 +71,7 @@ export function rowOf(c: Chat): RecordRow {
   }
   return {
     id: c.id,
+    fork: c.log.fork,
     projectId: c.project.id,
     archived: c.archived() || undefined,
     identity: c.project.identity,
@@ -196,6 +199,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.title.set(row.title);
   c.updated.set(row.updated);
   c.log.draft = row.draft;
+  c.log.fork = row.fork;
   c.log.turns = row.turns;
   c.log.retained = row.retained ?? 0;
   c.log.retainedSummaries = row.retainedSummaries;
@@ -239,7 +243,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     c.handoff.set(settings.mode === "fullAccess"
       ? { ...staged, settings: { ...settings, mode: "confirm" } } : staged);
   }
-  const messages: Message[] = [];
+  const messages: Message[] = [...(row.fork?.messages ?? [])];
   for (const [index, turn] of row.turns.entries()) {
     if (turn.status === "notSent") {
       c.error.set("上次请求未发送，已保留原稿。");
@@ -295,7 +299,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
           confirmed: turn.confirmedModel,
         });
       else if (item.kind === "reply")
-        messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId });
+        messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId, updatedAt: item.updatedAt });
       else {
         const time = item.kind === "status" ? compactionTime(item.text) : undefined;
         if (index >= c.log.retained && time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);

@@ -75,6 +75,8 @@ struct Session {
     identity: String,
     title: String,
     updated: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fork: Option<Fork>,
     draft: Draft,
     bindings: Vec<Binding>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -85,6 +87,22 @@ struct Session {
     retained_summaries: Vec<(String, String)>,
     turns: Vec<Turn>,
     needs_review: bool,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Fork {
+    session_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    turn_key: Option<String>,
+    messages: Vec<ForkMessage>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum ForkMessage {
+    User { text: String },
+    Reply(Reply),
 }
 
 #[derive(Deserialize, Serialize)]
@@ -101,6 +119,8 @@ struct Binding {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct QuoteRef {
     id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reply: bool,
     turn_start: i32,
     message_index: i32,
     text: String,
@@ -215,10 +235,18 @@ struct Item {
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Reply {
+    text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    updated_at: Option<u64>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Body {
     User { text: String },
-    Reply { text: String },
+    Reply(Reply),
     Error { text: String },
     Status { text: String },
     Tools { calls: Vec<StoredTool> },
@@ -274,6 +302,7 @@ impl Draft {
             && self.skills.len() <= 256
             && self.skills.iter().all(|skill| skill.valid(&self.text))
             && self.quotes.len() <= 64
+            && self.quotes.iter().filter(|q| q.reply).count() <= 1
             && {
                 let mut ids = HashSet::with_capacity(self.quotes.len());
                 self.quotes.iter().all(|q| q.valid() && ids.insert(&q.id))
@@ -319,6 +348,19 @@ impl Snapshot {
                         .iter()
                         .any(|t| t.sent_at.is_some() || t.duration_ms.is_some())
             })
+    }
+
+    pub(super) fn has_response_actions(&self) -> bool {
+        self.sessions.iter().any(|s| {
+            s.fork.is_some()
+                || s.draft.quotes.iter().any(|q| q.reply)
+                || s.turns.iter().any(|turn| {
+                    turn.consumed.quotes.iter().any(|q| q.reply)
+                        || turn.items.iter().any(
+                            |item| matches!(&item.body, Body::Reply(r) if r.updated_at.is_some()),
+                        )
+                })
+        })
     }
 
     pub(super) fn has_skills(&self) -> bool {
@@ -463,6 +505,11 @@ impl Snapshot {
         let mut bindings = HashSet::new();
         for s in &self.sessions {
             if s.id.is_empty()
+                || s.fork.as_ref().is_some_and(|f| {
+                    f.session_id.is_empty() || f.session_id == s.id
+                        || !matches!(f.messages.first(), Some(ForkMessage::User { .. }))
+                        || !matches!(f.messages.last(), Some(ForkMessage::Reply(r)) if !r.text.trim().is_empty())
+                })
                 || ((s.archived || projects.get(&s.project_id).is_some_and(|p| p.removed))
                     && (s.id == self.current || s.protected()))
                 || !sessions.insert(&s.id)
@@ -483,7 +530,7 @@ impl Snapshot {
                                 .is_some_and(|b| b.harness == Harness::Opencode)
                             && t.items
                                 .iter()
-                                .any(|i| i.id == *id && matches!(i.body, Body::Reply { .. }))
+                                .any(|i| i.id == *id && matches!(i.body, Body::Reply(_)))
                     })
                 })
                 || s.turns[..s.retained]
@@ -644,7 +691,10 @@ impl Snapshot {
             if old.protected() && (new.archived || projects[&new.project_id].removed) {
                 return Err(StoreError::Invalid);
             }
-            if new.project_id != old.project_id || new.draft.id != old.draft.id {
+            if new.project_id != old.project_id
+                || new.draft.id != old.draft.id
+                || new.fork != old.fork
+            {
                 return Err(StoreError::Invalid);
             }
             if new.draft.revision < old.draft.revision

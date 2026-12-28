@@ -366,6 +366,7 @@ export function createHarnessChat(initial: Harness = "codex") {
               return withMessage(list, index, {
                 kind: "reply",
                 nativeId: event.id,
+                updatedAt: Date.now(),
                 // Only the terminal transaction may persist the authoritative reply.
                 partial:
                   event.kind === "message"

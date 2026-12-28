@@ -431,6 +431,78 @@ fn v7_upgrade_backs_up_and_persists_background_commands() {
     assert_eq!(Snapshot::parse(&bad.to_string()).err(), Some(StoreError::Invalid));
 }
 
+// Either development branch could have created a v9 database.
+fn assert_v9_upgrade(dir: &Path, data: &Value) {
+    open(dir)
+        .unwrap()
+        .pragma_update(None, "user_version", 9)
+        .unwrap();
+    assert_eq!(persisted(dir)["snapshot"], *data);
+    let backup = database(&dir.join("daily-v9"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        9
+    );
+    assert_eq!(
+        open(dir)
+            .unwrap()
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        VERSION
+    );
+}
+
+#[test]
+fn v8_upgrade_keeps_undated_replies_and_round_trips_response_actions() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    open(dir)
+        .unwrap()
+        .pragma_update(None, "user_version", 8)
+        .unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let backup = database(&dir.join("daily-v8"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        8
+    );
+
+    data["revision"] = json!(2);
+    let mut branch = data["sessions"][0].clone();
+    branch["id"] = json!("fork");
+    branch["draft"]["id"] = json!("new");
+    branch["bindings"][0]["id"] = json!("new");
+    branch["activeBindingId"] = json!("new");
+    branch["bindings"][0]["threadId"] = json!("child");
+    branch["turns"][0]["bindingId"] = json!("new");
+    branch["turns"][0]["items"][2]["updatedAt"] = json!(1798427700000_u64);
+    branch["fork"] = json!({
+        "sessionId": "s1", "turnKey": "t1",
+        "messages": [{"kind":"user","text":"你好"}, {"kind":"reply","text":"已读。"}]
+    });
+    branch["draft"]["quotes"] = json!([{
+        "id":"reply","turnStart":0,"messageIndex":1,"text":"已读。","comment":"","reply":true
+    }]);
+    data["sessions"].as_array_mut().unwrap().push(branch);
+    commit(dir, &data).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert_v9_upgrade(dir, &data);
+    data["revision"] = json!(3);
+    data["sessions"][2]["fork"]["messages"][1]["text"] = json!("替换");
+    assert_eq!(commit(dir, &data), Err(StoreError::Invalid));
+    open(dir)
+        .unwrap()
+        .pragma_update(None, "user_version", 8)
+        .unwrap();
+    assert_eq!(open(dir).err(), Some(StoreError::Incompatible));
+}
+
 #[test]
 fn v4_upgrade_keeps_open_code_sources_and_pending_receipts() {
     let root = Temp::new();
@@ -493,6 +565,7 @@ fn v8_upgrade_keeps_untimed_history_and_freezes_timing() {
         .push(turn);
     commit(&dir.0, &data).unwrap();
     assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert_v9_upgrade(&dir.0, &data);
     data["revision"] = json!(3);
     data["sessions"][0]["turns"][1]["durationMs"] = json!(1);
     assert_eq!(commit(&dir.0, &data), Err(StoreError::Invalid));

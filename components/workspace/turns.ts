@@ -7,7 +7,8 @@ export type Turn = {
   tools: ToolGroup[];
   body: { index: number; message: Message }[];
   answer: string;
-  answerIndex?: number;
+  answerIndex: number;
+  updatedAt?: number;
   intermediate?: boolean;
 };
 
@@ -48,7 +49,7 @@ export function projectTurns() {
     for (let index = changed; index < messages.length; index++) {
       const message = messages[index];
       if (!turn || message.kind === "user") {
-        turn = { start: index, tools: [], body: [], answer: "" };
+        turn = { start: index, tools: [], body: [], answer: "", answerIndex: -1 };
         turns.push(turn);
       }
       if (message.kind === "user") turn.user = message;
@@ -56,9 +57,10 @@ export function projectTurns() {
       else {
         turn.body.push({ index, message });
         if (message.kind === "reply" && message.text.trim()) {
-          if (turn.answerIndex !== undefined) turn.intermediate = true;
-          turn.answerIndex = index;
+          if (turn.answerIndex >= 0) turn.intermediate = true;
           turn.answer = message.text;
+          turn.answerIndex = index;
+          turn.updatedAt = message.updatedAt;
         }
       }
     }

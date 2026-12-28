@@ -10,7 +10,7 @@ export function handoffLabel(draft: Draft) {
 
 // Do not reintroduce excerpts edited out during a previous transfer.
 // Take only completed pairs from the other thread, never tools or attachments.
-export function contextFor({ turns, hiddenReplies }: Chat["log"], target: Harness) {
+export function contextFor({ turns, hiddenReplies }: Pick<Chat["log"], "turns" | "hiddenReplies">, target: Harness) {
   let seed = "";
   const recent: string[] = [];
   let size = 0;
