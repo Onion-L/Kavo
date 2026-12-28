@@ -30,6 +30,12 @@
 
 全量检查中 [Codex](../tests/app-server.sh)、[ACP](../tests/acp.py)、[Claude Code](../tests/claude.py) 替身都应实际启动，意外启动为零。改 CLI 查找或测试环境时，单跑 [`sh tests/check-isolation.sh`](../tests/check-isolation.sh) 和 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml isolation::`，见[原生隔离](../ext/kavo-native/src/isolation.rs)。
 
+### Git 提交身份
+
+在可信的主仓库运行一次 `python3 -I scripts/git-identity.py install`，为当前仓库安装提交和推送检查。已有自定义钩子或 `core.hooksPath` 时安装会停止。新建的临时克隆在首次提交或合并前，进入副本运行 `python3 -I scripts/git-identity.py install /主仓库的绝对路径`，从主仓库读取姓名和邮箱，只写入副本的本地配置。关联的 worktree 共用仓库钩子。
+
+导入外部提交前，用 `python3 -I scripts/git-identity.py FETCH_HEAD` 核对已取回的历史。推送钩子和 `bun run check` 都检查可达提交，包括合并的侧分支。发现占位身份时先核对对应提交的作者与提交者，保留其他贡献者的真实署名。无 Git 元数据的源码归档只能运行[回归测试](../tests/check-git-identity.sh)，无法核对历史。
+
 ### 合并前复查
 
 - 从实际写文件、发命令或答复审批的位置往回查。谁在最后一步核对目标和权限？哪条断言能发现误操作？例如，旧审批按钮消失后，还要用[替身](subsystems/APPROVALS.md#验证)确认旧点击没有发出答复。

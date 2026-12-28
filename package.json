@@ -5,7 +5,7 @@
     "perf": "bun tests/perf/run.mjs",
     "perf:native": "bun tests/perf/native.mjs",
     "perf:memory": "sh tests/perf/memory.sh",
-    "check": "cargo tree --locked --manifest-path ext/kavo-native/Cargo.toml --depth 1 && nsh check && bun run lint && cargo clippy --locked --manifest-path ext/kavo-native/Cargo.toml --all-targets -- -D warnings && sh tests/check-lock.sh && sh tests/check-assets.sh && bun test ./tests/perf/report.test.mjs && sh tests/test.sh",
+    "check": "cargo tree --locked --manifest-path ext/kavo-native/Cargo.toml --depth 1 && python3 -I scripts/git-identity.py && sh tests/check-git-identity.sh && nsh check && bun run lint && cargo clippy --locked --manifest-path ext/kavo-native/Cargo.toml --all-targets -- -D warnings && sh tests/check-lock.sh && sh tests/check-assets.sh && bun test ./tests/perf/report.test.mjs && sh tests/test.sh",
     "lint": "oxlint --deny-warnings .",
     "lint:fix": "oxlint --fix ."
   },
