@@ -1,7 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-if [ "$#" -eq 0 ]; then sh tests/check-isolation.sh; fi
+if [ "$#" -eq 0 ]; then
+  sh tests/check-isolation.sh
+  sh tests/check-filter.sh
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Keep the build tools installed while giving the app and its children a fresh home.
@@ -47,6 +50,24 @@ fi
 # Each NSH process reopens its own database. The desktop benchmark deliberately
 # opens a database populated by a separate Rust process.
 if [ "${KAVO_PERF_DESKTOP:-}" != 1 ]; then export KAVO_TEST_PER_PROCESS=1; fi
+# NSH can exit successfully with no runnable matches. Reuse a caller's JUnit report.
+filtered=0
+report=
+previous=
+for arg in "$@"; do
+  case "$arg" in
+    --filter|--filter=*) filtered=1 ;;
+    --junit=*) report=${arg#--junit=} ;;
+    -h|--help) filtered=0; break ;;
+    --) break ;;
+  esac
+  if [ "$previous" = --junit ]; then report=$arg; fi
+  previous=$arg
+done
+if [ "$filtered" = 1 ] && [ -z "$report" ]; then
+  report="$work/selected.xml"
+  set -- --junit "$report" "$@"
+fi
 PATH="$work/bin:$PATH" nsh test "$@" || status=$?
 grep -E '^KAVO_PEER (new|next|first|end) [0-9]+ [0-9]+$' "$KAVO_LAUNCH_LOG" || true
 codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)
@@ -57,6 +78,16 @@ echo "Local CLI starts: Codex $codex, ACP $acp, Claude $claude"
 echo "Unexpected CLI launches: $unexpected"
 test "$unexpected" = 0
 test "$status" = 0 || exit "$status"
+if [ "$filtered" = 1 ]; then
+  python3 -I - "$report" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+cases = ET.parse(sys.argv[1]).iter("testcase")
+if not any(case.find("skipped") is None for case in cases):
+    sys.exit("No tests ran for --filter. Check the test name and skip/todo markers.")
+PY
+fi
 if [ "$#" -eq 0 ]; then
   test "$codex" -gt 0 && test "$acp" -gt 0 && test "$claude" -gt 0 || { echo 'Expected all local CLI fixtures to start' >&2; exit 1; }
 fi
