@@ -29,11 +29,21 @@
 
 ## 回答 Codex 的问题
 
-收到 `item/tool/requestUserInput` 后，可在输入框上方逐题选择，允许其他答案或没有选项时可以自填。每题最多 4096 字，最后一次性提交。切换会话保留未提交的答案，不占用消息草稿。回答会发给 Codex，Kavo 不把答题表单和回答另存为聊天记录。现阶段不支持要求保密输入的提问。后台提示仅显示有会话等待回答。
+[问题面板](../../components/workspace/daily/Questions.tsx)支持单选、多选和自填。多选题可再次点选撤销，开放自填时也可以追加文字。用 ⌥1 至 ⌥9 切换选项，⌥← 返回上一题，⌥Enter 进入下一题或提交。自填框按 Enter 也能继续。切换会话保留未提交的答案，不占用消息草稿。审批优先展示，后台通知不显示题目内容。
 
-[原生处理](../../ext/kavo-native/src/codex/interaction.rs)按原线程、当前轮次、工具条目和请求编号绑定问卷。只读模式也能回答。答题与审批分开校验，答案不能用来授权，审批优先展示。服务端撤销、条目结束、停止、断线或轮次结束都会使表单失效。非阻塞提问不暂停无响应计时。超出 8 题、每题 20 个选项、载荷 64 KiB 或编号重复等无法可靠展示的请求会被拒绝。
+- **同步请求**　收到 `item/tool/requestUserInput` 后，按原线程、当前轮次、工具条目和请求编号返回答案。只读模式也能回答。跳过整份问卷会返回空的 `answers`。撤销请求、条目结束、停止、断线或轮次结束都会使表单失效。非阻塞提问不暂停无响应计时。
+- **异步问题**　当 `item/completed` 的 `agentMessage` 带有 `delivery: "async"` 和有效的 `questions` 时，轮次成功后在原会话保留待答问题。重开后仍可选择「发送为消息」或「关闭」。发送会在同一绑定的原线程新开一轮，保留草稿、附件和队列。关闭只修改本地记录。交接到其他执行端时不能从那里回答，回退到旧消息会解除原线程绑定并移除待答问题。
+- **保存与恢复**　[会话记录](../../components/workspace/history.ts)只保留异步问题的展示字段和来源，每会话最多保留 32 份。未提交的答案不落盘。异步回答和普通消息一样进入历史。派发前把回答轮次与问题关联，确认未派发时重新显示问题，可能已发时暂停发送并提示核对，绝不自动重发。
 
-用 `sh tests/test.sh Interaction.test.tsx` 检查真实桥接下的多题选择、自填、切换会话、草稿保留和停止。原生测试见 [state_tests.rs](../../ext/kavo-native/src/codex/state_tests.rs)。
+## Claude Code 和 ACP 的问题
+
+[Claude Code](../../ext/kavo-native/src/claude/approvals.rs) 在只读和逐次确认模式下均可通过 `AskUserQuestion` 提问。请求的工具名、调用编号和输入必须与同一进程内已观察到的调用相符。确认后按原问题文本返回答案，多选项以逗号和空格连接。跳过只拒绝本次提问，不会为命令或文件修改授权。
+
+[ACP 表单](../../ext/kavo-native/src/acp/elicitation.rs)只响应当前会话的 `elicitation/create` 表单，支持文本、枚举、多选、数字和布尔值。跳过返回 `cancel`。外部登录、审批标记或无法校验的表单会收到 `decline`。`session/request_permission` 始终走审批流程。OpenCode 1.19.6 在 [ACP 模式](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/cli/cmd/acp.ts) 下没有默认开启[内置提问工具](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/tool/registry.ts#L207)，[ACP 事件处理](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/event.ts)也没有转发它。该版本的普通文本提问仍用消息回复。标准表单通过协议替身验证。
+
+[原生校验](../../ext/kavo-native/src/codex/interaction.rs)拒绝要求保密输入、编号或选项重复等无法安全展示的请求。每份表单最多 8 题、每题最多 20 个选项、表单上限 64 KiB，自填内容每题最多 4096 字。同步请求与答案不另存为聊天记录。
+
+用 `sh tests/test.sh Interaction.test.tsx` 检查选择、自填、快捷键、跳过、切换会话、停止、重开和原协议回包。用 `sh tests/test.sh Recovery.test.tsx --filter "message question recovery"` 检查派发回执的两种恢复结果。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml --lib question` 验证原生请求绑定、答案和存储校验。
 
 ## 停止
 

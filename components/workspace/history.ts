@@ -1,8 +1,8 @@
 import { handoffLabel } from "./handoff";
 import type { Chat } from "./daily";
-import type { Draft, Harness, Item, QueueItem, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
+import type { Draft, Handoff, Harness, Item, QueueItem, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
 import type { Message } from "./preview";
-import { compactionTime, restoreTools } from "./codex";
+import { compactionTime, messageForm, restoreTools } from "./codex";
 import { parsePlanText } from "./daily/progress";
 
 export function draftOf(c: Chat): Draft {
@@ -11,6 +11,7 @@ export function draftOf(c: Chat): Draft {
   const text = c.draft();
   const skills = c.skills().length ? c.skills() : undefined;
   const quotes = c.quotes().length ? c.quotes() : undefined;
+  const reviews = c.reviews().length ? c.reviews() : undefined;
   const files = c.files();
   const attachments = c.attachments().length ? c.attachments() : undefined;
   const settings = { model: c.codex.selected(), effort: c.codex.effort(), mode: c.codex.mode() };
@@ -20,6 +21,7 @@ export function draftOf(c: Chat): Draft {
     prev.text !== text ||
     prev.skills !== skills ||
     prev.quotes !== quotes ||
+    prev.reviews !== reviews ||
     prev.attachments !== attachments ||
     prev.files.length !== files.length ||
     files.some((f, i) => f !== prev.files[i]) ||
@@ -27,7 +29,7 @@ export function draftOf(c: Chat): Draft {
     prev.settings.effort !== settings.effort ||
     prev.settings.mode !== settings.mode
   ) {
-    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, skills, quotes, attachments, settings };
+    c.log.draft = { handoff, harness: c.codex.harness(), id: prev.id, revision: prev.revision + 1, text, files, skills, quotes, reviews, attachments, settings };
   }
   return c.log.draft;
 }
@@ -84,6 +86,8 @@ export function rowOf(c: Chat): RecordRow {
     queue: c.queued().length ? c.queued() : undefined,
     queueEdit: c.queueEdit(),
     queuePending: live?.status === "pending" ? c.log.queuePending : undefined,
+    pendingQuestions: c.codex.inbox().length
+      ? c.codex.inbox().flatMap((form) => form.message ? [form.message] : []) : undefined,
     needsReview: c.codex.needsReview(),
     retained: c.log.retained || undefined,
     retainedSummaries: c.log.retainedSummaries,
@@ -113,18 +117,21 @@ export function prepare(
   settings: Settings,
   keepDraft = false,
   item?: QueueItem,
+  transfer?: Handoff,
 ) {
   const queued = item?.draft;
   // A menu command consumes neither the editor text nor its attachments.
   const consumed = keepDraft
-    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], skills: undefined, quotes: undefined, attachments: undefined }
-    : queued ? { ...queued, revision: row.draft.revision + 1 } : row.draft;
+    ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], skills: undefined, quotes: undefined, reviews: undefined, attachments: undefined }
+    : queued ? { ...queued, revision: row.draft.revision + 1,
+        harness: row.draft.harness ?? "codex", settings: transfer ? row.draft.settings : settings, handoff: transfer,
+      } : row.draft;
   // Consume the queue and append its pending turn in the same transaction.
   // The editor may already hold unrelated input, with its own attachments.
   if (item) {
     const index = row.queue?.findIndex((q) => q.key === item.key) ?? -1;
     if (index < 0) throw new Error("待发消息已经变化，请重新确认。");
-    row.queuePending = { key: item.key, index };
+    row.queuePending = { key: item.key, index, target: item.target };
     row.queue = row.queue!.filter((q) => q.key !== item.key);
   }
   const turn: Turn = {
@@ -152,7 +159,7 @@ export function prepare(
     ...row.draft,
     revision: consumed.revision + 1,
     ...(consumed.handoff && { harness, settings, handoff: undefined }),
-    ...(!keepDraft && !queued && { text: "", files: [], skills: undefined, quotes: undefined, attachments: undefined }),
+    ...(!keepDraft && !queued && { text: "", files: [], skills: undefined, quotes: undefined, reviews: undefined, attachments: undefined }),
   };
   return turn;
 }
@@ -188,21 +195,32 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
   const pending = row.queuePending;
   row.queuePending = undefined;
   if (receipt?.phase === "possible" || turn.turnId) {
+    row.pendingQuestions = row.pendingQuestions?.filter((q) => q.respondingTurn !== turn.key);
     turn.status = "unknown";
     row.needsReview = true;
     return;
   }
   turn.status = "notSent";
+  for (const q of row.pendingQuestions ?? []) {
+    if (q.respondingTurn === turn.key) q.respondingTurn = undefined;
+  }
   if (pending) {
     const queue = row.queue ?? [];
-    queue.splice(pending.index, 0, { key: pending.key, draft: turn.consumed });
+    const { handoff, ...draft } = turn.consumed;
+    // A previously implicit destination may now differ from the active
+    // provider after an earlier queued switch. Keep the original destination.
+    if (handoff && !pending.target) {
+      draft.harness = handoff.target;
+      draft.settings = handoff.settings;
+    }
+    queue.splice(pending.index, 0, { key: pending.key, target: pending.target, draft });
     row.queue = queue;
-    return;
   }
   if (
-    !row.queueEdit && !row.draft.text &&
+    !pending && !row.queueEdit && !row.draft.text &&
     !row.draft.files.length &&
     !row.draft.quotes?.length &&
+    !row.draft.reviews?.length &&
     !row.draft.attachments?.length &&
     row.draft.revision === turn.consumed.revision + 1
   ) {
@@ -235,10 +253,12 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.files.set(row.draft.files);
   c.skills.set(row.draft.skills ?? []);
   c.quotes.set(row.draft.quotes ?? []);
+  c.reviews.set(row.draft.reviews ?? []);
   c.attachments.set(row.draft.attachments ?? []);
   c.draft.set(row.draft.text);
   const t = c.codex;
   t.clearTelemetry();
+  t.inbox.set((row.pendingQuestions ?? []).map(messageForm));
   t.selected.set(row.draft.settings.model);
   t.effort.set(row.draft.settings.effort);
   // Full access requires a fresh decision after reopening the app.
@@ -278,11 +298,13 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       if (
         row.draft.text !== turn.consumed.text ||
         JSON.stringify(row.draft.attachments) !== JSON.stringify(turn.consumed.attachments) ||
+        JSON.stringify(row.draft.reviews) !== JSON.stringify(turn.consumed.reviews) ||
         JSON.stringify(row.draft.quotes) !== JSON.stringify(turn.consumed.quotes) ||
         JSON.stringify(row.draft.files) !== JSON.stringify(turn.consumed.files)
       ) {
         messages.push({
           kind: "status",
+          reviews: turn.consumed.reviews,
           attachments: turn.consumed.attachments,
           text: "未发送 · " + turn.items.map((i) => (i.kind === "user" ? i.text : "")).join(""),
         });

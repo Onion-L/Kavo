@@ -1,7 +1,7 @@
 import { ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
 import { steerPrefix } from "./contracts";
-import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
+import type { Dispatch, MessageQuestion, Prompt, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import { parsePlanText, type TodoItem } from "./daily/progress";
 import { harnessLabel } from "./handoff";
 import { parseGoalCommand, readGoal, type Goal } from "./daily/goal";
@@ -204,21 +204,35 @@ function modelCatalog(harness: Harness) {
 
 // Only validated native prompts reach this boundary. Keep each form and its
 // partial answers with its owning request across tab switches, outside Draft.
-type Prompt = {
-  header?: string;
-  question: string;
-  isOther?: boolean;
-  options?: { label: string; description?: string }[] | null;
-};
-function questionRequest(id: string, raw: string) {
-  const prompts = JSON.parse(raw) as Prompt[];
+export function questionRequest(id: string, prompts: Prompt[], message?: MessageQuestion) {
   const fields = prompts.map((prompt) => {
     const value = signal("");
-    const choice = signal(false);
-    const valid = () => !!value().trim() && value().length <= 4096;
-    return { prompt, choice, value, valid };
+    const selected = signal<string[]>([]);
+    function toggle(label: string) {
+      if (!prompt.multiSelect) {
+        value.set("");
+        selected.set([label]);
+      } else selected.update((v) => v.includes(label) ? v.filter((s) => s !== label) : [...v, label]);
+    }
+    function edit(raw: string) {
+      if (!prompt.multiSelect) selected.set([]);
+      value.set(raw);
+    }
+    const answers = () => {
+      const text = value().trim();
+      return text && !selected().includes(text) ? [...selected(), text] : selected();
+    };
+    function valid() {
+      const count = answers().length;
+      if (!count) return prompt.required === false;
+      return value().length <= 4096 && count >= (prompt.minSelections ?? 1) && count <= (prompt.maxSelections ?? 21);
+    }
+    return { prompt, selected, toggle, edit, value, answers, valid };
   });
-  return { id, fields, index: signal(0), pending: signal(false), error: signal("") };
+  return { id, message, fields, index: signal(0), pending: signal(false), error: signal("") };
+}
+export function messageForm(message: MessageQuestion) {
+  return questionRequest(message.turnKey + "/" + message.nativeId, message.prompts, message);
 }
 export type QuestionRequest = ReturnType<typeof questionRequest>;
 
@@ -264,7 +278,11 @@ export function createHarnessChat(initial: Harness = "codex") {
   const turnId = signal("");
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
-  const questions = signal<QuestionRequest[]>([]);
+  const liveQuestions = signal<QuestionRequest[]>([]);
+  const inbox = signal<QuestionRequest[]>([]);
+  const blocking = () => !!(approvals().length || liveQuestions().length);
+  const questions = () => status() !== "idle" || needsReview() || harness() !== "codex"
+    ? liveQuestions() : inbox().filter((q) => q.message?.threadId === threadId());
   const waiting = () => !!(approvals().length || questions().length);
   const activeTurn = signal("");
   const supplemental = signal("");
@@ -275,17 +293,17 @@ export function createHarnessChat(initial: Harness = "codex") {
       !compacting() && !waiting() && !steering() && !steerUnconfirmed();
   }
   let steerRejected: (() => void) | undefined;
-  function steer(text: string, onRejected?: () => void) {
+  function steer(text: string, onRejected: () => void) {
     if (!canSteer() || !text.trim() || text.trim().startsWith("/") || !client?.steer(activeTurn(), text))
       return false;
     steerRejected = onRejected;
     supplemental.set(text);
     return true;
   }
-  function answerQuestion(form: QuestionRequest) {
+  function answerQuestion(form: QuestionRequest, skip = false) {
     if (status() !== "working" || approvals().length || questions()[0] !== form ||
-        form.pending() || !form.fields.every((f) => f.valid())) return;
-    if (client?.submitAnswers(form.id, form.fields.map((f) => f.value()))) {
+        form.message || form.pending() || (!skip && !form.fields.every((f) => f.valid()))) return;
+    if (client?.submitAnswers(form.id, JSON.stringify(skip ? [] : form.fields.map((f) => f.answers())))) {
       form.error.set("");
       form.pending.set(true);
     } else form.error.set("未能提交，请核对当前问题。");
@@ -309,6 +327,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     const provider = harnessLabel(source);
     let outcome: Turn["status"] = "notSent";
     const items = new Map<string, number>();
+    const incoming = new Map<string, MessageQuestion>();
     const tools = trackTools(target);
     const append = (message: Message) =>
       target.messages.update((list) => withMessage(list, list.length, message));
@@ -333,7 +352,7 @@ export function createHarnessChat(initial: Harness = "codex") {
       finishSteer("unknown");
       approvals.set([]);
       answering.set("");
-      questions.set([]);
+      liveQuestions.set([]);
     }
     steerUnconfirmed.set(false);
     const manual = text === "/compact";
@@ -384,7 +403,13 @@ export function createHarnessChat(initial: Harness = "codex") {
           } else if (event.kind === "steered" || event.kind === "steerRejected") {
             if (event.id === activeTurn()) finishSteer(event.kind);
           } else if (event.kind === "question" && !stopping()) {
-            questions.update((list) => [...list, questionRequest(event.id, event.text)]);
+            liveQuestions.update((list) => [...list, questionRequest(event.id, JSON.parse(event.text))]);
+          } else if (event.kind === "messageQuestion" && source === "codex" && dispatch &&
+              !stopping() && items.has(event.id) && threadId()) {
+            if (incoming.size + inbox().length < 32) {
+              incoming.set(event.id, { nativeId: event.id, prompts: JSON.parse(event.text),
+                threadId: threadId(), turnKey: dispatch.turnKey, bindingId: dispatch.bindingId });
+            } else append({ kind: "error", text: "未回答的问题已达上限，请在消息中直接回答。" });
           } else if (event.kind === "answerRejected") {
             const form = questions().find((q) => q.id === event.id);
             form?.pending.set(false);
@@ -452,7 +477,7 @@ export function createHarnessChat(initial: Harness = "codex") {
             if (approval) tools.verdict(approval.itemId, event.text);
             approvals.update((list) => list.filter((a) => a.id !== event.id));
             if (answering() === event.id) answering.set("");
-            questions.update((list) => list.filter((q) => q.id !== event.id));
+            liveQuestions.update((list) => list.filter((q) => q.id !== event.id));
           } else if (event.kind === "delta" || event.kind === "message") {
             const index = items.get(event.id) ?? target.messages().length;
             items.set(event.id, index);
@@ -485,6 +510,8 @@ export function createHarnessChat(initial: Harness = "codex") {
         state === "notSent"
           ? state
           : "unknown";
+      if (outcome === "completed" && incoming.size)
+        inbox.update((list) => [...list, ...Array.from(incoming.values(), messageForm)]);
       if (outcome === "unknown") {
         needsReview.set(true);
         if (!settings && !target.draft()) target.draft.set(text);
@@ -530,7 +557,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     if (!client || !busy() || stopping()) return;
     status.set("stopping");
     approvals.set([]);
-    questions.set([]);
+    liveQuestions.set([]);
     client.cancel();
   }
   function detach(clearConnection = true) {
@@ -582,6 +609,8 @@ export function createHarnessChat(initial: Harness = "codex") {
     approvals,
     waiting,
     questions,
+    blocking,
+    inbox,
     answerQuestion,
     canSteer,
     activeTurn,

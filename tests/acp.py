@@ -250,14 +250,39 @@ for line in sys.stdin:
             assert not resumed and 'echo:你好' in text and text.count('你好') == 2
             assert text.endswith('Current user request:\nbranch-opencode')
             text = 'branch-ok'
+        if text.endswith('queue-opencode'):
+            assert not resumed and 'final3' in text and 'independent' not in text
+            assert model == 'local/smart' and effort == 'high'
+            text = 'queued-acp'
         if text.endswith('new-opencode'):
             assert not resumed and 'edited excerpt' in text and 'final3' not in text
             assert 'expect-high' not in text and text.endswith('Current user request:\nnew-opencode')
             text = 'new-acp'
+        if text.endswith('handoff-after-failure'):
+            assert not resumed and 'handoff-source-task' in text and 'wait-for-stop' in text
+            assert 'cargo test' in text and '101' in text and '已中断' in text and '已失败' in text
+            assert all(value not in text for value in ['waiting-for-stop', 'private-', 'failed normally'])
+            assert text.endswith('Current user request:\nhandoff-after-failure')
+            text = 'handoff-verified'
         if text.endswith('handoff-opencode'):
             assert resumed and 'handoff-codex' in text and 'final3' in text
             assert '你好' not in text and text.endswith('Current user request:\nhandoff-opencode')
             text = 'received'
+        if text in ("ask-colors", "skip-colors"):
+            # Exercise a form-capable ACP peer. OpenCode 1.19.6 itself does not
+            # forward its built-in question tool over ACP.
+            form = dict(type="object", required=["colors"], properties=dict(colors=dict(
+                title="Colors", type="array", items=dict(type="string", enum=["Red", "Blue"]))))
+            send(id="colors", method="elicitation/create", params=dict(sessionId=sid, mode="form",
+                 message="Which colors?", requestedSchema=form))
+            response = json.loads(sys.stdin.readline())
+            assert response["id"] == "colors"
+            if text == "ask-colors":
+                assert response["result"] == dict(action="accept", content=dict(colors=["Red", "Blue"]))
+                text = "answered"
+            else:
+                assert response["result"] == dict(action="cancel")
+                text = "skipped"
         if text == 'empty-acp':
             send(id=rid, result=dict(stopReason='end_turn'))
             continue

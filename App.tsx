@@ -274,7 +274,7 @@ function Session(
             paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 8 : 14,
           }}
         >
-          <Decision app={app} chat={chat} height={p.height} onFile={showFile} />
+          <Decision app={app} chat={chat} blocked={p.blocked || chat.terminal.focused()} height={p.height} onFile={showFile} />
           <ProgressDock chat={chat} />
           <Composer
             app={app}

@@ -36,6 +36,11 @@ impl Connection {
                 },
                 _=sleep_until(deadline), if stopping || !state.actions.waiting()=>return Err(UNKNOWN.into()),
                 m=self.read()=>m?,
+                Some(reply)=req.interactions.recv(), if !stopping && state.actions.waiting()=>{
+                    state.actions.respond(self,req,reply).await?;
+                    deadline=Instant::now()+IDLE;
+                    continue;
+                }
                 answer=req.answers.recv(), if !stopping && state.actions.waiting()=>{
                     state.actions.answer(self,req,cwd,answer.ok_or(INVALID)?).await?;
                     deadline=Instant::now()+IDLE;
@@ -77,9 +82,13 @@ impl Connection {
                         || msg["mcp_servers"] != json!([])
                         || !msg["tools"].as_array().is_some_and(|v| {
                             v.iter().all(|t| {
-                                matches!(t.as_str(), Some("Read" | "Glob" | "Grep" | "TodoWrite"))
-                                    || (req.mode == crate::Mode::Confirm
-                                        && matches!(t.as_str(), Some("Bash" | "Edit" | "Write")))
+                                matches!(
+                                    t.as_str(),
+                                    Some(
+                                        "Read" | "Glob" | "Grep" | "TodoWrite" | "AskUserQuestion"
+                                    )
+                                ) || (req.mode == crate::Mode::Confirm
+                                    && matches!(t.as_str(), Some("Bash" | "Edit" | "Write")))
                             })
                         })
                     {
@@ -353,7 +362,9 @@ impl Stream {
                     {
                         return Err(INVALID.into());
                     }
-                    call.emit(req, key)?;
+                    if name != "AskUserQuestion" {
+                        call.emit(req, key)?;
+                    }
                     if name == "TodoWrite" {
                         crate::codex::emit_plan(req, &block["input"])?;
                     }
@@ -375,6 +386,10 @@ impl Stream {
         {
             let key = block["tool_use_id"].as_str().ok_or(INVALID)?;
             let call = self.actions.calls.remove(key).ok_or(INVALID)?;
+            if call.info.invocation == "AskUserQuestion" {
+                self.actions.finish_question(req, key)?;
+                continue;
+            }
             if block["is_error"] != true {
                 call.verify_result()?;
             }

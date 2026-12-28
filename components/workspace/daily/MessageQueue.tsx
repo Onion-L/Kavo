@@ -6,7 +6,7 @@ import type { Draft } from "../contracts";
 import type { Chat, Daily } from "../daily";
 import { harnessLabel } from "../handoff";
 import { displayText } from "../themeBridge";
-import { canPromote, sameSettings, type QueueAction } from "./followUp";
+import { canPromote, destinationOf, type QueueAction } from "./followUp";
 
 function filesIn(d: Draft) {
   return [...d.files, ...(d.attachments ?? []).map((a) => a.name)];
@@ -17,6 +17,7 @@ function titleOf(d: Draft) {
   if (text) return displayText(text);
   const files = filesIn(d);
   if (files.length) return displayText(files.join("、"));
+  if (d.reviews?.length) return displayText(d.reviews[0].comment.replace(/\s+/g, " "));
   if (d.quotes?.length) return d.quotes.length + " 条引用";
   return "待发消息";
 }
@@ -52,7 +53,7 @@ function MetaBadge(p: { icon: Glyph; count: number; hint: string }) {
   );
 }
 
-export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus: () => void }) {
+export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus: () => void; choose: (key: string) => void }) {
   const { app, chat } = p;
   const expanded = signal(false);
   const count = () => chat.queued().length;
@@ -130,9 +131,13 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
                 if (action === "edit" || action === "cancel") p.focus();
               };
               const draft = () => entry().draft;
+              const dest = () => destinationOf(entry());
+              const caption = () => [harnessLabel(dest().harness), dest().model, dest().effort,
+                entry().target?.history ? "切换时交接摘要" : "切换时不带摘要"].filter(Boolean).join(" · ");
               const position = () => chat.queued().indexOf(entry());
               const title = () => titleOf(draft());
               const attachments = () => draft().attachments?.length ?? 0;
+              const reviews = () => draft().reviews?.length ?? 0;
               const quotes = () => draft().quotes?.length ?? 0;
               const skills = () => draft().skills?.length ?? 0;
               const editingThis = () => !!editing();
@@ -150,10 +155,22 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
                   >
                     <Label literal flex size={13} color={tones().ink}>{title()}</Label>
                   </View>
-                  <If when={!sameSettings(chat, draft())}>
+                  <If when={!editingThis()}>
+                    <Button testID={id("model")} accessibilityLabel={"设置待发模型 · " + caption()}
+                      tooltip={<Tooltip>{caption()}</Tooltip>} hasPopup disabled={locked()}
+                      class="h-7 px-1 rounded-md flex-row items-center gap-1 shrink-0 hover:bg-hover disabled:opacity-40"
+                      onPress={() => p.choose(entry().key)}>
+                      <Icon name={dest().harness} size={14} color={tones().muted} />
+                      <If when={!!entry().target && !compact()}>
+                        <View class="max-w-[80px]"><Label literal flex size={11} color={tones().muted}>{dest().model}</Label></View>
+                      </If>
+                      <Icon name="down" size={10} color={tones().muted} />
+                    </Button>
+                  </If>
+                  <If when={chat.codex.mode() !== draft().settings.mode}>
                     <View
                       class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-md bg-hover shrink-0"
-                      tooltip={<Tooltip>{harnessLabel(draft().harness ?? "codex") + " · 模型、强度或权限与当前不同"}</Tooltip>}
+                      tooltip={<Tooltip>{"权限与当前不同，编辑并保存以更新"}</Tooltip>}
                     >
                       <Icon name="info" size={11} color={tones().waiting} />
                       <Label size={10.5} color={tones().waiting}>设置已变化</Label>
@@ -165,6 +182,9 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
                     </If>
                     <If when={attachments() > 0}>
                       <MetaBadge icon="clip" count={attachments()} hint={attachments() + " 个附件"} />
+                    </If>
+                    <If when={reviews() > 0}>
+                      <MetaBadge icon="pen" count={reviews()} hint={reviews() + " 条差异批注"} />
                     </If>
                     <If when={quotes() > 0}>
                       <MetaBadge icon="reply" count={quotes()} hint={quotes() + " 条引用"} />

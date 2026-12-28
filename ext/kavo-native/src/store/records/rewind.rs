@@ -49,7 +49,8 @@ impl Snapshot {
         let command = input.text.is_empty()
             && input.files.is_empty()
             && input.attachments.is_empty()
-            && input.quotes.is_empty();
+            && input.quotes.is_empty()
+            && input.reviews.is_empty();
         let binding = old.binding(&target.binding_id).ok_or(StoreError::Invalid)?;
         if self.delete_session.is_some()
             || &self.current != id
@@ -69,6 +70,7 @@ impl Snapshot {
             || draft.skills != input.skills
             || draft.attachments != input.attachments
             || draft.quotes != input.quotes
+            || draft.reviews != input.reviews
             || draft.harness != binding.harness
             || draft.settings.model != target.request.model
             || draft.settings.effort != target.request.effort

@@ -1,10 +1,13 @@
 import { expect, open, test } from "nsh/test";
+import { reviewAnchors } from "./components/workspace/daily/reviewAnchors";
+import type { ReviewComment } from "./components/workspace/contracts";
 
-async function review() {
+async function review(patch?: () => string) {
   const app = await open("./App.tsx", {
     platform: "macos", width: 1180, height: 680, reducedMotion: true,
     modules: {
       "kavo-native": {
+        ...(patch && { "Projects.patch": patch }),
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
         "LocalStore.select": () => {},
@@ -184,7 +187,9 @@ test("review: collect versioned multiline comments across files into the existin
   await app.press("添加批注");
   await app.paste("diff-comment", { text: "合并这两行" });
   await app.press("加入草稿");
-  await app.waitUntil(() => app.value("message")?.includes("合并这两行") ?? false);
+  expect(app.value("message")).toBe("已有内容");
+  await app.waitFor("review-edit-0");
+  await app.waitFor("review-anchor-0");
   await app.press("下一个文件");
   await app.waitFor("−1");
   await app.press("text:1 >> nth=0");
@@ -192,11 +197,27 @@ test("review: collect versioned multiline comments across files into the existin
   await app.press("添加批注");
   await app.paste("diff-comment", { text: "为什么删除？" });
   await app.press("加入草稿");
-  await app.waitUntil(() => app.value("message")?.includes("为什么删除？") ?? false);
-  const text = app.value("message") ?? "";
-  for (const part of ["已有内容", "one.ts:1-2", "第 1 轮", "turn-key", "新", "> alpha\n> beta", "合并这两行", "two.ts:1", "旧", "> deleted"]) {
-    expect(text.includes(part)).toBe(true);
-  }
+  expect(app.value("message")).toBe("已有内容");
+  await app.waitFor("review-edit-1");
+  await app.press("review-edit-0");
+  expect(app.value("diff-comment")).toBe("合并这两行");
+  expect(app.texts().some((t) => t.includes("one.ts:1-2") && t.includes("第 1 轮") && t.includes("turn-key") && t.includes("新"))).toBe(true);
+  expect(app.shows("alpha\nbeta")).toBe(true);
+  await app.clear("diff-comment");
+  await app.type("diff-comment", "合并前确认");
+  await app.press("保存批注");
+  await app.press("review-edit-1");
+  expect(app.value("diff-comment")).toBe("为什么删除？");
+  expect(app.texts().some((t) => t.includes("two.ts:1") && t.includes("旧"))).toBe(true);
+  expect(app.shows("deleted")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("review-remove-1");
+  expect(app.shows("review-edit-1")).toBe(false);
+  expect(app.shows("review-anchor-0")).toBe(false);
+  await app.press("review-edit-0");
+  expect(app.value("diff-comment")).toBe("合并前确认");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("已有内容");
   await app.press("下一个文件");
   await app.waitFor("二进制文件，无法逐行比较");
   expect(app.shows("添加批注")).toBe(false);
@@ -213,9 +234,146 @@ test("review: live patch comments use gutter offsets and quote only the selected
   expect(app.accessibility("加入草稿")?.disabled).toBe(true);
   await app.paste("diff-comment", { text: "请检查" });
   await app.press("加入草稿");
-  await app.waitUntil(() => app.value("message")?.includes("请检查") ?? false);
-  const text = app.value("message") ?? "";
-  expect(text.includes("long.txt:10（未暂存 · 新")).toBe(true);
-  expect(text.includes("> updated 10")).toBe(true);
-  expect(text.includes("> line 10")).toBe(false);
+  expect(app.value("message")).toBe("");
+  await app.press("review-anchor-0");
+  await app.waitFor("已选 1 行");
+  await app.press("Close panel");
+  await app.press("review-edit-0");
+  expect(app.value("diff-comment")).toBe("请检查");
+  expect(app.texts().some((t) => t.includes("long.txt:10（未暂存 · 新"))).toBe(true);
+  expect(app.shows("updated 10")).toBe(true);
+  expect(app.shows("line 10")).toBe(false);
+});
+
+test("review: anchors verify both sides, skipped context, revision and source before pinning", () => {
+  const file = {
+    path: "f", source: "worktree" as const,
+    patch: "index aaaa..bbbb 100644\n@@ -2 +2 @@\n-old\n+new\n@@ -50,2 +50,2 @@\n same\n-old2\n+new2\n",
+  };
+  const comment: ReviewComment = {
+    id: "note", source: "worktree", path: "f", start: 50, end: 51, side: "new", version: "bbbb",
+    location: "f:50-51（未暂存 · 新 · bbbb）", code: "same\nnew2", comment: "why",
+  };
+  const [matched] = reviewAnchors([comment], file);
+  expect(matched.range).toEqual({ side: "new", start: 1, end: 2 });
+  expect(matched.changed).toBe(false);
+  expect(reviewAnchors([{ ...comment, side: "old" }], file)[0].range).toBe(undefined);
+  expect(reviewAnchors([{ ...comment, side: "old", code: "same\nold2" }], file)[0].range?.start).toBe(1);
+  expect(reviewAnchors([comment], { ...file, patch: file.patch.replace("new2", "modified") })[0].range).toBe(undefined);
+  expect(reviewAnchors([comment], { ...file, patch: file.patch.replace("bbbb", "cccc") })[0].changed).toBe(true);
+  expect(reviewAnchors([comment], { ...file, source: "index" })).toEqual([]);
+  expect(reviewAnchors([{ ...comment, source: "turn" }], {
+    ...file, source: "turn", saved: { key: "another-turn", before: "", after: "" },
+  })).toEqual([]);
+});
+
+test("review: refresh flags changed code and only moves the anchor after explicit confirmation", async () => {
+  let changed = false;
+  const app = await review(() => [
+    "diff --git a/long.txt b/long.txt", changed ? "index aaaa..cccc 100644" : "index aaaa..bbbb 100644",
+    "--- a/long.txt", "+++ b/long.txt", "@@ -10 +10 @@", "-before", changed ? "+altered" : "+original", "",
+  ].join("\n"));
+  await app.press("change-long.txt");
+  await app.waitFor("git-diff");
+  await app.press("text:10 >> nth=1");
+  await app.press("添加批注");
+  await app.paste("diff-comment", { text: "check" });
+  await app.press("加入草稿");
+  await app.waitFor("编辑行内批注");
+  await app.press("编辑行内批注");
+  expect(app.value("diff-comment")).toBe("check");
+  await app.keyboard.press("escape");
+  changed = true;
+  await app.press("Refresh");
+  await app.waitFor("无法定位 · 新 10");
+  expect(app.shows("编辑行内批注")).toBe(false);
+  await app.press("review-anchor-0");
+  expect(app.shows("original")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("text:10 >> nth=1");
+  await app.press("用选区更新批注");
+  expect(app.value("diff-comment")).toBe("check");
+  await app.press("保存批注");
+  await app.waitFor("编辑行内批注");
+  await app.press("Close panel");
+  await app.press("review-edit-0");
+  expect(app.shows("original")).toBe(false);
+  expect(app.shows("altered")).toBe(true);
+  expect(app.shows("review-edit-1")).toBe(false);
+});
+
+test("review: queue review alone, edit it, send frozen code once, reopen and rewind", async () => {
+  const config = { platform: "macos" as const, width: 1250, height: 900 };
+  const app = await open("./App.tsx", config);
+  const command = decodeURIComponent(new URL("./tests/app-server.sh", import.meta.url).pathname);
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: command });
+  await app.press("confirm");
+  await app.press("Add project");
+  await app.waitFor("aa");
+  await app.paste("folder-search", { text: "~/.kavo-diff" });
+  await app.press("add-folder");
+  await app.waitFor("folder-search", { state: "gone" });
+  await app.keyboard.press("alt+m");
+  await app.press("codex-filter");
+  await app.waitFor("model-other-folder");
+  await app.press("model-other-folder");
+  await app.keyboard.press("escape");
+  await app.type("message", "ask-before-completing review-queue");
+  await app.press("send");
+  await app.waitFor("decide-allow");
+  await app.press("Toggle right sidebar");
+  await app.press("Changes");
+  await app.waitFor("change-long.txt");
+  await app.press("change-long.txt");
+  await app.waitFor("git-diff");
+  await app.press("text:10 >> nth=1");
+  await app.press("添加批注");
+  await app.paste("diff-comment", { text: "待编辑" });
+  await app.press("加入草稿");
+  await app.waitFor("queue-send");
+  await app.press("queue-send");
+  await app.waitFor("queue-active");
+  expect(app.shows("review-edit-0")).toBe(false);
+  await app.type("message", "review-followup");
+  await app.press("queue-edit");
+  expect(app.value("message")).toBe("");
+  await app.press("review-edit-0");
+  await app.clear("diff-comment");
+  await app.type("diff-comment", "review-probe");
+  await app.press("保存批注");
+  await app.press("queue-send");
+  expect(app.value("message")).toBe("review-followup");
+  await app.press("decide-allow");
+  await app.waitFor("final4");
+  await app.waitFor("review-view-0");
+  expect(app.value("message")).toBe("review-followup");
+  await app.press("send");
+  await app.waitFor("final5");
+  await app.waitFor("send");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("./App.tsx", config);
+  await restored.waitFor("review-view-0");
+  await restored.press("review-view-0");
+  expect(restored.shows("updated 10")).toBe(true);
+  expect(restored.shows("diff-comment")).toBe(false);
+  await restored.keyboard.press("escape");
+  await restored.hover("请处理差异批注。");
+  await restored.press("从这里编辑");
+  await restored.press("rewind-keep");
+  await restored.waitFor("review-edit-0");
+  expect(restored.value("message")).toBe("");
+  await restored.press("review-edit-0");
+  expect(restored.value("diff-comment")).toBe("review-probe");
+  await restored.keyboard.press("escape");
+  await restored.quitRequest();
+  await restored.waitUntil(() => restored.quit());
+  const draft = await open("./App.tsx", config);
+  await draft.waitFor("review-edit-0");
+  expect(draft.value("message")).toBe("");
+  expect(draft.accessibility("send")?.disabled).toBe(false);
 });

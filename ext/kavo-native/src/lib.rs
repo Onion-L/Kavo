@@ -492,7 +492,7 @@ impl CodexSession {
             .map_err(|_| "Local worker stopped. Start a new chat.")?;
         self.cancel = Some(cancel);
         self.answers = Some(tx);
-        self.interactions = (source == Harness::Codex).then_some(input);
+        self.interactions = Some(input);
         Ok(rx)
     }
 }
@@ -569,7 +569,13 @@ impl CodexSession {
     }
 
     /// Returns user input without offering any permission decision.
-    pub fn submit_answers(&self, id: String, answers: Vec<String>) -> bool {
+    pub fn submit_answers(&self, id: String, payload: String) -> bool {
+        if payload.len() > 256 * 1024 {
+            return false;
+        }
+        let Ok(answers) = serde_json::from_str::<Vec<Vec<String>>>(&payload) else {
+            return false;
+        };
         self.interactions.as_ref().is_some_and(|tx| {
             tx.try_send(codex::Interaction::Respond { id, answers })
                 .is_ok()
@@ -578,7 +584,8 @@ impl CodexSession {
 
     /// Local enqueue only. Delivery is confirmed by a matching user item.
     pub fn steer(&self, turn: String, text: String) -> bool {
-        !turn.is_empty()
+        self.harness == Some(Harness::Codex)
+            && !turn.is_empty()
             && !text.trim().is_empty()
             && !text.trim().starts_with('/')
             && text.len() <= 65536

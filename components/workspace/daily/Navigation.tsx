@@ -188,12 +188,12 @@ function ProjectIcon(p: { project: Project }) {
 
 function sessionTitle(c: Chat) {
   if (c.title() !== "新建会话" || c.messages().length) return displayText(c.title());
-  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text;
+  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text || c.reviews()[0]?.comment;
   return draft ? Array.from(displayText(draft)).slice(0, 36).join("") : c.title();
 }
 
 function hasDraft(c: Chat) {
-  return !!(c.queued().length || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length);
+  return !!(c.queued().length || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length || c.reviews().length);
 }
 
 function hasContent(c: Chat) {
@@ -966,6 +966,10 @@ function contentMatch(chat: Chat, term: string) {
     const hit = excerpt(item.draft.text, "Draft");
     if (hit) return hit;
   }
+  for (const review of [...chat.reviews(), ...chat.queued().flatMap((q) => q.draft.reviews ?? [])]) {
+    const hit = excerpt(review.comment, "Draft") ?? excerpt(review.location, "Reference");
+    if (hit) return hit;
+  }
   for (const quote of chat.quotes()) {
     const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft");
     if (hit) return hit;
@@ -979,6 +983,12 @@ function contentMatch(chat: Chat, term: string) {
     for (const file of message.attachments ?? []) {
       const hit = excerpt(file.name, "附件");
       if (hit) return hit;
+    }
+    if (message.kind === "user") {
+      for (const review of message.turn?.consumed.reviews ?? []) {
+        const hit = excerpt(review.comment, "Message") ?? excerpt(review.location, "Reference");
+        if (hit) return hit;
+      }
     }
     const hit = excerpt(message.text, "Message");
     if (hit) return hit;

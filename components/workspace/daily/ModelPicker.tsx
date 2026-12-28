@@ -10,6 +10,7 @@ import { popupMotion, pressClass, pressTransition } from "../motion";
 import { menuKeys, step } from "../menu";
 import { Body, Pill } from "../overlays";
 import { effortLabel, modelLabel, shortModelLabel } from "./modelLabels";
+import { destinationOf } from "./followUp";
 import { composerMenuRoom } from "./layout";
 
 type Props = {
@@ -91,11 +92,19 @@ function normalize(text: string) {
 
 function Catalog(p: Props) {
   const { app, chat } = p;
-  const source = signal<Harness>(chat.nextHarness());
+  const queueKey = chat.queueChoosing();
+  const entry = () => queueKey ? chat.queued().find((q) => q.key === queueKey) : undefined;
+  const dest = () => entry() && destinationOf(entry()!);
+  const chosen = () => dest()?.harness ?? chat.nextHarness();
+  const source = signal<Harness>(chosen());
   const models = () => app.providerModels(chat, source());
+  const selected = () => queueKey ? (source() === chosen() ? dest()?.model : undefined) : models().selected();
+  const effort = () => queueKey ? dest()?.effort : models().effort();
+  const history = () => entry()?.target?.history ?? (source() !== chat.codex.harness() && app.device.values().includeHistory);
   const loading = () => models().loading() || (source() === chat.nextHarness() && p.loading);
-  const locked = () => source() !== chat.codex.harness() &&
+  const locked = () => queueKey ? !entry() : source() !== chat.codex.harness() &&
     !!(chat.busy() || chat.codex.needsReview() || chat.codex.approvals().length);
+  if (queueKey && !models().choices().length && !models().error()) void app.loadProvider(chat, source());
   function browse(h: Harness) {
     source.set(h);
     group(false);
@@ -135,7 +144,7 @@ function Catalog(p: Props) {
   // The highlighted row drives the right column. Only an explicit choice changes the draft.
   const activeId = signal<string>();
   const candidate = computed(() => {
-    const id = activeId() ?? (query() ? undefined : models().selected());
+    const id = activeId() ?? (query() ? undefined : selected());
     return matches().find((o) => o.id === id) ?? matches()[0];
   });
   const levels = computed(() => {
@@ -150,7 +159,7 @@ function Catalog(p: Props) {
     // A shorter menu can hide the same selection without changing its id.
     room.height();
     const id = candidate()?.id;
-    const level = levels()[effortIndex()]?.id ?? (id === models().selected() ? models().effort() : undefined);
+    const level = levels()[effortIndex()]?.id ?? (id === selected() ? effort() : undefined);
     const frame = requestAnimationFrame(() => {
       if (id) modelRows.get(id)?.reveal({ vertical: "nearest", animated: false });
       if (level) effortRows.get(level)?.reveal({ vertical: "nearest", animated: false });
@@ -185,13 +194,18 @@ function Catalog(p: Props) {
     const value = index === undefined ? lastEffort(chat, source(), o) : choices[index]?.id;
     if (value === undefined) return;
     // A restored draft may have an unsent choice newer than the last turn.
-    const previous = models().selected();
-    const previousEffort = models().effort();
-    if (!app.apply(chat, o.id, value, source())) return;
-    const saved = recent.get(models()) ?? new Map<string, string>();
-    if (previous) saved.set(previous, previousEffort);
-    saved.set(o.id, value);
-    recent.set(models(), saved);
+    const previous = selected();
+    const previousEffort = effort();
+    if (queueKey) {
+      const item = entry();
+      if (!item || !app.targetQueue(chat, item, source(), o.id, value, history())) return;
+    } else {
+      if (!app.apply(chat, o.id, value, source())) return;
+      const saved = recent.get(models()) ?? new Map<string, string>();
+      if (previous) saved.set(previous, previousEffort ?? "");
+      saved.set(o.id, value);
+      recent.set(models(), saved);
+    }
     activeId.set(o.id);
     effortIndex.set(
       enterLevels && choices.length ? Math.max(0, choices.findIndex((e) => e.id === value)) : -1,
@@ -291,7 +305,7 @@ function Catalog(p: Props) {
                 selected={!favoritesOnly() && source() === h()}
                 onPress={() => browse(h())}
               >
-                <If when={chat.nextHarness() === h()}>
+                <If when={chosen() === h()}>
                   <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-brand" />
                 </If>
                 <Icon name={h()} size={20} />
@@ -345,8 +359,18 @@ function Catalog(p: Props) {
         <If when={showList()}>
           <View class="flex-row items-center px-[14px]" style={{ height: subheader(), marginTop: gutter() }}>
             <Label flex size={11.5} color={tc("#999999")}>
-              {query() ? "Search results" : favoritesOnly() ? "My favorites" : title(source())}
+              {queueKey ? "仅此条 · " + title(source()) : query() ? "Search results" : favoritesOnly() ? "My favorites" : title(source())}
             </Label>
+            <If when={!!queueKey && !!selected()}>
+              <Button testID="queue-history" class="px-2 rounded-md hover:bg-hover"
+                accessibilityLabel="切换执行端时交接摘要" selected={history()}
+                onPress={() => {
+                  const item = entry();
+                  if (item && selected()) app.targetQueue(chat, item, source(), selected()!, effort() ?? "", !history());
+                }}>
+                <Label size={11.5} color={tones().muted}>{history() ? "✓ 切换时交接摘要" : "切换时不带摘要"}</Label>
+              </Button>
+            </If>
             <Label size={11.5} color={tc("#999999")}>{matches().length}</Label>
           </View>
         </If>
@@ -391,7 +415,7 @@ function Catalog(p: Props) {
                       testID={"model-" + o().id}
                       class="flex-row items-center h-full flex-1 pl-2 pr-1 gap-[7px]"
                       tooltip={<Tooltip>{o().id}</Tooltip>}
-                      selected={o().id === models().selected()}
+                      selected={o().id === selected()}
                       onPress={() => choose(o())}
                     >
                       <If when={!!query() || favoritesOnly()}>
@@ -400,13 +424,13 @@ function Catalog(p: Props) {
                       <Label literal middle flex color={o() === candidate() ? "#FFFFFF" : "#D2D2D2"}>
                         {modelLabel(o().id, o().name)}
                       </Label>
-                      <If when={o().images && chat.attachments().some((f) => f.mime !== "text/plain")}>
+                      <If when={o().images && (entry() ? entry()!.draft.attachments ?? [] : chat.attachments()).some((f) => f.mime !== "text/plain")}>
                         <Label size={12} color={muted}>图片</Label>
                       </If>
-                      <If when={o().id === models().selected()}>
+                      <If when={o().id === selected()}>
                         <Icon name="check" color={tc("#EEEEEE")} size={15} />
                       </If>
-                      <If when={i() < 9 && o().id !== models().selected()}>
+                      <If when={i() < 9 && o().id !== selected()}>
                         <Label size={12} color={tc("#929292")}>{"⌥" + (i() + 1)}</Label>
                       </If>
                     </Button>
@@ -471,7 +495,7 @@ function Catalog(p: Props) {
                   class={row + " px-2 gap-1.5"}
                   testID={"effort-" + e().id}
                   tooltip={<Tooltip>{e().description || e().id}</Tooltip>}
-                  selected={candidate()?.id === models().selected() && e().id === models().effort()}
+                  selected={candidate()?.id === selected() && e().id === effort()}
                   style={{
                     height: rowHeight(),
                     backgroundColor: effortIndex() === i() ? tc("#FFFFFF10") : undefined,
@@ -485,7 +509,7 @@ function Catalog(p: Props) {
                   <If when={e().id === candidate()?.defaultEffort}>
                     <Label size={11.5} color={tc("#999999")}>Default</Label>
                   </If>
-                  <If when={candidate()?.id === models().selected() && e().id === models().effort()}>
+                  <If when={candidate()?.id === selected() && e().id === effort()}>
                     <Icon name="check" size={15} color={tc("#EEEEEE")} />
                   </If>
                 </Button>

@@ -9,7 +9,16 @@ import { displayText } from "../themeBridge";
 export function HandoffEditor(p: { chat: Chat; close: () => void }) {
   const staged = p.chat.handoff()!;
   const value = signal(staged.context);
-  const options = handoffOptions(p.chat.log, staged.target).reverse();
+  const options = handoffOptions(p.chat.log, staged.target, true, p.chat.project.path)
+    .sort((a, b) => b.turn - a.turn);
+  const groups = [
+    { key: "all", name: "全部", entries: options },
+    { key: "request", name: "要求", entries: options.filter((e) => e.kind === "request" || e.kind === "comment") },
+    { key: "evidence", name: "回执", entries: options.filter((e) => e.kind === "evidence") },
+    { key: "reply", name: "回复", entries: options.filter((e) => e.kind === "reply" || e.kind === "partial") },
+    { key: "source", name: "原文与路径", entries: options.filter((e) => e.kind === "source") },
+  ].filter((group) => group.entries.length > 0);
+  const entries = signal(options);
   const page = signal(0);
   const pageSize = 4;
   const pin = (text: string) => "固定要求 · " + text;
@@ -39,7 +48,7 @@ export function HandoffEditor(p: { chat: Chat; close: () => void }) {
         testID="handoff-context"
         accessibilityLabel="交接内容"
         placeholder="留空则不附带历史摘录"
-        class="rounded-lg bg-surface p-3 h-[160px]"
+        class="rounded-lg bg-surface p-3 h-[140px]"
         style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: foreground("#EEEEEE") }}
         value={value()}
         onChange={(e) => value.set(e.value)}
@@ -47,17 +56,29 @@ export function HandoffEditor(p: { chat: Chat; close: () => void }) {
       <If when={options.length > 0}>
         <View class="gap-1">
           <View class="flex-row gap-1 items-center">
-            <Label flex size={12} color={muted}>只发送上框内容 · 可从历史补入摘录或置顶要求</Label>
-            <If when={options.length > pageSize}>
+            <Each of={groups} key={(group) => group.key}>
+              {(group) => (
+                <Pill id={"handoff-filter-" + group().key} label={group().name + " " + group().entries.length}
+                  primary={entries() === group().entries} onPress={() => {
+                    page.set(0);
+                    entries.set(group().entries);
+                  }} />
+              )}
+            </Each>
+          </View>
+          <View class="flex-row gap-1 items-center h-[30px]">
+            <Label flex size={12} color={muted}>只发送上框摘录 · 未完成回复、原文和路径需手动加入</Label>
+            <If when={entries().length > pageSize}>
               <Pill label="较新" disabled={!page()} onPress={() => page.update((v) => v - 1)} />
-              <Label size={12}>{(page() + 1) + "/" + Math.ceil(options.length / pageSize)}</Label>
-              <Pill label="较早" disabled={(page() + 1) * pageSize >= options.length} onPress={() => page.update((v) => v + 1)} />
+              <Label size={12}>{(page() + 1) + "/" + Math.ceil(entries().length / pageSize)}</Label>
+              <Pill label="较早" disabled={(page() + 1) * pageSize >= entries().length} onPress={() => page.update((v) => v + 1)} />
             </If>
           </View>
-          <Each of={options.slice(page() * pageSize, (page() + 1) * pageSize)} key={(entry) => entry.id}>
+          <Each of={entries().slice(page() * pageSize, (page() + 1) * pageSize)} key={(entry) => entry.id}>
             {(entry) => (
               <View class="flex-row gap-1 items-center">
-                <Label literal flex size={12.5}>{"第 " + entry().turn + " 轮 · " + displayText(entry().text.replace(/\s+/g, " "))}</Label>
+                <Label literal flex size={12.5}>{(entry().kind === "retry" ? "上次交接 · " : "") +
+                  displayText(entry().text.replace(/\s+/g, " "))}</Label>
                 <If when={entry().kind === "request" || entry().kind === "comment"}>
                   <Pill label={contains(pin(entry().text)) ? "已固定" : "固定"} id={"pin-" + entry().id}
                     disabled={contains(pin(entry().text))} onPress={() => change(entry().text, true)} />

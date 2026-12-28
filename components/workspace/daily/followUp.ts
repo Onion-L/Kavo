@@ -20,19 +20,27 @@ export function scopeFor(c: Chat, turn: Turn): QueueScope {
     command: c.command, threadId: c.codex.threadId() };
 }
 
-export function sameSettings(c: Chat, draft: Draft) {
-  const { model, effort, mode } = draft.settings;
-  const t = c.codex;
-  return (draft.harness ?? "codex") === t.harness() && model === t.selected() &&
-    effort === t.effort() && mode === t.mode();
+export function destinationOf(item: QueueItem) {
+  const { draft, target } = item;
+  return target ?? { harness: draft.harness ?? "codex", ...draft.settings };
+}
+
+// A rejected transfer rolls back the active binding while retaining the
+// failed turn on its destination. Only the verified source can resume it.
+export function ownsQueue(c: Chat, turn: Turn) {
+  if (c.bindingId === turn.bindingId) return true;
+  return (turn.status === "notSent" || turn.status === "failed") && !!turn.consumed.handoff &&
+    turn.consumed.harness === c.codex.harness() && c.log.bindings.some((b) =>
+      b.id === c.bindingId && b.harness === c.codex.harness() &&
+      b.command === c.command && b.threadId === c.codex.threadId());
 }
 
 export function matches(c: Chat, job: FollowUp) {
   const { item, scope } = job;
   const t = c.codex;
-  return !c.cancelled && !c.handoff() && !c.queueEdit() && !t.needsReview() &&
-    !t.stopping() && !t.waiting() && c.queued().includes(item) && sameSettings(c, item.draft) &&
-    c.log.turns.at(-1) === scope.turn && c.bindingId === scope.turn.bindingId &&
+  return !c.cancelled && !c.handoff() && !c.queueEdit() && !c.queueChoosing() && !t.needsReview() &&
+    !t.stopping() && !t.blocking() && c.queued().includes(item) && item.draft.settings.mode === t.mode() &&
+    c.log.turns.at(-1) === scope.turn && ownsQueue(c, scope.turn) &&
     c.project.path === scope.path && c.project.identity === scope.identity &&
     c.command === scope.command && !!scope.threadId && t.threadId() === scope.threadId;
 }
@@ -40,7 +48,7 @@ export function matches(c: Chat, job: FollowUp) {
 export function canQueue(c: Chat) {
   const t = c.codex;
   if (c.dequeueing() || c.importing() || c.handoff() || c.draft().trimStart().startsWith("/") ||
-      !(c.draft().trim() || c.files().length || c.quotes().some((q) => !q.reply) || c.attachments().length)) return false;
+      !(c.draft().trim() || c.files().length || c.quotes().some((q) => !q.reply) || c.reviews().length || c.attachments().length)) return false;
   if (c.queueEdit()) return true;
   if (!t.busy()) return !c.busy() && !!c.queued().length && !t.needsReview();
   return !!t.threadId() && !t.stopping() && !t.needsReview() && !c.cancelled &&
@@ -51,6 +59,7 @@ function putEditor(c: Chat, draft?: Draft) {
   c.editDraft(draft?.text ?? "", draft?.skills ?? []);
   c.files.set(draft?.files ?? []);
   c.quotes.set(draft?.quotes ?? []);
+  c.reviews.set(draft?.reviews ?? []);
   c.attachments.set(draft?.attachments ?? []);
 }
 
@@ -60,7 +69,7 @@ export function enqueue(c: Chat, key: string) {
   const edit = c.queueEdit();
   batch(() => {
     if (edit) {
-      c.queued.update((list) => list.map((item) => item.key === edit.key ? { key: edit.key, draft } : item));
+      c.queued.update((list) => list.map((item) => item.key === edit.key ? { ...item, draft } : item));
       c.queueEdit.set(undefined);
       putEditor(c, edit.draft);
     } else {
@@ -105,13 +114,19 @@ export function changeQueue(c: Chat, item: QueueItem, action: QueueAction) {
   if (!next.length) c.queueAfter.set(undefined);
 }
 
+export function targetsCurrentTurn(c: Chat, item: QueueItem) {
+  const request = c.log.turns.at(-1)?.request;
+  const dest = destinationOf(item);
+  return !!request && dest.harness === c.codex.harness() && request.mode === c.codex.mode() &&
+    request.mode === item.draft.settings.mode && request.model === dest.model && request.effort === dest.effort;
+}
+
 export function canPromote(c: Chat, item: QueueItem) {
   const d = item.draft;
-  const request = c.log.turns.at(-1)?.request;
-  return request?.mode === d.settings.mode && request.model === d.settings.model &&
-    request.effort === d.settings.effort && !c.dequeueing() && !c.queueEdit() && !c.handoff() && c.codex.canSteer() &&
-    sameSettings(c, d) && !d.files.length && !d.attachments?.length && !d.skills?.length &&
-    !d.quotes?.length && !!d.text.trim() && !d.text.trimStart().startsWith("/");
+  return !c.queueChoosing() && !c.dequeueing() && !c.queueEdit() && !c.handoff() &&
+    c.codex.canSteer() && targetsCurrentTurn(c, item) &&
+    !d.files.length && !d.attachments?.length && !d.skills?.length && !d.quotes?.length &&
+    !d.reviews?.length && !!d.text.trim() && !d.text.trimStart().startsWith("/");
 }
 
 export function putBack(c: Chat, item: QueueItem, index: number) {

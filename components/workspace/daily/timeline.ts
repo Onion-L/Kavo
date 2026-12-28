@@ -70,7 +70,7 @@ export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidde
   if (index < 0 || !binding || first?.kind !== "user" || first.text === "/compact" ||
       target.status === "pending" || target.status === "notSent") throw new Error("原消息已不可编辑。");
   const input = target.consumed;
-  const hasInput = input.text || input.files.length || input.attachments?.length || input.quotes?.length;
+  const hasInput = input.text || input.files.length || input.attachments?.length || input.quotes?.length || input.reviews?.length;
   row.draft = {
     ...input, id: row.draft.id, revision: row.draft.revision + 1,
     text: hasInput ? input.text : first.text,
@@ -80,6 +80,7 @@ export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidde
   row.updated = Date.now();
   row.turns = row.turns.slice(0, index);
   row.retained = index || undefined;
+  row.pendingQuestions = undefined;
   // Detaching the native thread removes the key used to look up historical
   // OpenCode summaries. Preserve their local identities across restarts.
   const summaries = row.turns.flatMap((t) =>

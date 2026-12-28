@@ -152,6 +152,30 @@ fn final_replies(turn: &Turn) -> Option<HashMap<String, String>> {
 // Keep the stored user bubble separate. ACP replay must reproduce exactly
 // the same wire text, including any edits to the approved handoff.
 fn context_prefix(session: &Session, index: usize) -> Option<String> {
+    with_reviews(&session.turns[index], history_prefix(session, index))
+}
+
+// Use the frozen excerpt only. Re-reading a working file here could disclose
+// later edits, and replay would be different on every reconnect.
+fn with_reviews(turn: &Turn, mut prefix: Option<String>) -> Option<String> {
+    for review in &turn.consumed.reviews {
+        let out = prefix.get_or_insert_with(String::new);
+        out.push_str("审查 ");
+        out.push_str(&review.location);
+        out.push('\n');
+        for line in review.code.split('\n') {
+            out.push_str("> ");
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push_str("批注：");
+        out.push_str(&review.comment);
+        out.push_str("\n\n");
+    }
+    prefix
+}
+
+fn history_prefix(session: &Session, index: usize) -> Option<String> {
     let turn = &session.turns[index];
     let retained;
     let context = if let Some(h) = &turn.consumed.handoff {
@@ -338,7 +362,11 @@ pub(in crate::store) fn verify(
         opening_fork(session, index).and_then(|fork| fork.codex_point(&snapshot, dispatch, command))
     {
         prior.insert(point.turn.clone(), None);
-        return Ok((prior, None, thread.is_empty().then_some(point)));
+        return Ok((
+            prior,
+            with_reviews(&session.turns[index], None),
+            thread.is_empty().then_some(point),
+        ));
     }
     Ok((prior, context_prefix(session, index), None))
 }

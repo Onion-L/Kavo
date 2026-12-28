@@ -635,6 +635,35 @@ test("recovery: unsent draft quotes restore chips, pins, and comments across res
   expect(restored.saves.at(-1)?.sessions[0].draft.quotes).toEqual([quote]);
 });
 
+test("recovery: review-only drafts stay separate from in-flight excerpts after a crash", async () => {
+  const review = {
+    id: "r", path: "app.ts", source: "worktree" as const, side: "new" as const,
+    start: 2, end: 2, version: "afba", location: "app.ts:2（未暂存 · 新 · afba）",
+    code: "const n = 3", comment: "请检查常量",
+  };
+  for (const phase of ["prepared", "possible"] as const) {
+    const history = fixture(phase);
+    const row = history.snapshot!.sessions[0];
+    row.turns[0].consumed.reviews = [review];
+    row.draft.reviews = [{ ...review, id: "r2", comment: "新的批注" }];
+    const { app, saves, lookups } = await boot(history);
+    await app.wait(250);
+    expect(lookups).toEqual([]);
+    expect(app.shows("review-view-0")).toBe(true);
+    expect(app.shows("review-edit-0")).toBe(true);
+    expect(app.value("message")).toBe("");
+    expect(saves.at(-1)?.sessions[0].draft.reviews).toEqual(row.draft.reviews);
+    expect(saves.at(-1)?.sessions[0].turns[0].status).toBe(phase === "possible" ? "unknown" : "notSent");
+  }
+  const history = fixture("prepared");
+  const row = history.snapshot!.sessions[0];
+  row.turns[0].consumed.reviews = [review];
+  const { app, saves } = await boot(history);
+  await app.wait(250);
+  expect(app.shows("review-edit-0")).toBe(true);
+  expect(saves.at(-1)?.sessions[0].draft.reviews).toEqual([review]);
+});
+
 test("recovery: switching models remembers the restored unsent effort over an older turn", async () => {
   const history = fixture("finished", "draft with high effort");
   const previous = history.snapshot!.sessions[0].turns[0];
@@ -1287,6 +1316,27 @@ test("handoff selection: picker may recover clipped tails but never hidden summa
 });
 
 for (const phase of ["bound", "possible"] as const) {
+  test("message question recovery with receipt " + phase, async () => {
+    const history = fixture(phase, "independent");
+    const row = history.snapshot!.sessions[0];
+    row.bindings[0].threadId = "orig";
+    const source = fixture("finished").snapshot!.sessions[0].turns[0];
+    row.turns.unshift({ ...source, key: "ask" });
+    row.pendingQuestions = [{ turnKey: "ask", nativeId: "answer", threadId: "orig", bindingId: "b",
+      prompts: [{ question: "Where?" }], respondingTurn: "k" }];
+    const { app, lookups, saves } = await boot(history);
+    await app.waitUntil(() => saves.length > 0);
+    const saved = saves.at(-1)!.sessions[0];
+    expect(saved.pendingQuestions?.length ?? 0).toBe(phase === "bound" ? 1 : 0);
+    expect(saved.pendingQuestions?.[0]?.respondingTurn).toBe(undefined);
+    expect(saved.needsReview).toBe(phase === "possible");
+    expect(app.shows("codex-question")).toBe(phase === "bound");
+    expect(app.value("message")).toBe("independent");
+    expect(lookups).toEqual([]);
+  });
+}
+
+for (const phase of ["bound", "possible"] as const) {
   test("queue restore: pending selected message with receipt " + phase, async () => {
     const history = fixture(phase, "independent");
     const session = history.snapshot!.sessions[0];
@@ -1302,6 +1352,191 @@ for (const phase of ["bound", "possible"] as const) {
     expect(row.queuePending).toBe(undefined);
     expect(row.needsReview).toBe(phase === "possible");
     expect(app.value("message")).toBe("independent");
+    expect(lookups).toEqual([]);
+  });
+}
+
+test("handoff selection: preserve failed and interrupted requests with confirmed corrections and safe evidence", () => {
+  for (const status of ["failed", "interrupted"] as const) {
+    const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+    turn.status = status;
+    turn.consumed.text = "修复搜索 token=not-for-transfer";
+    const tool = {
+      id: "test", action: "Run", state: "failed", target: "bun test --token untrusted-argument",
+      invocation: "bun test --token untrusted-argument", output: "private-stdout", cwd: "/private/work", exitCode: 2,
+    };
+    turn.items.push(
+      { kind: "status", id: "s", nativeId: "", text: "已补充到本轮\n保留排序" },
+      { kind: "error", id: "e", nativeId: "", text: "本轮失败 private-error" },
+      { kind: "error", id: "u", nativeId: "", text: "这条补充未获确认，请核对原线程，避免重复发送。\n未确认建议" },
+      { kind: "tools", id: "tools", nativeId: "", calls: [
+        tool,
+        { ...tool, id: "patch", action: "Patch", target: "/private/work/src/main.ts", invocation: "private-patch", state: "done" },
+        { ...tool, id: "stopped", target: "curl private-host", invocation: "curl private-host", state: "stopped", exitCode: null },
+        { ...tool, id: "mcp", action: "Tool", target: "private-tool" },
+      ] },
+    );
+    const log = { turns: [turn], hiddenReplies: new Set<typeof turn.items[number]>() };
+    const text = contextFor(log, "opencode");
+    expect(text.includes("修复搜索")).toBe(true);
+    expect(text.includes(status === "failed" ? "已失败" : "已中断")).toBe(true);
+    expect(text.includes("保留排序")).toBe(true);
+    expect(text.includes("bun test")).toBe(true);
+    expect(text.includes("退出码 2")).toBe(true);
+    expect(text.includes("文件修改")).toBe(true);
+    expect(text.includes("已停止")).toBe(true);
+    expect(text.includes("main.ts")).toBe(false);
+    expect(text.includes("recorded answer")).toBe(false);
+    const choices = handoffOptions(log, "opencode").map((e) => e.text).join("\n");
+    expect(choices.includes("src/main.ts")).toBe(true);
+    expect(choices.includes("recorded answer")).toBe(true);
+    expect(choices.includes("未完成的回复")).toBe(true);
+    for (const secret of ["private", "not-for-transfer", "untrusted-argument", "未确认建议"]) {
+      expect(text.includes(secret)).toBe(false);
+      expect(choices.includes(secret)).toBe(false);
+    }
+    expect(contextFor(log, "codex")).toBe("");
+  }
+});
+
+test("handoff selection: failed transfer uses only the edited selection on retry, even across another failed turn", () => {
+  const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+  for (const status of ["failed", "notSent"] as const) {
+    const boundary = {
+      ...turn, key: "boundary", status,
+      consumed: { ...turn.consumed, handoff: { target: "opencode" as const, context: "edited only", settings } },
+    };
+    const current = {
+      ...turn, key: "current", status: "interrupted" as const, items: [],
+      consumed: { ...turn.consumed, text: "新任务", files: [] },
+    };
+    const log = { turns: [turn, boundary, current], hiddenReplies: new Set<typeof turn.items[number]>() };
+    const text = contextFor(log, "opencode");
+    expect(text.startsWith("edited only")).toBe(true);
+    expect(text.includes("新任务")).toBe(true);
+    expect(text.includes("缺少")).toBe(true);
+    boundary.consumed.handoff.context = "";
+    const choices = handoffOptions(log, "opencode").map((e) => e.text).join("\n");
+    expect(choices.includes("新任务")).toBe(true);
+    expect(choices.includes("first message")).toBe(false);
+    expect(choices.includes("recorded answer")).toBe(false);
+    expect(choices.includes("draft.md")).toBe(false);
+  }
+});
+
+test("handoff selection: pending, unknown, unsent turns and compaction commands stay out of the picker", () => {
+  const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+  for (const status of ["unknown", "pending", "notSent"] as const) {
+    turn.status = status;
+    expect(handoffOptions({ turns: [turn], hiddenReplies: new Set() }, "opencode")).toEqual([]);
+  }
+  turn.status = "interrupted";
+  turn.items[0] = { id: "u", nativeId: "", kind: "user", text: "/compact" };
+  turn.consumed.text = "";
+  expect(handoffOptions({ turns: [turn], hiddenReplies: new Set() }, "opencode")).toEqual([]);
+});
+
+test("handoff: opt into paths and unfinished replies separately, exclude evidence without losing edits", async () => {
+  const history = fixture("finished", "next draft", "opencode");
+  const [turn] = history.snapshot!.sessions[0].turns;
+  turn.status = "interrupted";
+  turn.items.push({ kind: "tools", id: "k/2", nativeId: "", calls: [
+    { id: "edit", action: "Patch", state: "done", target: "/missing/project/changed.ts", invocation: "raw patch", cwd: "", output: "" },
+  ] });
+  const { app, saves } = await boot(history);
+  await app.press("model-picker");
+  await app.press("codex-filter");
+  await app.waitFor("model-other");
+  await app.press("model-other");
+  await app.keyboard.press("escape");
+  await app.press("handoff-preview");
+  await app.waitFor("handoff-context");
+  await app.setViewport(780, 520);
+  expect(app.layout("handoff-save")?.clipped).toBe(false);
+  const initial = app.value("handoff-context")!;
+  expect(initial.includes("文件修改")).toBe(true);
+  expect(initial.includes("changed.ts")).toBe(false);
+  expect(initial.includes("recorded answer")).toBe(false);
+  await app.type("handoff-context", "\n\n补充说明");
+  await app.press("handoff-filter-evidence");
+  expect(app.shows("excerpt-k-1")).toBe(false);
+  await app.press("excerpt-k-2");
+  await app.press("handoff-filter-source");
+  await app.press("excerpt-k-3");
+  await app.press("handoff-filter-reply");
+  await app.press("excerpt-k-4");
+  const edited = app.value("handoff-context")!;
+  expect(edited.includes("补充说明")).toBe(true);
+  expect(edited.includes("文件修改")).toBe(false);
+  expect(edited.includes("changed.ts")).toBe(true);
+  expect(edited.includes("recorded answer")).toBe(true);
+  expect(edited.includes("未完成的回复")).toBe(true);
+  expect(edited.includes("raw patch")).toBe(false);
+  expect(edited.includes("/missing/project")).toBe(false);
+  await app.press("handoff-save");
+  await app.wait(250);
+  expect(saves.at(-1)?.sessions[0].draft.handoff?.context).toBe(edited);
+  expect(app.value("message")).toBe("next draft");
+});
+
+test("handoff selection: review feedback and legacy inline comments never automatically include their source", () => {
+  const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+  turn.consumed = {
+    ...turn.consumed,
+    text: "请检查\n\n审查 first.ts:3（未暂存 · 新）\n> legacy-code\n> second-line\n批注：确认旧逻辑",
+    reviews: [{ id: "review", path: "last.ts", source: "worktree", start: 6, end: 6, side: "new",
+      version: "", location: "last.ts:6（未暂存 · 新）", code: "new-code", comment: "请改新逻辑" }],
+  };
+  const log = { turns: [turn], hiddenReplies: new Set<typeof turn.items[number]>() };
+  const text = contextFor(log, "opencode");
+  expect(text.includes("请检查")).toBe(true);
+  expect(text.includes("确认旧逻辑")).toBe(true);
+  expect(text.includes("请改新逻辑")).toBe(true);
+  const picker = handoffOptions(log, "opencode").map((e) => e.text).join("\n");
+  for (const item of ["first.ts", "last.ts", "legacy-code", "second-line", "new-code"]) {
+    expect(text.includes(item)).toBe(false);
+    expect(picker.includes(item)).toBe(true);
+  }
+});
+
+test("handoff selection: incomplete secrets, unconfirmed tools and shell arguments stay private", () => {
+  const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+  turn.status = "failed";
+  turn.items.push(
+    { id: "p", kind: "reply", nativeId: "", text: "note\n-----BEGIN OPENSSH PRIVATE KEY-----\nprivate-fragment" },
+    { id: "calls", kind: "tools", nativeId: "", calls: [
+      { id: "c", action: "Run", invocation: "/bin/zsh -lc 'npm test --key private-flag'", target: "", cwd: "", output: "", state: "unknown" },
+      { id: "d", action: "Run", invocation: "bun test || true", target: "", cwd: "", output: "", state: "done", exitCode: 0 },
+      { id: "e", action: "Patch", invocation: "", target: "/private/outside\n../private-home", cwd: "/other", output: "", state: "denied" },
+    ] },
+  );
+  const log = { turns: [turn], hiddenReplies: new Set<typeof turn.items[number]>() };
+  const text = contextFor(log, "opencode");
+  expect(text.includes("npm test · 结果未知 · 缺少退出码")).toBe(true);
+  expect(text.includes("bun test")).toBe(false);
+  expect(text.includes("文件修改 · 已拒绝")).toBe(true);
+  const picker = handoffOptions(log, "opencode").map((e) => e.text).join("\n");
+  expect(picker.includes("note")).toBe(true);
+  expect(picker.includes("private")).toBe(false);
+});
+
+for (const phase of ["bound", "possible"] as const) {
+  test("queue restore: interrupted provider switch with receipt " + phase, async () => {
+    const history = fixture(phase, "independent");
+    const row = history.snapshot!.sessions[0];
+    const target = { harness: "codex" as const, model: settings.model, effort: settings.effort, history: true, source: "/missing/codex" };
+    row.bindings.push({ id: "a", harness: "opencode", threadId: "orig", command: "/missing/opencode", confirmedModel: "saved" });
+    row.turns[0].consumed.harness = "opencode";
+    row.turns[0].consumed.handoff = { target: "codex", settings, context: "excerpt" };
+    row.queuePending = { key: "picked", index: 0, target };
+    const { app, saves, lookups } = await boot(history);
+    await app.waitUntil(() => saves.length > 0);
+    const saved = saves.at(-1)!.sessions[0];
+    expect(saved.activeBindingId).toBe(phase === "bound" ? "a" : "b");
+    expect(saved.queue?.[0]?.target).toEqual(phase === "bound" ? target : undefined);
+    expect(saved.queue?.[0]?.draft.handoff).toBe(undefined);
+    expect(saved.needsReview).toBe(phase === "possible");
+    expect(saved.draft.text).toBe("independent");
     expect(lookups).toEqual([]);
   });
 }

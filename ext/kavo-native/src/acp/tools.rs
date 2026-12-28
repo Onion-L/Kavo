@@ -238,7 +238,6 @@ fn proposal(cwd: &str, call: &Value, tool: &Tool) -> Option<(PathBuf, Option<Str
 #[derive(Default)]
 pub(super) struct Tools {
     calls: HashMap<String, Tool>,
-    seen: HashSet<Value>,
     pending: Option<Pending>,
 }
 
@@ -333,18 +332,10 @@ impl Tools {
         cwd: &str,
         msg: &Value,
         turn: &str,
+        ordinal: usize,
     ) -> Result<bool> {
         let rpc = &msg["id"];
-        if self.pending.as_ref().is_some_and(|p| p.rpc == *rpc) {
-            return Err("OpenCode 重复使用了待答请求编号。".into());
-        }
-        if self.pending.is_some()
-            || !req.mode.asks()
-            || !(rpc.is_string() || rpc.is_i64())
-            || self.seen.len() >= 512
-            || rpc.as_str().is_some_and(|id| id.len() > 512)
-            || !self.seen.insert(rpc.clone())
-        {
+        if self.pending.is_some() || !req.mode.asks() {
             return Ok(false);
         }
         let p = &msg["params"];
@@ -395,7 +386,7 @@ impl Tools {
             };
             (Action::Edit { path, old }, title, cwd.into())
         };
-        let token = format!("{turn}/approval/{}", self.seen.len());
+        let token = format!("{turn}/approval/{ordinal}");
         req.flush_text()?;
         tool.emit(req, item, cwd, String::new())?;
         req.send(

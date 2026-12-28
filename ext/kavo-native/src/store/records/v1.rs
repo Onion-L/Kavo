@@ -57,6 +57,7 @@ impl Snapshot {
                 queue: Vec::new(),
                 queue_edit: None,
                 queue_pending: None,
+                pending_questions: Vec::new(),
                 active_binding_id: session.binding.as_ref().map(|b| b.id.clone()),
                 bindings: session.binding.into_iter().collect(),
                 retained: 0,

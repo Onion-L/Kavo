@@ -189,7 +189,7 @@ impl Approvals {
         Ok(())
     }
 
-    pub fn reply_questions(&mut self, token: &str, answers: &[String]) -> Option<Value> {
+    pub fn reply_questions(&mut self, token: &str, answers: &[Vec<String>]) -> Option<Value> {
         let index = self.pending.iter().position(|p| p.token == token)?;
         let PendingKind::Questions(questions) = &self.pending[index].kind else {
             return None;

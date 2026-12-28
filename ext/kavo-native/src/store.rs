@@ -21,7 +21,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 12;
+const VERSION: i32 = 13;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]

@@ -39,6 +39,53 @@ fn save_data(db: &mut Connection, data: &Value) -> StoreResult<()> {
     save(db, &data.to_string())
 }
 
+fn review() -> Value {
+    json!({
+        "id":"review-1", "path":"src/文件.rs", "source":"turn", "version":"t0",
+        "side":"new", "start":7, "end":8,
+        "location":"src/文件.rs:7-8（第 1 轮 · 修改 · 新 · t0）",
+        "code":"use a;\nuse b;", "comment":"能合并吗？"
+    })
+}
+
+#[test]
+fn review_comments_are_validated_and_sent_from_the_consumed_snapshot_only() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = pending(&root.0, "thread");
+    data["sessions"][0]["turns"][0]["consumed"]["reviews"] = json!([review()]);
+    let mut later = review();
+    later["comment"] = json!("later draft");
+    data["sessions"][0]["draft"]["reviews"] = json!([later]);
+    let request = dispatch(&data["sessions"][0]);
+    for (field, value) in [
+        ("source", json!("other")),
+        ("side", json!("both")),
+        ("path", json!("../secret")),
+        ("location", json!("wrong file")),
+        ("version", json!("other")),
+        ("start", json!(0)),
+        ("end", json!(6)),
+        ("code", json!("single line")),
+        ("code", json!(format!("{}\nb", "x".repeat(4096)))),
+        ("comment", json!(" ")),
+        ("comment", json!("字".repeat(5334))),
+    ] {
+        let mut invalid = data.clone();
+        invalid["sessions"][0]["turns"][0]["consumed"]["reviews"][0][field] = value;
+        assert!(save_data(&mut db, &invalid).is_err(), "{field}");
+    }
+    let mut duplicate = data.clone();
+    duplicate["sessions"][0]["draft"]["reviews"] = json!([review(), review()]);
+    assert!(save_data(&mut db, &duplicate).is_err());
+    save_data(&mut db, &data).unwrap();
+    let (_, prefix, _) = verify(&mut db, &request, "codex").unwrap();
+    assert_eq!(
+        prefix.unwrap(),
+        "审查 src/文件.rs:7-8（第 1 轮 · 修改 · 新 · t0）\n> use a;\n> use b;\n批注：能合并吗？\n\n"
+    );
+}
+
 #[test]
 fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
     let root = Temp::new();
@@ -599,6 +646,7 @@ fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
     source["items"][2]["text"] = json!("private");
     let mut switched = prior;
     switched["key"] = json!("switched");
+    switched["consumed"]["reviews"] = json!([review()]);
     switched["consumed"]["handoff"] = json!({
         "target":"opencode", "settings":switched["request"], "context":"edited\nonly"
     });
@@ -615,7 +663,7 @@ fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
     assert!(
         replay[0]
             .1
-            .ends_with("\"edited\\nonly\"\n\nCurrent user request:\n你好")
+            .ends_with("\"edited\\nonly\"\n\nCurrent user request:\n审查 src/文件.rs:7-8（第 1 轮 · 修改 · 新 · t0）\n> use a;\n> use b;\n批注：能合并吗？\n\n你好")
     );
     assert_eq!(replay[1], (Some("r2".into()), "已读。".into()));
 }

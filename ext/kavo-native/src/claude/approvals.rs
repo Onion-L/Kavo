@@ -1,7 +1,10 @@
 use super::{Connection, INVALID, Result};
 use crate::{
     Mode,
-    codex::{Answer, ApprovalInfo, BackgroundInfo, Request, ToolInfo},
+    codex::{
+        Answer, ApprovalInfo, BackgroundInfo, Interaction, Request, ToolInfo,
+        interaction::{Question, parse_questions, valid_answers},
+    },
     projects::edits::{absent, preview, unchanged},
 };
 use serde_json::{Value, json};
@@ -215,6 +218,34 @@ impl Call {
 struct Pending {
     rpc: String,
     item: String,
+    questions: Option<Vec<Question>>,
+}
+
+// The SDK indexes answers by exact question text. Never accept a pre-filled
+// answer or use this branch for an arbitrary can_use_tool control frame.
+fn ask_user(call: &Call, request: &Value) -> Option<Vec<Question>> {
+    if call.info.invocation != "AskUserQuestion"
+        || request["tool_name"] != "AskUserQuestion"
+        || request["input"] != call.input
+        || call.input.get("answers").is_some()
+    {
+        return None;
+    }
+    let mut raw = call.input["questions"].clone();
+    for q in raw.as_array_mut()? {
+        let id = q["question"].as_str()?.to_owned();
+        q["id"] = json!(id);
+        q["isOther"] = json!(true);
+        if let Some(choices) = q["options"].as_array_mut() {
+            for choice in choices {
+                if let Some(preview) = choice.as_object_mut()?.remove("preview") {
+                    let description = choice["description"].as_str().unwrap_or("");
+                    choice["description"] = json!(format!("{description}\n{}", preview.as_str()?));
+                }
+            }
+        }
+    }
+    parse_questions(&raw)
 }
 
 #[derive(Default)]
@@ -242,7 +273,7 @@ impl Actions {
             .as_str()
             .filter(|s| !s.is_empty() && s.len() <= 512 && !matches!(*s, "stop" | "init"))
             .ok_or(INVALID)?;
-        if req.mode != Mode::Confirm
+        if (req.mode != Mode::Confirm && request["tool_name"] != "AskUserQuestion")
             || request["subtype"] != "can_use_tool"
             || self.seen.len() >= 512
             || !self.seen.insert(rpc.to_owned())
@@ -254,6 +285,24 @@ impl Actions {
             return Err(INVALID.into());
         }
         let call = self.calls.get_mut(item).ok_or(INVALID)?;
+        if let Some(questions) = ask_user(call, request) {
+            let token = format!("{turn}/question/{}", self.seen.len());
+            req.flush_text()?;
+            req.emit(
+                "question",
+                &token,
+                &serde_json::to_string(&questions).map_err(|_| INVALID)?,
+            )?;
+            self.pending.insert(
+                token,
+                Pending {
+                    rpc: rpc.into(),
+                    item: item.into(),
+                    questions: Some(questions),
+                },
+            );
+            return Ok(());
+        }
         let Some(title) = call.prepare(request) else {
             return conn
                 .reply(rpc, None, "Kavo 无法核对这次操作，已拒绝。")
@@ -287,6 +336,7 @@ impl Actions {
             Pending {
                 rpc: rpc.to_owned(),
                 item: item.to_owned(),
+                questions: None,
             },
         );
         Ok(())
@@ -300,6 +350,54 @@ impl Actions {
         Ok(())
     }
 
+    pub fn finish_question(&mut self, req: &Request, item: &str) -> Result<()> {
+        if let Some((token, _)) = self
+            .pending
+            .iter()
+            .find(|(_, p)| p.item == item && p.questions.is_some())
+        {
+            req.emit("resolved", token, "cancel")?;
+            self.pending.remove(&token.clone());
+        }
+        Ok(())
+    }
+
+    pub async fn respond(
+        &mut self,
+        conn: &mut Connection,
+        req: &Request,
+        reply: Interaction,
+    ) -> Result<()> {
+        let Interaction::Respond { id, answers } = reply else {
+            return Ok(());
+        };
+        let Some(p) = self.pending.get(&id) else {
+            return Ok(());
+        };
+        let Some(fields) = &p.questions else {
+            return Ok(());
+        };
+        if req.cancellation_pending() {
+            return Ok(());
+        }
+        if answers.is_empty() {
+            conn.reply(&p.rpc, None, "User skipped this question.")
+                .await?;
+        } else {
+            if !valid_answers(fields, &answers) {
+                return req.emit("answerRejected", &id, "");
+            }
+            let call = self.calls.get(&p.item).ok_or(INVALID)?;
+            let mut updated = json!({"questions":call.input["questions"],"answers":{}});
+            for (field, selected) in fields.iter().zip(answers) {
+                updated["answers"][&field.id] = json!(selected.join(", "));
+            }
+            conn.reply(&p.rpc, Some(&updated), "").await?;
+        }
+        self.pending.remove(&id);
+        req.emit("resolved", &id, "")
+    }
+
     pub async fn answer(
         &mut self,
         conn: &mut Connection,
@@ -307,7 +405,12 @@ impl Actions {
         cwd: &str,
         a: Answer,
     ) -> Result<()> {
-        if !matches!(a.choice.as_str(), "allow" | "deny") {
+        if !matches!(a.choice.as_str(), "allow" | "deny")
+            || self
+                .pending
+                .get(&a.id)
+                .is_some_and(|p| p.questions.is_some())
+        {
             return Ok(());
         }
         let Some(p) = self.pending.remove(&a.id) else {
@@ -353,6 +456,23 @@ impl Connection {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn claude_questions_require_the_original_tool_and_input() {
+        let input = json!({"questions":[{"question":"Which?", "options":[{"label":"A"}]}]});
+        let call = Call::new("/", "AskUserQuestion", input.clone());
+        let mut req = json!({"tool_name":"AskUserQuestion","input":input});
+        assert!(ask_user(&call, &req).is_some());
+        assert!(ask_user(&Call::new("/", "Bash", input.clone()), &req).is_none());
+        req["tool_name"] = json!("Bash");
+        assert!(ask_user(&call, &req).is_none());
+        req["tool_name"] = json!("AskUserQuestion");
+        req["input"]["questions"][0]["question"] = json!("Other?");
+        assert!(ask_user(&call, &req).is_none());
+        req["input"]["answers"] = json!({"Other?":"A"});
+        let prefilled = Call::new("/", "AskUserQuestion", req["input"].clone());
+        assert!(ask_user(&prefilled, &req).is_none());
+    }
 
     #[test]
     fn claude_previews_only_exact_project_edits_and_rechecks_both_versions() {

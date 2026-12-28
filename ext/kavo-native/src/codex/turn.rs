@@ -159,6 +159,13 @@ impl<'a> Turn<'a> {
                 } else if done && item["type"] == "agentMessage" {
                     if let Some(text) = item["text"].as_str() {
                         request.emit("message", id, text)?;
+                        if item["delivery"] == "async"
+                            && !id.is_empty()
+                            && let Some(form) =
+                                super::interaction::message_questions(&item["questions"])
+                        {
+                            request.emit("messageQuestion", id, &form)?;
+                        }
                     }
                 } else if let Some(mut tool) = tools::describe(item, done) {
                     if tool.cwd.is_empty() {

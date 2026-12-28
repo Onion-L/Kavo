@@ -645,3 +645,66 @@ fn v11_upgrade_keeps_single_queued_draft_and_validates_ordered_entries() {
         .unwrap();
     assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
 }
+
+#[test]
+fn v12_upgrade_backs_up_ordered_messages_before_storing_queue_targets() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    let draft = data["sessions"][0]["draft"].clone();
+    data["sessions"][0]["queue"] = json!([{"key":"a","draft":draft},{"key":"b","draft":draft}]);
+    commit(&dir.0, &data).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 12)
+        .unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v12").join(DATABASE).is_file());
+
+    data["revision"] = json!(2);
+    data["sessions"][0]["queue"][1]["target"] = json!({
+        "harness":"claude", "model":"local/basic", "effort":"high",
+        "source":"claude", "history":true
+    });
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    for field in ["model", "source"] {
+        let mut bad = data.clone();
+        bad["sessions"][0]["queue"][1]["target"][field] = json!("");
+        assert_eq!(
+            Snapshot::parse(&bad.to_string()).err(),
+            Some(StoreError::Invalid)
+        );
+    }
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 12)
+        .unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+}
+
+#[test]
+fn v12_rejects_new_inbox_and_review_data_before_migration() {
+    for inbox in [false, true] {
+        let dir = Temp::new();
+        let mut data = history(&dir.0);
+        let session = &mut data["sessions"][0];
+        if inbox {
+            session["pendingQuestions"] = json!([{
+                "turnKey":"t1","nativeId":"r2","bindingId":"binding-s1","threadId":"same-native-id",
+                "prompts":[{"question":"Where?"}]
+            }]);
+        } else {
+            session["draft"]["reviews"] = json!([{
+                "id":"rev","path":"a.ts","version":"abc","start":1,"end":1,"side":"new",
+                "source":"worktree","location":"a.ts:1（未暂存 · 新 · abc）","code":"a","comment":"b"
+            }]);
+        }
+        commit(&dir.0, &data).unwrap();
+        open(&dir.0)
+            .unwrap()
+            .pragma_update(None, "user_version", 12)
+            .unwrap();
+        assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+        assert!(!dir.0.join("daily-v12").exists());
+    }
+}

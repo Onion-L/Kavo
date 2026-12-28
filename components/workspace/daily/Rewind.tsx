@@ -14,7 +14,7 @@ export function RewindDialog(p: { app: Daily; target: RewindTarget; close: () =>
   const error = signal("");
   const waiting = app.managing;
   const first = rewind.items[0];
-  const draft = () => chat.draft() || chat.files().length || chat.quotes().length || chat.attachments().length;
+  const draft = () => chat.draft() || chat.files().length || chat.quotes().length || chat.reviews().length || chat.attachments().length;
   const disabled = () => waiting() || app.rewindBlocked(chat);
   const files = () => !!available() && !app.filesBusy(chat);
   void app.canRestore(chat, rewind).then(available.set, () => available.set(false));

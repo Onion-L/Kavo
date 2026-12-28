@@ -1,39 +1,12 @@
-import { Clipboard, keymap, linkedSignal, Scroll, signal, Text, View } from "nsh";
-import { Dialog, DiffView, Input, type DiffLineRange, type DiffViewRef } from "nsh/base";
+import { Clipboard, computed, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { Button, Dialog, DiffView, type DiffLineRange, type DiffViewRef } from "nsh/base";
 import { Action, font, Label, muted, tc, tones, foreground } from "../controls";
-import { fontSizes } from "../themeBridge";
+import { displayText, fontSizes } from "../themeBridge";
 import type { Chat } from "../daily";
-import { Body, Pill } from "../overlays";
-
-type Excerpt = { location: string; code: string };
-
-function CommentDialog(p: { excerpt: Excerpt; add: (text: string) => void; close: () => void }) {
-  const comment = signal("");
-  keymap.bind("escape", p.close, { when: "always", overFocused: true });
-  return (
-    <Dialog open accessibilityLabel="差异批注" onOpenChange={(e) => { if (!e.open) p.close(); }}
-      backdropClass="bg-black/60" class="m-auto w-[500px] max-w-[92%] p-4 gap-3 rounded-2xl bg-elevated border border-line-strong">
-      <Label literal middle weight={500}>{p.excerpt.location}</Label>
-      <Scroll class="max-h-[140px] rounded-lg bg-surface">
-        <Text class="p-3" style={{ fontFamily: font.mono, fontSize: fontSizes().code(), color: foreground("#CCCCCC") }}>
-          {p.excerpt.code}
-        </Text>
-      </Scroll>
-      <Input multiline autoFocus testID="diff-comment" accessibilityLabel="批注内容"
-        placeholder="写下反馈，可继续批注其他文件后一起发送"
-        class="rounded-lg bg-surface p-3 h-[104px]"
-        style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: foreground("#EEEEEE") }}
-        value={comment()} onChange={(e) => comment.set(e.value)} />
-      <View class="flex-row justify-end gap-2">
-        <Pill label="Cancel" onPress={p.close} />
-        <Pill label="加入草稿" primary disabled={!comment().trim()} onPress={() => {
-          const quote = p.excerpt.code.split("\n").map((line) => "> " + line).join("\n");
-          p.add("审查 " + p.excerpt.location + "\n" + quote + "\n批注：" + comment().trim());
-        }} />
-      </View>
-    </Dialog>
-  );
-}
+import { Body } from "../overlays";
+import type { ReviewComment } from "../contracts";
+import { reviewAnchors, reviewVersion } from "./reviewAnchors";
+import { ReviewDialog } from "./ReviewCards";
 
 export function DiffReview(p: {
   chat: Chat;
@@ -44,6 +17,7 @@ export function DiffReview(p: {
   full: boolean;
   context: () => void;
   stage: string;
+  staged?: boolean;
   saved?: { key: string; before: string; after: string };
 }) {
   const split = signal(false);
@@ -52,12 +26,18 @@ export function DiffReview(p: {
     void p.path;
     void p.patch;
     void p.stage;
+    void p.staged;
     void p.saved?.key;
     void wide();
     return undefined;
   }
   const selected = linkedSignal<DiffLineRange | undefined>(reset);
-  const excerpt = linkedSignal<Excerpt | undefined>(reset);
+  const excerpt = linkedSignal<ReviewComment | undefined>(reset);
+  const source = (): ReviewComment["source"] => p.saved ? "turn" : p.staged ? "index" : "worktree";
+  const file = () => ({ source: source(), path: p.path, saved: p.saved, patch: p.patch });
+  const anchors = computed(() => reviewAnchors(p.chat.reviews(), file()));
+  const annotations = computed(() => anchors().flatMap(({ range, review }) =>
+    range ? [{ id: review.id, side: range.side, line: range.end }] : []));
   const jumped = linkedSignal<number | undefined>(reset);
   const error = linkedSignal<string | undefined>(reset);
   const empty = { added: 0, deleted: 0, hunks: 0 };
@@ -85,16 +65,29 @@ export function DiffReview(p: {
     if (jumped()) return "已跳至 " + jumped() + " / " + stats().hunks;
     return "点或拖动行号添加批注";
   }
-  function append(note: string) {
-    p.chat.draft.update((text) => (text ? text + "\n\n" : "") + note);
+  function finish() {
     selected.set(undefined);
     excerpt.set(undefined);
-    view.setSelectedLines(null);
+    if (hasHunks()) view.setSelectedLines(null);
     wide.set(false);
   }
-  async function quote(comment: boolean) {
+  function save(note: ReviewComment) {
+    const list = p.chat.reviews();
+    if (note.id && !list.some((r) => r.id === note.id)) return finish();
+    if (note.id) p.chat.reviews.set(list.map((r) => r.id === note.id ? note : r));
+    else if (list.length < 64) {
+      const id = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+      p.chat.reviews.set([...list, { ...note, id }]);
+    } else error.set("每份草稿最多 64 条差异批注");
+    finish();
+  }
+  async function quote(comment: boolean, replace?: ReviewComment) {
     const range = selected();
     if (!range) return;
+    if (comment && !replace && p.chat.reviews().length >= 64) {
+      error.set("每份草稿最多 64 条差异批注");
+      return;
+    }
     const screen = view;
     const { side, start, end } = range;
     if (end - start >= 80) {
@@ -112,16 +105,28 @@ export function DiffReview(p: {
         error.set("请在同一变更内选择");
         return;
       }
+      if (comment && code.split("\n").length !== end - start + 1) {
+        error.set("无法核对选区行号，请重新选择");
+        return;
+      }
       if (code.length > 4096) {
         error.set("摘录超过 4096 字");
         return;
       }
       const lines = from.number + (end === start ? "" : "-" + to.number);
-      const version = p.saved?.key ?? /^index ([a-f0-9]+)\.\.([a-f0-9]+)/m.exec(p.patch)?.[side === "old" ? 1 : 2];
-      const source = [p.stage || "未暂存", side === "old" ? "旧" : "新", version].filter(Boolean).join(" · ");
-      const location = p.path.replaceAll("\n", "\\n") + ":" + lines + "（" + source + "）";
-      if (comment) excerpt.set({ location, code });
-      else append(location + " ");
+      const version = reviewVersion(file(), side);
+      const label = [p.stage || "未暂存", side === "old" ? "旧" : "新", version].filter(Boolean).join(" · ");
+      const path = p.path.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
+      const location = path + ":" + lines + "（" + label + "）";
+      if (comment) {
+        excerpt.set({
+          id: replace?.id ?? "", path: p.path, source: source(), version, side, start: from.number, end: to.number,
+          location, code, comment: replace?.comment ?? "",
+        });
+      } else {
+        p.chat.draft.update((text) => (text ? text + "\n\n" : "") + location + " ");
+        finish();
+      }
     } catch {
       if (view === screen && selected() === range) error.set("读取选区失败");
     }
@@ -139,6 +144,41 @@ export function DiffReview(p: {
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
         </View>
+        <If when={anchors().length}>
+          <Scroll class="max-h-[72px]">
+            <View class="px-2">
+              <Each of={anchors()} key={(a) => a.review.id}>
+                {(a, i) => {
+                  const status = () => !a().range ? "无法定位" : a().changed ? "版本已变" : "批注";
+                  const review = () => a().review;
+                  return (
+                    <View class="flex-row items-center gap-1">
+                      <Button testID={"review-anchor-" + i()} class="flex-1 min-w-0 h-8 px-1 flex-row items-center gap-1 rounded-md hover:bg-hover"
+                        accessibilityLabel={status() + " " + displayText(review().location)}
+                        onPress={() => {
+                          const range = a().range;
+                          if (!range) return excerpt.set(review());
+                          view.revealLine(range.side, review().start - 1, { path: review().path, vertical: "center" });
+                          view.setSelectedLines(range);
+                          error.set(undefined);
+                          selected.set(range);
+                        }}>
+                        <Label size={12} color={a().range && !a().changed ? muted : tones().waiting}>
+                          {status() + " · " + (review().side === "old" ? "旧 " : "新 ") + review().start}
+                        </Label>
+                        <Label literal flex size={12}>{displayText(review().comment)}</Label>
+                      </Button>
+                      <If when={selected()}>
+                        <Action label="用选区更新批注" icon="link" onPress={() => void quote(true, review())} />
+                      </If>
+                      <Action label="编辑已有批注" icon="pen" onPress={() => excerpt.set(review())} />
+                    </View>
+                  );
+                }}
+              </Each>
+            </View>
+          </Scroll>
+        </If>
         <If when={hasHunks()} else={
           <Scroll class="flex-1">
             <View class="p-3 gap-2" selectable>
@@ -151,6 +191,17 @@ export function DiffReview(p: {
         }>
           <DiffView
             testID="git-diff"
+            annotations={annotations()}
+            renderAnnotation={(a) => (
+              <If when={p.chat.reviews().find((r) => r.id === a.id)}>
+                {(item) => (
+                  <Button class="bg-elevated p-2 rounded-lg mx-2 my-1 hover:bg-hover"
+                    accessibilityLabel="编辑行内批注" onPress={() => excerpt.set(item())}>
+                    <Label literal size={12}>{displayText(item().comment)}</Label>
+                  </Button>
+                )}
+              </If>
+            )}
             class="flex-1 min-h-0"
             ref={(node) => (view = node)}
             patch={p.saved ? undefined : p.patch}
@@ -184,7 +235,7 @@ export function DiffReview(p: {
           </If>
         </View>
         <If when={excerpt()}>
-          {(item) => <CommentDialog excerpt={item()} close={() => excerpt.set(undefined)} add={append} />}
+          {(item) => <ReviewDialog value={item()} close={() => excerpt.set(undefined)} save={save} />}
         </If>
       </View>
     );

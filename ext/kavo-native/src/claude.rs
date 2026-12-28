@@ -93,18 +93,27 @@ impl Connection {
         // Require the host to authorize every mutating tool, including repeats.
         match mode {
             Mode::ReadOnly => {
-                process.args(["--tools", "Read,Glob,Grep,TodoWrite", "--permission-prompts", "none"]);
-            }
-            Mode::Confirm => {
                 process.args([
                     "--tools",
-                    "Read,Glob,Grep,Edit,Write,Bash,TodoWrite",
+                    "Read,Glob,Grep,TodoWrite,AskUserQuestion",
                     "--permission-prompts",
                     "host",
                     "--permission-prompt-tool",
                     "stdio",
                     "--settings",
-                    r#"{"permissions":{"ask":["Edit","Write","Bash"]}}"#,
+                    r#"{"permissions":{"ask":["AskUserQuestion"]}}"#,
+                ]);
+            }
+            Mode::Confirm => {
+                process.args([
+                    "--tools",
+                    "Read,Glob,Grep,Edit,Write,Bash,TodoWrite,AskUserQuestion",
+                    "--permission-prompts",
+                    "host",
+                    "--permission-prompt-tool",
+                    "stdio",
+                    "--settings",
+                    r#"{"permissions":{"ask":["Edit","Write","Bash","AskUserQuestion"]}}"#,
                 ]);
             }
             _ => return Err("Claude Code 仅支持只读和逐次确认。".into()),

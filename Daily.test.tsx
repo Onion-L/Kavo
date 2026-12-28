@@ -1688,6 +1688,38 @@ test("daily handoff: a project can start OpenCode from Codex with only the edite
   expect(app.shows("policy=confirm")).toBe(true);
 });
 
+test("daily handoff: interrupted and failed work reaches the next CLI without raw command details", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 800 });
+  await startCommandChat(app);
+  await app.type("message", "wait-for-stop");
+  await app.press("send");
+  await app.waitFor("waiting-for-stop");
+  await app.press("stop");
+  await app.waitFor("send");
+  await app.type("message", "handoff-source-task");
+  await app.press("send");
+  await app.waitFor("failed normally");
+  await app.waitFor("send");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.clear("opencode-command");
+  await app.paste("opencode-command", { text: project + "/acp.py" });
+  await app.press("confirm");
+  await app.keyboard.press("alt+m");
+  await app.press("opencode-filter");
+  await app.waitFor("model-local/basic");
+  await app.press("model-local/basic");
+  await app.keyboard.press("escape");
+  await app.press("handoff-preview");
+  await app.waitFor("handoff-context");
+  expect(app.value("handoff-context")?.includes("cargo test")).toBe(true);
+  await app.press("handoff-save");
+  await app.type("message", "handoff-after-failure");
+  await app.press("send");
+  await app.waitFor("text:echo:handoff-verified");
+  await app.waitFor("send");
+});
+
 test("daily handoff: rejected target restores the source and draft without replay", async () => {
   const app = await openCodeBridge("standalone");
   await app.setViewport(1700, 1120);
@@ -2163,12 +2195,19 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
   expect(save?.sessions[0].turns).toEqual([]);
 });
 
-async function startCommandChat(app: Awaited<ReturnType<typeof open>>) {
+async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers = false) {
+  // Set up only the requested local peers.
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
   await app.clear("codex-command");
   await app.paste("codex-command", { text: project + "/app-server.sh" });
+  if (providers) {
+    for (const [h, file] of [["claude", "claude.py"], ["opencode", "acp.py"]]) {
+      await app.clear(h + "-command");
+      await app.paste(h + "-command", { text: project + "/" + file });
+    }
+  }
   await app.press("confirm");
   await app.press("new-standalone");
   await app.waitFor("message");
@@ -2656,4 +2695,152 @@ test("queue list: a small window keeps approval and queue actions reachable", as
   await app.waitFor("send");
   await app.waitFor("queue-paused");
   expect(app.shows("final4")).toBe(false);
+});
+
+for (const prior of [false, true]) {
+  test("queue live: rejected direct steer pauses and keeps the new draft, prior=" + prior, async () => {
+    const app = await queueWindow("steer-check-reject");
+    if (prior) await addQueued(app, "next queued task");
+    await app.type("message", "more");
+    await app.waitFor("steer-send");
+    await app.press("steer-send");
+    await app.type("message", "independent");
+    await app.waitFor("final4");
+    await app.waitFor("send");
+    expect(app.shows("queue-paused")).toBe(true);
+    expect(app.shows("final5")).toBe(false);
+    expect(app.value("message")).toBe("independent");
+    await app.press(prior ? "queue-edit-1" : "queue-edit");
+    expect(app.value("message")).toBe("more");
+    await app.keyboard.press("escape");
+    expect(app.value("message")).toBe("independent");
+    if (prior) {
+      await app.press("queue-edit");
+      expect(app.value("message")).toBe("next queued task");
+    }
+  });
+}
+
+async function routedQueue() {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 900 });
+  await startCommandChat(app, true);
+  await app.type("message", "ask-before-completing");
+  await app.press("send");
+  await app.waitFor("decide-allow");
+  return app;
+}
+
+for (const history of [true, false]) {
+  test("queue routing: Codex then Claude receives only authorized history=" + history, async () => {
+    const app = await routedQueue();
+    await addQueued(app, "before provider switch", history ? "queue-with-context" : "queue-without-context", "return to Codex");
+    await app.type("message", "independent");
+    expect(app.shows("queue-model-1")).toBe(true);
+    await app.press("queue-model-1");
+    await app.press("claude-filter");
+    await app.waitFor("model-local/basic");
+    await app.press("model-local/basic");
+    await app.press("effort-high");
+    if (!history) await app.press("queue-history");
+    await app.keyboard.press("escape");
+    expect(app.accessibility("model-picker")?.name?.includes("other-folder")).toBe(true);
+    expect(app.accessibility("queue-model-1")?.name?.includes("local/basic")).toBe(true);
+    await app.press("decide-allow");
+    await app.waitFor("final4");
+    await app.waitFor("Claude first high");
+    await app.waitUntil(() => app.texts().filter((s) => s === "final4").length === 2);
+    await app.waitFor("send");
+    expect(app.value("message")).toBe("independent");
+    expect(app.shows("queue-list")).toBe(false);
+    expect(app.texts().filter((s) => ["final4", "Claude first high"].includes(s)))
+      .toEqual(["final4", "Claude first high", "final4"]);
+  });
+}
+
+test("queue routing: changing one queued model leaves the live model and editor alone", async () => {
+  const app = await routedQueue();
+  await addQueued(app, "queue-model-override", "expect-low");
+  await app.press("queue-model");
+  await app.press("model-no-effort");
+  await app.keyboard.press("escape");
+  await app.press("queue-edit");
+  await app.type("message", " edited");
+  await app.press("queue-send");
+  expect(app.accessibility("queue-model")?.name?.includes("no-effort")).toBe(true);
+  await app.press("decide-allow");
+  await app.waitFor("expect-low");
+  await app.waitFor("send");
+  expect(app.shows("queue-list")).toBe(false);
+  expect(app.accessibility("model-picker")?.name?.includes("other-folder")).toBe(true);
+});
+
+test("queue routing: hand off to OpenCode with the chosen variant", async () => {
+  const app = await routedQueue();
+  await addQueued(app, "queue-opencode");
+  await app.press("queue-model");
+  await app.press("opencode-filter");
+  await app.waitFor("model-local/smart");
+  await app.press("model-local/smart");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.type("message", "independent");
+  await app.press("decide-allow");
+  await app.waitFor("text:echo:queued-acp");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("independent");
+  expect(app.shows("queue-list")).toBe(false);
+});
+
+test("queue routing: resume the source after removing a rejected handoff", async () => {
+  const app = await routedQueue();
+  await addQueued(app, "login-expired", "source still works");
+  await app.press("queue-model");
+  await app.press("opencode-filter");
+  await app.waitFor("model-local/basic");
+  await app.press("model-local/basic");
+  await app.keyboard.press("escape");
+  await app.press("decide-allow");
+  await app.waitFor("queue-paused");
+  await app.waitFor("send");
+  expect(app.shows("queue-edit-1")).toBe(true);
+  expect(app.accessibility("model-picker")?.name?.includes("other-folder")).toBe(true);
+  await app.press("queue-remove");
+  await app.press("queue-resume");
+  await app.waitFor("queue-list", { state: "gone" });
+  await app.waitFor("final4");
+  await app.waitFor("send");
+});
+
+test("queue routing: immediate addition follows a queued turn's effort, independent of the editor", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "steer-check-expect-high");
+  await app.press("queue-model");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.press("decide-allow");
+  await app.waitFor("final3");
+  await app.waitFor("queue-list", { state: "gone" });
+  await app.type("message", "more");
+  await app.waitFor("steer-send");
+  await app.press("steer-send");
+  await app.waitFor("send");
+  expect(app.texts().join("").includes("已补充到本轮")).toBe(true);
+  expect(app.value("message")).toBe("");
+});
+
+test("queue routing: async questions survive later queued turns without blocking them", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "question-async-probe", "next after question");
+  await app.type("message", "independent");
+  await app.press("decide-allow");
+  await app.waitFor("final5");
+  await app.waitFor("question-choice-1");
+  expect(app.shows("queue-list")).toBe(false);
+  await app.press("question-choice-1");
+  await app.press("question-submit");
+  await app.waitFor("final6");
+  await app.waitFor("send");
+  expect(app.texts().filter((s) => s === "回答「Which branch?」\ndev").length).toBe(1);
+  expect(app.value("message")).toBe("independent");
+  expect(app.shows("codex-question")).toBe(false);
 });

@@ -87,6 +87,8 @@ struct Session {
     queue_edit: Option<QueueItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queue_pending: Option<QueuePosition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending_questions: Vec<MessageQuestion>,
     bindings: Vec<Binding>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     active_binding_id: Option<String>,
@@ -99,10 +101,40 @@ struct Session {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct MessageQuestion {
+    turn_key: String,
+    binding_id: String,
+    thread_id: String,
+    native_id: String,
+    prompts: Vec<crate::codex::interaction::Question>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    responding_turn: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct QueueItem {
     key: String,
     draft: Draft,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<QueueTarget>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct QueueTarget {
+    harness: Harness,
+    model: String,
+    effort: String,
+    source: String,
+    history: bool,
+}
+
+impl QueueTarget {
+    fn valid(&self) -> bool {
+        self.harness != Harness::Gemini && !self.model.is_empty() && !self.source.is_empty()
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -110,6 +142,8 @@ struct QueueItem {
 struct QueuePosition {
     key: String,
     index: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<QueueTarget>,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -180,6 +214,80 @@ impl QuoteRef {
 
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ReviewComment {
+    id: String,
+    path: String,
+    source: ReviewSource,
+    version: String,
+    side: ReviewSide,
+    start: u32,
+    end: u32,
+    location: String,
+    code: String,
+    comment: String,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum ReviewSource {
+    Worktree,
+    Index,
+    Turn,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum ReviewSide {
+    Old,
+    New,
+}
+
+impl ReviewComment {
+    fn valid(&self) -> bool {
+        if self.id.is_empty()
+            || self.id.len() > 128
+            || self.path.is_empty()
+            || self.path.len() > 4096
+            || self.path.contains('\0')
+            || !Path::new(&self.path)
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+            || self.start == 0
+            || self.end < self.start
+            || self.end - self.start >= 80
+            || self.code.encode_utf16().count() > 4096
+            || self.code.split('\n').count() != (self.end - self.start + 1) as usize
+            || self.comment.trim().is_empty()
+            || self.comment.len() > 16_000
+            || self.location.len() > 10_000
+            || self.location.contains(['\n', '\r'])
+            || self.version.len() > 128
+            || (self.source == ReviewSource::Turn && self.version.is_empty())
+        {
+            return false;
+        }
+        let path = self.path.replace('\n', "\\n").replace('\r', "\\r");
+        let lines = if self.start == self.end {
+            self.start.to_string()
+        } else {
+            format!("{}-{}", self.start, self.end)
+        };
+        let side = match self.side {
+            ReviewSide::Old => "旧",
+            ReviewSide::New => "新",
+        };
+        let version = if self.version.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", self.version)
+        };
+        self.location.starts_with(&format!("{path}:{lines}（"))
+            && self.location.ends_with(&format!(" · {side}{version}）"))
+    }
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Draft {
     id: String,
     #[serde(default = "codex")]
@@ -191,6 +299,8 @@ struct Draft {
     skills: Vec<crate::projects::SkillRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     quotes: Vec<QuoteRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reviews: Vec<ReviewComment>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<Attachment>,
     settings: Settings,
@@ -330,6 +440,11 @@ impl Draft {
                 let mut ids = HashSet::with_capacity(self.quotes.len());
                 self.quotes.iter().all(|q| q.valid() && ids.insert(&q.id))
             }
+            && self.reviews.len() <= 64
+            && {
+                let mut ids = HashSet::with_capacity(self.reviews.len());
+                self.reviews.iter().all(|r| r.valid() && ids.insert(&r.id))
+            }
             && attachments::valid(&self.attachments)
             && self.files.iter().all(|path| {
                 !path.is_empty()
@@ -341,6 +456,38 @@ impl Draft {
 }
 
 impl Session {
+    fn valid_questions(&self) -> bool {
+        let mut seen = HashSet::new();
+        let mut responding = false;
+        self.pending_questions.len() <= 32
+            && self.pending_questions.iter().all(|q| {
+                !q.native_id.is_empty()
+                    && !q.thread_id.is_empty()
+                    && seen.insert((&q.turn_key, &q.native_id))
+                    && q.prompts.iter().all(|p| p.id.is_empty())
+                    && crate::codex::interaction::valid_prompts(&q.prompts)
+                    && self
+                        .binding(&q.binding_id)
+                        .is_some_and(|b| b.harness == Harness::Codex && b.thread_id == q.thread_id)
+                    && self.turns.iter().skip(self.retained).any(|t| {
+                        t.key == q.turn_key
+                            && t.binding_id == q.binding_id
+                            && t.status == Status::Completed
+                            && t.items.iter().any(|i| {
+                                i.native_id == q.native_id && matches!(i.body, Body::Reply(_))
+                            })
+                    })
+                    && q.responding_turn.as_ref().is_none_or(|key| {
+                        !std::mem::replace(&mut responding, true)
+                            && self.turns.last().is_some_and(|t| {
+                                t.key == *key
+                                    && t.status == Status::Pending
+                                    && t.binding_id == q.binding_id
+                            })
+                    })
+            })
+    }
+
     fn valid_queue(&self) -> bool {
         let valid = |d: &Draft| d.valid() && d.id == self.draft.id && d.handoff.is_none();
         if let Some(legacy) = &self.queued {
@@ -350,19 +497,37 @@ impl Session {
                 && self.queue_pending.is_none();
         }
         let mut keys = HashSet::with_capacity(self.queue.len());
-        self.queue
-            .iter()
-            .all(|q| !q.key.is_empty() && keys.insert(&q.key) && valid(&q.draft))
-            && self.queue_edit.as_ref().is_none_or(|q| {
-                keys.contains(&q.key) && valid(&q.draft) && self.draft.handoff.is_none()
-            })
-            && self.queue_pending.as_ref().is_none_or(|q| {
-                !q.key.is_empty()
-                    && !keys.contains(&q.key)
-                    && self.turns.last().is_some_and(|t| {
-                        t.status == Status::Pending && t.consumed.handoff.is_none()
-                    })
-            })
+        self.queue.iter().all(|q| {
+            !q.key.is_empty()
+                && keys.insert(&q.key)
+                && valid(&q.draft)
+                && q.target.as_ref().is_none_or(QueueTarget::valid)
+        }) && self.queue_edit.as_ref().is_none_or(|q| {
+            keys.contains(&q.key)
+                && q.target.is_none()
+                && valid(&q.draft)
+                && self.draft.handoff.is_none()
+        }) && self.queue_pending.as_ref().is_none_or(|q| {
+            !q.key.is_empty()
+                && !keys.contains(&q.key)
+                && self.turns.last().is_some_and(|t| {
+                    t.status == Status::Pending
+                        && q.target.as_ref().is_none_or(|target| {
+                            let destination = t
+                                .consumed
+                                .handoff
+                                .as_ref()
+                                .map_or(t.consumed.harness, |h| h.target);
+                            target.valid()
+                                && target.harness == destination
+                                && target.model == t.request.model
+                                && target.effort == t.request.effort
+                        })
+                        && t.consumed.handoff.as_ref().is_none_or(|h| {
+                            h.context.is_empty() || q.target.as_ref().is_some_and(|t| t.history)
+                        })
+                })
+        })
     }
 
     fn protected(&self) -> bool {
@@ -389,6 +554,20 @@ fn is_zero(value: &usize) -> bool {
 impl Snapshot {
     pub(super) fn has_queue(&self) -> bool {
         self.sessions.iter().any(|s| s.queued.is_some())
+    }
+
+    pub(super) fn has_message_questions(&self) -> bool {
+        self.sessions.iter().any(|s| !s.pending_questions.is_empty())
+    }
+
+    pub(super) fn has_queue_targets(&self) -> bool {
+        self.sessions.iter().any(|s| {
+            s.queue.iter().any(|q| q.target.is_some())
+                || s.queue_pending.as_ref().is_some_and(|q| {
+                    q.target.is_some()
+                        || s.turns.last().is_some_and(|t| t.consumed.handoff.is_some())
+                })
+        })
     }
 
     pub(super) fn has_ordered_queue(&self) -> bool {
@@ -436,6 +615,18 @@ impl Snapshot {
                     )
                 })
             })
+        })
+    }
+
+    pub(super) fn has_reviews(&self) -> bool {
+        self.sessions.iter().any(|s| {
+            !s.draft.reviews.is_empty()
+                || s.queued.as_ref().is_some_and(|d| !d.reviews.is_empty())
+                || s.queue
+                    .iter()
+                    .chain(s.queue_edit.iter())
+                    .any(|q| !q.draft.reviews.is_empty())
+                || s.turns.iter().any(|t| !t.consumed.reviews.is_empty())
         })
     }
 
@@ -594,7 +785,8 @@ impl Snapshot {
                 return false;
             }
             let binding = s.active();
-            if s.retained > s.turns.len()
+            if !s.valid_questions()
+                || s.retained > s.turns.len()
                 || s.retained_summaries.iter().any(|(key, id)| {
                     !s.turns[..s.retained].iter().any(|t| {
                         t.key == *key

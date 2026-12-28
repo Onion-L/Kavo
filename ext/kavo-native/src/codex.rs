@@ -2,7 +2,7 @@ mod approvals;
 mod catalog;
 mod events;
 mod goal;
-mod interaction;
+pub(crate) mod interaction;
 mod models;
 mod plan;
 mod tools;

@@ -8,6 +8,7 @@ import { Action, appearance, font, Icon, Label, muted, t, themePalette, tones, t
 import { projectTurns, type Turn } from "./turns";
 import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
+import { ReviewCards } from "./daily/ReviewCards";
 import { Attachments } from "./daily/Attachments";
 import { skillParts } from "./daily/mention";
 import { conversationColumn, conversationGutter } from "./daily/layout";
@@ -53,6 +54,10 @@ function background(groups: Turn["tools"]) {
 
 function unsentAttachments(message: Message) {
   return message.kind === "status" ? message.attachments ?? [] : [];
+}
+
+function unsentReviews(message: Message) {
+  return message.kind === "status" ? message.reviews : undefined;
 }
 
 function statusText(text: string, turn: Turn) {
@@ -681,6 +686,9 @@ export function Conversation(p: Props) {
                       }}
                       selectable
                     >
+                      <If when={user().turn?.consumed.reviews}>
+                        {(reviews) => <ReviewCards reviews={reviews()} />}
+                      </If>
                       <Attachments app={p.app} files={user().attachments ?? []} />
                       <UserText
                         text={displayText(user().text)}
@@ -774,6 +782,9 @@ export function Conversation(p: Props) {
                       </If>
                       <If when={item().message.kind === "error" ||
                         (item().message.kind === "status" && compactionTime(item().message.text) === undefined)}>
+                        <If when={unsentReviews(item().message)}>
+                          {(reviews) => <ReviewCards reviews={reviews()} />}
+                        </If>
                         <Attachments app={p.app} files={unsentAttachments(item().message)} />
                         <Text
                           testID={"message-" + item().index}
@@ -1018,7 +1029,7 @@ export function Decision(p: Props) {
         {(request) => <Request app={p.app} chat={c} height={p.height} request={request()} />}
       </Each>
       <Each of={c.codex.approvals().length ? [] : c.codex.questions().slice(0, 1)}>
-        {(form) => <Questions app={p.app} chat={c} height={p.height} form={form()} />}
+        {(form) => <Questions app={p.app} chat={c} blocked={p.blocked} height={p.height} form={form()} />}
       </Each>
       <If when={c.codex.needsReview()}>
         <View class="bg-hover rounded-xl px-4 py-3 mb-2 gap-2">

@@ -132,6 +132,8 @@ impl Connection {
         cancel_timeout: Duration,
     ) -> Result<String> {
         let mut tools = super::tools::Tools::default();
+        let mut forms = super::elicitation::Forms::default();
+        let mut requests = std::collections::HashSet::new();
         let mut summaries = super::summary::Filter::new(id);
         let mut stopping = false;
         let mut activity = false;
@@ -143,6 +145,7 @@ impl Connection {
                     stopping=true;
                     deadline=Instant::now()+cancel_timeout;
                     tools.answer(self,req,cwd,None).await?;
+                    forms.cancel(self).await?;
                     self.write(json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":id}})).await?;
                     continue;
                 },
@@ -151,18 +154,42 @@ impl Connection {
                     deadline=Instant::now()+Duration::from_secs(180);
                     continue
                 },
-                _=sleep_until(deadline),if stopping || !tools.waiting()=>return Err("OpenCode 未确认本轮结果，请核对原线程。".into()),
+                Some(reply)=req.interactions.recv(),if !stopping && forms.waiting()=>{
+                    forms.respond(self,req,reply).await?;
+                    deadline=Instant::now()+Duration::from_secs(180);
+                    continue
+                },
+                _=sleep_until(deadline),if stopping || (!tools.waiting() && !forms.waiting())=>return Err("OpenCode 未确认本轮结果，请核对原线程。".into()),
                 msg=self.read()=>msg?,
             };
             if msg.get("method").is_some() {
                 if msg.get("id").is_some() {
                     activity = true;
-                    if !stopping
-                        && msg["method"] == "session/request_permission"
-                        && msg["params"]["sessionId"] == id
-                        && tools.request(req, cwd, &msg, turn)?
+                    // A colliding JSON-RPC id must never receive another
+                    // method's approval, rejection or user answer.
+                    let rpc = &msg["id"];
+                    if requests.len() >= 512
+                        || !(rpc.is_i64()
+                            || rpc
+                                .as_str()
+                                .is_some_and(|v| !v.is_empty() && v.len() <= 512))
+                        || !requests.insert(rpc.clone())
                     {
-                        continue;
+                        return Err(INVALID.into());
+                    }
+                    if !stopping && msg["params"]["sessionId"] == id {
+                        let accepted = match msg["method"].as_str() {
+                            Some("session/request_permission") => {
+                                tools.request(req, cwd, &msg, turn, requests.len())?
+                            }
+                            Some("elicitation/create") => {
+                                forms.request(req, &msg, turn, requests.len())?
+                            }
+                            _ => false,
+                        };
+                        if accepted {
+                            continue;
+                        }
                     }
                     self.reject(&msg).await?;
                     continue;

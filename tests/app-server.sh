@@ -230,13 +230,27 @@ while IFS= read -r msg; do
     *expect-low*) case "$msg" in *'"effort":"low"'*) ;; *) exit 15 ;; esac ;;
     *expect-default*) case "$msg" in *'"effort":'*) exit 16 ;; esac ;;
   esac
+  if [ "${expect_review:-}" = 1 ]; then
+    case "$msg" in
+      *'"text":"审查 long.txt:10（未暂存 · 新 · '*'）\n> updated 10\n批注：review-probe\n\n请处理差异批注。"'*) ;;
+      *) exit 41 ;;
+    esac
+    expect_review=0
+  fi
   case "$msg" in
+    *"ask-before-completing review-queue"*) expect_review=1 ;;
+    *"review-followup"*)
+      case "$msg" in *"review-probe"*|*"updated 10"*) exit 41 ;; esac ;;
     *skill-wire*)
       case "$msg" in *'"text":"$check skill-wire"'*) ;; *) exit 36 ;; esac ;;
     *attachment-probe*)
       case "$msg" in *"sample.txt"*"quoted-example"*'"type":"image","url":"data:image/png;base64,iVBOR'*) ;; *) exit 34 ;; esac ;;
     *attachment-followup*)
       case "$msg" in *"quoted-example"*|*'"type":"image"'*) exit 35 ;; esac ;;
+    *"return to Codex"*)
+      case "$request" in *'"thread/resume"'*) ;; *) exit 31 ;; esac
+      case "$msg" in *"Claude first"*|*"independent"*) exit 32 ;; esac ;;
+    *"queue-model-override"*) [ "$model" = no-effort ] || exit 35 ;;
     *handoff-return*)
       case "$request" in *'"thread/resume"'*) ;; *) exit 31 ;; esac
       case "$msg" in *"你好"*|*"handoff-codex"*) exit 32 ;; *"echo:received"*"Current user request:"*"handoff-return"*) ;; *) exit 33 ;; esac ;;
@@ -266,6 +280,18 @@ while IFS= read -r msg; do
       printf '{"method":"account/rateLimits/updated","params":{"rateLimits":{"planType":"pro","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":%d},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":%d}}}}\n' "$reset_short" "$reset_long" ;;
   esac
   case "$msg" in
+    *question-async-probe*)
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"async-form","text":"Which branch?","delivery":"async","questions":[{"title":"Which branch?","options":["main","dev"]}]}}}\n' "$turn"
+      printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"completed"}}}\n' "$turn"
+      id=$((id+1))
+      continue ;;
+    *question-multi*)
+      printf '{"id":"43","method":"item/tool/requestUserInput","params":{"threadId":"a","turnId":"t%s","itemId":"multi","questions":[{"id":"os","question":"平台","multiSelect":true,"isOther":true,"options":[{"label":"Linux"},{"label":"macOS"}]}]}}\n' "$turn"
+      IFS= read -r answer
+      case "$answer" in
+        '{"id":"43","result":{"answers":{"os":{"answers":["Linux","macOS","BSD"]}}}}'|'{"id":"43","result":{"answers":{}}}') ;;
+        *) interrupt "$answer"; continue ;;
+      esac ;;
     *structured-input*)
       printf '{"id":"42","method":"item/tool/requestUserInput","params":{"threadId":"a","turnId":"t%s","itemId":"user-input","questions":[{"id":"target","header":"平台","question":"支持哪个平台？","options":[{"label":"Linux","description":"桌面版"},{"label":"macOS","description":"笔记本"}]},{"id":"notes","header":"细节","question":"还有什么要求？","isOther":true}]}}\n' "$turn"
       IFS= read -r answer
@@ -325,6 +351,10 @@ while IFS= read -r msg; do
       awk -v id="$turn" 'BEGIN { d=sprintf("%070000d",0); print "{\"method\":\"item/commandExecution/outputDelta\",\"params\":{\"threadId\":\"a\",\"turnId\":\"t" id "\",\"itemId\":\"c\",\"delta\":\"" d "\"}}"}'
       printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"commandExecution","command":"test","id":"c","status":"failed","exitCode":1}}}\n' "$turn" ;;
     *drop-after-id*) exit 0 ;;
+    *handoff-source-task*)
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"commandExecution","id":"c","command":"cargo test --token private-argument","status":"failed","aggregatedOutput":"private-log","exitCode":101}}}\n' "$turn"
+      printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"
+      exit 0 ;;
     *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"; exit 0 ;;
   esac
   printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$((id - goal_rpcs))"

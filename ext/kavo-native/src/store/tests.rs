@@ -288,6 +288,31 @@ fn history(root: &Path) -> Value {
 }
 
 #[test]
+fn message_questions_belong_to_a_completed_reply_on_the_same_thread() {
+    let root = Temp::new();
+    let mut data = history(&root.0);
+    data["sessions"][0]["pendingQuestions"] = json!([{
+        "turnKey":"t1", "nativeId":"r2", "bindingId":"binding-s1", "threadId":"same-native-id",
+        "prompts":[{"question":"Where?"}]
+    }]);
+    assert!(records::Snapshot::parse(&data.to_string()).is_ok());
+    for (key, value) in [
+        ("threadId", json!("other")),
+        ("turnKey", json!("other")),
+        ("nativeId", json!("other")),
+        ("bindingId", json!("binding-s2")),
+        ("respondingTurn", json!("t1")),
+        ("prompts", json!([{"question":"Password?", "isSecret":true}])),
+        ("prompts", json!([{"question":"Where?", "id":"raw-handle"}])),
+        ("prompts", json!([{"question":"Where?", "approval":true}])),
+    ] {
+        let mut bad = data.clone();
+        bad["sessions"][0]["pendingQuestions"][0][key] = value;
+        assert!(records::Snapshot::parse(&bad.to_string()).is_err(), "{key}");
+    }
+}
+
+#[test]
 fn offline_alternating_drafts_reopen_with_ordered_items_and_preferences() {
     let root = Temp::new();
     let dir = &root.0;

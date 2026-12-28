@@ -468,7 +468,7 @@ fn only_a_complete_valid_response_can_answer_a_question_once() {
     let (mut req, _cancel, mut rx) = request("");
     let mut state = Turn::new("a", "t", "/");
     let mut ask = question_request();
-    let answers = ["Linux".into(), "自填".into()];
+    let answers = [vec!["Linux".into()], vec!["自填".into()]];
     state.receive(&mut req, &ask, None).unwrap();
     let Update::Event(event) = rx.try_recv().unwrap() else {
         panic!()
@@ -477,7 +477,7 @@ fn only_a_complete_valid_response_can_answer_a_question_once() {
     assert!(pending.reply_questions(&event.id, &answers[..1]).is_none());
     assert!(
         pending
-            .reply_questions(&event.id, &["allow".into(), "text".into()])
+            .reply_questions(&event.id, &[vec!["allow".into()], vec!["text".into()]])
             .is_none()
     );
     assert_eq!(
@@ -504,7 +504,38 @@ fn only_a_complete_valid_response_can_answer_a_question_once() {
     assert!(
         state
             .approvals
-            .reply_questions(&next.id, &["other".into(), "notes".into()])
+            .reply_questions(&next.id, &[vec!["other".into()], vec!["notes".into()]])
             .is_some()
     );
+}
+
+#[test]
+fn codex_questions_only_allow_declared_multiple_choices_and_one_custom_answer() {
+    let mut form = json!([{"id":"a","question":"Which?", "options":[{"label":"A"},{"label":"B"}]}]);
+    let parse = |raw: &Value| super::interaction::parse_questions(raw).unwrap();
+    let selected = vec!["A".to_owned(), "B".to_owned()];
+    assert!(!super::interaction::valid_answers(
+        &parse(&form),
+        std::slice::from_ref(&selected)
+    ));
+    form[0]["multiSelect"] = json!(true);
+    assert!(super::interaction::valid_answers(
+        &parse(&form),
+        &[selected]
+    ));
+    for invalid in [["A", "A"], ["A", "unknown"]] {
+        assert!(!super::interaction::valid_answers(
+            &parse(&form),
+            &[invalid.map(str::to_owned).to_vec()]
+        ));
+    }
+    form[0]["isOther"] = json!(true);
+    assert!(!super::interaction::valid_answers(
+        &parse(&form),
+        &[vec!["X".into(), "Y".into()]]
+    ));
+    assert!(super::interaction::valid_answers(
+        &parse(&form),
+        &[vec!["B".into(), "X".into()]]
+    ));
 }

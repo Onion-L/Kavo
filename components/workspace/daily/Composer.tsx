@@ -15,6 +15,7 @@ import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
+import { ReviewCards } from "./ReviewCards";
 import { QuoteChips, ReplyBanner } from "./Quotes";
 import { TaskChips } from "./BackgroundTasks";
 import { MessageQueue } from "./MessageQueue";
@@ -313,23 +314,26 @@ export function Composer(p: {
     });
   }
   cleanup(() => {
+    chat.queueChoosing.set(undefined);
     mounted = false;
     cancelAnimationFrame(frame);
     p.capture(false);
   });
   function setMenu(name: Menu, open: boolean, byButton = false) {
+    if (!open || name !== "model") chat.queueChoosing.set(undefined);
     if (open) {
       files.close();
       slash.close();
       modelByButton.set(byButton);
       menu.set(name);
-      if (name === "model" && !models().choices().length && !chat.modelError()) void discover(false);
+      if (name === "model" && !chat.queueChoosing() && !models().choices().length && !chat.modelError()) void discover(false);
     } else if (menu() === name) menu.set(undefined);
   }
   effect(() => {
     if (p.blocked) {
       files.close();
       slash.close();
+      chat.queueChoosing.set(undefined);
       menu.set(undefined);
     }
     p.capture(!!menu() || composing() || files.active() || slash.active());
@@ -371,7 +375,7 @@ export function Composer(p: {
     !menu() &&
     !files.active() && !slash.active() &&
     !chat.importing() &&
-    !!(chat.draft().trim() || chat.files().length || chat.quotes().some((q) => !q.reply) || chat.attachments().length);
+    !!(chat.draft().trim() || chat.files().length || chat.quotes().some((q) => !q.reply) || chat.reviews().length || chat.attachments().length);
   const canFollow = () => readyInput() && !app.unsaved() && canQueue(chat);
   const narrowBar = () => width() < 560;
   const queueActionLabel = () => !chat.busy() && !chat.queueEdit() ? (narrowBar() ? "加入" : "加入队列") :
@@ -382,13 +386,11 @@ export function Composer(p: {
   const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() : readyInput());
   const canSteer = () => !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
     !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
-    !chat.attachments().length && !chat.skills().length && !chat.quotes().length;
+    !chat.attachments().length && !chat.skills().length && !chat.quotes().length && !chat.reviews().length;
   function steer() {
     if (!canSteer() || app.chat() !== chat || app.unsaved()) return;
-    if (codex.steer(chat.draft().trim())) {
-      chat.editDraft("", []);
-      focus();
-    } else chat.error.set("当前轮次无法接受补充，文字已留在输入框。");
+    app.steer(chat);
+    focus();
   }
   function queue() {
     if (!canFollow() || app.chat() !== chat) return;
@@ -521,13 +523,15 @@ export function Composer(p: {
               marginBottom: compact() ? 6 : 10,
             }}
           >
-            <MessageQueue app={app} chat={chat} height={p.height} focus={focus} />
+            <MessageQueue app={app} chat={chat} height={p.height} focus={focus}
+              choose={(key) => { chat.queueChoosing.set(key); setMenu("model", true, true); }} />
           </View>
         </If>
         <If when={chat.importing()}>
           <View class="px-2 mb-2"><Label color={muted} size={12}>正在处理附件…</Label></View>
         </If>
         <ReplyBanner chat={chat} focus={focus} onJump={p.onJumpToReply} />
+        <ReviewCards reviews={chat.reviews()} chat={chat} />
         <QuoteChips
           chat={chat}
           blocked={p.blocked}

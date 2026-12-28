@@ -27,6 +27,18 @@ export type QuoteRef = {
   suffix?: string;
   comment: string;
 };
+export type ReviewComment = {
+  id: string;
+  path: string;
+  source: "worktree" | "index" | "turn";
+  version: string;
+  side: "old" | "new";
+  start: number;
+  end: number;
+  location: string;
+  code: string;
+  comment: string;
+};
 export type Attachment = {
   id: string;
   name: string;
@@ -43,6 +55,7 @@ export type Draft = {
   files: string[];
   skills?: SkillRef[];
   quotes?: QuoteRef[];
+  reviews?: ReviewComment[];
   attachments?: Attachment[];
   settings: Settings;
 };
@@ -111,9 +124,29 @@ export type Fork = {
   turnKey?: string;
   messages: ({ kind: "user"; text: string } | { kind: "reply"; text: string; updatedAt?: number })[];
 };
-export type QueueItem = { key: string; draft: Draft };
-export type QueuePosition = { key: string; index: number };
+export type QueueTarget = { harness: Harness; model: string; effort: string; source: string; history: boolean };
+export type QueueItem = { key: string; draft: Draft; target?: QueueTarget };
+export type QueuePosition = { key: string; index: number; target?: QueueTarget };
+export type Prompt = {
+  header?: string;
+  question: string;
+  isOther?: boolean;
+  multiSelect?: boolean;
+  required?: boolean | null;
+  minSelections?: number | null;
+  maxSelections?: number | null;
+  options?: { label: string; description?: string }[] | null;
+};
+export type MessageQuestion = {
+  turnKey: string;
+  nativeId: string;
+  bindingId: string;
+  threadId: string;
+  prompts: Prompt[];
+  respondingTurn?: string;
+};
 export type RecordRow = {
+  pendingQuestions?: MessageQuestion[];
   archived?: boolean;
   fork?: Fork;
   id: string;

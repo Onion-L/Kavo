@@ -14,6 +14,7 @@ use tokio::{
     time::timeout,
 };
 
+mod elicitation;
 mod models;
 mod replay;
 pub(crate) mod summary;
@@ -213,7 +214,7 @@ impl Connection {
             resume: false,
             load: false,
         };
-        let params = json!({"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"Kavo","version":env!("CARGO_PKG_VERSION")}});
+        let params = json!({"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"Kavo","version":env!("CARGO_PKG_VERSION")}});
         let init = match conn.rpc("initialize", params, deadline).await {
             Ok(init) => init,
             Err(e) => {
@@ -312,7 +313,10 @@ impl Connection {
 
     async fn reject(&mut self, msg: &Value) -> Result<()> {
         let id = &msg["id"];
-        if msg["method"] == "session/request_permission" {
+        if msg["method"] == "elicitation/create" {
+            self.write(json!({"jsonrpc":"2.0","id":id,"result":{"action":"decline"}}))
+                .await
+        } else if msg["method"] == "session/request_permission" {
             self.write(
                 json!({"jsonrpc":"2.0","id":id,"result":{"outcome":{"outcome":"cancelled"}}}),
             )

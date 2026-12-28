@@ -1,15 +1,15 @@
 import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
-import { createHarnessChat } from "./codex";
+import { createHarnessChat, type QuestionRequest } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type ReviewComment, type SkillRef, type Snapshot, type Turn } from "./contracts";
 import {
-  canPromote, changeQueue, enqueue, matches, putBack, sameSettings, scopeFor,
+  canPromote, changeQueue, destinationOf, enqueue, matches, ownsQueue, putBack, scopeFor, targetsCurrentTurn,
   type FollowUp, type QueueAction, type QueueScope,
 } from "./daily/followUp";
 import { skillMentions } from "./daily/mention";
 import { providerError } from "./daily/providerStatus";
-import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
+import { draftOf, hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import { withMessage } from "./turns";
 import { rewindRow } from "./daily/timeline";
 import type { Message } from "./preview";
@@ -75,6 +75,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     },
     files: signal<string[]>([]),
     quotes: signal<QuoteRef[]>([]),
+    reviews: signal<ReviewComment[]>([]),
     attachments: signal<Attachment[]>([]),
     importing: signal(false),
     messages: signal<Message[]>([]),
@@ -84,6 +85,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     handoff,
     queued: signal<QueueItem[]>([]),
     queueEdit: signal<QueueItem>(),
+    queueChoosing: signal<string>(),
     queueAfter: signal<QueueScope>(),
     dequeueing: signal(false),
     nextHarness,
@@ -105,7 +107,7 @@ export type Daily = ReturnType<typeof createDaily>;
 // A restored chat can already own a CLI thread before it has a visible message.
 export function isBlankSession(c: Chat) {
   return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
-    !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
+    !c.quotes().length && !c.reviews().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
     (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
@@ -333,6 +335,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.draft();
       c.skills();
       c.quotes();
+      c.reviews();
       c.files();
       c.attachments();
       c.handoff();
@@ -425,7 +428,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const generation = ++c.lookup[h];
     const { path, identity } = c.project;
     const source = sourceOf(c, h);
-    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length && !c.quotes().length && !c.attachments().length;
+    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length && !c.quotes().length && !c.reviews().length && !c.attachments().length;
     let choice = h === "opencode" && empty && !models.selected()
       ? lastOpenCode.get(openCodeScope(c.project)) : undefined;
     const options = await models.cached(path, source, identity).catch(() => undefined);
@@ -893,16 +896,46 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     enqueue(c, key());
     void flush();
   }
+  function targetQueue(c: Chat, item: QueueItem, h: Harness, model: string, effort: string, history: boolean) {
+    if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.dequeueing() ||
+        c.queueEdit() || c.handoff() || c.queueChoosing() !== item.key || !c.queued().includes(item) ||
+        !valid(c, model, effort, h) || c.codex.models(h).loading()) return false;
+    const target = { harness: h, model, effort, history, source: sourceOf(c, h) };
+    c.queued.update((list) => list.map((q) => q === item ? { ...q, target } : q));
+    c.error.set("");
+    void flush();
+    return true;
+  }
   function manageQueue(c: Chat, item: QueueItem, action: QueueAction) {
     if (disposed || managing() || !ready() || c !== chat()) return;
     changeQueue(c, item, action);
     void flush();
+  }
+  function steer(c: Chat) {
+    if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.importing() || c.cancelled) return;
+    // The running queue item can have a different model from the editor.
+    const settings = c.log.turns.at(-1)?.request;
+    if (!settings) return;
+    const item = { key: key(), draft: { ...draftOf(c), settings } };
+    if (!canPromote(c, item)) {
+      c.error.set("当前轮次或执行设置已变化，文字已留在输入框。");
+      return;
+    }
+    // Keep a recoverable copy even if a save is already in flight. Staging
+    // must not release an existing pause or arm a new automatic send.
+    batch(() => {
+      c.queued.update((list) => [...list, item]);
+      c.editDraft("", []);
+    });
+    return track(promote(c, item));
   }
   async function promote(c: Chat, item: QueueItem) {
     if (!canPromote(c, item)) return;
     const t = c.codex;
     const active = t.activeTurn();
     const index = c.queued().indexOf(item);
+    if (index < 0) return;
+    let dispatched = false;
     const text = item.draft.text.trim();
     const restore = () => {
       if (putBack(c, item, index)) void flush();
@@ -920,11 +953,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         return () => {
           c.queued.set(row.queue ?? []);
           if (!c.queued().length) c.queueAfter.set(undefined);
-          if (disposed || c.cancelled || t.activeTurn() !== active || !sameSettings(c, item.draft) ||
-              !t.steer(text, restore)) restore();
+          dispatched = !disposed && !c.cancelled && t.activeTurn() === active &&
+            targetsCurrentTurn(c, item) && t.steer(text, restore);
+          if (!dispatched) restore();
         };
       });
     } finally {
+      if (!dispatched) c.queueAfter.set(undefined);
       c.dequeueing.set(false);
     }
   }
@@ -935,11 +970,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.dequeueing() ||
         c.queueEdit() || c.handoff() || t.needsReview() || c.importing() || !turn ||
         !item || !c.queued().includes(item) || t.stopping()) return;
-    if (!sameSettings(c, item.draft)) {
-      c.error.set("执行端、模型或权限已变化。请切回原设置，或编辑这条消息并按当前设置保存。");
+    if (item.draft.settings.mode !== t.mode()) {
+      c.error.set("权限已变化。请切回原权限，或编辑这条消息并按当前权限保存。");
       return;
     }
-    if (!t.threadId() || !c.command || turn.bindingId !== c.bindingId) {
+    if (!t.threadId() || !c.command || !ownsQueue(c, turn)) {
       c.error.set("无法确认原线程，请先核对会话。");
       return;
     }
@@ -953,7 +988,24 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     c.cancelled = false;
     return track(run(c, undefined, { scope, item, drain: !selected }));
   }
-  async function run(c: Chat, command?: string, follow?: FollowUp) {
+  function answerPrompt(c: Chat, form: QuestionRequest, dismiss = false) {
+    const t = c.codex;
+    if (c !== chat() || managing() || disposed || t.needsReview() || t.approvals().length ||
+        t.questions()[0] !== form || form.pending() || (!dismiss && !form.fields.every((f) => f.valid()))) return;
+    if (!form.message) return t.answerQuestion(form, dismiss);
+    if (c.busy() || c.handoff() || c.queueEdit() || c.importing() || c.bindingId !== form.message.bindingId ||
+        !t.threadId() || t.threadId() !== form.message.threadId || t.harness() !== "codex") return;
+    if (dismiss) {
+      t.inbox.update((list) => list.filter((q) => q !== form));
+      void flush();
+      return;
+    }
+    // Always start with prose, even when the selected label is a slash command.
+    const text = form.fields.map((f) => "回答「" + f.prompt.question + "」\n" + f.answers().join("、")).join("\n\n");
+    form.pending.set(true);
+    return track(run(c, text, undefined, form).finally(() => form.pending.set(false)));
+  }
+  async function run(c: Chat, command?: string, follow?: FollowUp, response?: QuestionRequest) {
     if (c.queueEdit() || c.dequeueing()) return;
     const queued = follow?.item.draft;
     const queuedIndex = follow ? c.queued().indexOf(follow.item) : -1;
@@ -962,17 +1014,33 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const keepDraft = command !== undefined;
     const { path, identity } = c.project;
     const thread = c.codex;
-    const transfer = c.handoff();
-    const harness = c.nextHarness();
+    const route = follow && destinationOf(follow.item);
+    const harness = route?.harness ?? c.nextHarness();
+    // Resolve excerpts *after* the preceding turn has committed. A queue
+    // choice never mutates the running binding or a separate handoff preview.
+    const transfer: Handoff | undefined = route && harness !== thread.harness() ? {
+      target: harness,
+      settings: { model: route.model, effort: route.effort,
+        mode: concurrent(c) || thread.mode() === "readOnly" ? "readOnly" : "confirm" },
+      context: follow?.item.target?.history ? contextFor(c.log, harness) : "",
+    } : c.handoff();
     const models = thread.models(harness);
     const source = sourceOf(c, harness);
+    const pin = follow?.item.target?.source;
+    if (pin && pin !== source && pin !== providerCommand(harness)()) {
+      c.error.set("待发消息的执行端路径已变化，请重新选择模型。");
+      return;
+    }
     const destination = c.log.bindings.find((b) => b.harness === harness);
     const bindingId = transfer ? destination?.id ?? key() : c.bindingId;
     const settings = transfer ? { ...transfer.settings }
-      : { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
+      : { model: route?.model ?? thread.selected(), effort: route?.effort ?? thread.effort(), mode: thread.mode() };
     const sourceChanged = () => {
-      if (transfer === c.handoff() && harness === c.nextHarness() && source === sourceOf(c, harness) &&
-          (!follow || (matches(c, follow) && !unsaved() && !disposed))) return false;
+      const unchanged = follow ? matches(c, follow) && !unsaved() && !disposed :
+        transfer === c.handoff() && harness === c.nextHarness();
+      const sameQuestion = !response || (response.message?.bindingId === c.bindingId &&
+        response.message.threadId === thread.threadId() && thread.inbox().includes(response));
+      if (unchanged && sameQuestion && source === sourceOf(c, harness)) return false;
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
@@ -980,18 +1048,20 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const skills = keepDraft ? [] : queued ? queued.skills ?? [] : c.skills();
     const files = keepDraft ? [] : [...(queued?.files ?? c.files())];
     const quotes = keepDraft ? [] : queued ? queued.quotes ?? [] : [...c.quotes()];
+    const reviews = keepDraft ? [] : queued ? queued.reviews ?? [] : c.reviews();
     const attachments = keepDraft ? [] : queued ? queued.attachments ?? [] : c.attachments();
     const changed = () => !keepDraft && !queued && (
-      original !== c.draft() || skills !== c.skills() || attachments !== c.attachments() ||
+      original !== c.draft() || skills !== c.skills() || reviews !== c.reviews() || attachments !== c.attachments() ||
       c.importing() || JSON.stringify(files) !== JSON.stringify(c.files()) ||
       quotes.length !== c.quotes().length || quotes.some((q, i) => q !== c.quotes()[i])
     );
     function restoreInput() {
       if (follow) return putBack(c, follow.item, queuedIndex);
-      if (c.queueEdit() || c.draft() || c.files().length || c.quotes().length || c.attachments().length || c.importing()) return false;
+      if (c.queueEdit() || c.draft() || c.files().length || c.quotes().length || c.reviews().length || c.attachments().length || c.importing()) return false;
       c.editDraft(original, skills);
       c.files.set(files);
       c.quotes.set(quotes);
+      c.reviews.set(reviews);
       c.attachments.set(attachments);
       return true;
     }
@@ -1000,7 +1070,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       formatQuotes(quotes),
       original.trim(),
     ].filter(Boolean).join("\n")
-      || (attachments.length ? "请查看附件。" : "");
+      || (reviews.length ? "请处理差异批注。" : attachments.length ? "请查看附件。" : "");
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
     // Only Codex runs goals: the other CLIs would take the command for a prompt.
     if (harness !== "codex" && parseGoalCommand(text)) {
@@ -1009,6 +1079,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || text === "/compact")) {
       c.error.set("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
+      return;
+    }
+    if (reviews.length && (text === "/compact" || parseGoalCommand(text))) {
+      c.error.set("请单独发送差异批注，或先移除批注再使用命令。");
       return;
     }
     if (attachments.length && text === "/compact") {
@@ -1036,7 +1110,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (unsaved() && !(await flush())) return;
       await Projects.validate(path, identity, files);
       if (c.cancelled || sourceChanged()) return;
-      if (!models.choices().length && !models.loading()) await loadModels(c);
+      if (!models.choices().length && !models.loading()) await loadProvider(c, harness);
       if (c.cancelled || sourceChanged()) return;
       // Resolve a missing default without copying later edits to this turn.
       if (!settings.model && !settings.effort && !c.log.turns.length) {
@@ -1046,7 +1120,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           settings.effort = option.defaultEffort;
         }
       }
-      if (c.modelError()) return;
+      if (models.error() && (!follow || models.stale() || !models.options().length)) {
+        if (follow) c.error.set(models.error());
+        return;
+      }
       settings.effort = resolveEffort(c, harness, settings.model, settings.effort);
       if (models.loading() || !valid(c, settings.model, settings.effort, harness)) {
         c.error.set(
@@ -1081,19 +1158,24 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, follow?.item);
+        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, follow?.item, transfer);
+        // Persist the link before dispatch. Recovery only offers the card
+        // again if the new message provably never reached the CLI.
+        if (response?.message) {
+          row.pendingQuestions = row.pendingQuestions?.map((q) =>
+            q === response.message ? { ...q, respondingTurn: turn.key } : q);
+        }
         if (!keepDraft && row.title === "新建会话")
-          row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
+          row.title = Array.from((reviews.length && !original.trim() ? reviews[0].comment : text).replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
         return () =>
           batch(() => {
             staleSource = sourceChanged();
+            if (response?.message) response.message.respondingTurn = turn.key;
             c.log.queuePending = row.queuePending;
             if (follow) {
               c.queued.set(row.queue ?? []);
               c.dequeueing.set(false);
-              if (follow.drain && c.queued().length && !staleSource && !c.cancelled)
-                c.queueAfter.set(scopeFor(c, turn));
             }
             c.log.offset = offset;
             c.log.turns.push(turn);
@@ -1105,6 +1187,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             }
             c.command = executable;
             c.log.lastCommand = executable;
+            if (follow?.drain && c.queued().length && !staleSource && !c.cancelled)
+              c.queueAfter.set(scopeFor(c, turn));
             thread.turnId.set("");
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
@@ -1113,6 +1197,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
               c.editDraft("");
               c.files.set([]);
               c.quotes.set([]);
+              c.reviews.set([]);
               c.attachments.set([]);
             }
             accepted = true;
@@ -1138,6 +1223,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             });
       c.runningSince.set(undefined);
       turn.status = result;
+      if (response?.message) {
+        if (result === "notSent") response.message.respondingTurn = undefined;
+        else thread.inbox.update((list) => list.filter((q) => q !== response));
+      }
       if (result === "completed" || result === "failed" || result === "interrupted") {
         turn.durationMs = Math.max(0, Math.floor(performance.now() - started));
       }
@@ -1172,7 +1261,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           const sourceBinding = c.log.bindings.find((b) => b.harness === turn.consumed.harness)!;
           batch(() => {
             activate(c, sourceBinding, turn.consumed.settings);
-            restoreInput();
+            if (!follow) restoreInput();
           });
         } else {
           lastHarness.set(harness);
@@ -1184,7 +1273,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const item = c.queued()[0];
       if (scope?.turn === turn && item && result === "completed" && persisted &&
           !disposed && !unsaved() && !thread.steerUnconfirmed() && !c.dequeueing()) {
-        const job = { scope, item, drain: true };
+        // A new destination only learns its native thread ID on startup.
+        const bound = scope.threadId ? scope : { ...scope, threadId: thread.threadId() };
+        const job = { scope: bound, item, drain: true };
         if (matches(c, job)) next = job;
       }
     } catch (e) {
@@ -1206,7 +1297,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.error.set("请先完成队列编辑、交接、附件导入或结果核对，再操作任务。");
       return;
     }
-    const hasDraft = c.draft() || c.files().length || c.skills().length || c.attachments().length || c.quotes().length;
+    const hasDraft = c.draft() || c.files().length || c.skills().length || c.attachments().length || c.quotes().length || c.reviews().length;
     if (hasDraft) {
       if (!edit && !c.busy()) return dispatch(c, text);
       c.error.set("已保留草稿，请先处理草稿再操作。");
@@ -1314,12 +1405,15 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     apply,
     send,
     queue,
+    targetQueue,
     manageQueue,
+    steer,
     resumeQueue,
     sendControl,
     cancel,
     stopAll,
     answer,
+    answerPrompt,
     acknowledge,
     usage: createUsageLoader({
       summary: (days, pricing) => NativeUsage.summary(days, pricing),
