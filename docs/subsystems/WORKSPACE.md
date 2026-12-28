@@ -82,7 +82,7 @@
 
 每份草稿最多保留 64 条引用。单条原文和评论分别限制为 64,000 和 16,000 个 UTF-8 字节。超限时保留已保存的内容并提示缩短。仅含引用的草稿也能通过草稿筛选和搜索找到。导入附件期间移除旧附件，导入结束后不会重新加入。
 
-切换执行端会清空上一个执行端的用量、额度和任务清单。重启仅恢复当前 Claude 绑定最后一轮成功完成的 TodoWrite 清单，空清单也会覆盖旧记录。
+任务进度最多显示 32 项，超出面板高度可滚动。队列拥堵时可能跳过进度快照，为审批和结束消息预留空间。切换执行端会清空上一个执行端的用量、额度和任务清单。重启仅恢复当前 Claude 绑定最后一轮成功完成的 TodoWrite 清单，空清单也会覆盖旧记录。
 
 在[对话](../../components/workspace/Conversation.tsx)正文选中文字（支持 Markdown、代码块、用户气泡及跨轮次拖选），松手后选区上方浮出「添加到对话」。点它会在原处保留蓝色高亮与编号角标（`1`、`2`…），在上方弹出「添加可选评论...」胶囊输入框（`Enter`／`↑` 或点外部保存，`Esc` 关闭且保留引用），并在[输入框](../../components/workspace/daily/Composer.tsx)上方显示引用标签与 `⋯` 菜单（见 [Quotes.tsx](../../components/workspace/daily/Quotes.tsx) 与 [quoteState.ts](../../components/workspace/daily/quoteState.ts)），不改写草稿正文。点击角标或标签可再次编辑评论；未发送引用随草稿保存在 SQLite v7（含可选评论及 `prefix`/`suffix`/`start`/`end` 上下文锚点），重开或崩溃未发送恢复后继续还原高亮和角标；发送时把引用和可选评论一并格式化为 `> …` 随消息发出并清空标签。`selectable` 放在 `<List>` 外的 `<View>` 上（NSH 0.11.1 的 `<List>` 不接收该属性），复制操作栏、交接分割线、「上下文已压缩」与运行进度等非正文用 `select-none` 排除在选择外。用例见 [Daily.test.tsx](../../Daily.test.tsx) 的 `daily quote`、[Recovery.test.tsx](../../Recovery.test.tsx) 的恢复引用用例与 [migration.rs](../../ext/kavo-native/src/store/tests/migration.rs) 的 v6→v7 迁移用例。
 

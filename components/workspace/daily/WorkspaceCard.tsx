@@ -1,7 +1,8 @@
 import { cleanup, computed, Overlay, Scroll, signal, Text, View, type JSX, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, hover, Icon, Label, muted, selectionColor, tones, type Glyph } from "../controls";
+import { displayText } from "../themeBridge";
+import { Action, font, hover, Icon, Label, muted, selectionColor, tc, tones, type Glyph } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { Body, field, Find, NoResults, Pill } from "../overlays";
@@ -27,7 +28,7 @@ const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, ",");
 
 function Section(p: { title?: string; first?: boolean; children: JSX.Element }) {
   return (
-    <View class="px-2 pt-2 pb-2" style={{ borderTopWidth: p.first ? 0 : 1, borderColor: "#FFFFFF12" }}>
+    <View class="px-2 pt-2 pb-2" style={{ borderTopWidth: p.first ? 0 : 1, borderColor: tc("#FFFFFF12") }}>
       <If when={p.title}>
         <View class="h-7 px-2.5 justify-center">
           <Label size={12} color={muted}>{p.title}</Label>
@@ -55,11 +56,11 @@ function Row(p: {
     <>
       <Icon name={p.icon} />
       <View class="flex-1 min-w-0">
-        <Label literal={p.literal} middle={p.literal} color={text} weight={500}>{p.label}</Label>
+        <Label literal={p.literal} middle={p.literal} color={tc(text)} weight={500}>{p.label}</Label>
       </View>
       {p.children}
       <If when={p.selected}>
-        <Icon name="check" size={14} color={text} />
+        <Icon name="check" size={14} color={tc(text)} />
       </If>
       <If when={p.expanded !== undefined}>
         <Icon name={p.expanded ? "down" : "right"} size={14} />
@@ -100,10 +101,10 @@ function ScriptForm(p: { save: (script: ProjectScript) => void; cancel: () => vo
   return (
     <View class="gap-1.5 px-1 py-1.5" testID="script-form">
       <Input testID="script-name" accessibilityLabel="脚本名称" placeholder="名称，如 开发服务" autoFocus
-        class={field + " border border-[#FFFFFF12]"} value={name()}
+        class={field + " border border-line"} value={name()}
         onChange={(e) => name.set(e.value)} onSubmit={save} />
       <Input testID="script-command" accessibilityLabel="脚本命令" placeholder="命令，如 bun run dev"
-        class={field + " border border-[#FFFFFF12]"} value={command()}
+        class={field + " border border-line"} value={command()}
         onChange={(e) => command.set(e.value)} onSubmit={save} />
       <View class="flex-row justify-end gap-1.5">
         <Pill label="取消" onPress={p.cancel} />
@@ -117,7 +118,7 @@ function AgentRow(p: { agent: Agent; active: boolean }) {
   // A run that ended, or an app restart, leaves the last report behind.
   const stale = () => !p.active && (p.agent.state === "running" || p.agent.state === "pendingInit");
   return (
-    <Row icon="bot" literal label={p.agent.title} hint={brief(p.agent.message || p.agent.title)}>
+    <Row icon="bot" literal label={displayText(p.agent.title)} hint={brief(displayText(p.agent.message || p.agent.title))}>
       <Label size={12} color={p.agent.state === "errored" ? tones().error : p.active ? tones().running : muted}>
         {stale() ? "状态未知" : agentStates[p.agent.state]}
       </Label>
@@ -392,14 +393,14 @@ export function WorkspaceCard(p: {
           accessibilityLabel="工作区信息"
           onPressOutside={close}
           onCancel={() => expanded() ? expanded.set(undefined) : close()}
-          class="rounded-2xl border border-[#FFFFFF16] bg-[#1B1B1B] shadow-xl overflow-hidden"
+          class="rounded-2xl border border-line bg-elevated shadow-xl overflow-hidden"
           style={{ width: 312 }}
         >
           <Scroll testID="workspace-card" style={{ maxHeight: Math.max(160, p.room) }}>
             <Content />
             <If when={error()}>
               <View class="px-4 pb-3" testID="workspace-card-error">
-                <Body color={tones().error}>{error()}</Body>
+                <Body color={tones().error}>{displayText(error())}</Body>
               </View>
             </If>
           </Scroll>

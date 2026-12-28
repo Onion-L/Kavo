@@ -57,6 +57,8 @@ function Flow() {
         {command("open-existing", () => fresh.set(!!app.chat()))}
         {command("project-switch", async () => {
           const chat = c();
+          chat.codex.quotaPlan.set("Previous");
+          chat.codex.quota.set([{ id: "old", label: "Previous limit", percent: 90 }]);
           app.setCommand(path() + "/acp.py", "opencode");
           await app.loadProvider(chat, "opencode");
           if (!app.apply(chat, "local/basic", "", "opencode")) return;
@@ -77,7 +79,7 @@ function Flow() {
           });
           disk.set("saved=" + rows.join("|"));
         })}
-        <Text>{disk()}</Text>
+        <Text>{disk() || (c()?.codex.quotaPlan() || c()?.codex.quota().length ? "prior-quota" : "")}</Text>
       </View>
       {command("add", () => {
         app.setCommand(path() + "/app-server.sh");

@@ -1206,6 +1206,7 @@ test("daily handoff: a project can start OpenCode from Codex with only the edite
   await app.waitFor("idle");
   await app.press("project-switch");
   await app.waitFor("messages=expect-high|final3|new-opencode|echo:new-acp");
+  expect(app.shows("prior-quota")).toBe(false);
   await app.waitFor("idle");
   expect(app.shows("policy=confirm")).toBe(true);
 });

@@ -82,6 +82,17 @@ async fn context_usage_and_compaction_are_bound_to_one_turn() {
     assert_eq!(quota["buckets"][1]["percent"], 8.0);
 }
 
+#[test]
+fn plan_burst_keeps_control_slots_available() {
+    let (req, _cancel, _rx) = request("");
+    let snapshot = json!({"plan": [{"step":"check", "status":"pending"}]});
+    for _ in 0..EVENTS * 2 {
+        emit_plan(&req, &snapshot).unwrap();
+    }
+    assert!(req.events.capacity() >= CONTROL_SLOTS);
+    req.emit("status", "turn", "done").unwrap();
+}
+
 #[tokio::test]
 async fn plan_updates_replace_the_current_todo_snapshot() {
     let (_, events) = run(r#"
