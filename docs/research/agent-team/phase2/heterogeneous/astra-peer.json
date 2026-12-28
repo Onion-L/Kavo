@@ -1,0 +1,26 @@
+{
+  "H": [
+    [["excluded", ["old"]], ["  approved  ", ["ignored", "#tool", "!hidden"], "a", "fail", "o"], ["running", ["skip"], "c", "running"], [" \t/compact \n", ["skip"]], ["native", ["skip"], "o"], ["  latest  ", ["#tool", "!hidden", "  first  ", "", " second "], "a"]],
+    [["old", ["old"]], ["stop", ["ok"], "a", "ok", "o"], ["failed", ["skip"], "a", "fail"], ["unsent", [], "c", "unsent"], ["", [" only reply ", "#tool"], "a"], ["relay", ["reply"], "o", "ok", "c"]],
+    [["excluded", ["old"]], ["seed", ["ignored"], "c", "unsent", "o"], ["{1999}😀tail", ["{3999}😀tail"]], ["{1998}😀Y", ["{2499}", "#ignored", "!hidden", "{1498}😀Y"], "a"], ["latest", ["#tool", "!hidden"]]],
+    [["original request", ["{6000}"]], ["{2001}", ["{4001}"]], ["{2000}", ["{4000}"], "a", "ok", "c"], ["  ", ["!secret", "#tool", " visible "]], ["{990}last", ["{3080}end"], "c"]]
+  ],
+  "M": [
+    ["at", "go @aaa end", "go @aaaa end", 5, 5],
+    ["at", "abc old tail", "abc 中文😀@foo/bar tail", 0, 1],
+    ["at", "@ok a+@c", "@ok a+@cd"],
+    ["skills", "$qa $qa-2 $qa-2x $qa: $qa. $qa_ $qa中 $qa² ($qa) 😀\t$qa-2! $qa-3 a$qa\n$qa? $qa-2"]
+  ],
+  "Q": [
+    ["locate", ".PPabS12345678901234.PPabS12349PPab13456.PPabS1234.PPabS12341abSS234568901234567", "ab", {"start": 33, "end": 95, "prefix": "PP", "suffix": "SS"}],
+    ["context", "aa😀bcdeABCDEFGHIJKLfghi😀jk", 8, 20, 5],
+    ["limit", 63, 64001],
+    ["comment", 16000, true]
+  ],
+  "L": [
+    ["name", "GpT-4o-fast-MINI"],
+    ["name", "vendor/model/sub-model", "vendor / Fancy Model"],
+    ["name", "anthropic/claude-3-5-sonnet-MINI", "anthropic/claude-3-5-sonnet-MINI"],
+    ["effort", "very-high_low power-2_X--fast"]
+  ]
+}

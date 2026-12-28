@@ -1,0 +1,26 @@
+{
+  "H": [
+    [["OLD0_BEYOND", ["old0 vis"], "c", "ok", ""], ["HANDOFF_FAIL_SEED", ["seed reply", "#seed tool", "!seed hidden"], "c", "fail", "o"], ["NON_OK_RUNNING", ["run reply"], "c", "running", ""], ["  /compact  ", ["compact reply"], "a", "ok"], ["ordinary o", ["o vis"], "o", "ok", ""], ["NEWEST_DEFAULTS", ["v1", "!hid", "#tool", "v2"]]],
+    [["BEFORE_OK_HANDOFF", ["must not appear b"], "c", "ok", ""], ["OK_HANDOFF_NO_SEED", ["ok handoff reply"], "a", "ok", "o"], ["FAIL_NO_HANDOFF", ["fail reply"], "c", "fail", ""], ["", ["only visible reply", "#only tool"], "a", "ok", ""], ["/compact extra arg", ["maybe compact reply"], "a", "ok", ""], ["   ", ["", "visible after blank"], "a", "ok", ""]],
+    [["OLDEST_CUT", ["cut"], "c", "ok", ""], ["SEED_UNSENT", ["seed reply"], "a", "unsent", "o"], ["{1999}😀z", ["reply ok"], "c", "ok", ""], ["{1998}😀z", ["{3999}😀z"], "c", "ok", ""], ["JOIN_TEST", ["{2499}", "#ignored", "!ignored2", "{1498}😀z"], "c", "ok", ""], ["{2000}", ["{4000}"], "c", "ok", ""]],
+    [["EARLIEST_REQUEST_{120}", ["early reply 0"], "c", "ok", ""], ["{990}u1", ["{3080}r1"], "c", "ok", "a"], ["UNSENT_PLAIN", ["unsent plain reply"], "c", "unsent", ""], ["{990}u3", ["{3080}r3", "#t3", "!h3"], "a", "ok", ""], ["{990}u4", ["{3080}r4"], "a", "ok", "c"], ["{990}u5", ["{3080}r5"], "c", "ok", ""]]
+  ],
+  "M": [
+    ["at", "@ok a+@c", "@ok a+@cd"],
+    ["at", "😀é@aaa", "😀é@aaaaaa", 8, 9],
+    ["at", "@first @xxx", "@first @xxxx", 2, 5],
+    ["skills", "$qa $qa-2 $qa-3 a$qa ($qa $qax $qa中 $qa² $qa_ $qa: $qa. \t$qa 😀$qa $qa-2x $qa-2"]
+  ],
+  "Q": [
+    ["locate", ".PPabS12345678901234.PPabS12349PPab13456.PPabS1234.PPabS12341abSS234568901234567", "ab", {"start": 33, "end": 95, "prefix": "PP", "suffix": "SS"}],
+    ["context", "aa😀bcdeABCDEFGHIJKLfghi😀jk", 8, 20, 5],
+    ["comment", 16000, true],
+    ["limit", 63, 64001]
+  ],
+  "L": [
+    ["name", "prov/sub/gpt-5-mini", "prov / sub/gpt-5-x-mini"],
+    ["name", "anthropic/claude-3-5-sonnet-MINI"],
+    ["effort", "low-high_mid extra-x--y-1B"],
+    ["effort", "xhigh"]
+  ]
+}

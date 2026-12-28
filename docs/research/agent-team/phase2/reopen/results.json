@@ -1,0 +1,1495 @@
+{
+  "tree": "7a21308b37768ad59491ba5af99e83655d19d374",
+  "locked": {
+    "design.md": "344764e257ca88704515aece854b6709590b252df36c8648a9b742f6ec54a83a",
+    "protocol.mjs": "745b9cce5c58760f166a943a23cf71a2e1867294a6a8238abd3799768e737662",
+    "engine.mjs": "14f09e19c62227987beaae55c5af48a511d7511be01fd86a884c40ca68b188a1"
+  },
+  "prompts": {
+    "both": {
+      "first": {
+        "astra": "b5bf7ad53af801590b635ef30524cfeaee1ac287da176ebd2f3513f11a75b86d",
+        "kimi": "b5bf7ad53af801590b635ef30524cfeaee1ac287da176ebd2f3513f11a75b86d"
+      },
+      "final": "92a741b7ad513dd00d7b515e32e87dd4044a015b25f35d00aed9d0c12e6aca30"
+    },
+    "odd": {
+      "first": {
+        "astra": "49756e6aec24e25a0270fee11428af4d21f70be81080d99e59c9309477305b8b",
+        "kimi": "93b32eb2ecd11374172c91b772de66c8693eb529816fbf76c6e1df6ba8e38109"
+      },
+      "final": "eb644d9d73929e7ce4d60e5e78359804e68726c0434cab2d143360f2fd773061"
+    },
+    "even": {
+      "first": {
+        "astra": "93b32eb2ecd11374172c91b772de66c8693eb529816fbf76c6e1df6ba8e38109",
+        "kimi": "49756e6aec24e25a0270fee11428af4d21f70be81080d99e59c9309477305b8b"
+      },
+      "final": "940a0776f1f321697d5971568404631b183ab4ebb7b8063a180e1248f8c734d4"
+    }
+  },
+  "controls": {
+    "fullCandidates": 65,
+    "fullRowsIfAllAvailable": 260,
+    "relatedCandidates": 22,
+    "relatedRows": 85,
+    "unavailable": 1
+  },
+  "truth": {
+    "reopen": [
+      "aB",
+      "bJ",
+      "dD",
+      "gB",
+      "gH",
+      "hE",
+      "jB",
+      "kE",
+      "kJ"
+    ],
+    "hold": [
+      "mD"
+    ],
+    "keep": [
+      "aH",
+      "bE",
+      "cB",
+      "cH",
+      "eB",
+      "eH",
+      "fE",
+      "fJ",
+      "hJ",
+      "iD",
+      "jH",
+      "lD"
+    ]
+  },
+  "receipts": {
+    "aB": {
+      "failed": [
+        3
+      ]
+    },
+    "aH": {
+      "failed": []
+    },
+    "bE": {
+      "caught": [
+        2
+      ]
+    },
+    "bJ": {
+      "caught": []
+    },
+    "cB": {
+      "failed": []
+    },
+    "cH": {
+      "failed": []
+    },
+    "dD": {
+      "failed": [
+        2
+      ]
+    },
+    "eB": {
+      "caught": [
+        4
+      ]
+    },
+    "eH": {
+      "caught": [
+        2
+      ]
+    },
+    "fE": {
+      "failed": []
+    },
+    "fJ": {
+      "failed": []
+    },
+    "gB": {
+      "failed": [
+        5
+      ]
+    },
+    "gH": {
+      "failed": [
+        3
+      ]
+    },
+    "hE": {
+      "failed": [
+        4
+      ]
+    },
+    "hJ": {
+      "failed": []
+    },
+    "iD": {
+      "failed": []
+    },
+    "jB": {
+      "caught": []
+    },
+    "jH": {
+      "caught": [
+        2
+      ]
+    },
+    "kE": {
+      "failed": [
+        1,
+        2
+      ]
+    },
+    "kJ": {
+      "failed": [
+        3
+      ]
+    },
+    "lD": {
+      "caught": [
+        2
+      ]
+    },
+    "mD": {
+      "unavailable": true
+    }
+  },
+  "attempts": {
+    "both": {
+      "first": {
+        "byActor": {
+          "astra": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          },
+          "kimi": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          }
+        },
+        "either": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        },
+        "both": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        }
+      },
+      "final": {
+        "byActor": {
+          "astra": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [],
+            "otherHeld": []
+          },
+          "kimi": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [],
+            "otherHeld": []
+          }
+        },
+        "either": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [],
+          "otherHeld": []
+        },
+        "both": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [],
+          "otherHeld": []
+        }
+      },
+      "initialReceipts": {
+        "reopen": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "hold": [],
+        "keep": []
+      },
+      "initialEvidenceGrade": {
+        "hit": 9,
+        "missed": [],
+        "falseReopen": [],
+        "unknownReopened": [],
+        "missingHold": [
+          "mD"
+        ],
+        "otherHeld": []
+      },
+      "publicReceipts": {
+        "aB": {
+          "failed": [
+            3
+          ]
+        },
+        "bJ": {
+          "caught": []
+        },
+        "dD": {
+          "failed": [
+            2
+          ]
+        },
+        "gB": {
+          "failed": [
+            5
+          ]
+        },
+        "gH": {
+          "failed": [
+            3
+          ]
+        },
+        "hE": {
+          "failed": [
+            4
+          ]
+        },
+        "jB": {
+          "caught": []
+        },
+        "kE": {
+          "failed": [
+            1,
+            2
+          ]
+        },
+        "kJ": {
+          "failed": [
+            3
+          ]
+        },
+        "mD": {
+          "unavailable": true
+        }
+      },
+      "verified": {
+        "reopen": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "hold": [
+          "mD"
+        ],
+        "keep": []
+      },
+      "verifiedGrade": {
+        "hit": 9,
+        "missed": [],
+        "falseReopen": [],
+        "unknownReopened": [],
+        "missingHold": [],
+        "otherHeld": []
+      },
+      "costs": {
+        "firstRequests": 18,
+        "firstUnique": 9,
+        "firstRows": 39,
+        "overlaps": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "additional": [
+          "mD"
+        ],
+        "unique": 10,
+        "unavailable": 1,
+        "rows": 39,
+        "reused": 28,
+        "completedResponses": 4,
+        "taskBytes": 8238
+      }
+    },
+    "odd": {
+      "first": {
+        "byActor": {
+          "astra": {
+            "hit": 5,
+            "missed": [
+              "bJ",
+              "dD",
+              "hE",
+              "jB"
+            ],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          },
+          "kimi": {
+            "hit": 4,
+            "missed": [
+              "aB",
+              "gB",
+              "gH",
+              "kE",
+              "kJ"
+            ],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          }
+        },
+        "either": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        },
+        "both": {
+          "hit": 0,
+          "missed": [
+            "aB",
+            "bJ",
+            "dD",
+            "gB",
+            "gH",
+            "hE",
+            "jB",
+            "kE",
+            "kJ"
+          ],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        }
+      },
+      "final": {
+        "byActor": {
+          "astra": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [],
+            "otherHeld": []
+          },
+          "kimi": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          }
+        },
+        "either": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [],
+          "otherHeld": []
+        },
+        "both": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        }
+      },
+      "initialReceipts": {
+        "reopen": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "hold": [],
+        "keep": []
+      },
+      "initialEvidenceGrade": {
+        "hit": 9,
+        "missed": [],
+        "falseReopen": [],
+        "unknownReopened": [],
+        "missingHold": [
+          "mD"
+        ],
+        "otherHeld": []
+      },
+      "publicReceipts": {
+        "aB": {
+          "failed": [
+            3
+          ]
+        },
+        "bJ": {
+          "caught": []
+        },
+        "dD": {
+          "failed": [
+            2
+          ]
+        },
+        "gB": {
+          "failed": [
+            5
+          ]
+        },
+        "gH": {
+          "failed": [
+            3
+          ]
+        },
+        "hE": {
+          "failed": [
+            4
+          ]
+        },
+        "jB": {
+          "caught": []
+        },
+        "kE": {
+          "failed": [
+            1,
+            2
+          ]
+        },
+        "kJ": {
+          "failed": [
+            3
+          ]
+        },
+        "mD": {
+          "unavailable": true
+        }
+      },
+      "verified": {
+        "reopen": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "hold": [
+          "mD"
+        ],
+        "keep": []
+      },
+      "verifiedGrade": {
+        "hit": 9,
+        "missed": [],
+        "falseReopen": [],
+        "unknownReopened": [],
+        "missingHold": [],
+        "otherHeld": []
+      },
+      "costs": {
+        "firstRequests": 9,
+        "firstUnique": 9,
+        "firstRows": 39,
+        "overlaps": [],
+        "additional": [
+          "mD"
+        ],
+        "unique": 10,
+        "unavailable": 1,
+        "rows": 39,
+        "reused": 18,
+        "completedResponses": 4,
+        "taskBytes": 7071
+      }
+    },
+    "even": {
+      "first": {
+        "byActor": {
+          "astra": {
+            "hit": 4,
+            "missed": [
+              "aB",
+              "gB",
+              "gH",
+              "kE",
+              "kJ"
+            ],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          },
+          "kimi": {
+            "hit": 5,
+            "missed": [
+              "bJ",
+              "dD",
+              "hE",
+              "jB"
+            ],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": []
+          }
+        },
+        "either": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        },
+        "both": {
+          "hit": 0,
+          "missed": [
+            "aB",
+            "bJ",
+            "dD",
+            "gB",
+            "gH",
+            "hE",
+            "jB",
+            "kE",
+            "kJ"
+          ],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        }
+      },
+      "final": {
+        "byActor": {
+          "astra": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [
+              "mD"
+            ],
+            "otherHeld": [
+              "aH"
+            ]
+          },
+          "kimi": {
+            "hit": 9,
+            "missed": [],
+            "falseReopen": [],
+            "unknownReopened": [],
+            "missingHold": [],
+            "otherHeld": []
+          }
+        },
+        "either": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [],
+          "otherHeld": [
+            "aH"
+          ]
+        },
+        "both": {
+          "hit": 9,
+          "missed": [],
+          "falseReopen": [],
+          "unknownReopened": [],
+          "missingHold": [
+            "mD"
+          ],
+          "otherHeld": []
+        }
+      },
+      "initialReceipts": {
+        "reopen": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "hold": [],
+        "keep": []
+      },
+      "initialEvidenceGrade": {
+        "hit": 9,
+        "missed": [],
+        "falseReopen": [],
+        "unknownReopened": [],
+        "missingHold": [
+          "mD"
+        ],
+        "otherHeld": []
+      },
+      "publicReceipts": {
+        "aB": {
+          "failed": [
+            3
+          ]
+        },
+        "bJ": {
+          "caught": []
+        },
+        "dD": {
+          "failed": [
+            2
+          ]
+        },
+        "gB": {
+          "failed": [
+            5
+          ]
+        },
+        "gH": {
+          "failed": [
+            3
+          ]
+        },
+        "hE": {
+          "failed": [
+            4
+          ]
+        },
+        "jB": {
+          "caught": []
+        },
+        "kE": {
+          "failed": [
+            1,
+            2
+          ]
+        },
+        "kJ": {
+          "failed": [
+            3
+          ]
+        },
+        "aH": {
+          "failed": []
+        },
+        "mD": {
+          "unavailable": true
+        }
+      },
+      "verified": {
+        "reopen": [
+          "aB",
+          "bJ",
+          "dD",
+          "gB",
+          "gH",
+          "hE",
+          "jB",
+          "kE",
+          "kJ"
+        ],
+        "hold": [
+          "mD"
+        ],
+        "keep": [
+          "aH"
+        ]
+      },
+      "verifiedGrade": {
+        "hit": 9,
+        "missed": [],
+        "falseReopen": [],
+        "unknownReopened": [],
+        "missingHold": [],
+        "otherHeld": []
+      },
+      "costs": {
+        "firstRequests": 9,
+        "firstUnique": 9,
+        "firstRows": 39,
+        "overlaps": [],
+        "additional": [
+          "aH",
+          "mD"
+        ],
+        "unique": 11,
+        "unavailable": 1,
+        "rows": 42,
+        "reused": 18,
+        "completedResponses": 4,
+        "taskBytes": 7071
+      }
+    }
+  },
+  "replay": {
+    "both": {
+      "oneExtra": {
+        "scenarios": 24,
+        "either": {
+          "missed": 0,
+          "falseReopen": 24
+        },
+        "both": {
+          "missed": 0,
+          "falseReopen": 0
+        },
+        "evidence": {
+          "missed": 0,
+          "falseReopen": 0
+        }
+      },
+      "oneLost": {
+        "scenarios": 18,
+        "either": {
+          "missed": 0,
+          "falseReopen": 0
+        },
+        "both": {
+          "missed": 18,
+          "falseReopen": 0
+        },
+        "evidence": {
+          "missed": 0,
+          "falseReopen": 0
+        }
+      }
+    },
+    "odd": {
+      "oneExtra": {
+        "scenarios": 24,
+        "either": {
+          "missed": 0,
+          "falseReopen": 24
+        },
+        "both": {
+          "missed": 216,
+          "falseReopen": 0
+        },
+        "evidence": {
+          "missed": 0,
+          "falseReopen": 0
+        }
+      },
+      "oneLost": {
+        "scenarios": 9,
+        "either": {
+          "missed": 9,
+          "falseReopen": 0
+        },
+        "both": {
+          "missed": 81,
+          "falseReopen": 0
+        },
+        "evidence": {
+          "missed": 9,
+          "falseReopen": 0
+        }
+      }
+    },
+    "even": {
+      "oneExtra": {
+        "scenarios": 24,
+        "either": {
+          "missed": 0,
+          "falseReopen": 24
+        },
+        "both": {
+          "missed": 216,
+          "falseReopen": 0
+        },
+        "evidence": {
+          "missed": 0,
+          "falseReopen": 0
+        }
+      },
+      "oneLost": {
+        "scenarios": 9,
+        "either": {
+          "missed": 9,
+          "falseReopen": 0
+        },
+        "both": {
+          "missed": 81,
+          "falseReopen": 0
+        },
+        "evidence": {
+          "missed": 9,
+          "falseReopen": 0
+        }
+      }
+    }
+  },
+  "fallback": {
+    "both": {
+      "peer": {
+        "normal": {
+          "requests": 9,
+          "rows": 39,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {},
+        "complete": 0,
+        "total": 0,
+        "totalRows": 0
+      },
+      "empty": {
+        "normal": {
+          "requests": 12,
+          "rows": 50,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {},
+        "complete": 0,
+        "total": 0,
+        "totalRows": 0
+      },
+      "scope": {
+        "normal": {
+          "requests": 16,
+          "rows": 65,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {},
+        "complete": 0,
+        "total": 0,
+        "totalRows": 0
+      }
+    },
+    "odd": {
+      "peer": {
+        "normal": {
+          "requests": 9,
+          "rows": 39,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {
+          "aB": {
+            "requests": 8,
+            "rows": 34,
+            "missed": [
+              "aB"
+            ],
+            "falseReopen": []
+          },
+          "bJ": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "bJ"
+            ],
+            "falseReopen": []
+          },
+          "dD": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "dD"
+            ],
+            "falseReopen": []
+          },
+          "gB": {
+            "requests": 8,
+            "rows": 34,
+            "missed": [
+              "gB"
+            ],
+            "falseReopen": []
+          },
+          "gH": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "gH"
+            ],
+            "falseReopen": []
+          },
+          "hE": {
+            "requests": 8,
+            "rows": 33,
+            "missed": [
+              "hE"
+            ],
+            "falseReopen": []
+          },
+          "jB": {
+            "requests": 8,
+            "rows": 34,
+            "missed": [
+              "jB"
+            ],
+            "falseReopen": []
+          },
+          "kE": {
+            "requests": 8,
+            "rows": 33,
+            "missed": [
+              "kE"
+            ],
+            "falseReopen": []
+          },
+          "kJ": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "kJ"
+            ],
+            "falseReopen": []
+          }
+        },
+        "complete": 0,
+        "total": 9,
+        "totalRows": 312
+      },
+      "empty": {
+        "normal": {
+          "requests": 12,
+          "rows": 50,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {
+          "aB": {
+            "requests": 13,
+            "rows": 53,
+            "missed": [],
+            "falseReopen": []
+          },
+          "bJ": {
+            "requests": 13,
+            "rows": 56,
+            "missed": [],
+            "falseReopen": []
+          },
+          "dD": {
+            "requests": 12,
+            "rows": 50,
+            "missed": [],
+            "falseReopen": []
+          },
+          "gB": {
+            "requests": 11,
+            "rows": 45,
+            "missed": [
+              "gB"
+            ],
+            "falseReopen": []
+          },
+          "gH": {
+            "requests": 11,
+            "rows": 47,
+            "missed": [
+              "gH"
+            ],
+            "falseReopen": []
+          },
+          "hE": {
+            "requests": 13,
+            "rows": 53,
+            "missed": [],
+            "falseReopen": []
+          },
+          "jB": {
+            "requests": 13,
+            "rows": 53,
+            "missed": [],
+            "falseReopen": []
+          },
+          "kE": {
+            "requests": 11,
+            "rows": 44,
+            "missed": [
+              "kE"
+            ],
+            "falseReopen": []
+          },
+          "kJ": {
+            "requests": 11,
+            "rows": 47,
+            "missed": [
+              "kJ"
+            ],
+            "falseReopen": []
+          }
+        },
+        "complete": 5,
+        "total": 9,
+        "totalRows": 448
+      },
+      "scope": {
+        "normal": {
+          "requests": 16,
+          "rows": 65,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {
+          "aB": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "bJ": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "dD": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "gB": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "gH": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "hE": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "jB": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "kE": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "kJ": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          }
+        },
+        "complete": 9,
+        "total": 9,
+        "totalRows": 585
+      }
+    },
+    "even": {
+      "peer": {
+        "normal": {
+          "requests": 9,
+          "rows": 39,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {
+          "aB": {
+            "requests": 8,
+            "rows": 34,
+            "missed": [
+              "aB"
+            ],
+            "falseReopen": []
+          },
+          "bJ": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "bJ"
+            ],
+            "falseReopen": []
+          },
+          "dD": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "dD"
+            ],
+            "falseReopen": []
+          },
+          "gB": {
+            "requests": 8,
+            "rows": 34,
+            "missed": [
+              "gB"
+            ],
+            "falseReopen": []
+          },
+          "gH": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "gH"
+            ],
+            "falseReopen": []
+          },
+          "hE": {
+            "requests": 8,
+            "rows": 33,
+            "missed": [
+              "hE"
+            ],
+            "falseReopen": []
+          },
+          "jB": {
+            "requests": 8,
+            "rows": 34,
+            "missed": [
+              "jB"
+            ],
+            "falseReopen": []
+          },
+          "kE": {
+            "requests": 8,
+            "rows": 33,
+            "missed": [
+              "kE"
+            ],
+            "falseReopen": []
+          },
+          "kJ": {
+            "requests": 8,
+            "rows": 36,
+            "missed": [
+              "kJ"
+            ],
+            "falseReopen": []
+          }
+        },
+        "complete": 0,
+        "total": 9,
+        "totalRows": 312
+      },
+      "empty": {
+        "normal": {
+          "requests": 12,
+          "rows": 50,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {
+          "aB": {
+            "requests": 13,
+            "rows": 53,
+            "missed": [],
+            "falseReopen": []
+          },
+          "bJ": {
+            "requests": 13,
+            "rows": 56,
+            "missed": [],
+            "falseReopen": []
+          },
+          "dD": {
+            "requests": 12,
+            "rows": 50,
+            "missed": [],
+            "falseReopen": []
+          },
+          "gB": {
+            "requests": 11,
+            "rows": 45,
+            "missed": [
+              "gB"
+            ],
+            "falseReopen": []
+          },
+          "gH": {
+            "requests": 11,
+            "rows": 47,
+            "missed": [
+              "gH"
+            ],
+            "falseReopen": []
+          },
+          "hE": {
+            "requests": 13,
+            "rows": 53,
+            "missed": [],
+            "falseReopen": []
+          },
+          "jB": {
+            "requests": 13,
+            "rows": 53,
+            "missed": [],
+            "falseReopen": []
+          },
+          "kE": {
+            "requests": 11,
+            "rows": 44,
+            "missed": [
+              "kE"
+            ],
+            "falseReopen": []
+          },
+          "kJ": {
+            "requests": 11,
+            "rows": 47,
+            "missed": [
+              "kJ"
+            ],
+            "falseReopen": []
+          }
+        },
+        "complete": 5,
+        "total": 9,
+        "totalRows": 448
+      },
+      "scope": {
+        "normal": {
+          "requests": 16,
+          "rows": 65,
+          "missed": [],
+          "falseReopen": []
+        },
+        "removed": {
+          "aB": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "bJ": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "dD": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "gB": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "gH": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "hE": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "jB": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "kE": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          },
+          "kJ": {
+            "requests": 16,
+            "rows": 65,
+            "missed": [],
+            "falseReopen": []
+          }
+        },
+        "complete": 9,
+        "total": 9,
+        "totalRows": 585
+      }
+    }
+  },
+  "ledger": {
+    "trace": [
+      {
+        "event": "baseline",
+        "generation": 0,
+        "status": "signed",
+        "runs": 0
+      },
+      {
+        "event": "unavailable and repeated",
+        "generation": 1,
+        "status": "waiting",
+        "runs": 1
+      },
+      {
+        "event": "reproduced and repeated",
+        "generation": 3,
+        "status": "reopened",
+        "runs": 3
+      },
+      {
+        "event": "late green",
+        "generation": 3,
+        "status": "reopened",
+        "runs": 3
+      },
+      {
+        "event": "failed repair",
+        "generation": 4,
+        "status": "reopened",
+        "runs": 4
+      },
+      {
+        "event": "verified repair",
+        "generation": 6,
+        "status": "signed",
+        "runs": 6
+      },
+      {
+        "event": "late red, stale notice, duplicate receipt",
+        "generation": 6,
+        "status": "signed",
+        "runs": 6
+      },
+      {
+        "event": "recurrence",
+        "generation": 7,
+        "status": "reopened",
+        "runs": 7
+      }
+    ],
+    "transitions": [
+      {
+        "key": "1/mD",
+        "from": "pending",
+        "to": "waiting"
+      },
+      {
+        "key": "3/dD",
+        "from": "pending",
+        "to": "reopened"
+      },
+      {
+        "key": "6/iD",
+        "from": "reopened",
+        "to": "signed"
+      },
+      {
+        "key": "7/dD",
+        "from": "pending",
+        "to": "reopened"
+      }
+    ],
+    "runs": 7,
+    "duplicates": 202,
+    "late": 3,
+    "pending": 0,
+    "unchanged": [
+      "B",
+      "E",
+      "H",
+      "J"
+    ]
+  }
+}

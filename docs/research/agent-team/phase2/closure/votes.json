@@ -1,0 +1,76 @@
+{
+  "d1": [
+    {
+      "astra": {
+        "malformed": "{\"votes\":\"Y?YY?YNYyyyy\".toUpperCase()}"
+      },
+      "kimi": "-?--?-NN---N"
+    }
+  ],
+  "c1": [
+    {
+      "astra": "NYNYYNNYNYNN",
+      "kimi": "NYNYYNNYNYNN"
+    }
+  ],
+  "r1": [
+    {
+      "astra": "NYNYYNNYNYNN",
+      "kimi": "NYNYYNNYNYNN"
+    }
+  ],
+  "d2": [
+    {
+      "astra": "-?--?-N-----",
+      "kimi": "--?--?N-----"
+    },
+    {
+      "astra": "?YN-YN-?---",
+      "kimi": "-YN?YNN--?N"
+    },
+    {
+      "astra": "NYNNNNN",
+      "kimi": "NYNNNNN"
+    }
+  ],
+  "c2": [
+    {
+      "astra": "NYNYYNNYNYNN",
+      "kimi": "NYNYYNNYNYNN"
+    }
+  ],
+  "r2": [
+    {
+      "astra": "NYNYYNNYNYNN",
+      "kimi": "NYNYYNNYNYNN"
+    }
+  ],
+  "p1": [
+    {
+      "astra": "?YN?YNNYN-NN",
+      "kimi": "N-NY-NN?NY-N"
+    },
+    {
+      "astra": "NYYYYYN",
+      "kimi": "NYYYY?N"
+    },
+    {
+      "astra": "Y",
+      "kimi": "Y"
+    }
+  ],
+  "p2": [
+    {
+      "astra": "N?NY?NN-NY-N",
+      "kimi": "?YN?YNNYN-NN"
+    },
+    {
+      "astra": "NYYY?Y?",
+      "kimi": "NYYY?Y?"
+    },
+    {
+      "astra": "YN",
+      "kimi": "YN"
+    }
+  ]
+}

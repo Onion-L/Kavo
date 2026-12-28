@@ -1,0 +1,10 @@
+{
+  "astra": {
+    "map": [true,false,false,true,true,true,true,false,false,true,false,true],
+    "formula": [true,false,false,true,true,true,true,false,false,true,false,true]
+  },
+  "kimi": {
+    "map": [false,false,false,false,true,false,false,false,false,false,false,false],
+    "formula": [true,false,false,true,true,true,true,false,false,true,false,true]
+  }
+}

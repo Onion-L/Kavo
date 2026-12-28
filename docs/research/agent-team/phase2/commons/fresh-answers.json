@@ -1,0 +1,10 @@
+{
+  "astra": {
+    "none": ["size",["pending",20,179],null,63,"ok",["pending",32,180],null,65,"size",["in_progress",25,180],null,67],
+    "demand": ["size",["pending",20,179],null,63,"size",["pending",32,197],null,65,"size",null,null,67]
+  },
+  "kimi": {
+    "none": [false,"tile19 (3)","0.00%",false,true,"tile37 (3)","0.06%",false,false,"tile71 (3)","0.10%",false],
+    "demand": [false,"tile19 (3)","<0.1%",false,true,"tile37 (3)","<0.1%",false,false,"tile71 (3)","0.1%",false]
+  }
+}

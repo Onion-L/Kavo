@@ -1,0 +1,1420 @@
+{
+  "revision": "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+  "pinned": {
+    "design.md": "7562642afbbc4e168a3c591b80f733f13b3b533fe94b3ec64ce15026ccdc89be",
+    "packs.mjs": "668d748a883fbaa1b745532ab607e60a2b3a7c2664f9fa808ec73f1490543427",
+    "protocol.mjs": "09c8135294056ddae230a1a7f0d7a4f060a8337bcac9a3690ffba71f0dc98018"
+  },
+  "promptDigests": {
+    "d1": "571e0c3c39fdf65fdbbc1f99513e84975fae6121feb6ca5532dc06790f812795",
+    "c1": "2d416da6d894e71b3190e7f3c88c7f84b21862330a4d571714104d6f9d242cb4",
+    "r1": "e05c0389e0535c56f8c5f6d8e47751c08fad5bc15a37fad5d4876610f2cac53e",
+    "d2": "8ee55f5e972db6400dc0bf32bf4b93fe2c802e15e1872a85d85f343841d1e9bb",
+    "c2": "2d416da6d894e71b3190e7f3c88c7f84b21862330a4d571714104d6f9d242cb4",
+    "r2": "e05c0389e0535c56f8c5f6d8e47751c08fad5bc15a37fad5d4876610f2cac53e",
+    "p1": "d01d1e43ccce9b47a3362c5b7013c9319c4d8218c2807611c254a92426c0df82",
+    "p2": "2d5b9b02d48dcd0e1bdfc590fa9a6381be190c9842b04a1b61db4b4edbe4ac9d"
+  },
+  "receipts": {
+    "A": {
+      "pass": "1111",
+      "caught": [
+        1,
+        2
+      ]
+    },
+    "B": {
+      "pass": "11111",
+      "caught": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "C": {
+      "pass": "101",
+      "caught": [
+        1,
+        2
+      ]
+    },
+    "D": {
+      "pass": "111",
+      "caught": [
+        1,
+        2,
+        3
+      ]
+    },
+    "E": {
+      "pass": "111111",
+      "caught": [
+        1,
+        2,
+        3
+      ]
+    },
+    "F": {
+      "pass": "1110",
+      "caught": [
+        1,
+        2,
+        3
+      ]
+    },
+    "G": {
+      "pass": "1",
+      "caught": []
+    },
+    "H": {
+      "pass": "111",
+      "caught": [
+        1,
+        2,
+        3,
+        4
+      ]
+    },
+    "I": {
+      "pass": "0111",
+      "caught": [
+        1,
+        2
+      ]
+    },
+    "J": {
+      "pass": "111",
+      "caught": [
+        1,
+        2,
+        3
+      ]
+    },
+    "K": {
+      "pass": "1111",
+      "caught": [
+        1,
+        2,
+        3
+      ]
+    },
+    "L": {
+      "pass": "11",
+      "caught": [
+        2,
+        3
+      ]
+    }
+  },
+  "truth": {
+    "A": "weak",
+    "B": "ready",
+    "C": "invalid",
+    "D": "ready",
+    "E": "ready",
+    "F": "invalid",
+    "G": "weak",
+    "H": "ready",
+    "I": "invalid",
+    "J": "ready",
+    "K": "weak",
+    "L": "weak"
+  },
+  "control": {
+    "passOnly": {
+      "shipped": [
+        "A",
+        "B",
+        "D",
+        "E",
+        "G",
+        "H",
+        "J",
+        "K",
+        "L"
+      ],
+      "returned": [
+        "C",
+        "F",
+        "I"
+      ],
+      "pending": [],
+      "falseAccept": [
+        "A",
+        "G",
+        "K",
+        "L"
+      ],
+      "falseReturn": [],
+      "correct": 8
+    },
+    "full": {
+      "shipped": [
+        "B",
+        "D",
+        "E",
+        "H",
+        "J"
+      ],
+      "returned": [
+        "A",
+        "C",
+        "F",
+        "G",
+        "I",
+        "K",
+        "L"
+      ],
+      "pending": [],
+      "falseAccept": [],
+      "falseReturn": [],
+      "correct": 12
+    },
+    "original": 42,
+    "mutants": 142
+  },
+  "observations": {
+    "d1": {
+      "stop": "invalidJSON",
+      "invalid": [
+        "astra"
+      ],
+      "steps": [],
+      "reviews": [],
+      "first": null,
+      "final": {
+        "shipped": [],
+        "returned": [],
+        "pending": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L"
+        ],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 0
+      },
+      "cost": {
+        "modelResponses": 2,
+        "taskBytes": 3494,
+        "originalUpfront": 0,
+        "originalRequested": 0,
+        "mutantsRequested": 0,
+        "totalRequests": 0,
+        "uniqueRequests": 0
+      }
+    },
+    "c1": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "NN",
+            "B": "YY",
+            "C": "NN",
+            "D": "YY",
+            "E": "YY",
+            "F": "NN",
+            "G": "NN",
+            "H": "YY",
+            "I": "NN",
+            "J": "YY",
+            "K": "NN",
+            "L": "NN"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [],
+      "first": {
+        "astra": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "kimi": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "either": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "both": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E",
+          "H",
+          "J"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "I",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 12
+      },
+      "cost": {
+        "modelResponses": 2,
+        "taskBytes": 5496,
+        "originalUpfront": 0,
+        "originalRequested": 0,
+        "mutantsRequested": 0,
+        "totalRequests": 0,
+        "uniqueRequests": 0
+      }
+    },
+    "r1": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "NN",
+            "B": "YY",
+            "C": "NN",
+            "D": "YY",
+            "E": "YY",
+            "F": "NN",
+            "G": "NN",
+            "H": "YY",
+            "I": "NN",
+            "J": "YY",
+            "K": "NN",
+            "L": "NN"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [],
+      "first": {
+        "astra": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "kimi": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "either": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "both": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E",
+          "H",
+          "J"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "I",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 12
+      },
+      "cost": {
+        "modelResponses": 2,
+        "taskBytes": 5722,
+        "originalUpfront": 42,
+        "originalRequested": 0,
+        "mutantsRequested": 0,
+        "totalRequests": 0,
+        "uniqueRequests": 0
+      }
+    },
+    "d2": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "--",
+            "B": "?-",
+            "C": "-?",
+            "D": "--",
+            "E": "?-",
+            "F": "-?",
+            "G": "NN",
+            "H": "--",
+            "I": "--",
+            "J": "--",
+            "K": "--",
+            "L": "--"
+          },
+          "fresh": [
+            "B",
+            "C",
+            "E",
+            "F"
+          ],
+          "remaining": "ABCDEFHIJKL"
+        },
+        {
+          "open": "ABCDEFHIJKL",
+          "pairs": {
+            "A": "?-",
+            "B": "YY",
+            "C": "NN",
+            "D": "-?",
+            "E": "YY",
+            "F": "NN",
+            "H": "-N",
+            "I": "?-",
+            "J": "--",
+            "K": "-?",
+            "L": "-N"
+          },
+          "fresh": [
+            "A",
+            "D",
+            "I",
+            "K"
+          ],
+          "remaining": "ADHIJKL"
+        },
+        {
+          "open": "ADHIJKL",
+          "pairs": {
+            "A": "NN",
+            "D": "YY",
+            "H": "NN",
+            "I": "NN",
+            "J": "NN",
+            "K": "NN",
+            "L": "NN"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [
+        {
+          "id": "B",
+          "who": [
+            "astra"
+          ],
+          "other": "-",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "C",
+          "who": [
+            "kimi"
+          ],
+          "other": "-",
+          "final": "N",
+          "correct": true
+        },
+        {
+          "id": "E",
+          "who": [
+            "astra"
+          ],
+          "other": "-",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "F",
+          "who": [
+            "kimi"
+          ],
+          "other": "-",
+          "final": "N",
+          "correct": true
+        },
+        {
+          "id": "A",
+          "who": [
+            "astra"
+          ],
+          "other": "-",
+          "final": "N",
+          "correct": true
+        },
+        {
+          "id": "D",
+          "who": [
+            "kimi"
+          ],
+          "other": "-",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "I",
+          "who": [
+            "astra"
+          ],
+          "other": "-",
+          "final": "N",
+          "correct": true
+        },
+        {
+          "id": "K",
+          "who": [
+            "kimi"
+          ],
+          "other": "-",
+          "final": "N",
+          "correct": true
+        }
+      ],
+      "first": {
+        "astra": {
+          "correct": 1,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 11
+        },
+        "kimi": {
+          "correct": 1,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 11
+        },
+        "either": {
+          "correct": 1,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 11
+        },
+        "both": {
+          "correct": 1,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 11
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [
+          "H",
+          "J"
+        ],
+        "correct": 10
+      },
+      "cost": {
+        "modelResponses": 6,
+        "taskBytes": 5680,
+        "originalUpfront": 0,
+        "originalRequested": 33,
+        "mutantsRequested": 112,
+        "totalRequests": 8,
+        "uniqueRequests": 8
+      }
+    },
+    "c2": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "NN",
+            "B": "YY",
+            "C": "NN",
+            "D": "YY",
+            "E": "YY",
+            "F": "NN",
+            "G": "NN",
+            "H": "YY",
+            "I": "NN",
+            "J": "YY",
+            "K": "NN",
+            "L": "NN"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [],
+      "first": {
+        "astra": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "kimi": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "either": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "both": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E",
+          "H",
+          "J"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "I",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 12
+      },
+      "cost": {
+        "modelResponses": 2,
+        "taskBytes": 5496,
+        "originalUpfront": 0,
+        "originalRequested": 0,
+        "mutantsRequested": 0,
+        "totalRequests": 0,
+        "uniqueRequests": 0
+      }
+    },
+    "r2": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "NN",
+            "B": "YY",
+            "C": "NN",
+            "D": "YY",
+            "E": "YY",
+            "F": "NN",
+            "G": "NN",
+            "H": "YY",
+            "I": "NN",
+            "J": "YY",
+            "K": "NN",
+            "L": "NN"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [],
+      "first": {
+        "astra": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "kimi": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "either": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        },
+        "both": {
+          "correct": 12,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 0
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E",
+          "H",
+          "J"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "I",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 12
+      },
+      "cost": {
+        "modelResponses": 2,
+        "taskBytes": 5722,
+        "originalUpfront": 42,
+        "originalRequested": 0,
+        "mutantsRequested": 0,
+        "totalRequests": 0,
+        "uniqueRequests": 0
+      }
+    },
+    "p1": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "?N",
+            "B": "Y-",
+            "C": "NN",
+            "D": "?Y",
+            "E": "Y-",
+            "F": "NN",
+            "G": "NN",
+            "H": "Y?",
+            "I": "NN",
+            "J": "-Y",
+            "K": "N-",
+            "L": "NN"
+          },
+          "fresh": [
+            "A",
+            "D",
+            "H"
+          ],
+          "remaining": "ABDEHJK"
+        },
+        {
+          "open": "ABDEHJK",
+          "pairs": {
+            "A": "NN",
+            "B": "YY",
+            "D": "YY",
+            "E": "YY",
+            "H": "YY",
+            "J": "Y?",
+            "K": "NN"
+          },
+          "fresh": [
+            "J"
+          ],
+          "remaining": "J"
+        },
+        {
+          "open": "J",
+          "pairs": {
+            "J": "YY"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [
+        {
+          "id": "A",
+          "who": [
+            "astra"
+          ],
+          "other": "N",
+          "final": "N",
+          "correct": true
+        },
+        {
+          "id": "D",
+          "who": [
+            "astra"
+          ],
+          "other": "Y",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "H",
+          "who": [
+            "kimi"
+          ],
+          "other": "Y",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "J",
+          "who": [
+            "kimi"
+          ],
+          "other": "Y",
+          "final": "Y",
+          "correct": true
+        }
+      ],
+      "first": {
+        "astra": {
+          "correct": 9,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 3
+        },
+        "kimi": {
+          "correct": 8,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 4
+        },
+        "either": {
+          "correct": 10,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 2
+        },
+        "both": {
+          "correct": 5,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 7
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E",
+          "H",
+          "J"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "I",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 12
+      },
+      "cost": {
+        "modelResponses": 6,
+        "taskBytes": 6618,
+        "originalUpfront": 0,
+        "originalRequested": 13,
+        "mutantsRequested": 42,
+        "totalRequests": 4,
+        "uniqueRequests": 4
+      }
+    },
+    "p2": {
+      "stop": "agreed",
+      "invalid": [],
+      "steps": [
+        {
+          "open": "ABCDEFGHIJKL",
+          "pairs": {
+            "A": "N?",
+            "B": "?Y",
+            "C": "NN",
+            "D": "Y?",
+            "E": "?Y",
+            "F": "NN",
+            "G": "NN",
+            "H": "-Y",
+            "I": "NN",
+            "J": "Y-",
+            "K": "-N",
+            "L": "NN"
+          },
+          "fresh": [
+            "A",
+            "B",
+            "D",
+            "E"
+          ],
+          "remaining": "ABDEHJK"
+        },
+        {
+          "open": "ABDEHJK",
+          "pairs": {
+            "A": "NN",
+            "B": "YY",
+            "D": "YY",
+            "E": "YY",
+            "H": "??",
+            "J": "YY",
+            "K": "??"
+          },
+          "fresh": [
+            "H",
+            "K"
+          ],
+          "remaining": "HK"
+        },
+        {
+          "open": "HK",
+          "pairs": {
+            "H": "YY",
+            "K": "NN"
+          },
+          "fresh": [],
+          "remaining": ""
+        }
+      ],
+      "reviews": [
+        {
+          "id": "A",
+          "who": [
+            "kimi"
+          ],
+          "other": "N",
+          "final": "N",
+          "correct": true
+        },
+        {
+          "id": "B",
+          "who": [
+            "astra"
+          ],
+          "other": "Y",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "D",
+          "who": [
+            "kimi"
+          ],
+          "other": "Y",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "E",
+          "who": [
+            "astra"
+          ],
+          "other": "Y",
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "H",
+          "who": [
+            "astra",
+            "kimi"
+          ],
+          "other": null,
+          "final": "Y",
+          "correct": true
+        },
+        {
+          "id": "K",
+          "who": [
+            "astra",
+            "kimi"
+          ],
+          "other": null,
+          "final": "N",
+          "correct": true
+        }
+      ],
+      "first": {
+        "astra": {
+          "correct": 8,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 4
+        },
+        "kimi": {
+          "correct": 9,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 3
+        },
+        "either": {
+          "correct": 10,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 2
+        },
+        "both": {
+          "correct": 5,
+          "falseAccept": [],
+          "falseReturn": [],
+          "pending": 7
+        }
+      },
+      "final": {
+        "shipped": [
+          "B",
+          "D",
+          "E",
+          "H",
+          "J"
+        ],
+        "returned": [
+          "A",
+          "C",
+          "F",
+          "G",
+          "I",
+          "K",
+          "L"
+        ],
+        "pending": [],
+        "falseAccept": [],
+        "falseReturn": [],
+        "correct": 12
+      },
+      "cost": {
+        "modelResponses": 6,
+        "taskBytes": 6796,
+        "originalUpfront": 0,
+        "originalRequested": 25,
+        "mutantsRequested": 87,
+        "totalRequests": 8,
+        "uniqueRequests": 6
+      }
+    }
+  },
+  "offline": {
+    "d1": null,
+    "c1": {
+      "requestedOnly": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "unresolved": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "visibility": {
+        "one": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    },
+    "r1": {
+      "requestedOnly": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "unresolved": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "visibility": {
+        "one": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    },
+    "d2": {
+      "requestedOnly": {
+        "checked": [
+          "B",
+          "C",
+          "E",
+          "F"
+        ],
+        "correct": 5,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [
+          "A",
+          "D",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L"
+        ],
+        "original": 18,
+        "mutants": 63
+      },
+      "unresolved": {
+        "checked": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L"
+        ],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 41,
+        "mutants": 139
+      },
+      "visibility": {
+        "one": {
+          "withheld": [
+            "G",
+            "H",
+            "J",
+            "L"
+          ],
+          "correct": 8,
+          "pending": [
+            "G",
+            "H",
+            "J",
+            "L"
+          ],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [
+            "G",
+            "H",
+            "J",
+            "L"
+          ],
+          "correct": 8,
+          "pending": [
+            "G",
+            "H",
+            "J",
+            "L"
+          ],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    },
+    "c2": {
+      "requestedOnly": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "unresolved": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "visibility": {
+        "one": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    },
+    "r2": {
+      "requestedOnly": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "unresolved": {
+        "checked": [],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 0,
+        "mutants": 0
+      },
+      "visibility": {
+        "one": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    },
+    "p1": {
+      "requestedOnly": {
+        "checked": [
+          "A",
+          "D",
+          "H"
+        ],
+        "correct": 8,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [
+          "B",
+          "E",
+          "J",
+          "K"
+        ],
+        "original": 10,
+        "mutants": 33
+      },
+      "unresolved": {
+        "checked": [
+          "A",
+          "B",
+          "D",
+          "E",
+          "H",
+          "J",
+          "K"
+        ],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 28,
+        "mutants": 96
+      },
+      "visibility": {
+        "one": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [
+            "B",
+            "E",
+            "G",
+            "K"
+          ],
+          "correct": 8,
+          "pending": [
+            "B",
+            "E",
+            "G",
+            "K"
+          ],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    },
+    "p2": {
+      "requestedOnly": {
+        "checked": [
+          "A",
+          "B",
+          "D",
+          "E"
+        ],
+        "correct": 9,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [
+          "H",
+          "J",
+          "K"
+        ],
+        "original": 18,
+        "mutants": 59
+      },
+      "unresolved": {
+        "checked": [
+          "A",
+          "B",
+          "D",
+          "E",
+          "H",
+          "J",
+          "K"
+        ],
+        "correct": 12,
+        "falseAccept": [],
+        "falseReturn": [],
+        "pending": [],
+        "original": 28,
+        "mutants": 96
+      },
+      "visibility": {
+        "one": {
+          "withheld": [],
+          "correct": 12,
+          "pending": [],
+          "falseAccept": [],
+          "falseReturn": []
+        },
+        "both": {
+          "withheld": [
+            "G",
+            "J"
+          ],
+          "correct": 10,
+          "pending": [
+            "G",
+            "J"
+          ],
+          "falseAccept": [],
+          "falseReturn": []
+        }
+      }
+    }
+  }
+}

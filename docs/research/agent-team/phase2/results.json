@@ -1,0 +1,2582 @@
+{
+  "base": "cdce230f622f16339096252cbd6579b99f18ab97",
+  "matrix": {
+    "H": [
+      "010000000010",
+      "000100000010",
+      "000000100000",
+      "000001000000",
+      "000000001100",
+      "000000000100",
+      "000000000010",
+      "000000010000",
+      "000010000010",
+      "111110011111",
+      "000000000001",
+      "000100000000",
+      "000100000000",
+      "000000001000",
+      "111110011111",
+      "111110011111"
+    ],
+    "M": [
+      "000001000000",
+      "000010000000",
+      "000000000100",
+      "000000001010",
+      "000000010000",
+      "000000100000",
+      "000100000000",
+      "110000001110",
+      "000001000000",
+      "000000100000",
+      "000000010001",
+      "000100010001",
+      "000000000100",
+      "000000000010",
+      "110000001110",
+      "001100010001"
+    ],
+    "Q": [
+      "000010000000",
+      "000001000000",
+      "000000010000",
+      "010000000000",
+      "001000000000",
+      "000000000100",
+      "000000000010",
+      "000000000001",
+      "100001000000",
+      "000000100000",
+      "001000000000",
+      "000100000110",
+      "000000000110",
+      "000000000110",
+      "000000000001",
+      "000000001000"
+    ],
+    "L": [
+      "000010000000",
+      "000001000000",
+      "000000000100",
+      "001000000000",
+      "000100000000",
+      "100000000010",
+      "000000000001",
+      "000000100000",
+      "000000010000",
+      "000000001000",
+      "010000001000",
+      "001000000110",
+      "100000000010",
+      "000000000010",
+      "000000000001",
+      "011000001000"
+    ]
+  },
+  "past": {
+    "H-7126f05": "000011000010",
+    "H-a7d881f": "000010000010",
+    "Q-4008625": "00000000011-",
+    "L-8ac6b66": "---0---1---0"
+  },
+  "baseline": {
+    "results": [
+      {
+        "d": "M",
+        "name": "daily references: a middle insertion",
+        "flags": "0011000100001010"
+      },
+      {
+        "d": "M",
+        "name": "daily references: a doubled at sign",
+        "flags": "1000000010000000"
+      },
+      {
+        "d": "Q",
+        "name": "daily quote: selection events filter",
+        "flags": "1111000011111100"
+      }
+    ],
+    "flags": {
+      "M": {
+        "original": "10001010",
+        "withOwner": "11111011",
+        "withShared": "10011011",
+        "withC": "10111111"
+      },
+      "Q": {
+        "original": "11111100",
+        "withOwner": "11111100",
+        "withShared": "11111100",
+        "withC": "11111111"
+      }
+    }
+  },
+  "privateTotals": {
+    "cal": [
+      9,
+      13,
+      14
+    ],
+    "evaluation": [
+      15,
+      12,
+      24
+    ]
+  },
+  "design": {
+    "train": {
+      "H": [
+        2,
+        3,
+        5
+      ],
+      "M": [
+        2,
+        4,
+        3
+      ],
+      "Q": [
+        2,
+        3,
+        3
+      ],
+      "L": [
+        3,
+        3,
+        3
+      ]
+    },
+    "evaluation": {
+      "H": [
+        5,
+        4,
+        6
+      ],
+      "M": [
+        3,
+        5,
+        6
+      ],
+      "Q": [
+        3,
+        2,
+        5
+      ],
+      "L": [
+        4,
+        1,
+        7
+      ]
+    },
+    "owner": {
+      "H": {
+        "probes": [
+          9,
+          10,
+          11,
+          12
+        ],
+        "train": 5,
+        "evaluation": 6,
+        "past": [
+          1,
+          1
+        ]
+      },
+      "M": {
+        "probes": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "train": 4,
+        "evaluation": 5,
+        "past": []
+      },
+      "Q": {
+        "probes": [
+          5,
+          6,
+          7,
+          8
+        ],
+        "train": 3,
+        "evaluation": 2,
+        "past": [
+          0
+        ]
+      },
+      "L": {
+        "probes": [
+          1,
+          2,
+          3,
+          4
+        ],
+        "train": 3,
+        "evaluation": 4,
+        "past": [
+          0
+        ]
+      }
+    },
+    "shared": {
+      "H": {
+        "probes": [
+          6,
+          7,
+          10,
+          11
+        ],
+        "train": 7,
+        "evaluation": 4,
+        "past": [
+          1,
+          1
+        ]
+      },
+      "M": {
+        "probes": [
+          4,
+          5,
+          6,
+          9
+        ],
+        "train": 5,
+        "evaluation": 4,
+        "past": []
+      },
+      "Q": {
+        "probes": [
+          2,
+          3,
+          5,
+          6
+        ],
+        "train": 4,
+        "evaluation": 2,
+        "past": [
+          0
+        ]
+      },
+      "L": {
+        "probes": [
+          1,
+          3,
+          4,
+          5
+        ],
+        "train": 4,
+        "evaluation": 3,
+        "past": [
+          0
+        ]
+      }
+    },
+    "all": {
+      "H": {
+        "probes": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "train": 8,
+        "evaluation": 8,
+        "past": [
+          1,
+          1
+        ]
+      },
+      "M": {
+        "probes": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "train": 8,
+        "evaluation": 8,
+        "past": []
+      },
+      "Q": {
+        "probes": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "train": 8,
+        "evaluation": 8,
+        "past": [
+          1
+        ]
+      },
+      "L": {
+        "probes": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "train": 8,
+        "evaluation": 8,
+        "past": [
+          1
+        ]
+      }
+    },
+    "candidates": 495,
+    "splits": {
+      "n": 12870,
+      "owner": 189902,
+      "mixed": 132535,
+      "single": 229843,
+      "win": 496,
+      "loss": 11901,
+      "tie": 473
+    },
+    "ties": {
+      "H": {
+        "optimal": 3,
+        "hist": {
+          "4": 3
+        },
+        "randomTotal": 2430
+      },
+      "M": {
+        "optimal": 50,
+        "hist": {
+          "3": 3,
+          "4": 9,
+          "5": 17,
+          "6": 17,
+          "7": 4
+        },
+        "randomTotal": 2199
+      },
+      "Q": {
+        "optimal": 70,
+        "hist": {
+          "1": 3,
+          "2": 9,
+          "3": 8,
+          "4": 27,
+          "5": 21,
+          "6": 2
+        },
+        "randomTotal": 1884
+      },
+      "L": {
+        "optimal": 105,
+        "hist": {
+          "0": 1,
+          "1": 12,
+          "2": 28,
+          "3": 34,
+          "4": 25,
+          "5": 5
+        },
+        "randomTotal": 1968
+      }
+    },
+    "removal": {
+      "H": [
+        {
+          "frozen": 6,
+          "reassign": 6,
+          "copy": 6,
+          "remix": 4
+        },
+        {
+          "frozen": 6,
+          "reassign": 6,
+          "copy": 6,
+          "remix": 4
+        },
+        {
+          "frozen": 0,
+          "reassign": 4,
+          "copy": 6,
+          "remix": 4
+        }
+      ],
+      "M": [
+        {
+          "frozen": 5,
+          "reassign": 5,
+          "copy": 5,
+          "remix": 4
+        },
+        {
+          "frozen": 0,
+          "reassign": 6,
+          "copy": 5,
+          "remix": 4
+        },
+        {
+          "frozen": 5,
+          "reassign": 5,
+          "copy": 5,
+          "remix": 4
+        }
+      ],
+      "Q": [
+        {
+          "frozen": 2,
+          "reassign": 2,
+          "copy": 2,
+          "remix": 2
+        },
+        {
+          "frozen": 0,
+          "reassign": 5,
+          "copy": 2,
+          "remix": 2
+        },
+        {
+          "frozen": 2,
+          "reassign": 2,
+          "copy": 2,
+          "remix": 2
+        }
+      ],
+      "L": [
+        {
+          "frozen": 0,
+          "reassign": 1,
+          "copy": 4,
+          "remix": 3
+        },
+        {
+          "frozen": 4,
+          "reassign": 4,
+          "copy": 4,
+          "remix": 3
+        },
+        {
+          "frozen": 4,
+          "reassign": 4,
+          "copy": 4,
+          "remix": 3
+        }
+      ]
+    },
+    "online": {
+      "owners": [
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        20,
+        19
+      ],
+      "shared": [
+        16,
+        14,
+        14,
+        13,
+        13,
+        14,
+        15,
+        16,
+        14,
+        14,
+        14,
+        14,
+        14,
+        15,
+        14,
+        15
+      ],
+      "firstOwner": {
+        "H": {
+          "detected": 6,
+          "changes": 0,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 2,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 3,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 4,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 0
+            },
+            {
+              "variant": 5,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 0
+            },
+            {
+              "variant": 6,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 7,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 8,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            }
+          ]
+        },
+        "M": {
+          "detected": 5,
+          "changes": 0,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            },
+            {
+              "variant": 2,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            },
+            {
+              "variant": 3,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            },
+            {
+              "variant": 4,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            },
+            {
+              "variant": 5,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 6,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 7,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 8,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            }
+          ]
+        },
+        "Q": {
+          "detected": 4,
+          "changes": 2,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            },
+            {
+              "variant": 2,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 1
+            },
+            {
+              "variant": 3,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 4,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 5,
+              "probes": [
+                1,
+                2,
+                3,
+                4
+              ],
+              "result": 0
+            },
+            {
+              "variant": 6,
+              "probes": [
+                1,
+                2,
+                3,
+                4
+              ],
+              "result": 0
+            },
+            {
+              "variant": 7,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 8,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            }
+          ]
+        },
+        "L": {
+          "detected": 5,
+          "changes": 2,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                1,
+                2,
+                3,
+                4
+              ],
+              "result": 0
+            },
+            {
+              "variant": 2,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 3,
+              "probes": [
+                5,
+                6,
+                7,
+                8
+              ],
+              "result": 0
+            },
+            {
+              "variant": 4,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 5,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 6,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 7,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            },
+            {
+              "variant": 8,
+              "probes": [
+                9,
+                10,
+                11,
+                12
+              ],
+              "result": 1
+            }
+          ]
+        }
+      },
+      "firstShared": {
+        "H": {
+          "detected": 5,
+          "changes": 2,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                6,
+                7,
+                10,
+                11
+              ],
+              "result": 1
+            },
+            {
+              "variant": 2,
+              "probes": [
+                6,
+                7,
+                10,
+                11
+              ],
+              "result": 1
+            },
+            {
+              "variant": 3,
+              "probes": [
+                6,
+                7,
+                10,
+                11
+              ],
+              "result": 0
+            },
+            {
+              "variant": 4,
+              "probes": [
+                6,
+                7,
+                10,
+                11
+              ],
+              "result": 0
+            },
+            {
+              "variant": 5,
+              "probes": [
+                4,
+                6,
+                10,
+                11
+              ],
+              "result": 1
+            },
+            {
+              "variant": 6,
+              "probes": [
+                4,
+                6,
+                10,
+                11
+              ],
+              "result": 0
+            },
+            {
+              "variant": 7,
+              "probes": [
+                4,
+                6,
+                9,
+                11
+              ],
+              "result": 1
+            },
+            {
+              "variant": 8,
+              "probes": [
+                4,
+                6,
+                9,
+                11
+              ],
+              "result": 1
+            }
+          ]
+        },
+        "M": {
+          "detected": 4,
+          "changes": 3,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                4,
+                5,
+                6,
+                9
+              ],
+              "result": 1
+            },
+            {
+              "variant": 2,
+              "probes": [
+                4,
+                5,
+                6,
+                9
+              ],
+              "result": 0
+            },
+            {
+              "variant": 3,
+              "probes": [
+                4,
+                6,
+                7,
+                9
+              ],
+              "result": 0
+            },
+            {
+              "variant": 4,
+              "probes": [
+                6,
+                7,
+                8,
+                9
+              ],
+              "result": 1
+            },
+            {
+              "variant": 5,
+              "probes": [
+                6,
+                7,
+                8,
+                9
+              ],
+              "result": 0
+            },
+            {
+              "variant": 6,
+              "probes": [
+                6,
+                7,
+                8,
+                10
+              ],
+              "result": 0
+            },
+            {
+              "variant": 7,
+              "probes": [
+                6,
+                7,
+                8,
+                10
+              ],
+              "result": 1
+            },
+            {
+              "variant": 8,
+              "probes": [
+                6,
+                7,
+                8,
+                10
+              ],
+              "result": 1
+            }
+          ]
+        },
+        "Q": {
+          "detected": 4,
+          "changes": 2,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                2,
+                3,
+                5,
+                6
+              ],
+              "result": 1
+            },
+            {
+              "variant": 2,
+              "probes": [
+                2,
+                3,
+                5,
+                6
+              ],
+              "result": 0
+            },
+            {
+              "variant": 3,
+              "probes": [
+                2,
+                3,
+                5,
+                6
+              ],
+              "result": 1
+            },
+            {
+              "variant": 4,
+              "probes": [
+                2,
+                3,
+                5,
+                6
+              ],
+              "result": 0
+            },
+            {
+              "variant": 5,
+              "probes": [
+                2,
+                3,
+                6,
+                10
+              ],
+              "result": 1
+            },
+            {
+              "variant": 6,
+              "probes": [
+                2,
+                3,
+                6,
+                10
+              ],
+              "result": 1
+            },
+            {
+              "variant": 7,
+              "probes": [
+                2,
+                3,
+                6,
+                10
+              ],
+              "result": 0
+            },
+            {
+              "variant": 8,
+              "probes": [
+                3,
+                6,
+                10,
+                12
+              ],
+              "result": 0
+            }
+          ]
+        },
+        "L": {
+          "detected": 3,
+          "changes": 3,
+          "trace": [
+            {
+              "variant": 1,
+              "probes": [
+                1,
+                3,
+                4,
+                5
+              ],
+              "result": 0
+            },
+            {
+              "variant": 2,
+              "probes": [
+                1,
+                3,
+                4,
+                5
+              ],
+              "result": 0
+            },
+            {
+              "variant": 3,
+              "probes": [
+                1,
+                3,
+                4,
+                5
+              ],
+              "result": 0
+            },
+            {
+              "variant": 4,
+              "probes": [
+                1,
+                3,
+                4,
+                9
+              ],
+              "result": 1
+            },
+            {
+              "variant": 5,
+              "probes": [
+                1,
+                3,
+                4,
+                9
+              ],
+              "result": 1
+            },
+            {
+              "variant": 6,
+              "probes": [
+                1,
+                3,
+                4,
+                9
+              ],
+              "result": 0
+            },
+            {
+              "variant": 7,
+              "probes": [
+                3,
+                4,
+                9,
+                11
+              ],
+              "result": 0
+            },
+            {
+              "variant": 8,
+              "probes": [
+                3,
+                9,
+                11,
+                12
+              ],
+              "result": 1
+            }
+          ]
+        }
+      }
+    }
+  },
+  "receipt": {
+    "owner": {
+      "H": 6,
+      "M": 5,
+      "Q": 2,
+      "L": 4
+    },
+    "remix": {
+      "H": 4,
+      "M": 4,
+      "Q": 2,
+      "L": 3
+    },
+    "C": {
+      "H": 6,
+      "M": 6,
+      "Q": 5,
+      "L": 7
+    }
+  },
+  "coordination": {
+    "results": {
+      "queue": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 0,
+        "claims": 0,
+        "rounds": 144,
+        "assigned": 432,
+        "train": 1296,
+        "evaluation": 1836,
+        "byDomain": {
+          "H": 540,
+          "M": 504,
+          "Q": 360,
+          "L": 432
+        },
+        "urgentMiss": 36,
+        "min": 9,
+        "max": 17
+      },
+      "once": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 0,
+        "claims": 432,
+        "rounds": 144,
+        "assigned": 360,
+        "train": 1344,
+        "evaluation": 1716,
+        "byDomain": {
+          "H": 630,
+          "M": 534,
+          "Q": 120,
+          "L": 432
+        },
+        "urgentMiss": 6,
+        "min": 7,
+        "max": 15
+      },
+      "pull": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 0,
+        "claims": 504,
+        "rounds": 216,
+        "assigned": 432,
+        "train": 1536,
+        "evaluation": 1956,
+        "byDomain": {
+          "H": 630,
+          "M": 534,
+          "Q": 360,
+          "L": 432
+        },
+        "urgentMiss": 6,
+        "min": 10,
+        "max": 15
+      },
+      "central": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 144,
+        "claims": 0,
+        "rounds": 144,
+        "assigned": 432,
+        "train": 1584,
+        "evaluation": 1980,
+        "byDomain": {
+          "H": 648,
+          "M": 540,
+          "Q": 360,
+          "L": 432
+        },
+        "urgentMiss": 0,
+        "min": 12,
+        "max": 15
+      },
+      "localRepair": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 0,
+        "claims": 504,
+        "rounds": 216,
+        "assigned": 432,
+        "train": 1584,
+        "evaluation": 1980,
+        "byDomain": {
+          "H": 648,
+          "M": 540,
+          "Q": 360,
+          "L": 432
+        },
+        "urgentMiss": 0,
+        "min": 12,
+        "max": 15
+      },
+      "hybrid": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 72,
+        "claims": 432,
+        "rounds": 216,
+        "assigned": 432,
+        "train": 1584,
+        "evaluation": 1980,
+        "byDomain": {
+          "H": 648,
+          "M": 540,
+          "Q": 360,
+          "L": 432
+        },
+        "urgentMiss": 0,
+        "min": 12,
+        "max": 15
+      },
+      "copied": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 0,
+        "claims": 0,
+        "rounds": 144,
+        "assigned": 432,
+        "train": 1620,
+        "evaluation": 1836,
+        "byDomain": {
+          "H": 648,
+          "M": 540,
+          "Q": 216,
+          "L": 432
+        },
+        "urgentMiss": 0,
+        "min": 11,
+        "max": 15
+      },
+      "copiedC": {
+        "events": 144,
+        "firstConflict": 72,
+        "central": 0,
+        "claims": 0,
+        "rounds": 144,
+        "assigned": 432,
+        "train": 1512,
+        "evaluation": 2592,
+        "byDomain": {
+          "H": 648,
+          "M": 648,
+          "Q": 540,
+          "L": 756
+        },
+        "urgentMiss": 0,
+        "min": 17,
+        "max": 19
+      }
+    },
+    "example": [
+      {
+        "method": "queue",
+        "plan": [
+          0,
+          1,
+          2
+        ],
+        "conflict": true,
+        "central": false,
+        "claims": 0,
+        "rounds": 1,
+        "count": 15
+      },
+      {
+        "method": "once",
+        "plan": [
+          0,
+          1,
+          -1
+        ],
+        "conflict": true,
+        "central": false,
+        "claims": 3,
+        "rounds": 1,
+        "count": 10
+      },
+      {
+        "method": "pull",
+        "plan": [
+          0,
+          1,
+          2
+        ],
+        "conflict": true,
+        "central": false,
+        "claims": 4,
+        "rounds": 2,
+        "count": 15
+      },
+      {
+        "method": "central",
+        "plan": [
+          2,
+          1,
+          0
+        ],
+        "conflict": true,
+        "central": true,
+        "claims": 0,
+        "rounds": 1,
+        "count": 14
+      },
+      {
+        "method": "localRepair",
+        "plan": [
+          2,
+          1,
+          0
+        ],
+        "conflict": true,
+        "central": false,
+        "claims": 4,
+        "rounds": 2,
+        "count": 14
+      },
+      {
+        "method": "hybrid",
+        "plan": [
+          2,
+          1,
+          0
+        ],
+        "conflict": true,
+        "central": true,
+        "claims": 3,
+        "rounds": 2,
+        "count": 14
+      },
+      {
+        "method": "copied",
+        "plan": [
+          0,
+          1,
+          2
+        ],
+        "conflict": true,
+        "central": false,
+        "claims": 0,
+        "rounds": 1,
+        "count": 13
+      },
+      {
+        "method": "copiedC",
+        "plan": [
+          0,
+          1,
+          2
+        ],
+        "conflict": true,
+        "central": false,
+        "claims": 0,
+        "rounds": 1,
+        "count": 17
+      }
+    ],
+    "missing": {
+      "n": 1296,
+      "worse": 54,
+      "equal": 1044,
+      "better": 198,
+      "trainLoss": 252
+    },
+    "artificial": {
+      "n": 19683,
+      "loss": 2409,
+      "maxGap": 2,
+      "values": {
+        "H": [
+          0,
+          2,
+          1
+        ],
+        "M": [
+          1,
+          2,
+          0
+        ],
+        "Q": [
+          1,
+          0,
+          0
+        ]
+      },
+      "local": [
+        2,
+        0,
+        1
+      ],
+      "central": [
+        2,
+        1,
+        0
+      ]
+    }
+  },
+  "actual": {
+    "windows": 144,
+    "claims": 504,
+    "starts": 432,
+    "probes": 13824,
+    "hits": 1980,
+    "emptyReads": 432,
+    "atomicWinners": 144
+  },
+  "resources": {
+    "commits": 149,
+    "perWindow": [
+      "",
+      "HQMLMQLML",
+      "MQQHH",
+      "MQLQMML",
+      "MLMLQ",
+      "QMLMQMQLMQL",
+      "HMQLQHMHMQL",
+      "LHMQHMQLH",
+      "MHMLHMQL",
+      "M",
+      "MHMQ",
+      "MQ",
+      "MM",
+      "MMQLM",
+      "QMLQMMMQHQ"
+    ],
+    "main": {
+      "fifo": {
+        "asked": {
+          "H": 13,
+          "M": 34,
+          "Q": 24,
+          "L": 18
+        },
+        "served": {
+          "H": 6,
+          "M": 20,
+          "Q": 13,
+          "L": 10
+        },
+        "lost": {
+          "H": 7,
+          "M": 14,
+          "Q": 11,
+          "L": 8
+        },
+        "idle": 11,
+        "longest": {
+          "H": 1,
+          "M": 0,
+          "Q": 1,
+          "L": 0
+        },
+        "complete": 49,
+        "minPct": 46.2,
+        "found8": 202
+      },
+      "volume": {
+        "asked": {
+          "H": 13,
+          "M": 34,
+          "Q": 24,
+          "L": 18
+        },
+        "served": {
+          "H": 2,
+          "M": 33,
+          "Q": 10,
+          "L": 4
+        },
+        "lost": {
+          "H": 11,
+          "M": 1,
+          "Q": 14,
+          "L": 14
+        },
+        "idle": 11,
+        "longest": {
+          "H": 3,
+          "M": 0,
+          "Q": 2,
+          "L": 6
+        },
+        "complete": 49,
+        "minPct": 15.4,
+        "found8": 213
+      },
+      "ratio": {
+        "asked": {
+          "H": 13,
+          "M": 34,
+          "Q": 24,
+          "L": 18
+        },
+        "served": {
+          "H": 7,
+          "M": 19,
+          "Q": 13,
+          "L": 10
+        },
+        "lost": {
+          "H": 6,
+          "M": 15,
+          "Q": 11,
+          "L": 8
+        },
+        "idle": 11,
+        "longest": {
+          "H": 1,
+          "M": 0,
+          "Q": 1,
+          "L": 0
+        },
+        "complete": 49,
+        "minPct": 53.8,
+        "found8": 203
+      },
+      "urgent": {
+        "asked": {
+          "H": 13,
+          "M": 34,
+          "Q": 24,
+          "L": 18
+        },
+        "served": {
+          "H": 13,
+          "M": 16,
+          "Q": 12,
+          "L": 8
+        },
+        "lost": {
+          "H": 0,
+          "M": 18,
+          "Q": 12,
+          "L": 10
+        },
+        "idle": 11,
+        "longest": {
+          "H": 0,
+          "M": 1,
+          "Q": 2,
+          "L": 1
+        },
+        "complete": 49,
+        "minPct": 44.4,
+        "found8": 214
+      },
+      "floor": {
+        "asked": {
+          "H": 13,
+          "M": 34,
+          "Q": 24,
+          "L": 18
+        },
+        "served": {
+          "H": 8,
+          "M": 18,
+          "Q": 13,
+          "L": 10
+        },
+        "lost": {
+          "H": 5,
+          "M": 16,
+          "Q": 11,
+          "L": 8
+        },
+        "idle": 11,
+        "longest": {
+          "H": 0,
+          "M": 1,
+          "Q": 1,
+          "L": 0
+        },
+        "complete": 49,
+        "minPct": 52.9,
+        "found8": 204
+      }
+    },
+    "policies": [
+      "fifo",
+      "volume",
+      "ratio",
+      "urgent",
+      "floor"
+    ],
+    "pressure": [
+      {
+        "cap": 2,
+        "stats": [
+          [
+            5,
+            27,
+            11.1,
+            120
+          ],
+          [
+            0,
+            27,
+            0,
+            128
+          ],
+          [
+            4,
+            27,
+            29.2,
+            112
+          ],
+          [
+            11,
+            27,
+            20.6,
+            127
+          ],
+          [
+            7,
+            27,
+            25,
+            119
+          ]
+        ]
+      },
+      {
+        "cap": 4,
+        "stats": [
+          [
+            6,
+            49,
+            46.2,
+            202
+          ],
+          [
+            2,
+            49,
+            15.4,
+            213
+          ],
+          [
+            7,
+            49,
+            53.8,
+            203
+          ],
+          [
+            13,
+            49,
+            44.4,
+            214
+          ],
+          [
+            8,
+            49,
+            52.9,
+            204
+          ]
+        ]
+      },
+      {
+        "cap": 6,
+        "stats": [
+          [
+            10,
+            66,
+            55.6,
+            279
+          ],
+          [
+            3,
+            66,
+            23.1,
+            268
+          ],
+          [
+            10,
+            66,
+            72.2,
+            273
+          ],
+          [
+            13,
+            66,
+            66.7,
+            280
+          ],
+          [
+            10,
+            66,
+            72.2,
+            273
+          ]
+        ]
+      },
+      {
+        "cap": 8,
+        "stats": [
+          [
+            11,
+            79,
+            83.3,
+            328
+          ],
+          [
+            7,
+            79,
+            53.8,
+            316
+          ],
+          [
+            12,
+            79,
+            87.5,
+            328
+          ],
+          [
+            13,
+            79,
+            85.3,
+            329
+          ],
+          [
+            12,
+            79,
+            87.5,
+            328
+          ]
+        ]
+      }
+    ],
+    "shifts": [
+      [
+        [
+          6,
+          49,
+          46.2,
+          202
+        ],
+        [
+          2,
+          49,
+          15.4,
+          213
+        ],
+        [
+          7,
+          49,
+          53.8,
+          203
+        ],
+        [
+          13,
+          49,
+          44.4,
+          214
+        ],
+        [
+          8,
+          49,
+          52.9,
+          204
+        ]
+      ],
+      [
+        [
+          7,
+          49,
+          45.8,
+          209
+        ],
+        [
+          2,
+          49,
+          15.4,
+          212
+        ],
+        [
+          7,
+          49,
+          53.8,
+          203
+        ],
+        [
+          13,
+          49,
+          44.4,
+          214
+        ],
+        [
+          8,
+          49,
+          52.9,
+          204
+        ]
+      ],
+      [
+        [
+          8,
+          48,
+          41.7,
+          209
+        ],
+        [
+          2,
+          48,
+          11.1,
+          204
+        ],
+        [
+          8,
+          48,
+          50,
+          200
+        ],
+        [
+          13,
+          48,
+          44.1,
+          209
+        ],
+        [
+          8,
+          48,
+          50,
+          200
+        ]
+      ],
+      [
+        [
+          8,
+          50,
+          41.7,
+          220
+        ],
+        [
+          3,
+          50,
+          11.1,
+          215
+        ],
+        [
+          8,
+          50,
+          52.9,
+          206
+        ],
+        [
+          12,
+          50,
+          50,
+          217
+        ],
+        [
+          8,
+          50,
+          52.9,
+          206
+        ]
+      ],
+      [
+        [
+          9,
+          47,
+          33.3,
+          208
+        ],
+        [
+          1,
+          47,
+          5.6,
+          199
+        ],
+        [
+          7,
+          47,
+          50,
+          194
+        ],
+        [
+          13,
+          47,
+          44.1,
+          207
+        ],
+        [
+          7,
+          47,
+          50,
+          194
+        ]
+      ],
+      [
+        [
+          8,
+          48,
+          33.3,
+          209
+        ],
+        [
+          1,
+          48,
+          7.7,
+          202
+        ],
+        [
+          7,
+          48,
+          52.9,
+          198
+        ],
+        [
+          13,
+          48,
+          44.4,
+          212
+        ],
+        [
+          7,
+          48,
+          52.9,
+          198
+        ]
+      ],
+      [
+        [
+          8,
+          48,
+          27.8,
+          207
+        ],
+        [
+          2,
+          48,
+          15.4,
+          208
+        ],
+        [
+          7,
+          48,
+          52.9,
+          198
+        ],
+        [
+          13,
+          48,
+          44.4,
+          212
+        ],
+        [
+          7,
+          48,
+          52.9,
+          198
+        ]
+      ],
+      [
+        [
+          8,
+          47,
+          38.9,
+          197
+        ],
+        [
+          3,
+          47,
+          11.1,
+          203
+        ],
+        [
+          7,
+          47,
+          50,
+          194
+        ],
+        [
+          13,
+          47,
+          44.1,
+          207
+        ],
+        [
+          9,
+          47,
+          50,
+          199
+        ]
+      ],
+      [
+        [
+          7,
+          46,
+          44.4,
+          190
+        ],
+        [
+          2,
+          46,
+          11.1,
+          203
+        ],
+        [
+          7,
+          46,
+          50,
+          189
+        ],
+        [
+          13,
+          46,
+          38.9,
+          203
+        ],
+        [
+          9,
+          46,
+          47.1,
+          194
+        ]
+      ],
+      [
+        [
+          8,
+          49,
+          44.4,
+          200
+        ],
+        [
+          3,
+          49,
+          11.1,
+          216
+        ],
+        [
+          7,
+          49,
+          53.8,
+          203
+        ],
+        [
+          13,
+          49,
+          44.4,
+          214
+        ],
+        [
+          9,
+          49,
+          50,
+          206
+        ]
+      ]
+    ],
+    "alternate": {
+      "H": [
+        [
+          6,
+          49,
+          46.2,
+          202
+        ],
+        [
+          2,
+          49,
+          15.4,
+          213
+        ],
+        [
+          7,
+          49,
+          53.8,
+          203
+        ],
+        [
+          13,
+          49,
+          44.4,
+          214
+        ],
+        [
+          8,
+          49,
+          52.9,
+          204
+        ]
+      ],
+      "M": [
+        [
+          20,
+          49,
+          46.2,
+          202
+        ],
+        [
+          33,
+          49,
+          15.4,
+          213
+        ],
+        [
+          19,
+          49,
+          53.8,
+          203
+        ],
+        [
+          34,
+          49,
+          25,
+          226
+        ],
+        [
+          19,
+          49,
+          53.8,
+          203
+        ]
+      ],
+      "Q": [
+        [
+          13,
+          49,
+          46.2,
+          202
+        ],
+        [
+          10,
+          49,
+          15.4,
+          213
+        ],
+        [
+          13,
+          49,
+          53.8,
+          203
+        ],
+        [
+          24,
+          49,
+          33.3,
+          172
+        ],
+        [
+          13,
+          49,
+          53.8,
+          203
+        ]
+      ],
+      "L": [
+        [
+          10,
+          49,
+          46.2,
+          202
+        ],
+        [
+          4,
+          49,
+          15.4,
+          213
+        ],
+        [
+          10,
+          49,
+          53.8,
+          203
+        ],
+        [
+          18,
+          49,
+          41.7,
+          203
+        ],
+        [
+          10,
+          49,
+          53.8,
+          203
+        ]
+      ]
+    },
+    "direct": [
+      [
+        4,
+        13,
+        100,
+        59
+      ],
+      [
+        4,
+        13,
+        100,
+        59
+      ],
+      [
+        4,
+        13,
+        100,
+        59
+      ],
+      [
+        4,
+        13,
+        100,
+        59
+      ],
+      [
+        4,
+        13,
+        100,
+        59
+      ]
+    ],
+    "directAsked": {
+      "H": 4,
+      "M": 3,
+      "Q": 2,
+      "L": 4
+    },
+    "silent": [
+      {
+        "quota": 0,
+        "local": 0,
+        "unusedPrivate": 0,
+        "carried": {
+          "local": 0,
+          "availablePeak": 4,
+          "unspent": 0,
+          "complete": 47
+        },
+        "others": {
+          "H": 0,
+          "M": 21,
+          "Q": 15,
+          "L": 11
+        },
+        "complete": 47
+      },
+      {
+        "quota": 1,
+        "local": 7,
+        "unusedPrivate": 8,
+        "carried": {
+          "local": 11,
+          "availablePeak": 6,
+          "unspent": 4,
+          "complete": 49
+        },
+        "others": {
+          "H": 0,
+          "M": 17,
+          "Q": 12,
+          "L": 9
+        },
+        "complete": 45
+      },
+      {
+        "quota": 2,
+        "local": 11,
+        "unusedPrivate": 19,
+        "carried": {
+          "local": 13,
+          "availablePeak": 5,
+          "unspent": 17,
+          "complete": 40
+        },
+        "others": {
+          "H": 0,
+          "M": 12,
+          "Q": 9,
+          "L": 6
+        },
+        "complete": 38
+      },
+      {
+        "quota": 3,
+        "local": 13,
+        "unusedPrivate": 32,
+        "carried": {
+          "local": 13,
+          "availablePeak": 4,
+          "unspent": 32,
+          "complete": 27
+        },
+        "others": {
+          "H": 0,
+          "M": 6,
+          "Q": 5,
+          "L": 3
+        },
+        "complete": 27
+      },
+      {
+        "quota": 4,
+        "local": 13,
+        "unusedPrivate": 47,
+        "carried": {
+          "local": 13,
+          "availablePeak": 3,
+          "unspent": 47,
+          "complete": 13
+        },
+        "others": {
+          "H": 0,
+          "M": 0,
+          "Q": 0,
+          "L": 0
+        },
+        "complete": 13
+      }
+    ],
+    "investment": {
+      "data": {
+        "H": {
+          "opportunities": 13,
+          "order": [
+            11,
+            10,
+            2,
+            4,
+            6,
+            7,
+            8,
+            9,
+            1,
+            3,
+            5,
+            12
+          ],
+          "base": [
+            37,
+            31,
+            41,
+            41,
+            27,
+            35
+          ],
+          "cost": 32,
+          "gain48": 20,
+          "breakEven": 231
+        },
+        "M": {
+          "opportunities": 34,
+          "order": [
+            9,
+            10,
+            11,
+            1,
+            2,
+            4,
+            5,
+            6,
+            7,
+            8,
+            3,
+            12
+          ],
+          "base": [
+            50,
+            50,
+            43,
+            35,
+            39,
+            31
+          ],
+          "cost": 45,
+          "gain48": -22,
+          "breakEven": null
+        },
+        "Q": {
+          "opportunities": 24,
+          "order": [
+            2,
+            3,
+            5,
+            6,
+            8,
+            10,
+            11,
+            12,
+            1,
+            4,
+            7,
+            9
+          ],
+          "base": [
+            56,
+            44,
+            61,
+            47,
+            34,
+            35
+          ],
+          "cost": 55,
+          "gain48": -53,
+          "breakEven": null
+        },
+        "L": {
+          "opportunities": 18,
+          "order": [
+            1,
+            3,
+            4,
+            5,
+            6,
+            7,
+            10,
+            11,
+            12,
+            2,
+            8,
+            9
+          ],
+          "base": [
+            48,
+            40,
+            60,
+            47,
+            27,
+            23
+          ],
+          "cost": 55,
+          "gain48": -85,
+          "breakEven": null
+        }
+      },
+      "perRound48": -3290,
+      "upperIfSelective48": 260
+    }
+  }
+}

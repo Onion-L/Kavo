@@ -1,0 +1,26 @@
+{
+  "H": [
+    [["excluded", ["old"]], ["approved", ["ignored"], "c", "fail", "o"], [" /compact ", ["skip"]], ["native", ["skip"], "o"], ["  latest  ", ["#tool", "!hidden", "  first  ", "", " second "], "a"]],
+    [["old", ["old"]], ["stop", ["ok"], "a", "ok", "o"], ["running", ["skip"], "c", "running"], ["failed", ["skip"], "a", "fail"], ["unsent", [], "c", "unsent"], ["relay", ["reply"], "o", "ok", "c"]],
+    [["old", ["old"]], ["seed", ["!hidden"], "c", "unsent", "o"], ["{1999}😀tail", ["{3999}😀tail"]], ["{2000}", ["{4000}"]]],
+    [["original request", ["{6000}"]], ["{2001}", ["{4001}"]], ["{1998}😀Y", ["{3998}😀Y"]], ["  ", ["!secret", "#tool", " visible "]], ["latest", ["#tool", "!hidden"]]]
+  ],
+  "M": [
+    ["at", "go @aaa end", "go @aaaa end", 5, 5],
+    ["at", "abc old tail", "abc 中文😀@foo/bar tail", 0, 1],
+    ["at", "hello+", "hello+@qa"],
+    ["skills", "$qa $qa-2 $qa-2x $qa: $qa. $qa_ $qa中 $qa٢ ($qa) 😀\t$qa-2! $qa-3 $qa\n$qa?"]
+  ],
+  "Q": [
+    ["locate", "abcXdef abcXdef zxXde", "X", {"start": 16, "end": 17, "prefix": "zzabc", "suffix": "def!"}],
+    ["context", "a😀bc😀z", 3, 5, 1],
+    ["limit", 64, 64001],
+    ["comment", 16000, true]
+  ],
+  "L": [
+    ["name", "GpT-4o-fast-MINI"],
+    ["name", "vendor/model/sub-model", "vendor / Fancy Model"],
+    ["name", "vendor/model/sub-model", "vendor/model/sub-model"],
+    ["effort", "very-high_low power-2_X"]
+  ]
+}

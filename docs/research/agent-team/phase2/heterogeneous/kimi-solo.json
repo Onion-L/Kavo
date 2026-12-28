@@ -1,0 +1,26 @@
+{
+  "H": [
+    [["OLD0_H1_SENTINEL", ["old0 vis"], "c", "ok", ""], ["HANDOFF_FAIL_SEED", ["seed reply", "#seed tool", "!seed hidden"], "c", "fail", "o"], ["NEWER_AFTER_FAIL", ["  #leadSpaceVis", "  !leadBangVis", "#tool", "!hidden", ""], "o", "ok", "a"], ["  /COMPACT  ", ["upper compact kept"], "a", "ok"], ["\t/compact\n", ["compact tab nl skip"], "c", "ok", ""], ["NEWEST_2EL", ["v1", "!hid", "#tool", "v2"]]],
+    [["OLD0_H2_SENTINEL", ["old0 must not appear"], "a", "ok", ""], ["RUNNING_TO_O", ["run seed?"], "c", "running", "o"], ["BELOW_FAIL_OK", ["below fail vis"], "a", "ok", "c"], ["FAIL_TO_A", ["fa vis"], "a", "fail", "a"], ["UNSENT_PLAIN_H2", ["u vis"], "a", "unsent", ""], ["newest-3el", ["n5a", "", "n5b"], "a"]],
+    [["OLDEST_H3_ROOT_{80}", ["root reply"], "c", "ok", ""], ["SEED_UNSENT_H3", ["seed visible", "#seed tool", "!seed hidden"], "a", "unsent", "o"], ["  {1998}  ", ["reply ok t2"], "c", "ok", ""], [" {1998}😀z ", ["{3999}😀z"], "a", "ok", ""], ["JOIN_TRIM_H3", ["{2498} ", " {1498}😀z", "#skip", "!skip"], "a", "ok", ""], ["{2000}", ["{4000}"]]],
+    [["ROOT_REQ_0_{490}", ["{3000}"], "c", "ok", ""], ["U1_{107}", ["{120}"], "c", "ok", ""], ["U2_{247}", ["{500}"], "a", "ok", ""], ["U3_{267}", ["{500}"], "c", "ok", ""], ["U4_{497}", ["{3980}"], "a", "ok", ""], ["U5_{1897}", ["{3900}"], "c", "ok", ""]]
+  ],
+  "M": [
+    ["at", "é@.-+%aa @b", "é@.-+%aaa @b", 8, 8],
+    ["at", "@aaaa x", "@aa x", 1, 4],
+    ["at", "pre @ok .@a tail", "pre @ok .@abc tail", 0, 1],
+    ["skills", "$qa $qa-2_ $qa-2. $qa-2: $qa-2- a$qa-2 ($qa-2) \n$qa \u00a0 $qa \u200b$qa $qa2 $qa-2中 😀 $qa-2 $qa²"]
+  ],
+  "Q": [
+    ["locate", "😀|XMPaba.|abaQSZ0123456789|MPabaQ.|987654|PabaQS.", "aba", {"start": 37, "end": 38, "prefix": "XMP", "suffix": "QSZ"}],
+    ["context", "0123456789😀abcdefghij😀klmnopqrst", 16, 18, 5],
+    ["preview", " \t\n\u00a0\u3000alpha \r\n\t beta\u00a0\u00a0gamma \u200bdelta\u3000 \t\n"],
+    ["limit", 63, 64000]
+  ],
+  "L": [
+    ["name", "prov/sub/model", "prov/gpt-4-xyz gpt-x GpT-5 a-mini b/c-MINI"],
+    ["name", "/alpha--beta-gpt-7-MINI", ""],
+    ["effort", "default"],
+    ["effort", "-aB-High_c d-2"]
+  ]
+}

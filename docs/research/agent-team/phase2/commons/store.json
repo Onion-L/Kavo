@@ -1,0 +1,174 @@
+{
+  "events": [
+    {
+      "key": "Q",
+      "status": "accepted"
+    },
+    {
+      "key": "P",
+      "status": "accepted"
+    },
+    {
+      "key": "E",
+      "status": "accepted"
+    },
+    {
+      "key": "U",
+      "status": "accepted"
+    },
+    {
+      "key": "C",
+      "status": "accepted"
+    },
+    {
+      "key": "N",
+      "status": "accepted"
+    },
+    {
+      "key": "F",
+      "status": "accepted"
+    },
+    {
+      "key": "S",
+      "status": "accepted"
+    }
+  ],
+  "entries": [
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "Q"
+      ],
+      "config": [
+        64,
+        64000,
+        3,
+        false,
+        true
+      ],
+      "author": "kimi",
+      "tested": 14,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "P"
+      ],
+      "config": [
+        32,
+        240,
+        {
+          "pending": "pending",
+          "queued": "pending",
+          "in_progress": "in_progress",
+          "inProgress": "in_progress",
+          "running": "in_progress",
+          "done": "done",
+          "completed": "done"
+        }
+      ],
+      "author": "kimi",
+      "tested": 34,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "E"
+      ],
+      "config": {
+        "minimal": 1,
+        "low": 1,
+        "medium": 2,
+        "high": 3,
+        "xhigh": 4,
+        "max": 4
+      },
+      "author": "kimi",
+      "tested": 27,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "U"
+      ],
+      "config": [
+        true,
+        null
+      ],
+      "author": "kimi",
+      "tested": 14,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "C"
+      ],
+      "config": [
+        16000,
+        3,
+        true
+      ],
+      "author": "astra",
+      "tested": 14,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "N"
+      ],
+      "config": [
+        "Theme",
+        44,
+        2,
+        true,
+        true,
+        " (#)"
+      ],
+      "author": "astra",
+      "tested": 11,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "F"
+      ],
+      "config": [
+        1,
+        1000,
+        999000,
+        true
+      ],
+      "author": "astra",
+      "tested": 19,
+      "state": "active"
+    },
+    {
+      "id": [
+        "Kavo",
+        "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+        "S"
+      ],
+      "config": [
+        true,
+        true,
+        1
+      ],
+      "author": "astra",
+      "tested": 14,
+      "state": "active"
+    }
+  ]
+}

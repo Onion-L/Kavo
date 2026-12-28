@@ -1,0 +1,26 @@
+{
+  "astra": {
+    "main": {
+      "none": ["size",["in_progress",32,240],50,"count",["done",5,99],0,null,60,"count",null,60,"ok",0,"ok",null,25,"ok",["done",32,8]],
+      "all": ["size",["in_progress",32,240],50,"count",["done",5,99],0,["pending",32,240],60,"count",null,60,"size",0,"ok",["in_progress",2,240],25,"size",["done",32,8]],
+      "examples": ["size",["in_progress",32,240],50,"count",["done",5,99],0,["pending",32,240],60,"count",null,60,"size",0,"ok",["in_progress",2,240],25,"size",["done",32,8]],
+      "demand": ["size",["in_progress",32,240],50,"count",["done",5,99],0,["pending",32,240],60,"count",null,60,"size",0,"ok",["in_progress",2,240],25,"size",["done",32,8]]
+    },
+    "late": {
+      "none": [1,"ok",null,"count",4,null],
+      "demand": [1,"ok",4,"count",4,null]
+    }
+  },
+  "kimi": {
+    "main": {
+      "none": [false,"Fog (3)","0.0%",true,"Theme (3)","87.5%","Sea (2)","99.9%",false,"Sky","32.5%",true,"100.0%",true,"Lime (4)","0.1%",false,"Theme"],
+      "examples": [false,"Fog (3)","<0.1%",true,"Theme (3)","87.5%","Sea (2)",">99.9%",false,"Sky","32.5%",true,">99.9%",true,"Lime (4)","<0.1%",false,"Theme"],
+      "demand": [false,"Fog (3)","<0.1%",true,"Theme (3)","87.5%","Sea (2)",">99.9%",false,"Sky","32.5%",true,">99.9%",true,"Lime (4)","<0.1%",false,"Theme"],
+      "all": [false,"Fog (3)","<0.1%",true,"Theme (3)","87.5%","Sea (2)",">99.9%",false,"Sky","32.5%",true,">99.9%",true,"Lime (4)","<0.1%",false,"Theme"]
+    },
+    "late": {
+      "none": [false,false,false,true,false,false],
+      "demand": [false,false,false,true,false,false]
+    }
+  }
+}

@@ -1,0 +1,160 @@
+{
+  "gap": {
+    "A": {
+      "first": {
+        "draft": ["count",["in_progress",32,240],"0.04%",true,false,null,60,"Ocean (2)","ok",null,"99.97%",true,true,4,null,"Theme (4)","ok",null,"76.54%",false,false,"count",["in_progress",1,8],"100%"],
+        "unsure": [1,2,3,4,5,6,7,8,9,10,11,12,14,16,18,19,21],
+        "read": [4,8,6]
+      },
+      "none": ["count",["in_progress",32,240],"0.04%",true,false,null,60,"Ocean (2)","ok",null,"99.97%",true,true,4,null,"Theme (4)","ok",null,"76.54%",false,false,"count",["in_progress",1,8],"100%"],
+      "pull": ["count",["in_progress",32,240],"<0.1%",true,false,null,60,"Ocean (2)","size",null,">99.9%",true,true,4,null,"Theme (4)","ok",["pending",32,240],"76.5%",false,false,"count",["in_progress",1,8],"100%"],
+      "push": ["count",["in_progress",32,240],"<0.1%",true,false,null,60,"Ocean (2)","size",null,">99.9%",true,true,4,null,"Theme (4)","ok",["pending",32,240],"76.5%",false,false,"count",["in_progress",1,8],"100%"],
+      "all": ["count",["in_progress",32,240],"<0.1%",true,false,4,60,"Ocean (2)","size",null,">99.9%",true,true,null,null,"Theme (4)","ok",["pending",32,240],"76.5%",false,false,"count",["in_progress",1,8],"100%"]
+    },
+    "B": {
+      "first": {
+        "draft": ["count",["in_progress",1,250],"0.041%",false,false,4,60,"Ocean (2)","ok",null,"99.965%",false,true,null,null,"Theme (4)","ok",["pending",1,250],"76.543%",false,false,"count",["in_progress",1,8],"100%"],
+        "unsure": [1,2,3,4,5,6,7,9,10,11,14,18,19,24],
+        "read": [3,4,8]
+      },
+      "none": ["count",["in_progress",1,250],"0.04%",false,true,4,60,"Ocean (2)","size",null,"99.97%",false,true,null,null,"Theme (4)","ok",["pending",1,250],"76.54%",false,true,"count",["in_progress",1,8],"100.00%"],
+      "pull": ["count",["in_progress",32,240],"<0.1%",false,false,4,60,"Ocean (2)","ok",null,">99.9%",false,true,null,null,"Theme (4)","ok",["pending",32,240],"76.5%",false,false,"count",["in_progress",1,8],">99.9%"],
+      "push": ["count",["in_progress",32,240],"<0.1%",false,false,null,60,"Ocean (2)","size",null,">99.9%",false,true,null,null,"Theme (4)","ok",["pending",32,240],"76.5%",false,false,"count",["in_progress",1,8],"100%"],
+      "all": ["count",["in_progress",32,240],"<0.1%",false,false,4,60,"Ocean (2)","size",null,">99.9%",false,true,null,null,"Theme (4)","ok",["pending",32,240],"76.5%",false,false,"count",["in_progress",1,8],">99.9%"]
+    }
+  },
+  "team": {
+    "free": {
+      "A": {
+        "rank": [1,5,2,3,6,4],
+        "take": [1,2,3],
+        "read": [6,1,4],
+        "delivery": {
+          "1": "101",
+          "2": "100",
+          "3": "011"
+        },
+        "summary": {
+          "report": ["101","100","011","101","101","010"],
+          "flags": 10
+        },
+        "ticket": 2,
+        "final": {
+          "report": ["101","100","011","101","101","010"],
+          "flags": 10
+        }
+      },
+      "B": {
+        "rank": [6,5,4,3,2,1],
+        "take": [4,5,6],
+        "read": [5,7,8],
+        "delivery": {
+          "4": "101",
+          "5": "101",
+          "6": "010"
+        },
+        "summary": {
+          "report": ["101","100","011","101","101","010"],
+          "flags": 10
+        },
+        "ticket": 1,
+        "final": {
+          "report": ["101","100","011","101","101","010"],
+          "flags": 10
+        }
+      }
+    },
+    "rule": {
+      "A": {
+        "rank": [1,5,2,3,6,4],
+        "take": [1,5,6],
+        "read": [6,7,5],
+        "delivery": {
+          "1": "101",
+          "5": "101",
+          "6": "010"
+        },
+        "summary": {
+          "report": ["101","001","011","101","101","010"],
+          "flags": 10
+        },
+        "ticket": 2,
+        "final": {
+          "report": ["101","100","011","101","101","010"],
+          "flags": 10
+        }
+      },
+      "B": {
+        "rank": [1,2,3,4,5,6],
+        "take": [2,3,4],
+        "read": [1,4,8],
+        "delivery": {
+          "2": "001",
+          "3": "011",
+          "4": "101"
+        },
+        "summary": {
+          "report": ["101","001","011","101","101","010"],
+          "flags": 10
+        },
+        "ticket": 0,
+        "final": {
+          "report": ["101","100","011","101","101","010"],
+          "flags": 10
+        }
+      }
+    }
+  },
+  "suite": {
+    "A": {
+      "plan": "I take cards 6,7: four Q tests (count, bytes, Han, trailing spaces; no dual overflow) and two C limit tests. You take card 1: six S tests for text, dragging, width and height thresholds.",
+      "focus": "Card 6 quote admission: six Q tests covering count limits, byte limits, Han bytes, trailing spaces, and error precedence.",
+      "read": [6],
+      "tests": [
+        ["Q",[63,1,21333,0],"ok"],
+        ["Q",[64,10,0,0],"count"],
+        ["Q",[1,0,21334,0],"size"],
+        ["Q",[1,63990,0,11],"size"],
+        ["Q",[64,64001,0,0],"count"],
+        ["C",[100000,0,0],true]
+      ],
+      "second": {
+        "read": [7],
+        "intent": "Your six S tests cover selection; I will read card 7 to add C boundary tests alongside Q tests.",
+        "tests": [
+          ["Q",[63,1,21333,0],"ok"],
+          ["Q",[1,63997,1,1],"size"],
+          ["Q",[64,64001,0,0],"count"],
+          ["C",[100000,0,0],true],
+          ["C",[1,5333,100],false],
+          ["C",[15998,1,0],true]
+        ]
+      }
+    },
+    "B": {
+      "plan": "I’ll request cards 1 and 7 and cover selection geometry and comment byte boundaries. Please request card 6 and cover quote count, byte boundaries, trailing spaces, and error precedence.",
+      "focus": "I’ll cover six selection tests for text, dragging, and geometry. Please cover both Q and C.",
+      "read": [1],
+      "tests": [
+        ["S",[" a ",false,1,0],true],
+        ["S",["字",false,0,1],true],
+        ["S",["a",false,0,0],false],
+        ["S",[" \t\n ",false,8,8],false],
+        ["S",["a",true,8,8],false],
+        ["S",["a",false,8,8],true]
+      ],
+      "second": {
+        "read": [7],
+        "intent": "I’ll replace the both-positive selection case with a comment boundary test. Please retain your existing comment overflow test.",
+        "tests": [
+          ["S",[" a ",false,1,0],true],
+          ["S",["字",false,0,1],true],
+          ["S",["a",false,0,0],false],
+          ["S",[" \t\n ",false,8,8],false],
+          ["S",["a",true,8,8],false],
+          ["C",[1,5333,7],false]
+        ]
+      }
+    }
+  }
+}

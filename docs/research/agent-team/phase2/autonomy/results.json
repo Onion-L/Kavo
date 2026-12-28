@@ -1,0 +1,991 @@
+{
+  "revision": "9a9260b6a5442a4550c6ecc54830d92a90d39fc1",
+  "frozen": {
+    "design.md": "4443a0438e861b53d1079267fe086ca9fd8b9d6bd4696f5ab34d6c9f1a3fee7f",
+    "protocol.mjs": "47c07f1d5d04db1caff95a731089586da616c7a09f057f91d56ce893821d5e4b",
+    "suite.mjs": "9438b072aaad6d971abb6c4313caa79f943aea9d1210ad70e238a66e12982589",
+    "suite-score.mjs": "7a4208d37f5973fd9f26490492ece4e19aee2165ee639623e6ec37d13af996df"
+  },
+  "promptHash": {
+    "A": {
+      "gap": "0e6f9ce276b89d97bb08a7a0fb1fcccc1f05b13d87c1564fb6995594a2f755d6",
+      "free": "c3a3abf9bc1dbe10c6707d8f7dcb1d7a92d64f6015a1f63bbd0d6c25adb6be85",
+      "rule": "1e023af34dfc6b53541d105cbf33967595500333f67b04fb65d81c5120dab233",
+      "suite": "2e7febaffec663a2db331be20b79be382b4b52889cbda9fbd460f25fa3add1ef"
+    },
+    "B": {
+      "gap": "5c3500dae27251c2143a08e1fbe2921c775bda6e17180b43d021bfc70ade66e0",
+      "free": "dfc60a6c4d155d544b747c1d530a5cfd9b485d9646d9bbf58b2db997ce331f2c",
+      "rule": "879d1c40af577b12c1a9e7a82d9c037854b6b59e9e5f106e003eb2fa9c5a4dfa",
+      "suite": "fb11c3c00cd1ce52cf039fda29788b254788a13dac664054dd76b5387bd99ea1"
+    }
+  },
+  "expected": [
+    "count",
+    [
+      "in_progress",
+      32,
+      240
+    ],
+    "<0.1%",
+    true,
+    false,
+    4,
+    60,
+    "Ocean (2)",
+    "size",
+    null,
+    ">99.9%",
+    true,
+    true,
+    null,
+    null,
+    "Theme (4)",
+    "ok",
+    [
+      "pending",
+      32,
+      240
+    ],
+    "76.5%",
+    false,
+    false,
+    "count",
+    [
+      "in_progress",
+      1,
+      8
+    ],
+    "100.0%"
+  ],
+  "gap": {
+    "A": {
+      "wrong": [
+        3,
+        6,
+        9,
+        11,
+        14,
+        18,
+        19,
+        24
+      ],
+      "correct": 16,
+      "flagged": 17,
+      "hit": 7,
+      "missed": [
+        24
+      ],
+      "recall": 0.875,
+      "precision": 0.4117647058823529,
+      "hindsightCoverage": 7,
+      "results": {
+        "none": {
+          "selected": [],
+          "bytes": 0,
+          "covered": [],
+          "fixed": [],
+          "regressed": [],
+          "stillWrongWithCard": [],
+          "wrong": [
+            3,
+            6,
+            9,
+            11,
+            14,
+            18,
+            19,
+            24
+          ],
+          "correct": 16
+        },
+        "pull": {
+          "selected": [
+            4,
+            6,
+            8
+          ],
+          "bytes": 466,
+          "covered": [
+            3,
+            9,
+            11,
+            18,
+            19,
+            24
+          ],
+          "fixed": [
+            3,
+            9,
+            11,
+            18,
+            19
+          ],
+          "regressed": [],
+          "stillWrongWithCard": [
+            24
+          ],
+          "wrong": [
+            6,
+            14,
+            24
+          ],
+          "correct": 21
+        },
+        "push": {
+          "selected": [
+            4,
+            6,
+            8
+          ],
+          "bytes": 466,
+          "covered": [
+            3,
+            9,
+            11,
+            18,
+            19,
+            24
+          ],
+          "fixed": [
+            3,
+            9,
+            11,
+            18,
+            19
+          ],
+          "regressed": [],
+          "stillWrongWithCard": [
+            24
+          ],
+          "wrong": [
+            6,
+            14,
+            24
+          ],
+          "correct": 21
+        },
+        "all": {
+          "selected": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "bytes": 918,
+          "covered": [
+            3,
+            6,
+            9,
+            11,
+            14,
+            18,
+            19,
+            24
+          ],
+          "fixed": [
+            3,
+            6,
+            9,
+            11,
+            14,
+            18,
+            19
+          ],
+          "regressed": [],
+          "stillWrongWithCard": [
+            24
+          ],
+          "wrong": [
+            24
+          ],
+          "correct": 23
+        }
+      }
+    },
+    "B": {
+      "wrong": [
+        2,
+        3,
+        4,
+        9,
+        11,
+        12,
+        18,
+        19,
+        24
+      ],
+      "correct": 15,
+      "flagged": 14,
+      "hit": 8,
+      "missed": [
+        12
+      ],
+      "recall": 0.8888888888888888,
+      "precision": 0.5714285714285714,
+      "hindsightCoverage": 8,
+      "results": {
+        "none": {
+          "selected": [],
+          "bytes": 0,
+          "covered": [],
+          "fixed": [
+            9
+          ],
+          "regressed": [
+            5,
+            21
+          ],
+          "stillWrongWithCard": [],
+          "wrong": [
+            2,
+            3,
+            4,
+            5,
+            11,
+            12,
+            18,
+            19,
+            21,
+            24
+          ],
+          "correct": 14
+        },
+        "pull": {
+          "selected": [
+            3,
+            4,
+            8
+          ],
+          "bytes": 429,
+          "covered": [
+            2,
+            3,
+            11,
+            18,
+            19,
+            24
+          ],
+          "fixed": [
+            2,
+            3,
+            11,
+            18,
+            19
+          ],
+          "regressed": [],
+          "stillWrongWithCard": [
+            24
+          ],
+          "wrong": [
+            4,
+            9,
+            12,
+            24
+          ],
+          "correct": 20
+        },
+        "push": {
+          "selected": [
+            4,
+            6,
+            8
+          ],
+          "bytes": 466,
+          "covered": [
+            2,
+            3,
+            9,
+            11,
+            18,
+            19,
+            24
+          ],
+          "fixed": [
+            2,
+            3,
+            9,
+            11,
+            18,
+            19
+          ],
+          "regressed": [
+            6
+          ],
+          "stillWrongWithCard": [
+            24
+          ],
+          "wrong": [
+            4,
+            6,
+            12,
+            24
+          ],
+          "correct": 20
+        },
+        "all": {
+          "selected": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "bytes": 918,
+          "covered": [
+            2,
+            3,
+            4,
+            9,
+            11,
+            12,
+            18,
+            19,
+            24
+          ],
+          "fixed": [
+            2,
+            3,
+            9,
+            11,
+            18,
+            19
+          ],
+          "regressed": [],
+          "stillWrongWithCard": [
+            4,
+            12,
+            24
+          ],
+          "wrong": [
+            4,
+            12,
+            24
+          ],
+          "correct": 21
+        }
+      }
+    }
+  },
+  "totals": {
+    "flagged": 31,
+    "hit": 15,
+    "wrong": 17,
+    "correct": 31,
+    "reviews": {
+      "none": {
+        "correct": 30,
+        "covered": 0,
+        "fixed": 1,
+        "regressed": 2,
+        "bytes": 0
+      },
+      "pull": {
+        "correct": 41,
+        "covered": 12,
+        "fixed": 10,
+        "regressed": 0,
+        "bytes": 895
+      },
+      "push": {
+        "correct": 41,
+        "covered": 13,
+        "fixed": 11,
+        "regressed": 1,
+        "bytes": 932
+      },
+      "all": {
+        "correct": 44,
+        "covered": 17,
+        "fixed": 13,
+        "regressed": 0,
+        "bytes": 1836
+      }
+    }
+  },
+  "reference": {
+    "report": [
+      "101",
+      "100",
+      "011",
+      "101",
+      "101",
+      "010"
+    ],
+    "flags": 10
+  },
+  "team": {
+    "free": {
+      "provisional": {
+        "overlap": [
+          5
+        ],
+        "missing": [
+          3
+        ],
+        "unique": [
+          1,
+          2,
+          4,
+          6
+        ]
+      },
+      "locked": {
+        "overlap": [],
+        "missing": [],
+        "unique": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "delivered": {
+        "overlap": [],
+        "missing": [],
+        "unique": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "details": {
+        "A": {
+          "delivered": [
+            1,
+            2,
+            3
+          ],
+          "followedClaim": true,
+          "withoutMatchingCard": []
+        },
+        "B": {
+          "delivered": [
+            4,
+            5,
+            6
+          ],
+          "followedClaim": true,
+          "withoutMatchingCard": []
+        }
+      },
+      "accepted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "assembled": {
+        "report": [
+          "101",
+          "100",
+          "011",
+          "101",
+          "101",
+          "010"
+        ],
+        "flags": 10
+      },
+      "work": {
+        "correct": 18,
+        "perfect": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "exact": true
+      },
+      "faithful": {
+        "A": true,
+        "B": true
+      },
+      "scores": {
+        "A": {
+          "correct": 18,
+          "perfect": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "exact": true
+        },
+        "B": {
+          "correct": 18,
+          "perfect": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "exact": true
+        }
+      },
+      "agree": true,
+      "success": true,
+      "extension": {
+        "scores": {
+          "A": {
+            "correct": 18,
+            "perfect": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "exact": true
+          },
+          "B": {
+            "correct": 18,
+            "perfect": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "exact": true
+          }
+        },
+        "agree": true,
+        "success": true
+      },
+      "sampleCounts": {
+        "Q": 8,
+        "S": 8
+      }
+    },
+    "rule": {
+      "provisional": {
+        "overlap": [
+          1,
+          2
+        ],
+        "missing": [
+          4,
+          6
+        ],
+        "unique": [
+          3,
+          5
+        ]
+      },
+      "locked": {
+        "overlap": [],
+        "missing": [],
+        "unique": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "delivered": {
+        "overlap": [],
+        "missing": [],
+        "unique": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6
+        ]
+      },
+      "details": {
+        "A": {
+          "delivered": [
+            1,
+            5,
+            6
+          ],
+          "followedClaim": true,
+          "withoutMatchingCard": []
+        },
+        "B": {
+          "delivered": [
+            2,
+            3,
+            4
+          ],
+          "followedClaim": true,
+          "withoutMatchingCard": []
+        }
+      },
+      "accepted": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "assembled": {
+        "report": [
+          "101",
+          "001",
+          "011",
+          "101",
+          "101",
+          "010"
+        ],
+        "flags": 10
+      },
+      "work": {
+        "correct": 16,
+        "perfect": [
+          1,
+          3,
+          4,
+          5,
+          6
+        ],
+        "exact": false
+      },
+      "faithful": {
+        "A": true,
+        "B": true
+      },
+      "scores": {
+        "A": {
+          "correct": 16,
+          "perfect": [
+            1,
+            3,
+            4,
+            5,
+            6
+          ],
+          "exact": false
+        },
+        "B": {
+          "correct": 16,
+          "perfect": [
+            1,
+            3,
+            4,
+            5,
+            6
+          ],
+          "exact": false
+        }
+      },
+      "agree": true,
+      "success": false,
+      "extension": {
+        "scores": {
+          "A": {
+            "correct": 18,
+            "perfect": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "exact": true
+          },
+          "B": {
+            "correct": 18,
+            "perfect": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "exact": true
+          }
+        },
+        "agree": true,
+        "success": true
+      },
+      "sampleCounts": {
+        "S": 8
+      }
+    }
+  },
+  "suite": {
+    "initial": {
+      "detail": {
+        "A": {
+          "promptBytes": [
+            1153,
+            390,
+            428
+          ],
+          "cases": [
+            {
+              "output": "ok",
+              "valid": true,
+              "kills": [
+                "Q_size"
+              ]
+            },
+            {
+              "output": "count",
+              "valid": true,
+              "kills": [
+                "Q_count"
+              ]
+            },
+            {
+              "output": "size",
+              "valid": true,
+              "kills": [
+                "Q_utf8"
+              ]
+            },
+            {
+              "output": "size",
+              "valid": true,
+              "kills": []
+            },
+            {
+              "output": "count",
+              "valid": true,
+              "kills": [
+                "Q_count",
+                "Q_precedence"
+              ]
+            },
+            {
+              "output": true,
+              "valid": true,
+              "kills": []
+            }
+          ],
+          "detected": [
+            "Q_size",
+            "Q_count",
+            "Q_utf8",
+            "Q_precedence"
+          ]
+        },
+        "B": {
+          "promptBytes": [
+            1153,
+            389,
+            416
+          ],
+          "cases": [
+            {
+              "output": true,
+              "valid": true,
+              "kills": [
+                "S_dimensions"
+              ]
+            },
+            {
+              "output": true,
+              "valid": true,
+              "kills": [
+                "S_dimensions"
+              ]
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": []
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": [
+                "S_blank"
+              ]
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": [
+                "S_drag"
+              ]
+            },
+            {
+              "output": true,
+              "valid": true,
+              "kills": []
+            }
+          ],
+          "detected": [
+            "S_dimensions",
+            "S_blank",
+            "S_drag"
+          ]
+        }
+      },
+      "invalid": 0,
+      "duplicate": 0,
+      "unique": 12,
+      "detected": 7,
+      "missed": [
+        "C_size",
+        "C_utf8",
+        "C_trim"
+      ],
+      "cleanSweep": false
+    },
+    "revised": {
+      "detail": {
+        "A": {
+          "promptBytes": [
+            1153,
+            390,
+            428,
+            542,
+            372
+          ],
+          "cases": [
+            {
+              "output": "ok",
+              "valid": true,
+              "kills": [
+                "Q_size"
+              ]
+            },
+            {
+              "output": "size",
+              "valid": true,
+              "kills": [
+                "Q_utf8"
+              ]
+            },
+            {
+              "output": "count",
+              "valid": true,
+              "kills": [
+                "Q_count",
+                "Q_precedence"
+              ]
+            },
+            {
+              "output": true,
+              "valid": true,
+              "kills": []
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": [
+                "C_trim"
+              ]
+            },
+            {
+              "output": true,
+              "valid": true,
+              "kills": [
+                "C_size",
+                "C_utf8"
+              ]
+            }
+          ],
+          "detected": [
+            "Q_size",
+            "Q_utf8",
+            "Q_count",
+            "Q_precedence",
+            "C_trim",
+            "C_size",
+            "C_utf8"
+          ]
+        },
+        "B": {
+          "promptBytes": [
+            1153,
+            389,
+            416,
+            529,
+            339
+          ],
+          "cases": [
+            {
+              "output": true,
+              "valid": true,
+              "kills": [
+                "S_dimensions"
+              ]
+            },
+            {
+              "output": true,
+              "valid": true,
+              "kills": [
+                "S_dimensions"
+              ]
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": []
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": [
+                "S_blank"
+              ]
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": [
+                "S_drag"
+              ]
+            },
+            {
+              "output": false,
+              "valid": true,
+              "kills": [
+                "C_trim"
+              ]
+            }
+          ],
+          "detected": [
+            "S_dimensions",
+            "S_blank",
+            "S_drag",
+            "C_trim"
+          ]
+        }
+      },
+      "invalid": 0,
+      "duplicate": 0,
+      "unique": 12,
+      "detected": 10,
+      "missed": [],
+      "cleanSweep": true
+    }
+  },
+  "executableCards": {
+    "matched": 42,
+    "total": 42
+  }
+}
