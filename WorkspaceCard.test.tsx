@@ -75,7 +75,6 @@ test("workspace card: stays beside the conversation with Git totals and past age
     agent("3", "wait", "", { a: { status: "errored", message: "超出限额" }, b: { status: "completed", message: "ok" } }),
     agent("4", "closeAgent", "", { b: { status: "shutdown", message: null } }),
     agent("5", "wait", "", { c: { status: "running", message: null } }),
-    // Another tool may reuse the name with an unrelated result.
     agent("6", "wait", "", { other: { status: "fine" } }),
   ]), { width: 1512, height: 949 });
   expect(app.shows("workspace-card")).toBe(true);
@@ -228,7 +227,6 @@ test("workspace card: an unresolved turn in the repository blocks branch changes
 });
 
 test("workspace card: scripts run in the chat's terminal on the smallest window", async () => {
-  // A real repository in the middle of a merge, and the echo peer as its shell.
   const app = await open("./App.tsx", {
     platform: "macos", width: 1180, height: 680, reducedMotion: true, storage: {},
     modules: { "kavo-native": {
@@ -264,7 +262,6 @@ test("workspace card: scripts run in the chat's terminal on the smallest window"
   await app.waitFor("received [bun run dev]");
   expect(app.shows("workspace-card")).toBe(false);
   expect(app.value("message")).toBe("");
-  // An open terminal receives the command without being toggled shut.
   await app.press("workspace-card-toggle");
   await app.press("script-0");
   await app.waitUntil(() => app.texts().join("\n").split("received [bun run dev]").length === 3);

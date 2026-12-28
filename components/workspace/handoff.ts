@@ -21,18 +21,14 @@ type Excerpt = {
 };
 
 function excerptText(raw: string) {
-  // An interrupted answer may end before a private key's closing marker.
   return maskSensitiveText(raw).replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/, "[私钥已隐藏]");
 }
 
-// Read the original user input, never the transport prompt (which also contains
-// older transfers, expanded skills, attachments and source text).
 export function handoffOptions({ turns, hiddenReplies }: Log, target: Harness, expand = true, project = "") {
   const groups: Excerpt[][] = [];
   for (let i = turns.length - 1; i >= 0; i--) {
     const turn = turns[i];
     const { handoff, text, quotes, files } = turn.consumed;
-    // A prior transfer is a disclosure boundary, including for the manual picker.
     if (handoff?.target === target) {
       if ((turn.status === "notSent" || turn.status === "failed") && handoff.context.trim())
         groups.push([{ id: turn.key, turn: i + 1, kind: "retry", text: excerptText(handoff.context) }]);
@@ -49,8 +45,6 @@ export function handoffOptions({ turns, hiddenReplies }: Log, target: Harness, e
       if (!expand && (kind === "source" || kind === "partial")) return;
       const value = excerptText(raw.trim());
       const width = kind === "reply" ? 4000 : 2000;
-      // The editor can retrieve a clipped tail without enlarging the default
-      // transfer or cutting a UTF-16 surrogate pair in half.
       for (let start = 0, part = 1; start < value.length; part++) {
         const rest = value.slice(start);
         const fragment = clip(rest, width);
@@ -63,7 +57,6 @@ export function handoffOptions({ turns, hiddenReplies }: Log, target: Harness, e
         start += fragment.length - 1;
       }
     }
-    // Legacy DiffReview stored its quoted source inline in the request.
     const legacy: string[] = [];
     const request = text.replace(/^审查 [^\n]+\n(?:> [^\n]*\n)+(?=批注：)/gm, (block) => {
       legacy.push(block);
@@ -109,7 +102,6 @@ export function handoffOptions({ turns, hiddenReplies }: Log, target: Harness, e
 export function contextFor(log: Log, target: Harness) {
   const options = handoffOptions(log, target, false);
   const latest = options.slice().reverse();
-  // Spend the budget on instructions before answers, then restore chronology.
   const priority = [
     options.find((e) => e.kind === "retry"),
     options.find((e) => e.kind === "request"),
@@ -143,7 +135,6 @@ function clip(text: string, limit: number) {
   return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "") + "…";
 }
 
-// Switch workers only after the pending turn is on disk. Each resumes its own ID.
 export function activate(c: Chat, binding: Binding, settings: Settings) {
   const t = c.codex;
   t.detach();

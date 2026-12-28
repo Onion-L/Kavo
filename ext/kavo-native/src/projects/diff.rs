@@ -14,7 +14,6 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
         .env_remove("GIT_WORK_TREE")
         .env_remove("GIT_INDEX_FILE")
         .env("GIT_NO_LAZY_FETCH", "1")
-        // Keep binary and unmerged markers stable across system locales.
         .env("LC_ALL", "C")
         .args([
             "--no-optional-locks",
@@ -57,7 +56,6 @@ pub(super) fn changes(root: &Path) -> Result<Changes, String> {
     let prefix =
         git(root, &["rev-parse", "--show-prefix"]).map_err(|_| "当前目录没有可读取的 Git 状态")?;
     let prefix = prefix.strip_suffix('\n').unwrap_or(&prefix);
-    // Porcelain paths are repo-relative even when the user opened a subdirectory.
     let status = git(
         root,
         &[
@@ -129,8 +127,6 @@ pub(super) fn patch(
     if !relative(file) {
         return Err("请输入项目内的相对路径".into());
     }
-    // Re-read the exact change, including both names of a rename. Never trust
-    // a path supplied by a previous panel or a previous index.
     let list = changes(&root)?;
     let i = list
         .files
@@ -138,8 +134,6 @@ pub(super) fn patch(
         .position(|s| &s[3..] == file)
         .ok_or("文件已无变更，请刷新列表。")?;
     let code = &list.files[i][..2];
-    // Every context line costs at least one byte. A smaller line count
-    // could silently omit the tail of a patch that fits the byte limit.
     let context = if full { LIMIT } else { 3 };
     let unified = format!("--unified={context}");
     let mut args = vec![
@@ -155,8 +149,6 @@ pub(super) fn patch(
     if staged && (code == "??" || conflict) {
         return Err("文件尚未暂存或存在冲突，请刷新列表。".into());
     }
-    // DU, UA and DD have no stage 2. Git --ours only prints an unmerged
-    // marker even when there is a file to review in the working tree.
     let item = root.join(file);
     let absent_ours = matches!(code, "DU" | "UA" | "DD") && item.symlink_metadata().is_ok();
     if code == "??" || absent_ours {

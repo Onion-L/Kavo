@@ -138,7 +138,6 @@ function Daily(p: {
   const chartWidth = () => p.width - 36;
   const height = () => (p.width < 624 ? 184 : 260);
   const slot = () => chartWidth() / days().length;
-  // Edge labels shift inwards, so reserve that space when deciding which days to label.
   const tickWidth = 46;
   const tickLeft = (i: number) =>
     Math.max(0, Math.min(chartWidth() - tickWidth, slot() * (i + 0.5) - tickWidth / 2));
@@ -282,20 +281,17 @@ function Daily(p: {
   );
 }
 
-// Sunday starts a new column. Leave the first and last partial weeks unfilled.
 const offset = year[0].weekday;
 const peak = Math.max(...year.map((d) => d.total));
 const weeks = Array.from({ length: Math.ceil((year.length + offset) / 7) }, (_, i) => {
   const start = i * 7 - offset;
   const days = Array.from({ length: 7 }, (_, row) => year[start + row]);
-  // Only label a month at its first day, not at the partial week starting the data.
   const month = days.find((d) => d?.day === 1);
   return { days, month };
 });
 
 function Activity(p: { width: number }) {
   const chinese = appearance().chinese;
-  // Each column occupies one pitch except the last, which has no trailing gap.
   const pitch = () => (p.width - 36) / (weeks.length - 3 / 16);
   const size = () => (pitch() * 13) / 16;
   const gap = () => pitch() - size();

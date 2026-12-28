@@ -43,7 +43,6 @@ pub(crate) fn todos(source: &Value) -> Vec<Value> {
 }
 
 pub(crate) fn emit(request: &Request, source: &Value) -> Result<()> {
-    // Plans are optional snapshots. Keep room for approvals and the final outcome.
     if request.events.capacity() <= super::CONTROL_SLOTS {
         return Ok(());
     }

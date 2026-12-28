@@ -1,5 +1,3 @@
-// Keep the protocol's exact version gates. Diagnostics may only echo a bounded
-// numeric release, never a raw user agent, CLI output or prerelease suffix.
 fn release(version: &str) -> bool {
     let mut parts = version.split('.');
     (0..3).all(|_| {

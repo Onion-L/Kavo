@@ -1,5 +1,3 @@
-// The first supported ACP profile is OpenCode. Never infer the protocol from a
-// filename or share a live pipe between bindings.
 use crate::Mode;
 use serde_json::{Value, json};
 use std::{
@@ -56,8 +54,6 @@ fn command(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
     let permissions = json!({"*":"deny","read":"allow","glob":"allow","grep":"allow","list":"allow",
         "edit":edit,"bash":bash,"external_directory":external});
     let mut c = Command::new(exe);
-    // Load credentials through OpenCode's own data directory. Leave global
-    // agents, project instructions, formatters and extensions out of this profile.
     c.env_clear();
     for k in [
         "PATH",
@@ -369,7 +365,6 @@ impl Connection {
                     } else if let Some(check) = replay.as_deref_mut() {
                         check.observe(&msg)?;
                     }
-                    // Setup notifications (including load replay) are never live output.
                     continue;
                 }
                 if msg["id"] != id {

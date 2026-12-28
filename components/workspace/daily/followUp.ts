@@ -3,8 +3,6 @@ import type { Chat } from "../daily";
 import type { Draft, QueueItem, Turn } from "../contracts";
 import { draftOf } from "../history";
 
-// An automatic continuation belongs to one live turn. Neither a database
-// snapshot nor an unrelated successful send can release a paused queue.
 export type QueueScope = {
   turn: Turn;
   path: string;
@@ -25,8 +23,6 @@ export function destinationOf(item: QueueItem) {
   return target ?? { harness: draft.harness ?? "codex", ...draft.settings };
 }
 
-// A rejected transfer rolls back the active binding while retaining the
-// failed turn on its destination. Only the verified source can resume it.
 export function ownsQueue(c: Chat, turn: Turn) {
   if (c.bindingId === turn.bindingId) return true;
   return (turn.status === "notSent" || turn.status === "failed") && !!turn.consumed.handoff &&

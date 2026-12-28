@@ -12,7 +12,6 @@ function runningBash(chat: Chat) {
     if (message.kind !== "tools") continue;
     for (const call of message.calls()) {
       const tool = call.value();
-      // Confirmed background launches already have their own task chip.
       if (tool.action === "Run" && tool.state === "running" && !tool.background) count++;
     }
   }

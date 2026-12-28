@@ -1,5 +1,4 @@
 #!/bin/sh
-# A packaged client with its own home and SQLite file. Only the observer uses AX.
 set -eu
 cd "$(dirname "$0")/../.."
 scenario=${1:-switch}
@@ -118,6 +117,5 @@ if ! sqlite3 -readonly "$db" "SELECT snapshot FROM workspace WHERE id=1" | cmp -
   echo '切换期间完整快照发生了变化' >&2
   exit 1
 fi
-# leaks returns 1 when it finds leaks. Report the count without object contents.
 leaks --noContent --nostacks "$pid" >"$work/leaks" 2>&1 || test "$?" = 1
 grep 'leaks for .*total leaked bytes' "$work/leaks"

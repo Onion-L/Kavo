@@ -15,7 +15,6 @@ import { FilePreview, isMarkdown } from "./FilePreview";
 import { fileTree } from "./FileTree";
 import { panelHeader } from "./layout";
 
-// Middle truncation can hide the only difference between two paths.
 function changeRows(lines: string[], originals: string[] = []) {
   const counts = new Map<string, number>();
   const rows = lines.map((line, i) => {
@@ -46,7 +45,6 @@ export function Inspector(p: {
   requested?: { path: string; changes: boolean; turnKey?: string };
   revision?: number;
   onBranch: (name: string) => void;
-  /** Background commands opened from the conversation, shown as tabs in place of the files. */
   tasks?: {
     open: () => string[];
     active: () => string | undefined;
@@ -80,7 +78,6 @@ export function Inspector(p: {
   }
   const loading = signal(false),
     error = signal("");
-  // Only a successful read of this exact target can stay visible during refresh.
   const target = () => JSON.stringify([tab(), file(), staged()]);
   const displayed = signal("");
   const ready = () => displayed() === target();
@@ -145,7 +142,6 @@ export function Inspector(p: {
       void load();
     });
   });
-  // Another view changed the working tree. Keep the current tab and file.
   effect(() => {
     if (p.revision) untracked(() => void load());
   });
@@ -168,7 +164,6 @@ export function Inspector(p: {
                         testID={"task-tab-" + id()}
                         class="flex-row items-center"
                         style={{
-                          // As T3's right-panel tabs: one fixed width, a hair of a gap between them.
                           height: 28,
                           width: 167.5,
                           borderRadius: 8,

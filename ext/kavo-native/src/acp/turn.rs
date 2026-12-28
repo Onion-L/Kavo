@@ -25,7 +25,6 @@ pub(crate) fn spawn(cwd: String, command: String) -> Result<mpsc::Sender<Request
     Ok(tx)
 }
 
-// ACP updates do not identify the turn. Never reuse a pipe after a prompt.
 async fn run(
     req: &mut Request,
     cwd: &str,
@@ -165,8 +164,6 @@ impl Connection {
             if msg.get("method").is_some() {
                 if msg.get("id").is_some() {
                     activity = true;
-                    // A colliding JSON-RPC id must never receive another
-                    // method's approval, rejection or user answer.
                     let rpc = &msg["id"];
                     if requests.len() >= 512
                         || !(rpc.is_i64()

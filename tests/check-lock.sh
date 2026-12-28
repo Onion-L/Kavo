@@ -1,5 +1,4 @@
 #!/bin/sh
-# Run the real check entry with a stale lock. NSH must never get control.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

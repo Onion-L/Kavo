@@ -17,7 +17,6 @@ export function linkedPrompt(value: string) {
       .replace(/[\p{Cc}\p{Cf}]/gu, (c) => c === "\n" || c === "\t" || c === "\u200d" ? c : "").trim();
     if (text && text.length <= maxPrompt) return text;
   } catch {
-    // Keep an invalid link as plain pasted text.
   }
 }
 
@@ -81,8 +80,6 @@ export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidde
   row.turns = row.turns.slice(0, index);
   row.retained = index || undefined;
   row.pendingQuestions = undefined;
-  // Detaching the native thread removes the key used to look up historical
-  // OpenCode summaries. Preserve their local identities across restarts.
   const summaries = row.turns.flatMap((t) =>
     t.items.filter((item) => hidden.has(item)).map((item): [string, string] => [t.key, item.id]));
   row.retainedSummaries = summaries.length ? summaries : undefined;

@@ -1,8 +1,6 @@
 import { AnimatedValue, cleanup, effect, reduceMotion, signal, type ViewStyle } from "nsh";
 import { motion } from "../motion";
 
-// Drive the sheet independently of the conversation's one layout change.
-// Keep it mounted on the way out, but stop accepting input at once.
 export function panelMotion(open: () => boolean, edge: "left" | "right", durationMs?: () => number) {
   const duration = () => (durationMs ? durationMs() : motion.panel);
   const progress = new AnimatedValue(open() ? 1 : 0);
@@ -39,7 +37,6 @@ export function panelMotion(open: () => boolean, edge: "left" | "right", duratio
     },
     progress,
     visible: () => open() || moving(),
-    // The pinned list stays in place while its clipping edge moves with the conversation.
     pinnedContent: (width: number): ViewStyle => ({
       translate: offset.mul(-width),
       opacity: progress.interpolate({ inputRange: [0.15, 0.9], outputRange: [0, 1] }),

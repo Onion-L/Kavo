@@ -118,7 +118,6 @@ fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
     let fork = fork.unwrap();
     assert_eq!(fork.thread, "same-native-id");
     assert_eq!(fork.turn, "same-native-id");
-    // Even a valid turn key cannot advance a fork beyond its frozen answer.
     let mut mismatch = data.clone();
     mismatch["sessions"][2]["fork"]["turnKey"] = json!("t2");
     let isolated = Temp::new();
@@ -128,7 +127,6 @@ fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
     assert!(fork.is_none());
     assert!(!prefix.unwrap().contains("之后的消息"));
 
-    // A rewind can leave the selected turn on screen but bind its source to a new thread.
     let mut rewound = data.clone();
     rewound["sessions"][0]["retained"] = json!(1);
     rewound["sessions"][0]["bindings"][0]["threadId"] = json!("after-rewind");

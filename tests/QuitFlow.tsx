@@ -3,8 +3,6 @@ import { Window } from "nsh/desktop";
 import { Button } from "nsh/base";
 import { createQuit, QuitDialog } from "../components/workspace/daily/Quit";
 
-// Native module fakes settle before the next input step. Keep these delays
-// inside the app so the test clock can deliver another quit during a save.
 mount(() => {
   const active = signal(false);
   const writes = signal(0);

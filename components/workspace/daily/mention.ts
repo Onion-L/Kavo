@@ -1,7 +1,5 @@
 import type { SkillRef } from "../contracts";
 
-// Only explicitly selected sources make a $name a skill. Keep the same
-// boundaries for the editor, draft cleanup and the sent message.
 export function skillMentions(text: string, skills: SkillRef[]) {
   const matches: { at: number; skill: SkillRef }[] = [];
   if (!skills.length) return matches;
@@ -34,8 +32,6 @@ type Selection = { start: number; end: number };
 
 export function editedEnd(before: string, text: string, selection?: Selection) {
   let end = text.length;
-  // Some input methods report selection changes after the text change.
-  // Only use the prior selection if replacing it explains the new text.
   if (
     selection &&
     selection.end <= before.length &&
@@ -45,7 +41,6 @@ export function editedEnd(before: string, text: string, selection?: Selection) {
   ) {
     end -= before.length - selection.end;
   } else {
-    // A repeated letter ("@ap" → "@app") belongs to the edit, not the suffix.
     let start = 0,
       old = before.length;
     while (start < old && start < end && before[start] === text[start]) start++;

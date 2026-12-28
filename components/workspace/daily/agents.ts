@@ -11,8 +11,6 @@ export const agentStates = {
 type AgentState = keyof typeof agentStates;
 export type Agent = { id: string; title: string; state: AgentState; message: string };
 
-// Codex reports subagents only through these tool calls. A generic tool can
-// share a name, so the recorded states must match as well.
 const tools = new Set([
   "spawnAgent", "sendInput", "resumeAgent", "wait", "closeAgent",
   "sendMessage", "followupTask", "interruptAgent", "listAgents",
@@ -25,7 +23,6 @@ function statesOf(output: string): [string, { status: AgentState; message?: stri
     return Object.entries<any>(value).filter(([, s]) =>
       typeof s?.status === "string" && Object.hasOwn(agentStates, s.status));
   } catch {
-    // Still running, truncated or an error message.
     return [];
   }
 }
@@ -40,10 +37,8 @@ export function agentsOf(chat: Chat) {
       const states = statesOf(tool.output);
       for (const [id, { status, message }] of states) {
         const before = agents.get(id);
-        // Only a spawn that names one agent can be tied to its prompt.
         const prompt = tool.target === "spawnAgent" && states.length === 1
           ? tool.invocation.trim().split("\n")[0] : "";
-        // Closing a finished agent does not change how it ended.
         const closed = status === "shutdown" && before && before.state !== "running" && before.state !== "pendingInit";
         agents.set(id, {
           id,

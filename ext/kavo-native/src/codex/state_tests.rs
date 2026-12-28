@@ -387,7 +387,6 @@ fn a_late_resolution_with_a_different_turn_cannot_clear_the_live_request() {
         Ok(Step::Ignore)
     ));
     assert!(state.approvals.waiting());
-    // A second request with the same pending id is ambiguous even if its thread differs.
     let mut other = ask;
     other["params"]["threadId"] = json!("b");
     assert!(

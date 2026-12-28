@@ -671,7 +671,6 @@ export function createUsageLoader(native: UsageNativeBridge, fetcher: typeof fet
         void native.savePricing(text).catch(() => {});
         summaryCache.clear();
       } catch {
-        // Offline or blocked network keeps the cached or built-in rates.
       } finally {
         pricingInflight = null;
       }
@@ -694,7 +693,6 @@ export function createUsageLoader(native: UsageNativeBridge, fetcher: typeof fet
         }
       }
     } catch {
-      // Missing or unreadable cache is non-fatal.
     }
   }
 
@@ -704,7 +702,6 @@ export function createUsageLoader(native: UsageNativeBridge, fetcher: typeof fet
     const cached = summaryCache.get(days);
     if (!force && cached && now - cached.at < SUMMARY_TTL_MS) return cached.value;
 
-    // Give fast responses a chance, but never gate local scanning on the network timeout.
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([

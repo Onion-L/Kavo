@@ -48,7 +48,6 @@ function details(file: File) {
 export function TurnReview(p: { app: Daily; chat: Chat; initial?: string }) {
   const { app, chat } = p;
   const turns = computed(() => {
-    // The log mutates in place. Re-evaluate after a reply settles or a rewind.
     void chat.busy();
     void chat.updated();
     void chat.messages();

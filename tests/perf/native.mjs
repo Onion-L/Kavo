@@ -53,7 +53,6 @@ export function sends(log) {
     const [prepare, start, reply, tail, save] = parts;
     const toFirst = Number(peer[i][2]) / 1e6;
     const external = Number(peer[i][3]) / 1e6;
-    // Subtract nested durations for this turn only. Never compare clock origins.
     const adapter = start + reply + tail;
     if (stage !== client[i][1] || stage !== peer[i][1] || parts.length !== 5 ||
         parts.some(n => !Number.isFinite(n) || n < 0) || !(0 <= toFirst && toFirst <= external &&
@@ -77,7 +76,6 @@ function reportSend(mode) {
   }
 }
 
-// NSH 0.8.1 reports rolling frame statistics, about once a second.
 export function desktopReport(log) {
   const phases = {};
   let phase;
@@ -90,7 +88,6 @@ export function desktopReport(log) {
     const sample = line.match(/nsh::fps fps (\d+)\/(\d+) frame [\d.]+\/[\d.]+\/([\d.]+)\/([\d.]+).* over (\d+)% .* cpu (\d+)% .* mem ([\d.]+) MB/);
     if (phase && sample) {
       const [fps, hz, p95, max, over, cpu, mb] = sample.slice(1).map(Number);
-      // Heap data is unavailable until the first collection. Keep the footprint sample.
       const items = Number(line.match(/ items (\d+) /)?.[1]);
       const held = line.match(/ heap ([\d.]+) MB objects \d+ nodes (\d+)/);
       phase.samples.push({ fps, hz, p95, max, over, cpu, mb, items,
@@ -116,7 +113,6 @@ export function desktopReport(log) {
     if (!i) continue;
 
     const moving = phases["scroll" + i];
-    // Discard the first three readings to avoid including the preceding idle period.
     const samples = moving?.samples.slice(3);
     if (!(moving?.seconds >= 30 && samples.length >= 20 && steps[i-1] > 0) ||
         samples.some(s => !s.hz || s.hz !== samples[0].hz || !s.fps))

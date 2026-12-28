@@ -141,7 +141,6 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(app.layout("sidebar")?.width).toBe(254);
   expect(app.layout("workspace")?.x).toBe(254);
   expect(app.layout("workspace")?.y).toBe(7);
-  // Center the row on the macOS controls and leave 8pt above selected buttons.
   const expectTitleBarAligned = () => {
     for (const id of ["Toggle left sidebar", "chat-title", "Session menu", "Toggle right sidebar"]) {
       const item = app.layout(id)!;
@@ -1360,7 +1359,6 @@ test("daily: editor menus anchor to their toolbar buttons with tall drafts and s
     expect(Math.max(menu.x, trigger.x)).toBeLessThan(Math.min(menu.x + menu.width, trigger.x + trigger.width));
     expect(Math.abs(menu.x + menu.width - (trigger.x + trigger.width)) <= 1 || Math.abs(menu.x - 10) <= 1).toBe(true);
     if (width === 954) {
-      // Compare the first two rows before the effort column scrolls independently.
       expect(app.layout("model-pro")!.y).toBe(app.layout("effort-low")!.y);
       expect(app.layout("model-basic")!.y).toBe(app.layout("effort-high")!.y);
       await app.keyboard.press("right");

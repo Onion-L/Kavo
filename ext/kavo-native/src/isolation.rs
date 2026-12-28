@@ -1,4 +1,3 @@
-// NSH loads the native module without cfg(test), even for headless tests.
 use std::{
     env, fs,
     io::Write,
@@ -51,7 +50,6 @@ fn fixtures() -> std::path::PathBuf {
     tests.to_path_buf()
 }
 
-// Source resolution also happens for offline cache reads. Only count a launch.
 pub(super) fn default_cli() -> Result<std::path::PathBuf, String> {
     let path = fixtures()
         .canonicalize()
@@ -73,8 +71,6 @@ fn fixture(path: &Path) -> bool {
     })
 }
 
-// Reject bare names before PATH, home or bundled app discovery. Check canonical
-// paths too, since a restored binding can bypass name lookup entirely.
 pub(super) fn check(command: &str) -> Result<(), String> {
     if !active() {
         return Ok(());
@@ -126,7 +122,6 @@ mod tests {
 
     #[test]
     fn automatic_lookup_and_explicit_installs_are_blocked() {
-        // A child run keeps intentional failures out of the suite's launch counts.
         if env::var_os("KAVO_ISOLATION_PROBE").is_some() {
             let default = crate::codex::executable("codex").unwrap();
             assert_eq!(default, default_cli().unwrap());

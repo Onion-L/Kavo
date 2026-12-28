@@ -201,7 +201,6 @@ function session(project: string, agent: Agent, title = "", age = "now", message
 
 export type Session = ReturnType<typeof session>;
 
-// Seeded conversations stay local. Only newly created Codex chats use the CLI.
 export function createPreview() {
   const examples = [
     "holt",
@@ -258,7 +257,6 @@ export function createPreview() {
   const routines = signal<Routine[]>([]);
   const routineDraft = signal<Routine | null>(null);
   const defaultMode = signal<PreviewMode>("full");
-  // Sessions, drafts and routines keep these keys when labels change.
   const folders = signal<Record<string, { name: string; path: string }>>(
     Object.fromEntries(
       examples

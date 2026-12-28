@@ -50,7 +50,6 @@ impl Connection {
             if !stopping {
                 deadline = Instant::now() + IDLE;
             }
-            // Control frames are scoped to this process and may have no session_id.
             if !matches_turn(&msg, id, turn) {
                 return Err(INVALID.into());
             }
@@ -67,7 +66,6 @@ impl Connection {
                 }
                 Some("control_response") if state.started => {
                     let rpc = msg["response"]["request_id"].as_str().ok_or(INVALID)?;
-                    // The CLI echoes host replies. Only the matching tool_result completes a tool.
                     if !(state.actions.seen.contains(rpc) || (stopping && rpc == "stop")) {
                         return Err(INVALID.into());
                     }
@@ -134,7 +132,6 @@ fn now_ms() -> f64 {
         .map_or(0.0, |d| d.as_millis() as f64)
 }
 
-/// The end of the CLI's output file, within the frame budget.
 fn output_tail(path: &str) -> String {
     use std::io::{Read, Seek, SeekFrom};
     let Ok(meta) = std::fs::symlink_metadata(path) else {
@@ -160,7 +157,6 @@ fn output_tail(path: &str) -> String {
         return String::new();
     }
     let text = String::from_utf8_lossy(&bytes);
-    // Reading from the middle of the file starts inside a line; drop that line.
     let text = if start > 0 {
         text.split_once('\n').map_or_else(String::new, |(_, rest)| rest.to_owned())
     } else {
@@ -173,8 +169,6 @@ fn output_tail(path: &str) -> String {
 }
 
 impl Connection {
-    // A result confirms this turn, but the CLI can still flush task events
-    // on EOF. Never answer new requests or start another turn during shutdown.
     async fn drain_background(&mut self, req: &Request, id: &str, turn: &str) {
         drop(self.input.take());
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -192,8 +186,6 @@ impl Connection {
         }
     }
 
-    /// Claude reports a background task's start, changes and end as system messages
-    /// (`task_started`, `task_updated`, `task_notification`), each by task id.
     fn background(&mut self, req: &Request, msg: &Value) -> Result<()> {
         if !matches!(msg["subtype"].as_str(), Some("task_started" | "task_updated" | "task_notification")) {
             return Ok(());
@@ -219,7 +211,6 @@ impl Connection {
     }
 }
 
-/// Applies one task event to its tool record; false when the message changes nothing.
 fn background_update(tool: &mut ToolInfo, msg: &Value) -> bool {
     let started = now_ms();
     let Some(info) = tool.background.as_mut() else {
@@ -261,7 +252,6 @@ fn background_update(tool: &mut ToolInfo, msg: &Value) -> bool {
     true
 }
 
-/// The CLI task a launch confirmation names, as Claude's background Bash reports it.
 fn launched_task(output: &str) -> Option<&str> {
     output
         .split("Command running in background with ID: ")
@@ -335,7 +325,6 @@ impl Stream {
         for block in m["content"].as_array().ok_or(INVALID)? {
             match block["type"].as_str() {
                 Some("text") => {
-                    // A single API message can deliver multiple finalized text blocks.
                     if self.message != id {
                         self.message = id.to_owned();
                         self.text.clear();
@@ -354,7 +343,6 @@ impl Stream {
                         .ok_or(INVALID)?;
                     let name = block["name"].as_str().ok_or(INVALID)?;
                     let call = Call::new(cwd, name, block["input"].clone());
-                    // The UI retains finished tool records for the whole turn.
                     if key.len() > 512
                         || self.items.len() >= 4096
                         || !self.items.insert(key.into())
@@ -377,7 +365,6 @@ impl Stream {
     }
 
     fn tools(&mut self, conn: &mut Connection, req: &Request, msg: &Value) -> Result<()> {
-        // Ignore replayed user text. Only settle tool calls observed on this pipe.
         for block in msg["message"]["content"]
             .as_array()
             .into_iter()
@@ -410,8 +397,6 @@ impl Stream {
             .into();
             let output = block["content"].as_str().unwrap_or("");
             if launched {
-                // "Command running in background with ID: <id>. ..." confirms the launch;
-                // the tool result itself is the agent's, not the command's, output.
                 let Some(id) = launched_task(output).map(str::to_owned) else {
                     return Err(INVALID.into());
                 };

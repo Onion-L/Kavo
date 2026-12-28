@@ -148,8 +148,6 @@ fn inspect(path: &str) -> Result<ProjectInfo, String> {
     })
 }
 
-// Keep the marker in the existing opaque identity so all checks, including
-// recovery and the final dispatch check, enforce the same workspace rules.
 const SOLO: &str = "solo:";
 
 fn outside_repositories(path: &Path) -> Result<(), String> {
@@ -170,8 +168,6 @@ fn outside_repositories(path: &Path) -> Result<(), String> {
 fn standalone(data: &Path) -> Result<ProjectInfo, String> {
     use std::time::{SystemTime, UNIX_EPOCH};
     let fail = |e: io::Error| format!("无法创建独立工作区，请检查目录权限。{e}");
-    // The store has opened this directory already. Never follow a replacement
-    // symlink, reuse an old leaf or silently fall back to the app's cwd.
     if !data.symlink_metadata().map_err(fail)?.is_dir() {
         return Err("Kavo 数据目录无效，无法创建独立工作区。".into());
     }
@@ -212,7 +208,6 @@ pub fn verify(path: &str, identity: &str) -> Result<PathBuf, String> {
         return Err("原项目目录已被替换，请核对路径或重新添加项目。".into());
     }
     if solo.is_some() {
-        // A repository created later inside this workspace belongs to the chat.
         let parent = Path::new(path).parent().ok_or("无效的独立工作区路径")?;
         outside_repositories(parent)?;
     }
@@ -294,8 +289,6 @@ fn entries(path: &str, identity: &str, folder: &str) -> Result<Vec<Entry>, Strin
     Ok(result)
 }
 
-// Root entries are already available in the folder picker. Search nested files
-// breadth first so a deep subtree cannot crowd out nearby matches.
 fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
     let root = verify(path, identity)?;
     let mut folders = std::collections::VecDeque::from([String::new()]);
@@ -355,23 +348,19 @@ use prompts::Prompt;
 pub(crate) use prompts::{SkillRef, append_skills};
 use workspace::Workspace;
 
-/// Directory navigation for the project picker.
 #[module]
 pub struct Projects;
 
 #[module]
 impl Projects {
-    /// Allocate the private, initially empty directory for one independent chat.
     pub async fn standalone() -> Result<ProjectInfo, String> {
         background(|| standalone(&crate::store::data_directory()?)).await
     }
 
-    /// Read the canonical folder and its device and inode.
     pub async fn inspect(path: String) -> Result<ProjectInfo, String> {
         background(move || inspect(&path)).await
     }
 
-    /// List files and subdirectories inside the original project.
     pub async fn entries(
         path: String,
         identity: String,
@@ -380,12 +369,10 @@ impl Projects {
         background(move || entries(&path, &identity, &dir)).await
     }
 
-    /// Find nested project files for one reference picker visit.
     pub async fn references(path: String, identity: String) -> Result<Vec<String>, String> {
         background(move || references(&path, &identity)).await
     }
 
-    /// Verify the original root and references before use.
     pub async fn validate(
         path: String,
         identity: String,
@@ -394,7 +381,6 @@ impl Projects {
         background(move || validate_files(&path, &identity, &files)).await
     }
 
-    /// Preview a small UTF-8 file, only after an explicit selection.
     pub async fn read(path: String, identity: String, file: String) -> Result<String, String> {
         background(move || {
             use std::io::Read;
@@ -413,22 +399,18 @@ impl Projects {
         .await
     }
 
-    /// Read Git status, without refreshing the index or running a filesystem monitor.
     pub async fn changes(path: String, identity: String) -> Result<Changes, String> {
         background(move || changes(&verify(&path, &identity)?)).await
     }
 
-    /// Describe installed editors and Git state for the workspace card.
     pub async fn workspace(path: String, identity: String) -> Result<Workspace, String> {
         background(move || workspace::describe(&path, &identity)).await
     }
 
-    /// Open the original project in one of the listed editors.
     pub async fn open_in(path: String, identity: String, editor: String) -> Result<(), String> {
         background(move || workspace::open(&path, &identity, &editor)).await
     }
 
-    /// Switch the working tree to an existing local branch.
     pub async fn switch_branch(
         path: String,
         identity: String,
@@ -437,7 +419,6 @@ impl Projects {
         background(move || workspace::switch(&path, &identity, &branch)).await
     }
 
-    /// Read only the local Markdown catalogs for the current provider.
     pub async fn prompts(
         path: String,
         identity: String,
@@ -446,7 +427,6 @@ impl Projects {
         background(move || prompts::catalog(&path, &identity, &harness)).await
     }
 
-    /// Revalidate and read the selected template without executing it.
     pub async fn expand(
         path: String,
         identity: String,
@@ -456,7 +436,6 @@ impl Projects {
         background(move || prompts::expand(&path, &identity, &harness, &key)).await
     }
 
-    /// Read a single staged or working-tree patch. Never update the index.
     pub async fn patch(
         path: String,
         identity: String,
@@ -467,7 +446,6 @@ impl Projects {
         background(move || diff::patch(&path, &identity, &file, staged, full)).await
     }
 
-    /// Resolves a directory and lists its visible child folders off the UI thread.
     pub async fn folders(path: String) -> Result<Folder, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()

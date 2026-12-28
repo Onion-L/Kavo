@@ -367,7 +367,6 @@ test("pickers: the draft project can be inspected and switched without losing te
   expect(app.value("message")).toBe("unsent");
 });
 
-// Navigation depends on a known tree. Native listing is exercised separately on disk.
 function folderWorkspace() {
   const tree: Record<string, string[]> = {
     "~": [],

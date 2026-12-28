@@ -67,7 +67,6 @@ int main(int argc, char **argv) {
             double start = NSProcessInfo.processInfo.systemUptime;
             if (strcmp(argv[5], "idle")) {
                 id button = rows[i % 2 ? @"KavoLong" : @"KavoShort"];
-                // An AX timeout can still result in a committed switch. Never replay it.
                 AXError error = AXUIElementPerformAction((__bridge AXUIElementRef)button, kAXPressAction);
                 while (!selected(query, i % 2 ? "s1" : "s2")) {
                     if (NSProcessInfo.processInfo.systemUptime - start > 30) {
@@ -83,7 +82,6 @@ int main(int argc, char **argv) {
         sqlite3_finalize(query);
         sqlite3_close(db);
 
-        // All rounds return to the long session. Use the last five seconds of quiet.
         sleep(rest - 5);
         struct rusage_info_v4 usage;
         NSMutableArray<NSNumber *> *samples = [NSMutableArray array];

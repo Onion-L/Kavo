@@ -331,8 +331,6 @@ export const row = "flex-row items-center " + hover;
 
 export function Icon(p: { name: Glyph; size?: number; color?: string }) {
   const provider = () => Object.hasOwn(providerLogos, p.name);
-  // The Blossom occupies half its canvas. Render at the final resolution
-  // and let only the transparent padding extend outside the icon slot.
   const size = () => p.size ?? 16;
   const padding = () => p.name === "codex" ? size() / 2 : 0;
   function source() {
@@ -394,7 +392,6 @@ export function Action(p: {
   selected?: boolean;
   pressed?: boolean;
   disabled?: boolean;
-  /** Whether a disabled control dims; a row of icons that never dim stays even, as T3 Code's do. */
   dim?: boolean;
   onPress: () => void;
 }) {

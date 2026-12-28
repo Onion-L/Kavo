@@ -1,5 +1,3 @@
-// Keep file bytes in Kavo's private database, never in the project's Git
-// index, object store or refs. Only a confirmed rewind can write them back.
 mod review;
 use super::*;
 use crate::projects::{git, verify};
@@ -81,8 +79,6 @@ fn revision(root: &Path) -> StoreResult<String> {
     }
     let head = query(&["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"])?;
     let index = query(&["ls-files", "--stage", "-z"])?;
-    // A detached head, an unmerged index or a submodule is not a whole,
-    // reproducible worktree. Do not descend into a nested repository.
     if !head
         .lines()
         .nth(1)
@@ -218,8 +214,6 @@ impl Restore {
             .chain(target.keys())
             .filter(|name| current.get(*name) != target.get(*name))
             .collect();
-        // A changed ignore rule can make a pre-existing private file look
-        // like an addition. Do not infer deletions across that boundary.
         if names
             .iter()
             .any(|name| Path::new(name).ends_with(".gitignore"))
@@ -227,8 +221,6 @@ impl Restore {
         {
             return Err(StoreError::Checkpoint);
         }
-        // Preflight the entire set before touching the first file. An ignored
-        // file now occupying an old path is not part of the captured worktree.
         for name in &names {
             if read(&checked_path(root, name)?, MAX_BYTES)?.as_ref() != current.get(*name) {
                 return Err(StoreError::Checkpoint);
@@ -352,8 +344,6 @@ impl Snapshot {
                 .iter()
                 .find(|p| p.id == session.project_id)
                 .ok_or(StoreError::Invalid)?;
-            // A later writer in another conversation must never be undone
-            // by this conversation's rewind, even after that writer exits.
             if turn.request.mode != Mode::ReadOnly && tx.table_exists(None, "checkpoints")? {
                 for peer in &old.sessions {
                     if peer.id != session.id && old.overlaps(p, peer) {
@@ -369,7 +359,6 @@ impl Snapshot {
             {
                 continue;
             }
-            // Missing Git, unsupported files or a large tree must not block sending.
             tx.execute_batch("SAVEPOINT capture_files")?;
             if capture(tx, p, &session.id, &turn.key).is_err() {
                 tx.execute_batch("ROLLBACK TO capture_files")?;

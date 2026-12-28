@@ -95,8 +95,6 @@ export function DiffReview(p: {
       return;
     }
     try {
-      // Native indices omit patch gaps. Use gutter numbers and reject spans
-      // that skip undisplayed lines instead of inventing a contiguous quote.
       const [from, to, code] = await Promise.all([
         screen.lineInfo(side, start), screen.lineInfo(side, end), comment ? screen.selectedText() : "",
       ]);

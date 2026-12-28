@@ -12,8 +12,6 @@ export type Turn = {
   intermediate?: boolean;
 };
 
-// A predecessor token lets a mounted reader skip comparing the entire history
-// for every reply delta, without retaining a chain of old message arrays.
 const edits = new WeakMap<Message[], { before?: symbol; after: symbol; index: number }>();
 
 export function withMessage(messages: Message[], index: number, message: Message) {
@@ -23,7 +21,6 @@ export function withMessage(messages: Message[], index: number, message: Message
   return next;
 }
 
-// Only group the presentation. Item ids can be reused across different turns.
 export function projectTurns() {
   let previous: Message[] = [];
   let turns: Turn[] = [];
@@ -34,11 +31,9 @@ export function projectTurns() {
     if (edit?.before && edit.before === edits.get(previous)?.after) {
       changed = edit.index;
     } else {
-      // Replacements, rollbacks and batched events can change any prefix.
       while (changed < messages.length && previous[changed] === messages[changed]) changed++;
       if (!edit) edits.set(messages, { after: Symbol(), index: 0 });
     }
-    // Keep whole, unchanged turns only, including when a new user turn starts.
     let keep = turns.length;
     while (keep && turns[keep - 1].start >= changed) keep--;
     const boundary = (list: Message[]) => changed === list.length || list[changed]?.kind === "user";

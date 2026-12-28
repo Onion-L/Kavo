@@ -1,5 +1,3 @@
-// Local Markdown templates only. Listing them must not run a CLI, a plugin,
-// or a shell substitution from a command file.
 use super::{Dispatch, verify};
 use crate::Harness;
 use nsh_core::prelude::JsObject;

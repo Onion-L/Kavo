@@ -1,4 +1,3 @@
-"""Synthetic text only. Report durations, never prompts or absolute clocks."""
 import json
 import os
 import sys
@@ -20,7 +19,6 @@ def reply(start, text, emit):
 
 
 def codex():
-    # The usual shell fixture has already completed initialize and thread/start.
     for line in sys.stdin:
         start = time.monotonic_ns()
         msg = json.loads(line)

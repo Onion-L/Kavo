@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Offline ACP peer. No network or credentials."""
 import json
 import os
 import sys
@@ -73,13 +72,11 @@ def cancel_turn(tail):
     send(method='session/update', params=dict(sessionId=sid, update=dict(
         sessionUpdate='agent_message_chunk', content=dict(type='text', text=tail))))
 
-    # The test releases the terminal reply after checking the tail and the stopping state.
     def finish():
         while pending.exists():
             time.sleep(0.01)
         send(id=rid, result=dict(stopReason='cancelled'))
 
-    # Keep detecting duplicate requests even while the terminal reply is held.
     Thread(target=finish, daemon=True).start()
     for _ in sys.stdin:
         with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
@@ -89,7 +86,6 @@ def cancel_turn(tail):
 
 
 def command_request():
-    # Verify the protocol only. Never run a shell command.
     assert permission['edit'] == 'allow' and permission['bash'] == 'ask'
     assert permission['external_directory'] == 'deny'
     flag = fixture_flag()
@@ -118,7 +114,6 @@ def command_request():
 
 
 def fixture_flag():
-    # Only the fresh standalone workspaces allocated by tests/test.sh may be edited.
     root = Path(os.environ['KAVO_LAUNCH_LOG']).resolve().parent / 'kavo-test' / str(os.getppid()) / 'Workspaces'
     folder = Path.cwd()
     if folder.parent != root or folder.parent != home.resolve().parent / 'Workspaces':
@@ -150,7 +145,6 @@ def edit_flag(forged, stopping):
         call['rawInput']['diff'] = f'--- {path}\n+++ {path}\n@@ -0,0 +1 @@\n+apple\n'
     options = [dict(kind='allow_always' if forged else 'allow_once', optionId='once'),
                dict(kind='allow_always', optionId='always'), dict(kind='reject_once', optionId='reject')]
-    # Reuse both wire IDs across turns. Only the current one may be answered.
     send(method='session/request_permission', id=42,
          params=dict(sessionId=sid, toolCall=call, options=options))
     if text == 'cut-edit':
@@ -212,7 +206,6 @@ for line in sys.stdin:
     elif method in ('session/new', 'session/resume'):
         resumed = method == 'session/resume'
         permission = json.loads(os.environ['OPENCODE_PERMISSION'])
-        # Deliberately collide with app-server.sh on thread, tool and approval IDs.
         sid = 'a'
         if resumed and p.get('sessionId') not in ('wrong', 'invalid-id'):
             assert p['sessionId'] in ('w', 'a')
@@ -269,8 +262,6 @@ for line in sys.stdin:
             assert '你好' not in text and text.endswith('Current user request:\nhandoff-opencode')
             text = 'received'
         if text in ("ask-colors", "skip-colors"):
-            # Exercise a form-capable ACP peer. OpenCode 1.19.6 itself does not
-            # forward its built-in question tool over ACP.
             form = dict(type="object", required=["colors"], properties=dict(colors=dict(
                 title="Colors", type="array", items=dict(type="string", enum=["Red", "Blue"]))))
             send(id="colors", method="elicitation/create", params=dict(sessionId=sid, mode="form",

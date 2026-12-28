@@ -1,5 +1,3 @@
-// The editor imports bytes, never a path to reopen after send. Re-encode images
-// off the UI thread so large screenshots and EXIF data stay out of CLI frames.
 use super::{StoreError, StoreResult};
 use base64::prelude::*;
 use image::{
@@ -22,7 +20,6 @@ pub(crate) struct Attachment {
     pub name: String,
     pub mime: String,
     pub size: usize,
-    // Only present between preparing a file and committing its first revision.
     #[serde(default, skip_serializing)]
     pub data: Option<String>,
 }
@@ -44,7 +41,6 @@ fn scale(bytes: &[u8], format: ImageFormat) -> Result<(&'static str, Vec<u8>), &
     if img.width().max(img.height()) > 1920 {
         img = img.thumbnail(1920, 1920);
     }
-    // Keep flat graphics lossless when they fit. Use JPEG for dense photos.
     let mut out = Cursor::new(Vec::new());
     img.write_to(&mut out, ImageFormat::Png)
         .map_err(|_| BAD_IMAGE)?;

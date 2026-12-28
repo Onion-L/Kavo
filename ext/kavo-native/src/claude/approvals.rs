@@ -103,7 +103,6 @@ impl Call {
         let (action, target) = match name {
             "Edit" | "Write" => {
                 if let Some(file) = input["file_path"].as_str() {
-                    // The CLI expands relative file names in its control request.
                     input["file_path"] = json!(Path::new(cwd).join(file));
                 }
                 ("Patch", input["file_path"].as_str())
@@ -114,8 +113,6 @@ impl Call {
             "TodoWrite" => ("Tool", Some("TodoWrite")),
             _ => ("Tool", None),
         };
-        // The launch of a background command is confirmed by its tool result,
-        // which names the CLI task; the task's own events then report its end.
         let background = (name == "Bash" && input["run_in_background"] == true).then(|| {
             BackgroundInfo {
                 description: input["description"].as_str().map(str::to_owned),
@@ -221,8 +218,6 @@ struct Pending {
     questions: Option<Vec<Question>>,
 }
 
-// The SDK indexes answers by exact question text. Never accept a pre-filled
-// answer or use this branch for an arbitrary can_use_tool control frame.
 fn ask_user(call: &Call, request: &Value) -> Option<Vec<Question>> {
     if call.info.invocation != "AskUserQuestion"
         || request["tool_name"] != "AskUserQuestion"

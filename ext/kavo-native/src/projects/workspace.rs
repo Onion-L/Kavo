@@ -12,13 +12,10 @@ use std::{
 #[derive(JsObject)]
 pub struct Workspace {
     editors: Vec<String>,
-    /// Top level of the working tree. Absent when the project is not in a repository.
     repository: Option<String>,
     linked: bool,
-    /// Empty when HEAD is detached.
     branch: String,
     branches: Vec<String>,
-    /// Remote branch the totals compare against. Empty means HEAD.
     base: String,
     added: Option<i32>,
     removed: Option<i32>,
@@ -65,8 +62,6 @@ fn branches(root: &Path) -> Result<Vec<String>, String> {
     Ok(list.lines().map(str::to_owned).collect())
 }
 
-// Prefer the remote's default branch, so a pushed feature branch still shows
-// everything it changes. Fall back to the branch being tracked.
 fn base(root: &Path) -> Option<String> {
     let default = line(
         root,
@@ -87,7 +82,6 @@ fn base(root: &Path) -> Option<String> {
     })
 }
 
-// "3 files changed, 10 insertions(+), 2 deletions(-)". Either count may be absent.
 fn count(stat: &str, unit: &str) -> usize {
     stat.split(", ")
         .find(|part| part.contains(unit))
@@ -96,8 +90,6 @@ fn count(stat: &str, unit: &str) -> usize {
         .unwrap_or(0)
 }
 
-// Git leaves untracked files out of a diff. Count their lines the way it would
-// after `git add`, except for binary and unusually large files.
 fn untracked(root: &Path) -> Result<usize, String> {
     const LIMIT: u64 = 1024 * 1024;
     let list = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
@@ -134,7 +126,6 @@ fn totals(root: &Path, from: Option<&str>) -> Result<(i32, i32), String> {
         "--find-renames",
         "--relative",
     ];
-    // An unborn branch has no HEAD, only an index.
     args.push(from.unwrap_or("--cached"));
     args.push("--");
     let stat = git(root, &args)?;
@@ -211,8 +202,6 @@ pub(super) fn open(path: &str, identity: &str, editor: &str) -> Result<(), Strin
     }
 }
 
-// Runs like the same command in a terminal, including the repository's hooks.
-// Git itself refuses when local edits would be overwritten.
 pub(super) fn switch(path: &str, identity: &str, branch: &str) -> Result<(), String> {
     let root = verify(path, identity)?;
     if branch.starts_with('-') || !branches(&root)?.iter().any(|name| name == branch) {
@@ -237,7 +226,6 @@ pub(super) fn switch(path: &str, identity: &str, branch: &str) -> Result<(), Str
         .chars()
         .take(400)
         .collect();
-    // post-checkout can fail after Git has already replaced HEAD and the working tree.
     match line(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
         Some(current) if current == branch => {
             Err(format!("当前已在 {current} 分支，但 Git 返回错误。{reason}"))

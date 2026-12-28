@@ -1,5 +1,3 @@
-// Mirrors components/workspace/contracts.ts. Reject extra fields at every
-// level so live approval data and protocol frames never enter the snapshot.
 pub(super) mod checkpoints;
 pub(super) mod receipts;
 mod rewind;
@@ -22,7 +20,6 @@ pub(super) const MAX_REVISION: u64 = (1 << 53) - 1;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Snapshot {
     pub(super) revision: u64,
-    // Only the explicit delete action may drop a record. Never persist this instruction.
     #[serde(default, skip_serializing)]
     pub(super) delete_session: Option<String>,
     #[serde(default, skip_serializing)]
@@ -78,7 +75,6 @@ struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fork: Option<Fork>,
     draft: Draft,
-    // Only the draft survives restart. Auto-dispatch permission lives in the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queued: Option<Draft>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -308,8 +304,6 @@ struct Draft {
     handoff: Option<Handoff>,
 }
 
-// The original draft remains owned by the source. Its proposed destination
-// and exact user-reviewed context are frozen together when sending.
 #[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Handoff {
@@ -401,7 +395,6 @@ struct StoredTool {
     verdict: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     truncated: Option<bool>,
-    /// Present for a command the CLI keeps running past its turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     background: Option<StoredBackground>,
 }
@@ -666,8 +659,6 @@ impl Snapshot {
         })
     }
 
-    // Reference counts are derived from the exact image committed in this
-    // transaction. Removing a draft must not break a sent turn or another chat.
     pub(super) fn sync_attachments(
         &mut self,
         tx: &rusqlite::Transaction<'_>,
@@ -696,8 +687,6 @@ impl Snapshot {
             }
             removed.remove(&file.id);
         }
-        // New references require a committed blob. Existing history is only
-        // decoded for display or dispatch, never for unrelated draft saves.
         let mut known: HashSet<_> = old
             .into_iter()
             .flat_map(Self::attachments)
@@ -870,8 +859,6 @@ impl Snapshot {
             && (self.current.is_empty() || sessions.contains(&self.current))
     }
 
-    // The current snapshot is the reservation. A failed commit must keep the
-    // previous writer, including an interrupted turn awaiting manual review.
     pub(super) fn reserve_writers(&self, previous: Option<&Self>) -> StoreResult<()> {
         let roots: HashMap<_, _> = self.projects.iter().map(|p| (&p.id, p)).collect();
         for candidate in &self.sessions {
@@ -927,7 +914,6 @@ impl Snapshot {
         let Some(previous) = previous else {
             return Ok(());
         };
-        // A missing directory never redirects an existing conversation.
         let projects: HashMap<_, _> = self.projects.iter().map(|p| (&p.id, p)).collect();
         for old in &previous.projects {
             let Some(new) = projects.get(&old.id) else {
@@ -1014,8 +1000,6 @@ impl Snapshot {
             {
                 return Err(StoreError::Invalid);
             }
-            // A switch belongs to a specific pending turn. Cancelling the preview
-            // never changes the active binding. A failed dispatch can roll back.
             if let Some(source) = old.active()
                 && old.active_binding_id != new.active_binding_id
             {

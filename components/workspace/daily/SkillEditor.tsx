@@ -12,7 +12,6 @@ import { skillMentions } from "./mention";
 export type Skill = Awaited<ReturnType<Daily["prompts"]>>[number];
 export type ComposerRef = { focus(): void; setSelection(offset: number): void };
 
-// Keep positions in the plain draft even though a mention occupies one node.
 function documentOf(text: string, skills: Skill[], caret = text.length) {
   let position = 1, offset = 0;
   const content = text.split("\n").map((line) => {

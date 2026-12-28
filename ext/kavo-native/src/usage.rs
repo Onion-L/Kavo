@@ -166,7 +166,6 @@ fn local_offset_ms(ms: i64) -> i64 {
         let secs = ms.div_euclid(1_000);
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         let input = secs as libc::time_t;
-        // SAFETY: `input` and `tm` are valid for this call; localtime_r only writes `tm`.
         let ptr = unsafe { libc::localtime_r(&input, &mut tm) };
         if ptr.is_null() {
             return 0;
@@ -894,8 +893,6 @@ fn parse_opencode_row(id: &str, session_id: &str, time_created: i64, raw: &str) 
     let cr = cache.map(|c| nonneg_u64(&c["read"])).unwrap_or(0);
     let cw = cache.map(|c| nonneg_u64(&c["write"])).unwrap_or(0);
     let total = tokens.get("total").map(nonneg_u64);
-    // OpenCode providers disagree on whether `reasoning` sits inside `output` or beside it;
-    // `total` tells them apart: `total == input + output + reasoning + cache` means it sits beside.
     let output = if total.is_some_and(|t| {
         t == i
             .saturating_add(o)
@@ -1139,7 +1136,6 @@ fn with_bare_aliases(map: &mut HashMap<String, ModelRate>) {
     }
 }
 
-// Offline baseline for common families when LiteLLM cannot be fetched; rates in USD per million tokens.
 const FALLBACK_RATES: &[(&str, f64, f64, f64, f64)] = &[
     ("gpt-5", 1.25, 10.0, 0.125, 1.25),
     ("gpt-5.1", 1.25, 10.0, 0.125, 1.25),
@@ -1830,13 +1826,11 @@ fn pricing_cache_path() -> Result<PathBuf, String> {
     crate::store::data_directory().map(|d| d.join(PRICING_CACHE_FILE))
 }
 
-/// Local token usage aggregated from CLI transcripts without launching CLIs.
 #[module]
 pub struct Usage;
 
 #[module]
 impl Usage {
-    /// Read local usage for 1 (hourly), 7, 30, or 90 days using the supplied LiteLLM pricing JSON.
     pub async fn summary(days: u32, pricing: String) -> Result<String, String> {
         if !matches!(days, 1 | 7 | 30 | 90) {
             return Err("无效的用量时间范围".into());
@@ -1859,7 +1853,6 @@ impl Usage {
         .map_err(|_| "用量统计中断".to_owned())?
     }
 
-    /// Cached LiteLLM pricing document wrapper, or an empty string when absent.
     pub async fn pricing_cache() -> Result<String, String> {
         blocking(move || {
             let path = pricing_cache_path()?;
@@ -1877,7 +1870,6 @@ impl Usage {
         .map_err(|_| "读取价格缓存中断".to_owned())?
     }
 
-    /// Atomically persist the LiteLLM pricing JSON inside Kavo's data directory.
     pub async fn save_pricing(document: String) -> Result<(), String> {
         if document.len() > MAX_PRICING_BYTES {
             return Err("价格数据过大".into());

@@ -20,7 +20,6 @@ export function Resize(p: {
     const next = origin + (p.edge === "right" ? distance : -distance);
     return Math.max(p.min, Math.min(p.max, Math.round(next)));
   }
-  // The pan value lives on the UI thread. Sample only during a drag and ignore late reads.
   function start() {
     cancelAnimationFrame(frame);
     original = p.value();

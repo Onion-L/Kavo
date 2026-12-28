@@ -31,7 +31,6 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     details().find((entry) => entry.key === ref.key && entry.name === ref.name) ??
       { ...ref, description: "", skill: true }));
   const rich = () => !!chat.skills().length;
-  // Restore tooltip metadata only. A matching name alone cannot select a file.
   effect(() => {
     const harness = chat.nextHarness();
     if (!untracked(chat.skills).length) return;

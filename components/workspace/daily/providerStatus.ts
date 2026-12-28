@@ -1,13 +1,10 @@
 import type { Harness } from "../contracts";
 import type { Chat } from "../daily";
 
-// Reference builds describe the tested profile. Only the native adapter can
-// grant permissions or decide whether to accept a particular handshake.
 const tested = { codex: "0.180.0", opencode: "1.19.6", claude: "2.1.358" };
 
 export function loginHint(h: Harness, custom: boolean) {
   const args = h === "codex" ? "login" : "auth login";
-  // Never turn a configured path into a shell command.
   return custom
     ? "请在终端使用已配置的 CLI 执行 " + args + "，完成登录后重新检测。"
     : "请在终端运行 " + h + " " + args + "，完成登录后重新检测。";
@@ -40,8 +37,6 @@ export function providerStatus(h: Harness, version: string | null | undefined, c
   return summary + " · " + login;
 }
 
-// A historical reply belongs to its own binding, never to another CLI or a
-// replacement path. It does not prove that the account is still authorized.
 export function previousRun(chat: Chat, h: Harness) {
   const id = h === chat.codex.harness() ? chat.bindingId : chat.log.bindings.find((b) => b.harness === h)?.id;
   const turn = id && chat.log.turns.findLast((t) => t.bindingId === id);

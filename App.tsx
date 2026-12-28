@@ -174,7 +174,6 @@ function sessionView(chat: Chat, reader: object) {
     revision: signal(0),
     rightPreview: signal<number>(),
     editingQuote: signal<EditingQuote | undefined>(),
-    // Background commands opened in the inspector, the last one shown.
     taskTabs: signal<string[]>([]),
     task: signal<string | undefined>(),
   };
@@ -212,14 +211,12 @@ function Session(
     p.session.task.set(record.id);
     if (!app.right()) p.toggleRight();
   }
-  // Claude ends a background command itself: the stop asks the agent, as a new turn when idle.
   function stopTask(record: ToolRecord) {
     const chat = p.session.chat;
     const busy = chat.busy();
     void app.sendControl(chat, `请停止后台任务「${taskTitle(record.value())}」，命令：${taskCommand(record.value())}`);
     if (busy) p.onQuote();
   }
-  // The editor, approvals and first-send animation belong to a single chat.
   function Controls({ session }: { session: typeof p.session }) {
     const { chat, branch } = session;
     const empty = computed(() => !chat.messages().length);
@@ -227,8 +224,6 @@ function Session(
     const opacity = new AnimatedValue(1);
     let composer: ViewRef;
     let greetingY = 0;
-    // A restored conversation starts nonempty. Only a locally accepted first
-    // message moves the existing editor; subsequent deltas leave it alone.
     effect(() => {
       if (empty()) {
         opacity.set(1);
@@ -343,7 +338,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const width = signal(1420),
     height = signal(890);
   const right = () => app.right() && app.ready() && !!app.chat();
-  // Reserve both insets, the main border and the gap before the inspector.
   const available = () => width() - 16 - minConversationWidth;
   const compact = () => available() < 216 + 248;
   const drawer = signal(false);
@@ -358,7 +352,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const leftPreview = signal<number>();
   const leftWidth = () => Math.min(leftPreview() ?? app.leftWidth(), maxLeft());
   const maxRight = () => Math.min(520, available() - (pinned() ? leftWidth() : 7));
-  // A reader which was scrolled up must reopen with its own measured anchor.
   let previous: Chat | undefined;
   let reader = {};
   const current = computed(() => {
@@ -382,7 +375,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   }
   cleanup(() => cancelAnimationFrame(frame));
   const nav = navigation(app, resume);
-  // A background launch can lose the initial autoFocus when macOS activates the window.
   currentWindow().on("focusChange", ({ focused }) => {
     if (focused && app.chat() && !app.chat()?.terminal.focused() && !nav.modal() && !overlay() && !captured() && !quit.pending())
       editor?.focus();
@@ -427,8 +419,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     drawer.set(false);
   }
   const quoteOpen = () => !!current()[0]?.editingQuote();
-  // NSH queues launch links until the first listener. Never replace a draft,
-  // interpret commands, or attach external text to a project without consent.
   effect(() => {
     if (!app.ready() || !app.chat() || app.managing() || nav.creating() || quit.pending() ||
         nav.modal() || captured() || quoteOpen() || overlay()) return;
@@ -646,7 +636,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
 
 function App() {
   setColorScheme("dark");
-  // The application owns the connections even when its last window is gone.
   const app = createDaily();
   const appearanceSettings = { ...display, font: () => (app.device.values().uiFont === "System" ? "System" : "Geist") };
   const quit = createQuit(app);

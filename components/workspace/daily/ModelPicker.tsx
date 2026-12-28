@@ -29,7 +29,6 @@ type Props = {
 const recent = new WeakMap<object, Map<string, string>>();
 const shortcuts = { codex: "⌥←", opencode: "⌥→", claude: "⌥C" };
 
-// ACP also accepts "default" to clear a previous override. It isn't a level.
 const levelsOf = (model: ModelOption) => model.efforts.filter((e) => e.id !== "default");
 
 function lastEffort(c: Chat, h: Harness, model: ModelOption) {
@@ -141,7 +140,6 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     });
   });
 
-  // The highlighted row drives the right column. Only an explicit choice changes the draft.
   const activeId = signal<string>();
   const candidate = computed(() => {
     const id = activeId() ?? (query() ? undefined : selected());
@@ -156,7 +154,6 @@ function Catalog(p: Props & { anchor: ViewRef }) {
   const modelRows = new Map<string, ViewRef>();
   const effortRows = new Map<string, ViewRef>();
   effect(() => {
-    // A shorter menu can hide the same selection without changing its id.
     room.height();
     const id = candidate()?.id;
     const level = levels()[effortIndex()]?.id ?? (id === selected() ? effort() : undefined);
@@ -193,7 +190,6 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     const choices = levelsOf(o);
     const value = index === undefined ? lastEffort(chat, source(), o) : choices[index]?.id;
     if (value === undefined) return;
-    // A restored draft may have an unsent choice newer than the last turn.
     const previous = selected();
     const previousEffort = effort();
     if (queueKey) {
@@ -247,7 +243,6 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     return keymap.bind(bindings, keys);
   });
 
-  // Keep the frame steady during filtering and keyboard navigation.
   const showList = () => !locked() && !loading() && (!!matches().length || !models().error());
   const rows = computed(() => {
     const choices = models().choices();

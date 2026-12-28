@@ -1,6 +1,5 @@
 #!/bin/sh
 set -eu
-# tests/test.sh owns this temporary home. Refuse to reuse an existing folder.
 mkdir "$1"
 cd "$1"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

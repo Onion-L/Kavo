@@ -17,8 +17,6 @@ pub enum Interaction {
     },
 }
 
-// The UI receives only a local handle. Native validation and wire keys always
-// come from the original request, never from text in the chat or from JS.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Question {
@@ -63,8 +61,6 @@ pub(crate) fn parse_questions(raw: &Value) -> Option<Vec<Question>> {
     .then_some(questions)
 }
 
-// Only the display fields survive in the local inbox. A saved question has
-// neither a native request id nor any authority to send a tool response.
 pub(crate) fn valid_prompts(questions: &[Question]) -> bool {
     (1..=8).contains(&questions.len())
         && serde_json::to_vec(questions).is_ok_and(|bytes| bytes.len() <= 65536)

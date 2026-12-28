@@ -53,7 +53,6 @@ type CardProps = {
 
 export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
   const { panel, app } = p;
-  // Preserve centering until the card needs some of the conversation's right gutter.
   const inset = computed(() => {
     if (!panel.inline() || !panel.open()) return 0;
     const width = app.device.values().chatWidth;
@@ -78,7 +77,6 @@ const item = "flex-row items-center h-8 gap-2.5 px-2.5 ";
 const text = "#D0D0D0";
 const branchLimit = 50;
 
-// Tooltips stay on one line. The conversation keeps the full report.
 const brief = (value: string) => {
   const chars = Array.from(value.trim().split("\n")[0]);
   return chars.length > 40 ? chars.slice(0, 40).join("") + "…" : chars.join("");
@@ -181,7 +179,6 @@ function ScriptForm(p: { save: (script: ProjectScript) => void; cancel: () => vo
 }
 
 function AgentRow(p: { agent: Agent; active: boolean }) {
-  // A run that ended, or an app restart, leaves the last report behind.
   const stale = () => !p.active && (p.agent.state === "running" || p.agent.state === "pendingInit");
   return (
     <Row icon="bot" literal label={displayText(p.agent.title)} hint={brief(displayText(p.agent.message || p.agent.title))}>
@@ -275,7 +272,6 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
       try {
         await app.switchBranch(chat, repository, branch);
       } catch (e) {
-        // Git can return an error after changing HEAD. Re-read once without retrying.
         error.set(e instanceof Error ? e.message : String(e));
       }
       const actual = await load();

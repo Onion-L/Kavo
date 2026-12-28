@@ -20,7 +20,6 @@ use std::{
 
 fn shell() -> Command {
     if isolation::active() {
-        // Headless UI tests get an echo peer. Never interpret input or load shell profiles.
         let mut peer = Command::new("/bin/sh");
         peer.env_clear().args([
             "-c",
@@ -70,8 +69,6 @@ fn checked(rc: libc::c_int) -> io::Result<()> {
 
 fn pair(rows: u16, cols: u16) -> io::Result<(File, File)> {
     let (mut master, mut slave) = (-1, -1);
-    // SAFETY: openpty initializes both descriptors on success. Each File
-    // takes ownership exactly once and all error paths close both ends.
     unsafe {
         checked(libc::openpty(
             &mut master,
@@ -131,8 +128,6 @@ impl Pty {
             .stdin(slave.try_clone()?)
             .stdout(slave.try_clone()?)
             .stderr(slave);
-        // SAFETY: only async-signal-safe syscalls run between fork and exec.
-        // Use the verified handle, never resolve the directory again in the child.
         unsafe {
             command.pre_exec(move || {
                 checked(libc::fchdir(dir.as_raw_fd()))?;
@@ -151,7 +146,6 @@ impl Pty {
     }
 
     pub(super) fn resize(&self, rows: u16, cols: u16) -> io::Result<()> {
-        // SAFETY: the PTY descriptor and winsize are live throughout ioctl.
         unsafe {
             checked(libc::ioctl(
                 self.file.as_ref().unwrap().as_raw_fd(),
@@ -189,8 +183,6 @@ impl Drop for Pty {
         if !matches!(self.child.try_wait(), Ok(None)) {
             return;
         }
-        // Signal only this PTY's foreground job and its session leader. A
-        // foreground program may ignore SIGHUP and outlive its shell.
         let shell = self.child.id() as i32;
         let group = unsafe { libc::tcgetpgrp(self.file.as_ref().unwrap().as_raw_fd()) };
         let owns_job = || group > 1 && group != shell && unsafe { libc::getsid(group) == shell };
@@ -200,8 +192,6 @@ impl Drop for Pty {
             }
             libc::kill(shell, libc::SIGHUP);
         }
-        // macOS can keep an exiting child in ttywait until pending output
-        // is consumed or the master is closed. Close it before waiting.
         drop(self.file.take());
         for _ in 0..15 {
             if !matches!(self.child.try_wait(), Ok(None)) && !owns_job() {
@@ -324,7 +314,6 @@ mod tests {
         for (i, pane) in panes.iter_mut().enumerate() {
             until(pane, &format!("{} 75", 10 + i));
         }
-        // Leave three masters unread while the fourth is still interactive.
         for pane in &mut panes[1..] {
             pane.write(b"while :; do echo 0123456789abcdef0123456789abcdef; done\r")
                 .unwrap();

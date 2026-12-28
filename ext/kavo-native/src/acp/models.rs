@@ -27,8 +27,6 @@ pub(crate) async fn list_models(
     parse(std::str::from_utf8(&bytes).map_err(|_| BAD)?)
 }
 
-// ACP 1.19.6 selects the first variant in provider order unless it has a
-// named default. A serde_json::Value map would reorder the keys alphabetically.
 #[derive(Deserialize)]
 struct ListedModel {
     #[serde(rename = "providerID")]
@@ -44,7 +42,6 @@ struct ListedModel {
     capabilities: Value,
 }
 
-// Never cache or display the provider options inside the variants.
 fn parse(mut rest: &str) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -95,7 +92,6 @@ fn parse(mut rest: &str) -> Result<Vec<Value>> {
                     .position(|x| x == s)
                     .unwrap_or(99)
             });
-            // Keep ACP's no-override value valid for already saved requests.
             levels.push("default");
         }
         let efforts: Vec<_> = levels

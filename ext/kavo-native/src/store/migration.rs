@@ -1,12 +1,9 @@
 use super::*;
 
-// An IMMEDIATE transaction reserves the writer, but permits a second connection
-// to produce a consistent SQLite snapshot, including any committed WAL pages.
 pub(super) fn upgrade(db: &mut Connection, dir: &Path) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i32 = tx.query_one("PRAGMA user_version", [], |row| row.get(0))?;
     if !(1..VERSION).contains(&version) {
-        // Another process may have upgraded the database while we waited.
         return initialize(&tx);
     }
     check_source(&tx, version)?;
@@ -19,7 +16,6 @@ pub(super) fn upgrade(db: &mut Connection, dir: &Path) -> StoreResult<()> {
         return Err(StoreError::Incompatible);
     }
     convert(&trial, version, &expected)?;
-    // Leave the verified backup usable by the previous release.
     trial.rollback()?;
     convert(&tx, version, &expected)?;
     tx.commit()?;
@@ -64,8 +60,6 @@ fn backup(dir: &Path, version: i32) -> StoreResult<PathBuf> {
     Ok(target)
 }
 
-// Comparing the complete normalized state includes order, ownership and all
-// pending delivery phases. Neither the live DB nor the backup may lose a row.
 fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, String)> {
     let data = match version {
         1 => snapshot(tx)?
@@ -147,8 +141,6 @@ fn convert(
             return Err(StoreError::Incompatible);
         }
     }
-    // v4 extends the JSON snapshot. Old snapshots are already valid v4.
-    // Guard older readers from opening a workspace once it has multiple bindings.
     if version < 4 {
         tx.pragma_update(None, "user_version", 4)?;
         if &contents(tx, 4)? != expected {
@@ -171,50 +163,42 @@ fn convert(
             return Err(StoreError::Incompatible);
         }
     }
-    // v6 records explicit skill selections. Never infer them from old plain text.
     if version < 6 {
         tx.pragma_update(None, "user_version", 6)?;
         if &contents(tx, 6)? != expected {
             return Err(StoreError::Incompatible);
         }
     }
-    // v7 persists staged selection quotes with optional comments and context anchors.
     if version < 7 {
         tx.pragma_update(None, "user_version", 7)?;
         if &contents(tx, 7)? != expected {
             return Err(StoreError::Incompatible);
         }
     }
-    // v8 records background commands on their tool records.
     if version < 8 {
         tx.pragma_update(None, "user_version", 8)?;
         if &contents(tx, 8)? != expected {
             return Err(StoreError::Incompatible);
         }
     }
-    // The two v9 writers recorded either turn timing and rewind or reply actions.
     if version < 9 {
         tx.pragma_update(None, "user_version", 9)?;
         if &contents(tx, 9)? != expected {
             return Err(StoreError::Incompatible);
         }
     }
-    // v10 can preserve both sets of fields. Neither v9 reader can do that.
     if version < 10 {
         tx.pragma_update(None, "user_version", 10)?;
         if &contents(tx, 10)? != expected {
             return Err(StoreError::Incompatible);
         }
     }
-    // v11 adds a per-session draft, independent of the editor.
     if version < 11 {
         tx.pragma_update(None, "user_version", 11)?;
         if &contents(tx, 11)? != expected {
             return Err(StoreError::Incompatible);
         }
     }
-    // The v12 reader also accepts an untouched v11 draft. The next editor
-    // snapshot writes it as the only entry of an ordered queue.
     if version < 12 {
         tx.pragma_update(None, "user_version", 12)?;
         if &contents(tx, 12)? != expected {

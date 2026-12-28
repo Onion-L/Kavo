@@ -28,7 +28,6 @@ function Send(root: string, harness: Harness) {
     if (!app.apply(c, "local/basic", "", harness) || !(await app.flush()))
       throw new Error("model setup " + c.modelError());
 
-    // Keep model discovery out of the sample. Both saves and the actual adapter run.
     const send = c.codex.send;
     c.codex.send = async (...args) => {
       entered = performance.now();

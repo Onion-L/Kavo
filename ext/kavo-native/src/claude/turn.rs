@@ -66,7 +66,6 @@ async fn run(
         store::verify_cli_source("Claude Code", d.binding(), catalog.source())?;
         ("--resume", d.thread_id.clone())
     };
-    // --resume also accepts names. Never let a malformed saved ID select by name.
     if id.len() != 36
         || !id.bytes().enumerate().all(|(i, b)| {
             if matches!(i, 8 | 13 | 18 | 23) {

@@ -1,4 +1,3 @@
-// NSH resolves later classes last. Keep the caller's classes at the end.
 export function cn(...parts: (string | null | undefined | false)[]) {
   return parts.filter(Boolean).join(" ");
 }

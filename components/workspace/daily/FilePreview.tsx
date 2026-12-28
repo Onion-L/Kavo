@@ -7,7 +7,6 @@ import { Body } from "../overlays";
 
 export const isMarkdown = (path: string) => /\.(md|mdx|markdown|mdown|mkd|mkdn)$/i.test(path);
 
-// NSH colors headings, but leaves list markers, inline code and links as plain text.
 function markdownMarks(text: string) {
   const marks: EditorDecoration[] = [];
   let fence = "";

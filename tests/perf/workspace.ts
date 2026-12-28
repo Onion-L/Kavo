@@ -42,8 +42,6 @@ const snapshot: Snapshot = {
 const history = JSON.stringify({ snapshot, receipts: [] });
 const empty = JSON.stringify({ snapshot: null, receipts: [] });
 
-// NSH 0.11.1 replaces the driver's performance.now after module evaluation
-// with the app's manual clock. Keep the system timer across open and fastForward.
 const realNow = performance.now.bind(performance);
 
 function boot(data: string, save: (raw: string) => void = () => {}, select: (id: string, revision: number) => void = () => {}) {
@@ -69,7 +67,6 @@ async function measure<T>(id: string, action: () => Promise<T>) {
   return result;
 }
 
-// Each test owns fresh engines. Only the test driver reads the real clock.
 export function suite(samples: number) {
   for (let i = 0; i < samples; i++) {
     test("perf workspace " + i, async () => {
@@ -95,7 +92,6 @@ export function suite(samples: number) {
       expect(app.shows("回到底部")).toBe(true);
       await measure("input", () => app.type("message", "a"));
       expect(app.value("message")).toBe("a");
-      // The driver can wait ~100 ms after the mock receives the snapshot.
       saved = "";
       const start = realNow();
       await app.clock!.fastForward(120);

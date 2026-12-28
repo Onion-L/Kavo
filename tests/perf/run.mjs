@@ -30,7 +30,6 @@ function measure() {
   const native = run("cargo", "test", "--locked", "--release", "--manifest-path",
     "ext/kavo-native/Cargo.toml", "perf_store", "--", "--ignored", "--nocapture");
 
-  // NSH discovers every *.test.ts in the project. Keep the full run opt-in.
   mkdirSync("target", { recursive: true });
   const dir = mkdtempSync("target/perf-");
   try {

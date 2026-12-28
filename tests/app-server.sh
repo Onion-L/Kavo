@@ -1,5 +1,4 @@
 #!/bin/sh
-# Local synthetic app-server. No commands, credentials, or project files.
 set -eu
 if [ -n "${KAVO_LAUNCH_LOG:-}" ]; then echo peer >> "$KAVO_LAUNCH_LOG"; fi
 IFS= read -r init
@@ -43,8 +42,6 @@ case "$request" in
   *'"model":"local/basic"'*) model=local/basic ;;
   *'"model":"'"$primary"'"'*) model=$primary ;;
 esac
-# One disposable data directory per recovery test, shared across CLI processes.
-# The probe records attempts, including rejected ones. Never persist prompts.
 resume_error() {
   printf '{"id":2,"error":{"code":-32000,"message":"%s"}}\n' "$1"
   exit 0
@@ -169,16 +166,11 @@ interrupt() {
   printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"interrupted"}}}\n' "$turn"
   id=$((id+2))
 }
-# Goal requests arrive in the loop below, after any replay pages Kavo verifies.
 id=3
-# Reply texts keep the numbering tests expect: a goal read or change takes an RPC id too.
 goal_rpcs=0
-# Goals live in this process, as they do in one app-server. A goal turn is
-# followed by the next turn Codex starts itself; the held one waits for a stop.
 kavo_goal=null
 kavo_goal_objective=
 kavo_goal_status=paused
-# A new goal has no usage yet; the turn that follows spends some.
 kavo_goal_tokens=0
 kavo_goal_time=0
 goal_json() {
@@ -259,10 +251,8 @@ while IFS= read -r msg; do
     *reject-turn*) printf '{"id":%d,"error":{"code":-32602,"message":"rejected turn"}}\n' "$id"; exit 0 ;;
     *drop-before-id*) exit 0 ;;
   esac
-  # RPC numbering restarts on reconnect. Codex turn IDs must stay unique.
   turn="$$-$id"
   printf '{"id":%d,"result":{"turn":{"id":"t%s"}}}\n' "$id" "$turn"
-  # Kavo lets the goal go once its turn has begun.
   case "$msg" in
     *"goal is already set"*)
       IFS= read -r activate

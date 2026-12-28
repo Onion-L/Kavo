@@ -37,7 +37,6 @@ export function selectionQuote(
   };
 }
 
-// Keep these UTF-8 limits in sync with QuoteRef::valid and Draft::valid.
 export function quoteError(count: number, text: string) {
   if (count >= 64) return "每份草稿最多保留 64 条引用，请先移除一条。";
   return new TextEncoder().encode(text).length > 64_000 ? "引用超过 64,000 字节，请缩短选区。" : "";
@@ -174,7 +173,6 @@ function inlinePlain(nodes: TextViewInline[]): string {
   return out;
 }
 
-// Insert a zero-width custom pin node immediately after each target offset within a container's inline tree.
 function insertPinsInInline(
   nodes: TextViewInline[],
   targets: { offset: number; quote: QuoteRef; number: number }[],
@@ -262,7 +260,6 @@ function insertPinsInInline(
   return result;
 }
 
-// Place pins at the same document offsets used by the highlight, even in repeated paragraphs.
 export function annotateDocument(
   doc: TextViewDocument,
   matches: MatchedQuote[],

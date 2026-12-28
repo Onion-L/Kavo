@@ -1,9 +1,6 @@
 import type { ToolRecord, ToolState } from "../codex";
 import type { Message } from "../preview";
 
-// A command the CLI keeps running after its turn, as Claude's background Bash:
-// the tool result confirms the launch and names the task, the CLI's task
-// events report its end, and the record stays running in between.
 export type Background = NonNullable<ToolState["background"]>;
 const present = (value: number | null | undefined) =>
   value !== undefined && value !== null && Number.isFinite(value) ? value : undefined;
@@ -21,7 +18,6 @@ export const taskState = (tool: ToolState): TaskState => {
   }
 };
 
-/** What the agent said the command does, else the command itself. */
 export function taskTitle(tool: ToolState) {
   return tool.background?.description?.trim() || tool.invocation || tool.target;
 }
@@ -30,7 +26,6 @@ export function taskCommand(tool: ToolState) {
   return tool.invocation || tool.target;
 }
 
-/** Milliseconds a task has run: until it ended, or until now while it runs. */
 export function taskElapsed(tool: ToolState, now: number) {
   const start = present(tool.background?.startedAt);
   if (start === undefined) return undefined;
@@ -38,7 +33,6 @@ export function taskElapsed(tool: ToolState, now: number) {
   return Math.max(0, end - start);
 }
 
-/** As T3 Code's elapsed label: seconds, minutes and seconds, hours and minutes. */
 export function taskDuration(ms: number, chinese: boolean) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(seconds / 60);
@@ -68,7 +62,6 @@ export function taskStatusLabel(state: TaskState, chinese: boolean) {
   }
 }
 
-/** Every background command of a transcript, in order. */
 export function backgroundRecords(messages: Message[]) {
   const records: ToolRecord[] = [];
   for (const message of messages) {

@@ -1,4 +1,3 @@
-// Disposable provider data, independent of conversation history and its revision.
 use super::{MAX_FRAME, Result, executable, list_models, models};
 use crate::Harness;
 use rusqlite::params;
@@ -118,7 +117,6 @@ impl Catalog {
         &self.key
     }
 
-    // Expire stale lists without changing the source used to resume threads.
     pub(crate) fn cache_key(&self) -> String {
         if let Some(settings) = &self.claude_settings {
             format!("{}:{}", settings.cache_tag(), self.key)
@@ -174,7 +172,6 @@ impl Catalog {
     }
 
     pub(crate) async fn load(&self, cwd: &str, identity: &str, refresh: bool) -> Result<String> {
-        // Concurrent first uses share discovery. Unrelated providers never wait for it.
         let lock = provider_lock(&self.cache_key());
         let mut shared = lock.lock().await;
         crate::projects::verify(cwd, identity)?;
@@ -192,7 +189,6 @@ impl Catalog {
         if !refresh && let Some(raw) = self.read() {
             return Ok(raw);
         }
-        // OpenCode and Claude check the exact version before accepting any models.
         let (options, version) = match self.harness {
             Harness::Codex => list_models(cwd, &self.cli).await?,
             Harness::Opencode => (
@@ -218,7 +214,6 @@ impl Catalog {
                 }
             })?;
         }
-        // Keep the cache format unchanged. Only live reads carry launch evidence.
         #[derive(serde::Serialize)]
         struct Discovery<'a> {
             cli: &'a str,
@@ -234,8 +229,6 @@ impl Catalog {
     }
 }
 
-// A wrapper can choose a different provider per cwd. Standard Codex shares the
-// user catalog unless a project has its own configuration.
 fn scope<'a>(cli: &Path, cwd: &Path, identity: &'a str) -> &'a str {
     let standard = matches!(
         cli.file_name().and_then(|s| s.to_str()),
@@ -268,7 +261,6 @@ fn valid(item: &Value) -> bool {
         })
 }
 
-// Only concurrent callers hold this lock. A later manual refresh always probes again.
 type Lock = tokio::sync::Mutex<Option<(bool, Result<String>)>>;
 fn provider_lock(key: &str) -> Arc<Lock> {
     static LOCKS: Mutex<Vec<(String, Weak<Lock>)>> = Mutex::new(Vec::new());
@@ -354,7 +346,6 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
             .await
             .is_err()
     );
-    // Only the model list survives on disk. A cache hit proves no current CLI version.
     let cached = provider(&one, &id).read().unwrap();
     assert_eq!(
         cached,

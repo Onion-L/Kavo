@@ -21,13 +21,11 @@ pub struct FontInfo {
     pub monospace: bool,
 }
 
-/// Installed font families and whether each is monospace.
 #[module]
 pub struct Fonts;
 
 #[module]
 impl Fonts {
-    /// Installed font families from local font directories, without launching external tools.
     pub async fn installed() -> Result<String, String> {
         blocking(|| {
             static CACHE: OnceLock<Vec<FontInfo>> = OnceLock::new();
@@ -411,7 +409,6 @@ mod tests {
     #[test]
     fn prefers_typographic_family_and_decodes_utf16() {
         let mut bytes = Vec::new();
-        // Build one font with nameID 1 "Fallback", nameID 16 Chinese family.
         let header_len = 12 + 32;
         let family: Vec<u16> = "苹方测试".encode_utf16().collect();
         let fallback: Vec<u16> = "Fallback".encode_utf16().collect();

@@ -85,12 +85,10 @@ function App() {
     const room = height() - 38 - 24 - composerHeight();
     return Math.min(height() * 0.55, room - (chat().needsApproval() ? 0 : 144));
   };
-  // Reserve 434 px above the default terminal. A user drag overrides only the preferred size.
   const terminalSize = () =>
     Math.min(terminalHeight() || Math.max(120, Math.min(280, height() - 434)), terminalLimit());
   const terminalFits = () => terminalLimit() >= 104;
   const leftWidth = () => Math.min(sidebarWidth(), width() - 500);
-  // Derive the visible panes from the same constraints on open, resize and session switch.
   const withSidebar = () => width() - leftWidth();
   const split = () => app.page() === "Chat" && files();
   const autoFold = () => split() && withSidebar() < 780;

@@ -26,8 +26,6 @@ pub(in crate::store) struct Receipt {
     phase: Phase,
 }
 
-// Never let an orphan or mismatched receipt turn a possibly delivered request
-// into a request that looks safe to retry.
 pub(in crate::store) fn read(
     tx: &Transaction<'_>,
     snapshot: Option<&Snapshot>,
@@ -127,8 +125,6 @@ fn pending_history<'a>(
     Ok((&binding.thread_id, session, turn))
 }
 
-// Every recorded turn ID is reserved. Only unambiguous final replies can
-// also be checked against replayed items from the same native thread.
 pub(crate) type PriorTurns = HashMap<String, Option<HashMap<String, String>>>;
 
 fn final_replies(turn: &Turn) -> Option<HashMap<String, String>> {
@@ -149,14 +145,10 @@ fn final_replies(turn: &Turn) -> Option<HashMap<String, String>> {
     (!replies.is_empty()).then_some(replies)
 }
 
-// Keep the stored user bubble separate. ACP replay must reproduce exactly
-// the same wire text, including any edits to the approved handoff.
 fn context_prefix(session: &Session, index: usize) -> Option<String> {
     with_reviews(&session.turns[index], history_prefix(session, index))
 }
 
-// Use the frozen excerpt only. Re-reading a working file here could disclose
-// later edits, and replay would be different on every reconnect.
 fn with_reviews(turn: &Turn, mut prefix: Option<String>) -> Option<String> {
     for review in &turn.consumed.reviews {
         let out = prefix.get_or_insert_with(String::new);
@@ -183,8 +175,6 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
     } else if let Some(fork) = opening_fork(session, index) {
         return Some(fork.prefix());
     } else {
-        // A rewind starts a fresh provider thread. Quote only the surviving
-        // messages of that provider, never the removed tail or tool output.
         if session.retained == 0
             || session.turns[session.retained..index]
                 .iter()
@@ -261,14 +251,12 @@ pub(crate) struct ForkPoint {
 }
 
 impl Fork {
-    // Resolve native ids from the original committed binding, never from the UI.
     fn codex_point(&self, snapshot: &Snapshot, d: &Dispatch, command: &str) -> Option<ForkPoint> {
         let key = self.turn_key.as_ref()?;
         let source = snapshot.sessions.iter().find(|s| s.id == self.session_id)?;
         if d.harness != Harness::Codex || source.identity != d.identity || source.protected() {
             return None;
         }
-        // Retained turns predate the current thread after a rewind.
         let turn = source.turns[source.retained..]
             .iter()
             .find(|t| t.key == *key)?;
@@ -298,7 +286,6 @@ impl Fork {
     }
 
     fn prefix(&self) -> String {
-        // Keep the most recent 64,000 UTF-8 bytes, including the selected answer.
         let mut bytes: usize = 64_000;
         let mut parts = Vec::new();
         for message in self.messages.iter().rev() {
@@ -371,8 +358,6 @@ pub(in crate::store) fn verify(
     Ok((prior, context_prefix(session, index), None))
 }
 
-// ACP load has no turn identifiers. Require the exact ordered transcript,
-// including unique native response IDs. Never reconstruct incomplete turns.
 pub(crate) type Transcript = std::collections::VecDeque<(Option<String>, String)>;
 
 pub(in crate::store) fn transcript(
@@ -476,7 +461,6 @@ pub(in crate::store) fn change(
             verify_source(&tx, dispatch.binding(), source)?;
         }
     }
-    // Repeating a successful call must never grant a second turn/start.
     let sql = match change {
         Change::BindSource(_) | Change::Record(Phase::Bound) => {
             "INSERT INTO receipts
@@ -518,8 +502,6 @@ pub(in crate::store) fn change(
     Ok(())
 }
 
-// Called after revision/ownership checks and before writing the snapshot in
-// the same transaction. A failed final write must leave the receipt intact.
 pub(in crate::store) fn settle(
     tx: &Transaction<'_>,
     previous: Option<&Snapshot>,

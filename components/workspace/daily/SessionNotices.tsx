@@ -55,7 +55,6 @@ export function SessionNotices(p: { nav: Navigation }) {
   function show(chat: Chat, text: string) {
     const prefs = app.device.values();
     if (!window.state()?.focused) {
-      // Never put the project name, prompt or model output on the lock screen.
       if (!prefs.notifications) return;
       void Notifications.show({ id: "chat:" + chat.id, title: "Kavo", body: text })
         .catch(() => false)
@@ -65,7 +64,6 @@ export function SessionNotices(p: { nav: Navigation }) {
         });
     } else if (prefs.inApp && app.chat() !== chat) {
       clearTimeout(timer);
-      // Show only the latest event when several chats finish in the same frame.
       timer = setTimeout(() => {
         notice.set({ chat, text });
         timer = setTimeout(() => notice.set(undefined), 5500);

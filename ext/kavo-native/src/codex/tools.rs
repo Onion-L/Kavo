@@ -33,7 +33,6 @@ fn state(kind: &str, item: &Value, done: bool) -> &'static str {
         ("mcpToolCall", _) if !item["error"].is_null() => "failed",
         ("commandExecution", _) if item["exitCode"].as_i64().is_some_and(|n| n != 0) => "failed",
         (_, "completed") => "done",
-        // Only these two item types have no status in the app-server protocol.
         ("webSearch" | "imageView", _) if item.get("status").is_none() => "done",
         _ => "unknown",
     }

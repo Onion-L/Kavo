@@ -123,8 +123,6 @@ export function Popup(p: {
     </Popover>
   );
 }
-// Keep menus inside the root view so outside presses and Escape close cleanly.
-// A macOS Popover opens a separate native window where clicks can fall through.
 export function ActionMenu(p: {
   label: string;
   class: string;

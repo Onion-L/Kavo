@@ -10,7 +10,6 @@ fn explicit_cli_does_not_fall_back_to_a_different_installation() {
     assert!(executable("./codex").is_err());
 }
 
-// A local stdio peer, never the user's CLI or account.
 async fn peer(script: &str, mode: Mode) -> Result<Server> {
     open_peer(script, mode, OpenThread::Start).await
 }
@@ -189,7 +188,6 @@ fn goal(status: &str, tokens: u64) -> Value {
     json!({"threadId":"a","objective":"ship it","status":status,"createdAt":1,"updatedAt":2,
         "tokensUsed":tokens,"tokenBudget":null,"timeUsedSeconds":77})
 }
-/// Peer lines that send a reply or a notification, or wait for one that contains `needle`.
 fn reply(id: i64, result: Value) -> String {
     format!("echo '{}'\n", json!({"id":id,"result":result}))
 }
@@ -240,7 +238,6 @@ async fn goal_control_words_change_the_goal_and_never_start_a_model_turn() {
         }
         let expected: Vec<_> = events.iter().map(|(kind, text)| (kind.to_string(), text.to_string())).collect();
         assert_eq!(seen, expected, "{text}");
-        // The control went to Codex like a turn; none of it reached the model.
         assert!(matches!(req.delivery, Delivery::InFlight));
     }
     for (answer, expected) in [
@@ -319,7 +316,6 @@ async fn a_goal_turn_is_held_until_it_starts_then_follows_codex_until_the_goal_e
     script.push_str(&expects(r#""method":"thread/goal/set""#));
     script.push_str("case \"$line\" in *'\"objective\":\"ship it\",\"status\":\"paused\"'*) ;; *) exit 21 ;; esac\n");
     script.push_str(&reply(4, json!({"goal":goal("paused", 0)})));
-    // Codex has the objective: the turn opens with T3 Code's sentence, not the command.
     script.push_str(&expects(r#""method":"turn/start""#));
     script.push_str("case \"$line\" in *\"This thread's goal is already set. Do not call create_goal. Start working on it now: ship it\"*) ;; *) exit 22 ;; esac\n");
     script.push_str("case \"$line\" in *'/goal'*) exit 23 ;; esac\n");
@@ -333,7 +329,6 @@ async fn a_goal_turn_is_held_until_it_starts_then_follows_codex_until_the_goal_e
         json!({"threadId":"a","turnId":"t","item":{"type":"agentMessage","id":"m","text":"first"}}),
     ));
     script.push_str(&notify("turn/completed", json!({"threadId":"a","turn":{"id":"t","status":"completed"}})));
-    // Codex starts the next goal turn itself: it runs under the same Kavo turn.
     script.push_str(&notify("turn/started", json!({"threadId":"a","turn":{"id":"t2"}})));
     script.push_str(&notify(
         "item/completed",
@@ -363,7 +358,6 @@ async fn a_goal_turn_is_held_until_it_starts_then_follows_codex_until_the_goal_e
             kind => (kind.to_owned(), event.text.clone()),
         });
     }
-    // Held paused until the turn has begun, then reported as Codex goes.
     let expected: [(&str, &str); 9] = [
         ("goal", "paused 0"),
         ("started", ""),
@@ -592,7 +586,6 @@ async fn stale_approval_cannot_answer_a_new_connection() {
     assert!(matches!(disconnected, Err(e) if e.contains("disconnected")));
     let stale = stale.expect("first connection requested approval");
 
-    // Reuse every protocol ID. The next request exposes any extra reply to 42.
     let script = [ASK, r#"
         expect '{"id":42,"result":{"decision":"decline"}}'
         echo '{"id":43,"method":"test/unsupported","params":{}}'
@@ -816,7 +809,6 @@ async fn cancelled_or_abandoned_before_dispatch_sends_nothing() {
     drop(events);
     let status = server.turn(&mut abandoned).await.unwrap();
     assert_eq!(status, "interrupted");
-    // The peer must see ping as the first request after the handshake.
     let response = timeout(Duration::from_secs(3), server.rpc("test/ping", json!({})))
         .await
         .unwrap()
@@ -898,7 +890,6 @@ async fn slow_consumer_keeps_approval_and_terminal_events_after_output_flood() {
         .unwrap();
     let (mut request, _cancel, mut rx) = request("");
     request.mode = crate::Mode::Confirm;
-    // The consumer does not poll until the peer has finished the turn.
     let result = timeout(Duration::from_secs(10), server.turn(&mut request))
         .await
         .unwrap();
@@ -1149,7 +1140,6 @@ async fn stopping_at_approval_without_a_terminal_event_keeps_the_outcome_unknown
         expect '"method":"turn/interrupt"'
         echo '{"id":4,"result":{}}'
         echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"old","status":"completed"}}}'
-        # A duplicate stop or stale answer would make this read complete early.
         read -r unexpected
     "#;
     let mut server = peer(&format!("{ready}{STARTED}{script}"), Mode::Confirm)

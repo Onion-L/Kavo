@@ -9,8 +9,6 @@ const STATUSES: [&str; 6] = [
     "complete",
 ];
 
-/// A thread's goal as Codex keeps it (`thread/goal/get`): the CLI runs the
-/// turns that pursue it; Kavo only shows it and applies the user's controls.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Goal {
     pub objective: String,
@@ -39,7 +37,6 @@ impl Goal {
         self.status == "active"
     }
 
-    /// What the UI receives: the goal, or an empty text once it is cleared.
     fn payload(goal: Option<&Self>) -> String {
         goal.map_or_else(String::new, |goal| {
             json!({
@@ -54,7 +51,6 @@ impl Goal {
     }
 }
 
-/// A `/goal` message, as T3 Code reads it: a control word, or the objective.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum GoalCommand {
     Show,
@@ -82,8 +78,6 @@ impl GoalCommand {
         })
     }
 
-    /// The first message of a goal's turn: Codex has the goal already.
-    /// Controls never reach the model.
     pub fn input(&self) -> Option<Vec<Value>> {
         match self {
             Self::Set(objective) => Some(vec![json!({"type":"text","text":format!(
@@ -95,15 +89,12 @@ impl GoalCommand {
     }
 }
 
-/// The outcome of a goal read or change.
 #[derive(Debug, PartialEq)]
 pub(super) enum GoalReply {
     Goal(Goal),
-    /// The thread has no goal.
     Cleared,
 }
 
-/// `thread/goal/get` and `thread/goal/set` return the goal; `thread/goal/clear` a flag.
 pub(super) fn goal_reply(method: &str, result: &Value) -> GoalReply {
     if method == "thread/goal/clear" {
         return GoalReply::Cleared;
@@ -119,7 +110,6 @@ pub(super) fn goal_payload(goal: Option<&Goal>) -> String {
     Goal::payload(goal)
 }
 
-/// The `/goal` command a message carries, if any.
 pub(super) fn goal_command(text: &str) -> Option<GoalCommand> {
     let command = GoalCommand::parse(text)?;
     if matches!(&command, GoalCommand::Set(objective) if objective.len() > MAX_OBJECTIVE) {

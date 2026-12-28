@@ -9,7 +9,6 @@ import type { Turn } from "../turns";
 import { motion } from "../motion";
 import { skillParts } from "./mention";
 
-// One strip per turn, 8 points apart, centred on the window like T3 Code's timeline minimap.
 const spacing = 8;
 const stripWidth = 24;
 const minItems = 2;
@@ -19,7 +18,6 @@ const hitWidth = 40;
 const navigationReach = 14;
 const cardOffset = 32;
 const cardWidth = 320;
-// Room for the preview of the first and last turns above and below the rail.
 const railMargin = 236;
 const previewSource = 1500;
 
@@ -31,17 +29,14 @@ export function minimapRailHeight(count: number, room: number) {
   return Math.min(Math.max(1, (count - 1) * spacing), Math.max(64, room - railMargin));
 }
 
-/** A strip's centre, from the rail's top. */
 export function minimapCenter(index: number, count: number, height: number) {
   return count <= 1 ? 0 : (Math.max(0, Math.min(index, count - 1)) / (count - 1)) * height;
 }
 
-/** Strips closer than 5 points share one bar. */
 export function minimapMarkCount(count: number, height: number) {
   return height <= 0 ? count : Math.min(count, Math.max(2, Math.floor(height / minMarkSpacing) + 1));
 }
 
-/** The bar nearest the turn's own position on the rail. */
 export function minimapMark(index: number, count: number, marks: number) {
   return marks >= count ? index : Math.round((index / (count - 1)) * (marks - 1));
 }
@@ -53,14 +48,12 @@ export function minimapIndexAt(y: number, height: number, count: number) {
   return Math.max(0, Math.min(count - 1, Math.round(progress * (count - 1))));
 }
 
-/** The hover target sits 32 points in from the edge once the margin leaves room for the arrows. */
 export function minimapHitStrip(gutter: number) {
   const room = Number.isFinite(gutter) ? Math.max(0, Math.floor(gutter)) : 0;
   if (room < hitLeft + navigationReach) return { left: 0, width: Math.min(8, room) };
   return { left: hitLeft, width: Math.min(hitWidth, room - hitLeft) };
 }
 
-/** Strips widen next to the hovered one: 8, 10 and 16 points around the 24-point hovered strip. */
 export function minimapScale(distance: number | null) {
   if (distance == null || distance === 0) return 1;
   return distance === 1 ? 2 / 3 : distance === 2 ? 5 / 12 : 1 / 3;
@@ -68,7 +61,6 @@ export function minimapScale(distance: number | null) {
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The card shows a few lines; bound the parsing work for long replies and streaming ones. */
 export function minimapPreview(turn: Turn): Preview {
   const user = turn.user;
   const title = user
@@ -85,9 +77,7 @@ export function TimelineMinimap(p: {
   viewable: () => ReadonlySet<number>;
   size: () => Bounds | undefined;
   gutter: () => number;
-  /** Where the window's vertical centre falls in the conversation. Defaults to its own centre. */
   centre?: () => number;
-  /** The window's height, which caps a long rail. Defaults to the conversation's. */
   room?: () => number;
   blocked?: boolean;
   onJump: (index: number) => void;
@@ -107,7 +97,6 @@ export function TimelineMinimap(p: {
     return room ? Math.max(0, Math.min(y, room - height())) : y;
   });
   const visible = computed(() => shown() && (hovered() || focused()));
-  // A pointer-free step starts from the first turn in view.
   const current = computed(() => {
     const i = active();
     if (i != null && i < count()) return i;
@@ -134,7 +123,6 @@ export function TimelineMinimap(p: {
   function jump(index: number, pointer: boolean) {
     if (!shown() || index < 0 || index >= count()) return;
     p.onJump(index);
-    // A click leaves the keyboard with the draft; the arrows keep the rail for the next step.
     if (pointer) strip.blur();
   }
   function key(e: KeyEvent) {

@@ -9,7 +9,6 @@ import { Body } from "../overlays";
 type Entries = Awaited<ReturnType<Daily["entries"]>>;
 type Folder = { entries?: Entries; error?: string };
 
-// Folder ids end in /. A second slash reserves a row that can't collide with a file.
 function parent(path: string) {
   const entry = path.endsWith("/") ? path.slice(0, -1) : path;
   return entry.slice(0, entry.lastIndexOf("/") + 1);

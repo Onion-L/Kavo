@@ -18,7 +18,6 @@ export function Select(props: SelectProps) {
     "clearButton",
     "clearButtonClass",
   ]);
-  // The native list owns selection. Its custom trigger needs the title for uncontrolled usage.
   const current = signal(props.defaultValue);
   const value = () => (props.value === undefined ? current() : props.value);
   const title = () => props.items?.find((item) => item.value === value())?.title;

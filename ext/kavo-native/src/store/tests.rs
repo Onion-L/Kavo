@@ -138,7 +138,6 @@ fn interrupted_creation_and_interrupted_update_roll_back() {
         let mut db = Connection::open(&path).unwrap();
         let tx = db.transaction().unwrap();
         initialize(&tx).unwrap();
-        // Leave without committing DDL or the header fields.
     }
     let db = Connection::open(&path).unwrap();
     for sql in [
@@ -333,7 +332,6 @@ fn offline_alternating_drafts_reopen_with_ordered_items_and_preferences() {
         commit(dir, &data).unwrap();
         assert_eq!(persisted(dir), json!({"snapshot":data, "receipts":[]}));
     }
-    // Loading local history must work without the project or executable.
     assert!(!Path::new(data["projects"][0]["path"].as_str().unwrap()).exists());
 }
 
@@ -971,7 +969,6 @@ fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
     assert_eq!(persisted(dir)["snapshot"], data);
     assert_eq!(fs::read(repo.join("tracked")).unwrap(), b"later");
     fs::remove_file(repo.join("draft")).unwrap();
-    // Even a failure after files have been applied rolls back the local changes.
     let mut db = open(dir).unwrap();
     db.execute_batch(
         "CREATE TEMP TRIGGER refuse_rewind BEFORE DELETE ON checkpoints
@@ -1005,7 +1002,6 @@ fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
         0
     );
 
-    // Capture another turn, then let a different writer take this directory.
     let mut more = data.clone();
     more["revision"] = json!(5);
     let mut sender = more["sessions"][0].clone();

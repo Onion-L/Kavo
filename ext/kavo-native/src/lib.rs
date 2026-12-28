@@ -163,13 +163,11 @@ impl From<codex::TurnOutcome> for TurnOutcome {
     }
 }
 
-/// Local model discovery for the configured Codex CLI.
 #[module]
 pub struct CodexModels;
 
 #[module]
 impl CodexModels {
-    /// Pin the executable path for the life of the local binding.
     pub async fn source(command: String) -> Result<String, String> {
         let (tx, rx) = tokio::sync::oneshot::channel();
         codex::run_worker(async move {
@@ -185,7 +183,6 @@ impl CodexModels {
         rx.await.map_err(|_| "Cannot locate Codex")?
     }
 
-    /// Local only. A cold start or switching conversations never runs a CLI.
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let _ = codex::run_worker(async move {
@@ -197,7 +194,6 @@ impl CodexModels {
         rx.await.ok().flatten().unwrap_or_default()
     }
 
-    /// Query the configured provider without starting a conversation.
     pub async fn list(
         cwd: String,
         command: String,
@@ -331,24 +327,20 @@ async fn provider_list(
     rx.await.map_err(|_| format!("无法加载 {label} 模型。"))?
 }
 
-/// Discover models through the local OpenCode CLI.
 #[module]
 pub struct OpenCodeModels;
 
 #[module]
 impl OpenCodeModels {
-    /// Resolve the executable for a local binding.
     pub async fn source(command: String) -> Result<String, String> {
         provider_source(command, acp::executable).await
     }
 
-    /// Read locally without launching the CLI.
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
         let _ = cwd;
         provider_cache(command, identity, codex::Catalog::opencode).await
     }
 
-    /// Query the CLI when missing or explicitly refreshed.
     pub async fn list(
         cwd: String,
         command: String,
@@ -369,24 +361,20 @@ impl OpenCodeModels {
     }
 }
 
-/// Discover models through the local Claude Code CLI.
 #[module]
 pub struct ClaudeModels;
 
 #[module]
 impl ClaudeModels {
-    /// Resolve the executable for a local binding.
     pub async fn source(command: String) -> Result<String, String> {
         provider_source(command, claude::executable).await
     }
 
-    /// Read locally without launching the CLI.
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
         let _ = cwd;
         provider_cache(command, identity, codex::Catalog::claude).await
     }
 
-    /// Query the CLI when missing or explicitly refreshed.
     pub async fn list(
         cwd: String,
         command: String,
@@ -407,7 +395,6 @@ impl ClaudeModels {
     }
 }
 
-/// One conversation. The server is started only on first send.
 #[class]
 pub struct CodexSession {
     cwd: String,
@@ -499,7 +486,6 @@ impl CodexSession {
 
 #[class]
 impl CodexSession {
-    /// Binds the session to a local project directory.
     pub fn new(cwd: String, command: String) -> Self {
         Self {
             cwd,
@@ -513,12 +499,10 @@ impl CodexSession {
         }
     }
 
-    /// Acknowledges a manual check. Does not send or resume anything.
     pub fn acknowledge_review(&mut self) {
         self.needs_review = false;
     }
 
-    /// Streams one turn and reports whether its outcome is known.
     pub async fn send_message(
         this: Instance<Self>,
         text: String,
@@ -561,14 +545,12 @@ impl CodexSession {
         Ok(result)
     }
 
-    /// Returns the decision to the worker for this turn only.
     pub fn respond_to_permission(&self, id: String, choice: String) -> bool {
         self.answers
             .as_ref()
             .is_some_and(|answers| answers.try_send(codex::Answer { id, choice }).is_ok())
     }
 
-    /// Returns user input without offering any permission decision.
     pub fn submit_answers(&self, id: String, payload: String) -> bool {
         if payload.len() > 256 * 1024 {
             return false;
@@ -582,7 +564,6 @@ impl CodexSession {
         })
     }
 
-    /// Local enqueue only. Delivery is confirmed by a matching user item.
     pub fn steer(&self, turn: String, text: String) -> bool {
         self.harness == Some(Harness::Codex)
             && !turn.is_empty()
@@ -595,14 +576,12 @@ impl CodexSession {
             })
     }
 
-    /// Asks Codex to interrupt the active turn. Repeated calls are harmless.
     pub fn cancel(&mut self) {
         if let Some(cancel) = &self.cancel {
             let _ = cancel.try_send(());
         }
     }
 
-    /// Releases the server when its conversation is removed or the app closes.
     pub fn disconnect(&mut self) {
         self.cancel();
         self.worker = None;

@@ -1,5 +1,4 @@
 #!/bin/sh
-# Simulate a runner swallowing failed launches. The outer test must still fail.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

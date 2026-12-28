@@ -1,5 +1,3 @@
-// Wire format for the local workspace. Empty strings mean "not confirmed" for
-// native ids and options. Live callbacks and approval tokens never cross it.
 export const steerPrefix = "已补充到本轮\n";
 export const harnesses = ["codex", "opencode", "claude"] as const;
 export type Harness = (typeof harnesses)[number];
@@ -44,7 +42,7 @@ export type Attachment = {
   name: string;
   mime: "image/jpeg" | "image/png" | "text/plain";
   size: number;
-  data?: string; // During import only. Discard once the first save commits.
+  data?: string;
 };
 export type Draft = {
   handoff?: Handoff;
@@ -93,7 +91,6 @@ export type StoredTool = {
   exitCode?: number | null;
   verdict?: string;
   truncated?: boolean;
-  /** A command the CLI keeps running past its turn, with the CLI's task record. */
   background?: {
     taskId?: string | null;
     description?: string | null;
@@ -155,7 +152,7 @@ export type RecordRow = {
   title: string;
   updated: number;
   draft: Draft;
-  queued?: Draft; // v11 only
+  queued?: Draft;
   queue?: QueueItem[];
   queueEdit?: QueueItem;
   queuePending?: QueuePosition;

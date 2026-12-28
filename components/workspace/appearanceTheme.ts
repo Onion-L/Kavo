@@ -526,7 +526,6 @@ const graphiteLight: ThemeColors = {
 
 const FALLBACK = { light: graphiteLight, dark: graphiteDark };
 
-// These light alternatives predate the dark-only Codex presets with the same IDs.
 const legacyLight: Partial<Record<string, ThemeColors>> = {
   "ayu": { canvas: "#FCFCFC", sidebar: "#F2F4F5", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#1A2430", muted: "#5C6773", border: "#E1E7ED", accent: "#E68A00", primary: "#F29718", bubble: "#EEF2F4", codeBg: "#F4F6F7" },
   "dracula": { canvas: "#FAF8FF", sidebar: "#F0EBFC", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#282A36", muted: "#5A5E75", border: "#D8D0F2", accent: "#7C4DFF", primary: "#7C4DFF", bubble: "#EFE9FE", codeBg: "#F1EDFB" },

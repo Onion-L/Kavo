@@ -6,7 +6,6 @@ import { trackTools } from "../components/workspace/codex";
 import { createPreview } from "../components/workspace/preview";
 import { Transcript } from "../components/workspace/Transcript";
 
-// Feed local events through the same records as the CLI, with no session or file access.
 function ToolFlow() {
   const app = createPreview();
   const chat = untracked(() => app.newChat("Kavo"));

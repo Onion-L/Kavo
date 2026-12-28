@@ -25,7 +25,6 @@ function ApprovalFlow() {
       choices: ["allow", "deny"],
     })),
   );
-  // Hold the reply in flight so duplicate input and the next request can be tested independently.
   chat.codex.answer = (id, choice) => {
     decisions.update((list) => [...list, id + ":" + choice]);
     chat.codex.answering.set(id);

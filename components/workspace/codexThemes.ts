@@ -1,5 +1,3 @@
-// Codex desktop 26.1218.51550. Color presets do not change fonts or window materials.
-// Keep the original eight shared IDs. A colon separates new IDs from user theme slugs.
 export interface Swatch {
   canvas: string;
   ink: string;

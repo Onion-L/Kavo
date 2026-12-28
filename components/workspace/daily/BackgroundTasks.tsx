@@ -13,7 +13,6 @@ const glyphSize: Partial<Record<TaskState, number>> = { failed: 14 };
 const glyphColor = (state: TaskState) =>
   state === "running" ? tones().running : state === "done" ? tones().added : state === "failed" ? tones().error : tones().muted;
 
-/** Claude's status marks: a live dot, a stop square, a check, a cross. */
 export function TaskGlyph(p: { state: TaskState; size?: number; spinning?: boolean; stroke?: number }) {
   const size = p.size ?? 14;
   const color = () => glyphColor(p.state);
@@ -25,7 +24,6 @@ export function TaskGlyph(p: { state: TaskState; size?: number; spinning?: boole
     );
   }
   if (p.state === "running") {
-    // A ring whose bright quarter turns; a static ring with reduced motion.
     return (
       <View
         style={{
@@ -55,7 +53,6 @@ export function TaskGlyph(p: { state: TaskState; size?: number; spinning?: boole
   );
 }
 
-/** Re-reads live durations once a second while any task runs. */
 export function taskClock(running: () => boolean) {
   const now = signal(Date.now());
   effect(() => {
@@ -74,7 +71,6 @@ export function BackgroundTasks(p: {
   const now = taskClock(() => p.records().some((record) => taskState(record.value()) === "running"));
   const hovered = signal<ToolRecord>();
   const running = () => p.records().filter((record) => taskState(record.value()) === "running").length;
-  // A row is as wide as the card's content box; its title gets what the other parts leave.
   const width = signal<number>();
   const room = () => {
     const measured = width();
@@ -122,7 +118,6 @@ export function BackgroundTasks(p: {
             const title = () => displayText(taskTitle(tool()));
             const elapsed = () => taskElapsed(tool(), now());
             const open = () => p.onOpen(record());
-            // The duration's width decides how far the title may run.
             const duration = signal(0);
             const command = () => (taskTitle(tool()) === taskCommand(tool()) ? undefined : taskCommand(tool()));
             const titleRoom = () => {
@@ -169,14 +164,12 @@ export function BackgroundTasks(p: {
                     lineHeight: 18,
                     color: state() === "failed" ? tones().error : tones().ink,
                     marginLeft: 9,
-                    // Only the command gives way; the title stops at its room, with an ellipsis.
                     flexShrink: 0,
                     maxWidth: titleRoom(),
                   }}
                 >
                   {title()}
                 </Text>
-                {/* As T3's row: the title keeps its width and the command gives way, down to "$ …". */}
                 <If when={command()}>
                   {(command) => (
                     <Text
@@ -242,10 +235,8 @@ export function BackgroundTasks(p: {
 
 const chinese = () => appearance().chinese();
 
-/** The chips above the editor: live background work, then the plan's progress. */
 export function TaskChips(p: {
   running: () => number;
-  /** The thread's goal, shown first as T3 Code does. */
   goal?: () => Goal | undefined;
   progress?: () => { done: number; total: number } | undefined;
   onPress?: () => void;
@@ -257,10 +248,8 @@ export function TaskChips(p: {
     flexDirection: "row" as const,
     alignItems: "center" as const,
   };
-  // As in T3 Code's chip row, only the first chip is raised; the others rest on the page tone.
   const lead = (first: boolean) => (first ? tones().inlineBg : tones().codeBg);
   const text = (size: number, color: string) => ({ fontFamily: font.regular, fontSize: size, color });
-  // Read in the JSX only: a signal read in the body would not run again.
   const hasGoal = () => !!p.goal?.();
   return (
     <If when={p.running() > 0 || hasGoal() || !!p.progress?.()}>

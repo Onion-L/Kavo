@@ -162,7 +162,6 @@ export function Composer(p: {
   const height = signal(23);
   const actionsWidth = signal(235);
   const wraps = signal(false);
-  // Measure against the single-line space even when the buttons are on their own row.
   const compactWidth = () => width() - actionsWidth() - 34;
   const expanded = computed(
     () =>
@@ -174,7 +173,6 @@ export function Composer(p: {
       wraps(),
   );
 
-  // AppKit restores a popover's trigger at dismissal. Return the caret after that restore.
   let frame = 0;
   const focus = () => {
     cancelAnimationFrame(frame);

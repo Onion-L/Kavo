@@ -80,7 +80,6 @@ export function ContextMeter(p: {
   }
 
   const popup = popupMotion("right", true);
-  // A click pins the panel. Leave time to cross the gap from the ring to the action.
   const pinned = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   function clear() {

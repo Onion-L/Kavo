@@ -175,8 +175,6 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
     if (app, version, pages) != (0, 0, 0) {
         return Err(StoreError::Incompatible);
     }
-    // One UI snapshot preserves the order of projects, turns and items. Worker
-    // receipts must survive even if a pending snapshot arrives after dispatch.
     tx.execute_batch(
         "CREATE TABLE workspace (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -224,7 +222,6 @@ fn write_selection(
     data: &Snapshot,
     old: Option<&Snapshot>,
 ) -> StoreResult<()> {
-    // The fast selection path only indexes visible sessions.
     if old.is_none_or(|s| !s.session_ids().eq(data.session_ids())) {
         tx.execute("DELETE FROM session_ids", [])?;
         let mut insert = tx.prepare("INSERT OR IGNORE INTO session_ids VALUES (?1)")?;
@@ -328,7 +325,6 @@ fn load(db: &mut Connection) -> StoreResult<String> {
 
 fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     let mut incoming = Snapshot::parse(json)?;
-    // Reserve the writer before comparing revisions, including across processes.
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let old = previous(&tx)?;
     incoming.sync_attachments(&tx, old.as_ref())?;
@@ -401,7 +397,6 @@ pub(crate) fn attachment_content(
         .collect()
 }
 
-// Before launch or resume, missing history must never create a replacement.
 pub(crate) fn verify_dispatch(
     dispatch: &Dispatch,
     command: &str,
@@ -444,8 +439,6 @@ pub(crate) fn bind_source(
         .map_err(StoreError::code)
 }
 
-// The Codex worker already runs off the UI thread. Its immediate SQLite
-// transaction serializes each receipt with LocalStore.save across connections.
 pub(crate) fn record_dispatch(
     dispatch: &Dispatch,
     command: &str,
@@ -459,8 +452,6 @@ pub(crate) fn record_dispatch(
         .map_err(StoreError::code)
 }
 
-// Only the sending worker can prove that it cancelled before writing even
-// the first turn/start byte. A failed retraction leaves delivery uncertain.
 pub(crate) fn retract_possible(
     dispatch: &Dispatch,
     command: &str,
@@ -486,23 +477,19 @@ async fn run<T: Send + 'static>(
     .map_err(|_| StoreError::Unavailable)?
 }
 
-/// Offline history and preferences. No harness or project lookup is needed.
 #[module]
 pub struct LocalStore;
 
 #[module]
 impl LocalStore {
-    /// Tests must opt out of real storage unless the launch-log sandbox is in use.
     pub fn is_test_store() -> bool {
         env::var_os("KAVO_LAUNCH_LOG").is_some() && env::var_os("KAVO_DATA_DIR").is_none()
     }
 
-    /// Returns the workspace and dispatch receipts from one read transaction.
     pub async fn load() -> Result<String, String> {
         run(load).await.map_err(StoreError::code)
     }
 
-    /// Normalize only bytes explicitly pasted or selected by the user.
     pub async fn prepare_attachment(
         name: String,
         bytes: Vec<u8>,
@@ -518,7 +505,6 @@ impl LocalStore {
         .map_err(|_| "无法处理附件。")?
     }
 
-    /// Load only visible attachments, verifying content before preview.
     pub async fn preview_attachment(metadata: String) -> Result<String, String> {
         let file: attachments::Attachment =
             serde_json::from_str(&metadata).map_err(|_| "附件无效。")?;
@@ -527,14 +513,12 @@ impl LocalStore {
             .map_err(|_| "附件不可用。".into())
     }
 
-    /// Read only the saved versions. A missing record cannot be reconstructed from disk.
     pub async fn turn_diff(session: String, key: String) -> Result<String, String> {
         run(move |db| records::checkpoints::turn_diff(db, &session, &key))
             .await
             .map_err(StoreError::code)
     }
 
-    /// Availability is advisory. The save rechecks the project and exact turn.
     pub async fn can_restore(session: String, key: String) -> Result<bool, String> {
         run(move |db| {
             let tx = db.transaction()?;
@@ -544,14 +528,12 @@ impl LocalStore {
         .map_err(StoreError::code)
     }
 
-    /// Resolves only after the new revision has committed.
     pub async fn save(json: String) -> Result<(), String> {
         run(move |db| save(db, &json))
             .await
             .map_err(StoreError::code)
     }
 
-    /// A navigation-only commit shares the revision sequence with full saves.
     pub async fn select(current: String, revision: u64) -> Result<(), String> {
         run(move |db| select(db, &current, revision))
             .await

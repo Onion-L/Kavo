@@ -14,7 +14,6 @@ fn repeat_turn(row: &mut Value, count: usize) {
     row["draft"]["revision"] = json!(2 * count);
 }
 
-// Reuse the offline recovery fixture, including a tool result in every turn.
 fn fixture(count: usize) -> Value {
     let mut data = history(Path::new("/perf"));
     let mut row = data["sessions"][0].clone();

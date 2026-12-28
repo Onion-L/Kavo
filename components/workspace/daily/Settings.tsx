@@ -50,8 +50,6 @@ function Provider(p: {
     const chat = target();
     return chat && pinned() && previousRun(chat, harness);
   };
-  // On a new draft the user can choose an installed provider directly, without
-  // opening the picker on (and querying) a different default provider first.
   const canChoose = () => {
     const chat = target();
     return p.clean && chat && !chat.busy() && !chat.command && !chat.log.turns.length &&
@@ -433,7 +431,6 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
       style={{
         cursor: app.device.values().pointerCursor ? "pointer" : undefined,
         width: Math.min(1232, Math.floor(p.width * (narrow() ? 0.95 : 0.86))),
-        // Keep the search field below the native macOS window controls.
         height: Math.min(824, p.height - 88, Math.floor(p.height * 0.89)),
       }}
       testID="settings-dialog"

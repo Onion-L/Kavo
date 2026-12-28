@@ -105,8 +105,6 @@ export function rowOf(c: Chat): RecordRow {
   };
 }
 
-// Prepare a separate disk image. Until save() commits, the original draft
-// stays editable and no user item or new binding is visible to other turns.
 export function prepare(
   row: RecordRow,
   key: string,
@@ -120,14 +118,11 @@ export function prepare(
   transfer?: Handoff,
 ) {
   const queued = item?.draft;
-  // A menu command consumes neither the editor text nor its attachments.
   const consumed = keepDraft
     ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], skills: undefined, quotes: undefined, reviews: undefined, attachments: undefined }
     : queued ? { ...queued, revision: row.draft.revision + 1,
         harness: row.draft.harness ?? "codex", settings: transfer ? row.draft.settings : settings, handoff: transfer,
       } : row.draft;
-  // Consume the queue and append its pending turn in the same transaction.
-  // The editor may already hold unrelated input, with its own attachments.
   if (item) {
     const index = row.queue?.findIndex((q) => q.key === item.key) ?? -1;
     if (index < 0) throw new Error("待发消息已经变化，请重新确认。");
@@ -207,8 +202,6 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
   if (pending) {
     const queue = row.queue ?? [];
     const { handoff, ...draft } = turn.consumed;
-    // A previously implicit destination may now differ from the active
-    // provider after an earlier queued switch. Keep the original destination.
     if (handoff && !pending.target) {
       draft.harness = handoff.target;
       draft.settings = handoff.settings;
@@ -261,7 +254,6 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   t.inbox.set((row.pendingQuestions ?? []).map(messageForm));
   t.selected.set(row.draft.settings.model);
   t.effort.set(row.draft.settings.effort);
-  // Full access requires a fresh decision after reopening the app.
   const mode = row.draft.settings.mode;
   t.mode.set(mode === "fullAccess" ? "confirm" : mode);
   t.needsReview.set(row.needsReview);
@@ -362,8 +354,6 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.messages.set(messages);
 }
 
-// All mutations to the persistent revision run inside this one serial queue.
-// Take the image when the writer reaches us, never from a stale scheduled timer.
 export function writer(
   snapshot: (revision: number) => Snapshot,
   save: (json: string) => Promise<void>,
@@ -374,7 +364,6 @@ export function writer(
   let failed = false;
   return (edit?: { current: string } | ((s: Snapshot) => (() => void) | void)) => {
     const current = queue.then(async () => {
-      // A queued switch must never hide a failed draft save.
       if (typeof edit === "object" && !failed) {
         await select(edit.current, revision + 1);
         revision++;
@@ -383,8 +372,6 @@ export function writer(
       const data = snapshot(revision + 1);
       const applied = typeof edit === "function" ? edit(data) : undefined;
       await save(JSON.stringify(data));
-      // Upload bytes belong only to this commit. Do not clear an attachment
-      // that the user added while the write was in flight.
       for (const row of data.sessions) {
         for (const item of row.queue ?? []) {
           for (const file of item.draft.attachments ?? []) delete file.data;

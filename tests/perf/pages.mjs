@@ -6,8 +6,6 @@ function bytes(value) {
   return Number(match[1]) * 1024 ** ["", "K", "M", "G"].indexOf(match[2]);
 }
 
-// vmmap -wide -noCoalesce identifies the zone of each range. heap reports
-// all blocks in address order, including non-objects and other malloc zones.
 export function pages(vm, heap) {
   const zone = vm.match(/^DefaultMallocZone_\S+ .+$/m);
   const count = heap.match(/^All zones: (\d+) nodes malloced/m);

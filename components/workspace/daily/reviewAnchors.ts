@@ -14,8 +14,6 @@ export function reviewVersion(file: Source, side: ReviewComment["side"]) {
 type Row = { index: number; text: string };
 type Anchor = { review: ReviewComment; range?: DiffLineRange; changed: boolean };
 
-// Patch line numbers skip undisplayed context, but NSH's selection and
-// annotation indices count only displayed rows. Keep only the rows we need.
 export function reviewAnchors(reviews: ReviewComment[], file: Source): Anchor[] {
   const relevant = reviews.filter((r) => r.path === file.path && r.source === file.source &&
     (!file.saved || r.version === file.saved.key));

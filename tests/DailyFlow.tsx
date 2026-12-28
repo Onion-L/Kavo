@@ -9,7 +9,6 @@ import { createDaily, isStandalone } from "../components/workspace/daily";
 import { createQuit, QuitDialog } from "../components/workspace/daily/Quit";
 import type { Recovery } from "../components/workspace/contracts";
 
-// Exercise the real NSH / Rust bridge without relying on screen coordinates.
 function Flow() {
   let onCommit: (() => void) | undefined;
   const save = async (json: string): Promise<void> => {
@@ -273,7 +272,6 @@ function Flow() {
             {command("direct", () => send("expect-low"))}
             {command("edit-default", () => {
               send("expect-low");
-              // Simulate a later choice with no reasoning levels, even on a warm start.
               c().codex.selected.set("no-effort");
               c().codex.effort.set("");
               c().codex.mode.set("confirm");
@@ -451,7 +449,6 @@ function Flow() {
           {command("slow", () => send("slow-reply"))}
           {command("stop", () => app.cancel(c()))}
         </View>
-        {/* A row of their own: the long row above already reaches the narrow test windows' edge. */}
         <View class="flex-row gap-2">
           {command("goal", () => send("/goal ship it"))}
           {command("goal-show", () => send("/goal"))}

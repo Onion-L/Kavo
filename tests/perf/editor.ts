@@ -12,7 +12,6 @@ export function editor() {
     const value = () => app.value("message");
     const key = (shortcut: string) => app.keyboard.press(shortcut);
 
-    // Positive controls: the host must support both commands.
     await app.type("message", "x");
     await key("mod+z");
     expect(value()).toBe("");
@@ -52,7 +51,6 @@ export function editor() {
     expect(value()).toBe("ba");
     await key("mod+a");
     await select("s1");
-    // A real sidebar click commits the marked text on blur before the switch.
     expect(value()).toBe("xzhong");
     await key("k");
     expect(value()).toBe("xzhongk");

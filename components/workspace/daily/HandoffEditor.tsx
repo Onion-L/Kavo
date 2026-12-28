@@ -25,7 +25,6 @@ export function HandoffEditor(p: { chat: Chat; close: () => void }) {
   const contains = (text: string) => ("\n\n" + value() + "\n\n").includes("\n\n" + text + "\n\n");
   const included = (text: string) => contains(text) || contains(pin(text));
   function change(text: string, fixed = false) {
-    // Edit only an exact, unmodified block. Never regenerate a hand-edited transfer.
     const block = contains(pin(text)) ? pin(text) : text;
     const rest = ("\n\n" + value() + "\n\n")
       .replace("\n\n" + block + "\n\n", "\n\n").replace(/^\n\n|\n\n$/g, "");

@@ -780,7 +780,6 @@ function Shortcuts(p: Props) {
     app.shortcuts.update((map) => ({ ...map, [recording()]: combo }));
     recording.set("");
   }
-  // Desktop menus can intercept Command shortcuts before the focused input gets a key event.
   effect(() => {
     if (!recording()) return;
     const remove = [keymap.bind("escape", () => recording.set(""))];

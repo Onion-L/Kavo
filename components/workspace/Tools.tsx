@@ -9,7 +9,6 @@ import type { Approval, ToolGroup, ToolRecord, ToolState } from "./codex";
 
 function phase(tool: ToolState, waiting: boolean) {
   if (tool.state === "running" && waiting) return "waiting";
-  // OpenCode also reports a rejected operation as a failed tool call.
   if (tool.verdict === "deny" && tool.state === "failed") return "denied";
   if (tool.state === "failed" || (tool.state === "done" && tool.exitCode)) return "failed";
   if (tool.state === "denied" || tool.verdict === "deny" || tool.verdict === "cancel")
@@ -257,8 +256,6 @@ export function Tools(p: {
   defaultOpen?: boolean;
   fold?: { start: number; label: string; expanded: ToolGroup["expanded"] };
 }) {
-  // The conversation presents one summary, even if text separates the calls.
-  // Keep the original records and their expansion state across stream updates.
   const groups = () => (Array.isArray(p.group) ? p.group : [p.group]);
   const calls = computed(() => groups().flatMap((group) => group.calls()).filter((call) => !call.value().background));
   const states = computed(() =>
@@ -269,7 +266,6 @@ export function Tools(p: {
       ),
     ),
   );
-  // A gap between calls isn't the end of a turn. The preview only has individual groups.
   const active = computed(() => p.turnActive ?? states().includes("running"));
   const values = computed(() => calls().map((call) => call.value()));
   const label = computed(() => activity(values(), states(), active()));
@@ -350,7 +346,6 @@ function changedPaths(groups: ToolGroup[], root: string) {
       const tool = call.value();
       if (tool.action !== "Patch" || phase(tool, false) !== "done") continue;
       for (const target of tool.target.split("\n")) {
-        // The native tool record represents a move as "source → destination".
         const name = target.split(" → ").at(-1)!;
         const full = name.startsWith("/")
           ? name

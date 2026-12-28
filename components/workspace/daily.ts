@@ -104,7 +104,6 @@ function conversation(project: Project, initial: Harness = "codex") {
 export type Chat = ReturnType<typeof conversation>;
 export type Daily = ReturnType<typeof createDaily>;
 
-// A restored chat can already own a CLI thread before it has a visible message.
 export function isBlankSession(c: Chat) {
   return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
     !c.quotes().length && !c.reviews().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
@@ -123,7 +122,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const ready = signal(false),
     error = signal(""),
     unsaved = signal("");
-  // Private workspaces belong in the snapshot, never in the user's project picker.
   const roots = signal<Project[]>([]);
   const device = devicePreferences();
   const appearance = createAppearance(device);
@@ -172,7 +170,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const claudeCommand = signal("claude");
   const claudeFavorites = signal<string[]>([]);
   const lastHarness = signal<Harness>("codex");
-  // OpenCode has no catalog default. Independent chats share a catalog, projects do not.
   const openCodeScope = (p: Project) => isStandalone(p) ? "" : p.id;
   const lastOpenCode = new Map<string, { model: string; effort: string; command: string; updated: number }>();
   function rememberOpenCode(c: Chat, restoring = false) {
@@ -289,7 +286,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         (id, revision) => LocalStore.select(id, revision),
         snapshot?.revision,
       );
-      // Settle crash recovery before enabling any user action, including review.
       if (interrupted) {
         try {
           await commit();
@@ -316,7 +312,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   let observing = false;
   effect(() => {
     if (!ready()) return;
-    // Track only visible state. Model discovery and browsing must not start a turn.
     left();
     right();
     leftWidth();
@@ -356,7 +351,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
       }
     }
-    // The first pass subscribes to the restored state without rewriting it.
     if (!observing) {
       observing = true;
       return;
@@ -401,7 +395,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const preferred = options.find((o) => o.isDefault);
     return h === "opencode" || isStandalone(c.project) ? preferred : (preferred ?? options[0]);
   }
-  // Resolve the old picker placeholder for the next turn only. Keep recorded requests intact.
   function resolveEffort(c: Chat, h: Harness, model: string, effort: string) {
     if (h !== "opencode" || effort !== "default") return effort;
     return providerModels(c, h).options().find((o) => o.id === model)?.defaultEffort || effort;
@@ -420,7 +413,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       models.error.set("原模型或推理强度不可用，请重新选择。");
     }
   }
-  // Browsing existing sessions only reads local data. Refreshes invalidate older reads.
   async function restoreModels(c: Chat, discoverIfMissing = false) {
     const h = c.nextHarness();
     const models = providerModels(c, h);
@@ -432,7 +424,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     let choice = h === "opencode" && empty && !models.selected()
       ? lastOpenCode.get(openCodeScope(c.project)) : undefined;
     const options = await models.cached(path, source, identity).catch(() => undefined);
-    // A saved binding uses an absolute path even if the preference is just "opencode".
     if (options?.length && choice?.command && choice.command !== source) {
       const resolved = await models.source(source).catch(() => undefined);
       if (resolved !== choice.command) choice = undefined;
@@ -595,7 +586,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     branch.codex.effort.set(origin?.request.effort ?? c.codex.effort());
     if (c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");
     prepareBlank(branch);
-    // Freeze only visible, completed exchanges. No live tools, CLI bindings or unsent drafts.
     const messages: Fork["messages"] = [];
     let include = false;
     for (let i = 0; i <= turn.answerIndex; i++) {
@@ -714,7 +704,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       return false;
     }
   }
-  // Serialize the removal with pending draft writes. Update the UI only after SQLite commits.
   async function manage(action: "archive" | "restore" | "delete" | "remove", target: Chat | Project) {
     if (!ready() || disposed || managing()) return false;
     const project = "project" in target ? target.project : target;
@@ -735,7 +724,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     error.set("");
     managing.set(true);
     try {
-      // A just-created session may not yet exist on disk.
       if (action === "delete" && !await flush()) return false;
       const current = chat();
       const next = action === "restore" ? affected[0] : current && affected.includes(current)
@@ -812,8 +800,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       managing.set(false);
     }
   }
-  // Switching rewrites files, so it follows the same rule as writing tasks. No
-  // chat can start or change while Git runs.
   async function switchBranch(c: Chat, repository: string, branch: string) {
     if (!ready() || disposed || managing() || c !== chat()) throw new Error("请等待当前操作完成。");
     const within = (path: string, root: string) => (path + "/").startsWith(root.replace(/\/$/, "") + "/");
@@ -871,7 +857,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         added.push(item);
       }
       if (!added.length) return;
-      // The user can remove earlier attachments while native decoding is in flight.
       const merged = [...c.attachments(), ...added];
       if (merged.reduce((n, f) => n + f.size, 0) > 600 * 1024) {
         throw new Error("附件处理后合计超过 600 KiB，请分开发送。");
@@ -913,7 +898,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function steer(c: Chat) {
     if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.importing() || c.cancelled) return;
-    // The running queue item can have a different model from the editor.
     const settings = c.log.turns.at(-1)?.request;
     if (!settings) return;
     const item = { key: key(), draft: { ...draftOf(c), settings } };
@@ -921,8 +905,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.error.set("当前轮次或执行设置已变化，文字已留在输入框。");
       return;
     }
-    // Keep a recoverable copy even if a save is already in flight. Staging
-    // must not release an existing pause or arm a new automatic send.
     batch(() => {
       c.queued.update((list) => [...list, item]);
       c.editDraft("", []);
@@ -942,8 +924,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     };
     c.dequeueing.set(true);
     try {
-      // Persist the text on this turn before handing it to the CLI. A crash
-      // after delivery must never turn an unconfirmed steer into a new send.
       await flush((snapshot) => {
         const row = snapshot.sessions.find((s) => s.id === c.id);
         const turn = row?.turns.at(-1);
@@ -1000,7 +980,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       void flush();
       return;
     }
-    // Always start with prose, even when the selected label is a slash command.
     const text = form.fields.map((f) => "回答「" + f.prompt.question + "」\n" + f.answers().join("、")).join("\n\n");
     form.pending.set(true);
     return track(run(c, text, undefined, form).finally(() => form.pending.set(false)));
@@ -1016,8 +995,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const thread = c.codex;
     const route = follow && destinationOf(follow.item);
     const harness = route?.harness ?? c.nextHarness();
-    // Resolve excerpts *after* the preceding turn has committed. A queue
-    // choice never mutates the running binding or a separate handoff preview.
     const transfer: Handoff | undefined = route && harness !== thread.harness() ? {
       target: harness,
       settings: { model: route.model, effort: route.effort,
@@ -1072,7 +1049,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     ].filter(Boolean).join("\n")
       || (reviews.length ? "请处理差异批注。" : attachments.length ? "请查看附件。" : "");
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
-    // Only Codex runs goals: the other CLIs would take the command for a prompt.
     if (harness !== "codex" && parseGoalCommand(text)) {
       c.error.set("只有 Codex 支持目标命令。");
       return;
@@ -1112,7 +1088,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (c.cancelled || sourceChanged()) return;
       if (!models.choices().length && !models.loading()) await loadProvider(c, harness);
       if (c.cancelled || sourceChanged()) return;
-      // Resolve a missing default without copying later edits to this turn.
       if (!settings.model && !settings.effort && !c.log.turns.length) {
         const option = defaultModel(c);
         if (option) {
@@ -1159,8 +1134,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
         const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, follow?.item, transfer);
-        // Persist the link before dispatch. Recovery only offers the card
-        // again if the new message provably never reached the CLI.
         if (response?.message) {
           row.pendingQuestions = row.pendingQuestions?.map((q) =>
             q === response.message ? { ...q, respondingTurn: turn.key } : q);
@@ -1238,8 +1211,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         const confirmed = thread.turnId() && thread.model() === settings.model ? thread.model() : undefined;
         c.messages.update((list) => withMessage(list, offset, { ...user, confirmed }));
       }
-      // A login rejection reached the original thread. Keep its failure in history
-      // and only restore editable input when the user has not started another draft.
       if (!keepDraft && restoreDraft) restoreInput();
       if (result === "notSent") {
         const last = c.messages().at(-1);
@@ -1273,7 +1244,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const item = c.queued()[0];
       if (scope?.turn === turn && item && result === "completed" && persisted &&
           !disposed && !unsaved() && !thread.steerUnconfirmed() && !c.dequeueing()) {
-        // A new destination only learns its native thread ID on startup.
         const bound = scope.threadId ? scope : { ...scope, threadId: thread.threadId() };
         const job = { scope: bound, item, drain: true };
         if (matches(c, job)) next = job;
@@ -1286,7 +1256,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.dequeueing.set(false);
       c.preparing.set(false);
     }
-    // Remain part of the original task so stopAll waits for this dispatch too.
     if (next) await run(c, undefined, next);
   }
   function send(c: Chat, compact = false) {
@@ -1303,7 +1272,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.error.set("已保留草稿，请先处理草稿再操作。");
       return;
     }
-    // Leave a retryable command in an empty editor if preparation fails.
     c.editDraft(text, []);
     if (!edit && !c.busy()) return send(c);
   }
@@ -1358,7 +1326,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     loadFonts,
     initialized,
     async flush() {
-      // A close or quit can arrive while a paste is being decoded.
       if (imports.size) await Promise.all(imports);
       return flush();
     },

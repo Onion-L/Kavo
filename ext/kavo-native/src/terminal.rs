@@ -27,8 +27,6 @@ fn size(rows: i32, cols: i32) -> (u16, u16) {
     (rows.clamp(1, 256) as u16, cols.clamp(1, 512) as u16)
 }
 
-// Keep up to three bytes of a split character for the next PTY read. Invalid
-// bytes from programs using other encodings become replacement characters.
 fn decode(buf: &mut Vec<u8>, eof: bool) -> String {
     let mut text = String::with_capacity(buf.len());
     let mut rest = buf.as_slice();
@@ -60,8 +58,6 @@ impl Worker {
         let mut input = Vec::new();
         let mut wait = Duration::ZERO;
         while !self.stop.load(Ordering::Acquire) && !self.outgoing.is_closed() {
-            // Do not dequeue more input until the PTY accepts the previous
-            // write. Stopping bypasses both queues, even with a slow consumer.
             if input.is_empty() {
                 match self.incoming.recv_timeout(wait) {
                     Ok(Operation::Input(data)) => input = data.into_bytes(),
@@ -108,7 +104,6 @@ impl Worker {
     }
 }
 
-/// A single-use PTY. Only an explicit user action can launch it.
 #[class]
 pub struct LocalTerminal {
     cwd: String,
@@ -126,9 +121,7 @@ impl LocalTerminal {
 
 #[class]
 impl LocalTerminal {
-    /// Records the canonical working directory without starting a shell.
     pub fn new(cwd: String, identity: String) -> Self {
-        // Layout may report the first size before the async run() is polled.
         let (sender, incoming) = mpsc::sync_channel(32);
         Self {
             cwd,
@@ -139,7 +132,6 @@ impl LocalTerminal {
         }
     }
 
-    /// Launch once and forward output in order until the shell is reaped.
     pub async fn run(
         this: Instance<Self>,
         rows: i32,
@@ -178,17 +170,14 @@ impl LocalTerminal {
             .map_err(|e| e.to_string())
     }
 
-    /// Queue a keyboard or paste event. A rejected event was not queued.
     pub fn input(&self, text: String) -> bool {
         text.len() <= 16384 && self.send(Operation::Input(text))
     }
 
-    /// Notify the PTY of the measured cell dimensions.
     pub fn resize(&self, rows: i32, cols: i32) -> bool {
         self.send(Operation::Resize(rows, cols))
     }
 
-    /// Interrupt launch or request shutdown even when input is backlogged.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
     }

@@ -1,5 +1,3 @@
-// ACP form requests have their own JSON-RPC result. Neither tool metadata
-// nor a request_permission option is an invitation to send a form.
 use super::{Connection, INVALID, Result};
 use crate::codex::{
     Interaction, Request,
@@ -37,7 +35,6 @@ impl Form {
     fn parse(msg: &Value) -> Option<Self> {
         let p = &msg["params"];
         let schema = &p["requestedSchema"];
-        // Tagged elicitations may represent approvals or external login flows.
         if p["mode"] != "form"
             || !p["_meta"].is_null()
             || schema["type"] != "object"

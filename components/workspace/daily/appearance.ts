@@ -281,7 +281,6 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
 
   async function applyPreset(id: string) {
     const t = targetFor(id);
-    // Some dark-only Codex themes also have a standalone Kavo light alternative.
     const paired = !!codexSwatch(id, "light") === !!codexSwatch(id, "dark");
     const patch: Partial<Preferences> = {};
     if (t.light && (paired || colorScheme() === "light")) {

@@ -203,7 +203,6 @@ test("daily providers: a rejected OpenCode lookup preserves the draft and retrie
   expect(saved().sessions[0].draft.settings.model).toBe("");
 });
 
-// With the catalog on disk the first and second turns are RPCs 3 and 4.
 async function setup() {
   const app = await open("./tests/DailyFlow.tsx", {
     platform: "macos",
@@ -919,7 +918,6 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   expect(app.count("minimap-strip-0")).toBe(1);
   expect(app.count("minimap-strip-99")).toBe(1);
   expect(app.count("minimap-strip-100")).toBe(0);
-  // The list follows the end, so only its last turns are lit.
   expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
   expect(app.viewStyle("minimap-inview-0")!.opacity).toBe(0);
   await app.hover("timeline-minimap");
@@ -932,13 +930,11 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   expect(app.viewStyle("minimap-card")!.borderWidths).toEqual([1, 1, 1, 1]);
   expect(app.viewStyle("minimap-card")!.cornerRadii).toEqual([12, 12, 12, 12]);
   const card = app.layout("minimap-card")!;
-  // One line of reply: 12 + 20 + 4 + 20 + 12, and the border.
   expect([card.width, card.height]).toEqual([320, 70]);
   expect(card.x).toBe(strip.x + 32);
   expect(card.y + card.height / 2).toBeCloseTo(strip.y + (50 / 99) * 524, 0);
   await app.press("timeline-minimap");
   await app.wait(300);
-  // Far rows are placed from estimates, so the request lands near the top rather than exactly.
   const landed = app.layout("message-100")!.y - app.layout("transcript")!.y;
   expect(landed >= -1 && landed < 60).toBe(true);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBeCloseTo(0.55, 4);
@@ -965,7 +961,6 @@ test("daily tasks: state, title, duration and elapsed time follow the CLI's task
   expect(taskElapsed(running, now)).toBe(12_000);
   expect(taskElapsed(tool("done", { background: { startedAt: now - 200_000, completedAt: now - 77_000 } }), now + 10_000))
     .toBe(123_000);
-  // A record that ended without an end time, or started in the future, still shows something sane.
   expect(taskElapsed(tool("stopped", { background: { startedAt: now - 5_000 } }), now)).toBe(5_000);
   expect(taskElapsed(tool("failed", { background: { startedAt: now + 3_000, completedAt: now } }), now)).toBe(0);
   expect(taskElapsed(tool("running", { background: { taskId: "b1" } }), now)).toBeUndefined();
@@ -1029,7 +1024,6 @@ async function taskWindow(privateMode = false) {
       }],
     }],
   };
-  // The stop button tries a real turn; the empty catalog keeps it from leaving the test.
   const validations: unknown[][] = [];
   const app = await open("./App.tsx", {
     width: 1250, height: 760, platform: "macos", clock: { time: taskNow }, reducedMotion: true,
@@ -1068,7 +1062,6 @@ test("daily tasks: the card lists background commands apart from the tool summar
   expect(app.texts("task-header-state")).toEqual(["运行中"]);
   expect(app.texts("task-title-server")).toEqual(["Start dev server"]);
   expect(app.texts("task-line-server")).toEqual(["$ npm run dev"]);
-  // The running task counts up on the app's clock; the ended ones show their final duration.
   expect(app.texts("task-time-server")[0]).toMatch(/^1 分钟 1\d 秒$/);
   expect(app.texts("task-time-build")).toEqual(["2 分钟 3 秒"]);
   expect(app.texts("task-time-watch")).toEqual(["2 秒"]);
@@ -1076,7 +1069,6 @@ test("daily tasks: the card lists background commands apart from the tool summar
   expect(app.count("task-stop-server")).toBe(1);
   expect(app.count("task-stop-build")).toBe(0);
   expect(app.count("task-stop-watch")).toBe(0);
-  // A plain command stays in the tool summary; background ones leave it.
   expect(app.count("task-plain")).toBe(0);
   expect(app.shows("已执行 1 条命令")).toBe(true);
   expect(app.texts("chip-background")).toEqual(["后台 Bash1"]);
@@ -1089,11 +1081,9 @@ test("daily tasks: the card lists background commands apart from the tool summar
   expect(app.viewStyle("background-tasks")!.cornerRadii).toEqual([12, 12, 12, 12]);
   const card = app.layout("background-tasks")!;
   const composer = app.layout("composer")!;
-  // As T3 Code's card: inset from the editor, closing the turn right above the chips.
   expect([card.x, card.width]).toEqual([composer.x + 4, composer.width - 8]);
   const chips = app.layout("task-chips")!;
   expect([chips.x - composer.x, Math.round(composer.y - (chips.y + chips.height))]).toEqual([16, 5]);
-  // A card closes the turn: no reply actions show under it.
   expect(app.count("reply-action-fade")).toBe(0);
 });
 
@@ -1130,7 +1120,6 @@ test("daily tasks: a row opens its task in the inspector, and stopping asks the 
   ]);
   expect(app.texts("task-status")).toEqual(["运行中"]);
   expect(app.viewStyle("task-tab-server")!.backgroundColor).toBe(defaultPalette("dark").lineStrongSolid + "ff");
-  // A second task joins as a tab; each tab shows its own command.
   await app.press("task-build");
   await app.waitFor("task-tab-build");
   expect(app.texts("task-tab-build")).toEqual(["Build the bundle"]);
@@ -1142,14 +1131,11 @@ test("daily tasks: a row opens its task in the inspector, and stopping asks the 
   await app.wait(20);
   expect(app.texts("task-command")).toEqual(["$ npm run dev"]);
   expect(app.texts("task-status")).toEqual(["运行中"]);
-  // The stop is a request to the agent, written into the draft and sent as its own turn.
   await app.press("task-stop-server");
   await app.waitFor("重试");
-  // One dispatch: the model lookup and the send itself each check the project.
   expect(validations).toEqual([["/example", "3:7", []], ["/example", "3:7", []]]);
   expect(app.value("message")).toBe("请停止后台任务「Start dev server」，命令：npm run dev");
   expect(app.texts("task-status")).toEqual(["运行中"]);
-  // The first close removes the first tab; the last one shown stays, then the inspector returns to its files.
   await app.press("task-open-build");
   await app.wait(20);
   await app.press("label:关闭任务 >> nth=0");
@@ -1607,7 +1593,6 @@ test("daily goal: commands, reports and controls follow T3 Code's goal", () => {
   const goal = { objective: "x", tokensUsed: 0, timeUsedSeconds: 0 };
   expect(goalControls({ ...goal, status: "active" }, false)).toEqual({ pause: true, resume: false });
   expect(goalControls({ ...goal, status: "paused" }, false)).toEqual({ pause: false, resume: true });
-  // A resume waits for the thread to go idle, as T3 Code's does.
   expect(goalControls({ ...goal, status: "blocked" }, true)).toEqual({ pause: false, resume: false });
   expect(goalControls({ ...goal, status: "complete" }, false)).toEqual({ pause: false, resume: false });
 });
@@ -1958,7 +1943,6 @@ test("daily OpenCode approval: a permanent grant disguised as once is cancelled 
   await app.waitFor('flag="orange\\n"');
 });
 
-// Keep all tests that use the real SQLite bridge in this file. NSH runs files concurrently.
 test("daily OpenCode: losing the approval connection invalidates the old action and freezes sending", async () => {
   const app = await openCodeBridge("standalone");
   await app.setViewport(1100, 1060);
@@ -2196,7 +2180,6 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
 });
 
 async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers = false) {
-  // Set up only the requested local peers.
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");

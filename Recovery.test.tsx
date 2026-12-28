@@ -885,7 +885,6 @@ test("recovery: OpenCode loses an uncommitted final reply and retries only the s
     snapshot.revision,
   );
   await expect(commit()).rejects.toThrow("store.readOnly");
-  // A restart sees only the prior commit and its dispatch receipt.
   const { app, lookups, saves } = await boot({ snapshot: durable, receipts: history.receipts });
   await app.wait(250);
   expect(app.shows("prefix and final")).toBe(false);
@@ -895,7 +894,6 @@ test("recovery: OpenCode loses an uncommitted final reply and retries only the s
   expect(app.accessibility("send")?.disabled).toBe(true);
   expect(saves.at(-1)!.sessions[0].turns.map((t) => t.status)).toEqual(["unknown"]);
   expect(lookups).toEqual([]);
-  // If the original process survived instead, retry the write at the same revision.
   writable = true;
   await commit();
   expect(durable.revision).toBe(snapshot.revision + 1);

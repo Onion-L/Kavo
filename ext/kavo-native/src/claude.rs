@@ -5,7 +5,6 @@ mod turn;
 pub(crate) use settings::Settings;
 pub(crate) use turn::spawn;
 
-// Claude Code 2.1.358 print mode. Each process owns at most one user message.
 use crate::Mode;
 use crate::codex::ToolInfo;
 use serde_json::{Value, json};
@@ -22,8 +21,6 @@ const CLOSED: &str = "Claude Code 连接已断开，请检查原线程、版本�
 const INVALID: &str = "Claude Code 返回的会话或消息不匹配。";
 pub(crate) const VERSION: &str = "2.1.358";
 const FRAME: usize = 1 << 20;
-// 2.1.358 has no modality field. Match the concrete models verified in
-// docs/archive/CLAUDE-RESULTS.md, never an alias from the user's settings.
 const IMAGE_MODELS: &[&str] = &[
     "claude-sonnet-5-6",
     "claude-opus-5-5",
@@ -57,7 +54,6 @@ struct Connection {
     input: Option<ChildStdin>,
     out: BufReader<ChildStdout>,
     frame: Vec<u8>,
-    /// Background commands the CLI keeps running past their turn, by tool use id.
     background: Vec<(String, ToolInfo)>,
 }
 
@@ -89,8 +85,6 @@ impl Connection {
             }
         }
         settings.apply(&mut process);
-        // The default mode can run commands such as pwd without asking.
-        // Require the host to authorize every mutating tool, including repeats.
         match mode {
             Mode::ReadOnly => {
                 process.args([
@@ -173,7 +167,6 @@ impl Connection {
             .map_err(|_| CLOSED.into())
     }
 
-    // Keep partial frames across cancellation in select!.
     async fn read(&mut self) -> Result<Value> {
         let limit = FRAME + 1 - self.frame.len();
         let n = (&mut self.out)
@@ -236,7 +229,6 @@ fn catalog(response: &Value, mode: Mode) -> Result<Vec<Value>> {
             continue;
         };
         let default = model["value"] == "default";
-        // The default and an explicit alias often resolve to the same model.
         if let Some(option) = options.iter_mut().find(|v| v["id"] == id) {
             if default {
                 option["isDefault"] = json!(true);

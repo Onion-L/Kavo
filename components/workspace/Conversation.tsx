@@ -47,7 +47,6 @@ type Props = {
   onStopTask?: (record: ToolRecord) => void;
 };
 
-// Background commands sit in the turn's tool groups; the card lists them apart.
 function background(groups: Turn["tools"]) {
   return groups.flatMap((group) => group.calls()).filter((call) => call.value().background);
 }
@@ -289,8 +288,6 @@ function ReplyProgress() {
   );
 }
 
-// Native offsets depend on which rows have been measured. Save a row and its
-// intra-row offset instead of assuming the next list has identical estimates.
 const anchors = new WeakMap<Chat, { index: number; offset: number }>();
 const followDistance = 42;
 
@@ -316,7 +313,6 @@ export function Conversation(p: Props) {
     if (codex.status() === "working") return "";
     return "正在连接 " + harnessLabel(codex.harness()) + "…";
   }
-  // A recycled cell can stay under the pointer while its turn changes.
   const hovered = signal<() => Turn>();
   const userHover = signal<() => Turn>();
   const textExpansion = new WeakMap<Turn, Turn["tools"][number]["expanded"]>();
@@ -336,7 +332,6 @@ export function Conversation(p: Props) {
     if (!details || (details.expanded() ?? prefs().expandTools)) return turn.body;
     return turn.body.filter(({ index, message }) => message.kind !== "reply" || index === turn.answerIndex);
   }
-  // Only the reply the pointer just left needs inert icons during its fade.
   const fading = signal<number>();
   effect(() => {
     if (fading() === undefined) return;
@@ -372,7 +367,6 @@ export function Conversation(p: Props) {
   let scroll: ListRef;
   let root: ViewRef;
   const area = signal<Bounds>();
-  // The minimap lights the turns the list has on screen and centres on the window.
   const viewable = signal<ReadonlySet<number>>(new Set());
   const windowTop = signal(0);
   const following = signal(p.chat.follow);
@@ -411,9 +405,6 @@ export function Conversation(p: Props) {
     dismissedKey = quoteKey;
     quote.set(undefined);
   });
-  // Scrolling re-emits onSelectionChange with fresh bounds for the same selection,
-  // which would reopen the bar right after onScroll dismissed it.
-  // Include text so extending/shrinking from the same start still reopens the bar.
   function selectionKey(e: { text: string; start?: number }) {
     return e.start !== undefined ? "s" + e.start + ":" + e.text : "t" + e.text;
   }
@@ -570,7 +561,6 @@ export function Conversation(p: Props) {
     if (index < 0 || p.blocked) return;
     scroll.scrollToIndex({
       index,
-      // Land the request below the gap that opens its row.
       viewOffset: -(minimapTargetOffset - (index ? turnGap() : 0)),
       animated: !reduceMotion(),
     });
@@ -594,7 +584,6 @@ export function Conversation(p: Props) {
         });
       }}
     >
-      {/* NSH 0.11.1 rejects `selectable` on `<List>` itself; opt chrome out with `select-none` (userSelect), as View `selectable={false}` does not reach child texts. */}
       <View class="flex-1 min-h-0" selectable onSelectionChange={onSelectionChange}>
         <List
           each={turns()}
@@ -612,7 +601,6 @@ export function Conversation(p: Props) {
           }}
           contentStyle={{
             paddingTop: compact() ? 10 : 22,
-            // A closing card or the goal card sits a few points above the chips, as T3 Code's do.
             paddingBottom: goalCard() ? 38 : closingCard() ? 4 : compact() ? 15 : 28,
           }}
           onLayout={() => {
@@ -823,7 +811,6 @@ export function Conversation(p: Props) {
                     </Each>
                   </View>
                 </If>
-                {/* T3 Code shows no reply actions under a turn that a background card closes. */}
                 <If when={
                   turn().answer &&
                   !background(turn().tools).length &&
@@ -878,7 +865,6 @@ export function Conversation(p: Props) {
                     </If>
                   </View>
                 </If>
-                {/* As in T3's timeline, the card closes the turn, right above the editor's chips. */}
                 <If when={background(turn().tools).length}>
                   <BackgroundTasks
                     records={() => background(turn().tools)}

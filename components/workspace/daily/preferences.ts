@@ -10,7 +10,6 @@ import {
 
 export type ProjectScript = { name: string; command: string };
 
-// Device preferences never change a thread's binding, permissions or draft.
 export const defaults = {
   notifications: false,
   inApp: false,
@@ -29,7 +28,6 @@ export const defaults = {
   projectPaths: false,
   changesFirst: false,
   showBranch: true,
-  // The workspace card keeps the last editor used and a few commands per project.
   editor: "",
   scripts: {} as Record<string, ProjectScript[]>,
   appearanceMode: "dark",

@@ -19,8 +19,6 @@ const MODELS: [&str; 5] = [
 ];
 const INVALID: &str = "无法读取 Claude Code 用户配置，请检查 settings.json 的格式和权限。";
 
-// Safe mode skips user settings. Only restore the connection and model aliases
-// to the CLI process, never project settings, hooks or arbitrary environment.
 #[derive(Default)]
 pub(crate) struct Settings(BTreeMap<&'static str, String>);
 
@@ -54,7 +52,6 @@ impl Settings {
                 values.insert(key, value);
             }
         }
-        // A credential must never be paired with an endpoint from another source.
         let inherited_connection = AUTH.iter().any(|key| values.contains_key(key));
         for key in AUTH
             .into_iter()
@@ -79,7 +76,6 @@ impl Settings {
         process.envs(&self.0);
     }
 
-    // Keep credentials and raw endpoint URLs out of persistent model catalogs.
     pub(crate) fn cache_tag(&self) -> String {
         let mut hash = Sha256::new();
         for key in ["ANTHROPIC_BASE_URL"].into_iter().chain(MODELS) {
@@ -138,7 +134,6 @@ mod tests {
         let mut file = json!({"ANTHROPIC_API_KEY":"first","ANTHROPIC_DEFAULT_OPUS_MODEL":"one"});
         let tag = |v: &Value| Settings::resolve(v, |_| None).unwrap().cache_tag();
         let first = tag(&file);
-        // Drop lists cached before the verified 5.5 image models were added.
         assert!(first.starts_with("claude-env-v2:"));
         file["ANTHROPIC_API_KEY"] = json!("second");
         assert_eq!(tag(&file), first);

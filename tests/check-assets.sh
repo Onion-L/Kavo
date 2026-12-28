@@ -1,5 +1,4 @@
 #!/bin/sh
-# The distribution inventory includes the notices and licence texts.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)

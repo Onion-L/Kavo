@@ -1,5 +1,3 @@
-// A thread's goal, as Codex keeps it (`thread/goal/get`): the CLI runs the turns
-// that pursue it. Kavo shows it, follows those turns and applies the controls.
 export type GoalStatus = "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";
 export type Goal = {
   objective: string;
@@ -11,7 +9,6 @@ export type Goal = {
 export type GoalCommand = { type: "show" | "clear" | "pause" | "resume" } | { type: "set"; objective: string };
 const statuses: GoalStatus[] = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
 
-/** The `/goal` message a text is, as T3 Code reads it: a control word, or the objective. */
 export function parseGoalCommand(text: string): GoalCommand | undefined {
   const match = /^\/goal(?:\s+([\s\S]*))?$/.exec(text.trim());
   if (!match) return undefined;
@@ -31,7 +28,6 @@ export function parseGoalCommand(text: string): GoalCommand | undefined {
   }
 }
 
-/** What the native side reports; malformed or empty reports mean no goal. */
 export function readGoal(text: string): Goal | undefined {
   if (!text) return undefined;
   try {
@@ -54,7 +50,6 @@ export function readGoal(text: string): Goal | undefined {
   }
 }
 
-/** As T3 Code's goal usage: `12k tokens`, `4k / 10k tokens`, then the time once it reaches a minute. */
 export function goalTokens(tokens: number) {
   if (tokens < 1000) return `${tokens}`;
   const thousands = Math.round(tokens / 1000);
@@ -79,7 +74,6 @@ export function goalStatusLabel(status: GoalStatus, chinese: boolean) {
   }
 }
 
-/** Which controls apply to the goal now; T3 Code resumes only an idle, unfinished goal. */
 export function goalControls(goal: Goal, busy: boolean) {
   return {
     pause: goal.status === "active",

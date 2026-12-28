@@ -13,10 +13,8 @@ const block = () => ({
 } as const);
 const code = () => ({ fontFamily: font.mono, fontSize: 13, lineHeight: 19.5, color: tones().code } as const);
 
-/** A background task in the inspector: its command, its output so far, and how it stands. */
 export function TaskPanel(p: { record: () => ToolRecord | undefined }) {
   const scroll = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void }>();
-  // Follow the output while the task runs; leave reading alone once it ended.
   effect(() => {
     const tool = p.record()?.value();
     if (!tool || taskState(tool) !== "running") return;

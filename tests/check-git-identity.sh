@@ -31,7 +31,6 @@ expect_rejected env GIT_COMMITTER_EMAIL=other@localhost git commit -qm committer
 test "$(git rev-parse HEAD)" = "$base"
 git commit -qm contribution --allow-empty --author='Contributor <123+other@users.noreply.github.com>'
 
-# A fast-forward or bundle can import a bad side parent without running a commit hook.
 bad=$(git -c user.email=bot@localhost commit-tree 'HEAD^{tree}' -p "$base" -m imported)
 git merge -q --no-ff -m merge "$bad"
 expect_rejected python3 -I "$guard" HEAD

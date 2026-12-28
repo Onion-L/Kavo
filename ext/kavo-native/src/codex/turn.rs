@@ -11,7 +11,6 @@ pub(super) enum Step {
     End(&'static str),
 }
 
-// One instance per acknowledged turn. No handles to the transport or the UI.
 pub(super) struct Turn<'a> {
     thread: &'a str,
     id: &'a str,
@@ -50,7 +49,6 @@ impl<'a> Turn<'a> {
         }
         let p = &msg["params"];
         if msg.get("id").is_some() && msg.get("method").is_some() {
-            // Even an error reply to a colliding id would answer the wrong request.
             if self.approvals.pending_id(&msg["id"]) {
                 return Err("Codex reused a pending request id. Connection closed.".into());
             }
@@ -63,8 +61,6 @@ impl<'a> Turn<'a> {
             }
             return Ok(Step::Ignore);
         }
-        // turn/steer acknowledges queueing only. A delivered message must
-        // reappear as a user item with this exact client id in this turn.
         if self
             .steer
             .as_ref()
@@ -140,7 +136,6 @@ impl<'a> Turn<'a> {
                 if self.approvals.finished(id) || (!done && !self.started.insert(id.to_owned())) {
                     return Ok(Step::Progress);
                 }
-                // Completion invalidates approvals even when details cannot be displayed.
                 if done {
                     self.approvals.finish_item(request, id)?;
                 }
@@ -211,7 +206,6 @@ impl<'a> Turn<'a> {
     }
 }
 
-// Paths alone are insufficient for presenting a patch for approval.
 fn complete_patch(item: &Value) -> bool {
     item["changes"].as_array().is_some_and(|changes| {
         !changes.is_empty()

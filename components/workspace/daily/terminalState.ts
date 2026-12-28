@@ -3,7 +3,6 @@ import { batch, signal } from "nsh";
 import type { TerminalRef } from "nsh/base";
 import type { Project } from "../contracts";
 
-// Reopening a view must not answer old device status/attributes queries.
 const queries = new RegExp(String.fromCharCode(27) + "\\[[0-9;:]*[nc]", "g");
 const limit = 128 * 1024;
 export const maxPanes = 4;

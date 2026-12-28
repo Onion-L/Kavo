@@ -1,5 +1,3 @@
-//! OpenCode 1.19.6 streams compaction text as ordinary ACP chunks. Its
-//! assistant row is committed with summary=true before the first delta.
 use super::Result;
 use crate::{codex::Request, store};
 use rusqlite::Connection;
@@ -7,15 +5,12 @@ use std::collections::HashSet;
 
 pub(crate) const DATABASE: &str = "threads.sqlite3";
 
-// Never classify by prose, token usage or the position of a reply.
 const SUMMARY: &str = "SELECT id,
     json_extract(data, '$.finish') IS NOT NULL AND json_extract(data, '$.finish') != 'error'
     AND json_extract(data, '$.error') IS NULL
     FROM message WHERE session_id = ?1 AND json_extract(data, '$.role') = 'assistant'
     AND json_type(data, '$.summary') = 'true'";
 
-// Older Kavo snapshots kept these as replies. Return just their identities
-// for display, leaving the immutable transcript and replay checks untouched.
 pub(crate) fn history<'a>(threads: impl Iterator<Item = &'a str>) -> Vec<(String, &'a str)> {
     let mut threads = threads.peekable();
     if threads.peek().is_none() {
@@ -59,8 +54,6 @@ impl<'a> Filter<'a> {
         }
     }
 
-    // None means an ordinary message or unavailable metadata. In both cases
-    // keep the reply. Only a completed summary can produce a timeline marker.
     fn summary(&self, id: &str) -> Option<bool> {
         self.db
             .as_ref()?
@@ -71,8 +64,6 @@ impl<'a> Filter<'a> {
     }
 
     pub(super) fn hide(&mut self, req: &mut Request, id: &str) -> Result<bool> {
-        // /compact runs session.summarize only. Its end_turn is handled by
-        // the normal manual completion path, even without a message ID.
         if req.compact() {
             return Ok(true);
         }

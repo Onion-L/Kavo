@@ -1,4 +1,3 @@
-// Only format the label. Keep the catalog's exact ids for selection, history and requests.
 export function modelLabel(id: string, name?: string) {
   const label = name || id;
   if (!/^gpt-\d/i.test(label)) return label;

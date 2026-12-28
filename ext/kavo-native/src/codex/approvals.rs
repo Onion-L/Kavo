@@ -52,8 +52,6 @@ impl Approvals {
         self.pending.iter().any(|entry| entry.id == *id)
     }
 
-    // Never reuse a server id as a UI handle: ids may repeat on reconnect,
-    // and two subcommands of one item can both be awaiting approval.
     pub fn enqueue(&mut self, msg: &Value, request: &Request, cwd: &str) -> Result<bool> {
         let id = &msg["id"];
         let p = &msg["params"];
@@ -133,8 +131,6 @@ impl Approvals {
                     choices.push(label);
                 }
             }
-            // Some servers only offer cancellation as the negative decision.
-            // Never offer a permanent policy amendment as a session grant.
             if !choices.contains(&"deny") {
                 if !decisions.iter().any(|d| d == "cancel") {
                     return Ok(false);
@@ -142,8 +138,6 @@ impl Approvals {
                 choices.push("cancel");
             }
         }
-        // Daily has only verified single-action grants. Enforce the same
-        // options when consuming a reply, even if a client submits another value.
         if request.dispatch.is_some() {
             let single = !extra && (p["kind"].is_null() || p["kind"] == "command");
             choices.retain(|choice| {

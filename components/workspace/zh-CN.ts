@@ -1,4 +1,3 @@
-// Matching labels from Holt’s zh-CN locale, plus Kavo preview strings.
 export const translations: Record<string, string> = {
   "Confirm project folder": "确认项目目录",
   "Use this folder": "使用此目录",

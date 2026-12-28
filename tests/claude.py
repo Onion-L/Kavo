@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Offline Claude Code print-mode peer. Never reads a real Claude configuration."""
 import json
 import os
 import sys
@@ -25,7 +24,6 @@ else:
     assert json.loads(option("--settings")) == {"permissions":{"ask":["AskUserQuestion"]}}
 assert option("--input-format") == option("--output-format") == "stream-json"
 if Path.cwd().name == "skills-claude" and "KAVO_LAUNCH_LOG" in os.environ:
-    # Check both discovery and real turns, including --resume.
     assert os.getenv("ANTHROPIC_BASE_URL") == "https://fixture.invalid"
     assert os.getenv("ANTHROPIC_AUTH_TOKEN") == "test-only"
     assert os.getenv("ANTHROPIC_MODEL") == "local/basic"
@@ -93,7 +91,6 @@ if text == "ui-invalidate":
 def finished():
     frame("system", subtype="task_notification", task_id="review-job", status="completed", summary="all done")
 if text in ("early-end", "late-end", "updated-end", "unconfirmed-end"):
-    # Protocol fixture only. No actual command runs.
     tool = "Bash"
     payload = dict(command="printf ok",run_in_background=True,description="Only a fixture")
     frame("assistant", message=dict(model=model,id=tool,content=[dict(type="tool_use",name=tool,id=tool,input=payload)]))
@@ -108,7 +105,6 @@ if text in ("early-end", "late-end", "updated-end", "unconfirmed-end"):
         frame("system", subtype="task_updated", task_id="review-job", patch=dict(status="completed"))
 if text == "approval-check":
     assert mode == "default"
-    # Queue two independent requests. No shell command or write is executed.
     for tool, payload in [("Write", dict(file_path=str(Path.cwd() / "note.txt"), content="example")),
                           ("Bash", dict(command="printf ok"))]:
         frame("assistant", message=dict(model=model, id=tool, content=[dict(type="tool_use", name=tool, id=tool, input=payload)]))

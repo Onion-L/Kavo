@@ -339,14 +339,12 @@ fn v6_upgrade_backs_up_and_persists_draft_quotes() {
     assert_eq!(persisted(dir)["snapshot"], data);
     assert!(!dir.join("daily-v6-1").exists());
 
-    // A v6 database carrying v7 quote data must be rejected rather than silently rewritten.
     database(dir, DATABASE, false)
         .unwrap()
         .pragma_update(None, "user_version", 6)
         .unwrap();
     assert_eq!(open(dir).err(), Some(StoreError::Incompatible));
 
-    // Reject malformed quotes before writing.
     for invalid in [
         json!([{"id": "", "turnStart": 0, "messageIndex": 1, "text": "x", "comment": ""}]),
         json!([{"id": "a", "turnStart": 0, "messageIndex": -2, "text": "x", "comment": ""}]),
@@ -414,14 +412,12 @@ fn v7_upgrade_backs_up_and_persists_background_commands() {
         7
     );
 
-    // A v7 database carrying v8 background data must be rejected rather than silently rewritten.
     database(dir, DATABASE, false)
         .unwrap()
         .pragma_update(None, "user_version", 7)
         .unwrap();
     assert_eq!(open(dir).err(), Some(StoreError::Incompatible));
 
-    // Unknown fields inside the marker are rejected rather than dropped.
     let mut unknown = call.clone();
     unknown["background"]["pid"] = json!(42);
     let mut bad = history(dir);
@@ -431,7 +427,6 @@ fn v7_upgrade_backs_up_and_persists_background_commands() {
     assert_eq!(Snapshot::parse(&bad.to_string()).err(), Some(StoreError::Invalid));
 }
 
-// Either development branch could have created a v9 database.
 fn assert_v9_upgrade(dir: &Path, data: &Value) {
     open(dir)
         .unwrap()

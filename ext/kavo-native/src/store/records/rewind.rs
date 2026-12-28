@@ -21,8 +21,6 @@ impl Snapshot {
             })
     }
 
-    // This is the sole exception to append-only history. The saved turn, not the
-    // UI's message index, determines both the surviving prefix and the draft.
     pub(super) fn check_rewind(&self, previous: &Self, action: &Rewind) -> StoreResult<()> {
         let id = &action.session_id;
         let old = previous

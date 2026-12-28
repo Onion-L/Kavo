@@ -1,6 +1,5 @@
 use std::{fs, path::Path};
 
-// A missing destination is different from an existing empty file.
 pub(crate) fn absent(path: &Path) -> bool {
     path.is_absolute()
         && !path
@@ -30,8 +29,6 @@ pub(crate) fn unchanged(path: &Path, old: &str) -> bool {
         && fs::read(path).is_ok_and(|b| b == old.as_bytes())
 }
 
-// Derive the preview from the exact two versions supplied by the permission
-// request. A title or an unverified raw diff cannot authorize an edit.
 pub(crate) fn preview(old: &str, new: &str) -> String {
     let mut out = String::new();
     for (sign, body) in [('-', old), ('+', new)] {

@@ -1,5 +1,3 @@
-// Immutable review data is independent of rollback eligibility. A later
-// writer may invalidate a checkpoint, but cannot change what the user saw.
 use super::*;
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
@@ -45,7 +43,6 @@ fn compare(db: &Connection, project: &Project, session: &str, key: &str) -> Stor
     let (version, count) = stored(db, session, key)?;
     let root = verify(&project.path, &project.identity).map_err(|_| StoreError::Checkpoint)?;
     let current = revision(&root)?;
-    // A new commit or a changed index is allowed on the same branch.
     if version.lines().nth(1) != current.lines().nth(1) || count > MAX_FILES {
         return Err(StoreError::Checkpoint);
     }
@@ -54,7 +51,6 @@ fn compare(db: &Connection, project: &Project, session: &str, key: &str) -> Stor
         return Err(StoreError::Checkpoint);
     }
 
-    // Stream the old blobs instead of materializing a second full worktree.
     let mut review = Review::default();
     let mut stmt = db.prepare(
         "SELECT path, mode, hash, data FROM file_versions JOIN file_bytes USING(hash)
@@ -89,7 +85,6 @@ fn compare(db: &Connection, project: &Project, session: &str, key: &str) -> Stor
         {
             return Err(StoreError::Checkpoint);
         }
-        // A now-ignored file at the old path is not a deletion.
         if file.is_none() && checked_path(&root, &path)?.try_exists()? {
             return Err(StoreError::Checkpoint);
         }
@@ -111,8 +106,6 @@ fn compare(db: &Connection, project: &Project, session: &str, key: &str) -> Stor
     Ok(json!({"files": review.files, "omitted": review.omitted}).to_string())
 }
 
-// Invoked only while consuming the matching dispatch receipt. A missing
-// checkpoint or an unsafe tree must never prevent a result from settling.
 pub(in crate::store::records) fn capture_review(
     tx: &Transaction<'_>,
     old: &Snapshot,

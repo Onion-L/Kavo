@@ -38,13 +38,11 @@ export function navigation(app: Daily, resume: () => void) {
     configuring.set(h);
     modal.set("settings");
   }
-  // A single group represents all per-chat workspaces, regardless of their IDs.
   const collapsed = signal<(string | null)[]>([]);
   function toggleGroup(id: string | null) {
     collapsed.update((list) => list.includes(id) ? list.filter((key) => key !== id) : [...list, id]);
   }
   const history = computed(() => {
-    // Old versions saved a new blank on every click. Keep the selected one, or the newest.
     const current = app.chat();
     const blanks = new Set<Project>();
     if (current && isBlankSession(current)) blanks.add(current.project);
@@ -520,7 +518,6 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
     const ids = new Set(nav.visible().map((c) => c.project.id));
     return app.projects().filter((project) => ids.has(project.id));
   });
-  // The sidebar stays mounted while hidden. Drop popups when their anchors go away.
   const popup = linkedSignal<SidebarPopup | undefined>(() => {
     void p.open;
     void nav.modal();
@@ -657,7 +654,6 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
   );
 }
 
-// Keep the hit target outside both moving panels, including the compact drawer.
 const toggleInset = platform.os === "macos" ? 80 : 20;
 const actionSlot = 28 + 4;
 
@@ -669,7 +665,6 @@ export function SidebarControls(p: {
 }) {
   const { nav } = p;
   const app = nav.app;
-  // Clear the wordmark before the edge passes, then reveal the collapsed actions.
   const brand = p.progress.interpolate({ inputRange: [0.72, 1], outputRange: [0, 1] });
   const actions = p.progress.interpolate({ inputRange: [0, 0.32], outputRange: [1, 0] });
   return (
@@ -995,7 +990,6 @@ function contentMatch(chat: Chat, term: string) {
   }
 }
 
-// Keep the first matching field, with the same title-prefix priority as ranked().
 function searchSessions(chats: Chat[], query: string) {
   type Result = { chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
   const term = query.trim().toLowerCase();

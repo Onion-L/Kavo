@@ -4,7 +4,6 @@ import { Action, appearance, font, Icon, t, selectionColor, tones } from "../con
 import { goalControls, goalStatusLabel, goalTokens, type Goal } from "./goal";
 import { taskDuration } from "./tasks";
 
-/** As T3 Code presents a goal's usage: tokens, then the time once it reaches a minute. */
 export function goalUsage(goal: Goal, chinese: boolean) {
   const parts: string[] = [];
   if (goal.tokensUsed > 0) {
@@ -15,7 +14,6 @@ export function goalUsage(goal: Goal, chinese: boolean) {
   return parts.join(" · ");
 }
 
-/** The thread's goal above the editor: its objective, and the controls that change it. */
 export function GoalCard(p: {
   goal: () => Goal | undefined;
   busy: () => boolean;

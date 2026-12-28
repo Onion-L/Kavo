@@ -209,9 +209,7 @@ export function Composer(p: {
 }) {
   const { app, chat } = p;
   const { codex } = chat;
-  // Only Codex runs goals; another provider of this chat shows none.
   const goal = () => (codex.harness() === "codex" ? codex.goal() : undefined);
-  // As T3 Code: a goal command stops the work it changes, then goes once that stop is confirmed.
   function goalCommand(text: string) {
     if (!chat.busy() || chat.queueEdit()) {
       void app.sendControl(chat, text);
@@ -222,7 +220,6 @@ export function Composer(p: {
     effect(() => {
       if (done || chat.busy()) return;
       done = true;
-      // Only a confirmed stop lets the command go; an unknown outcome leaves it to the user.
       if (chat.log.turns.at(-1)?.status === "interrupted") {
         void app.sendControl(chat, text);
       }
@@ -407,7 +404,6 @@ export function Composer(p: {
     focus();
   }
   function submit() {
-    // A single Enter can commit a marked character and also reach onSubmit.
     if (composing() || Date.now() - committed < 120) return;
     if (files.active()) return files.cursor.submit();
     if (slash.active()) {
@@ -424,7 +420,6 @@ export function Composer(p: {
   const retry = () => discover(true);
   async function discover(refresh: boolean) {
     if (loading()) return;
-    // The directory check runs before the native catalog starts loading.
     const source = chat.nextHarness();
     refreshing.set(source);
     try {

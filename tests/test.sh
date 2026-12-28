@@ -7,7 +7,6 @@ if [ "$#" -eq 0 ]; then
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# Keep the build tools installed while giving the app and its children a fresh home.
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 export NSH_HOME="${NSH_HOME:-$HOME/.nsh}"
 export HOME="$work/home" KAVO_LAUNCH_LOG="$work/starts"
@@ -19,7 +18,6 @@ unset ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODE
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
 unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTENT
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
-# Visible folder for the project picker, alongside the hidden CLI fixtures.
 mkdir -p "$HOME/aa"
 env -i PATH="$PATH" HOME="$HOME" sh tests/diff-fixture.sh "$HOME/.kavo-diff"
 for provider in opencode claude; do
@@ -47,10 +45,7 @@ fi
 if [ "${KAVO_PERF_DESKTOP:-}" = 1 ] || [ "${KAVO_PERF_SEND:-}" = 1 ]; then
   export CARGO_PROFILE_RELEASE_STRIP=none
 fi
-# Each NSH process reopens its own database. The desktop benchmark deliberately
-# opens a database populated by a separate Rust process.
 if [ "${KAVO_PERF_DESKTOP:-}" != 1 ]; then export KAVO_TEST_PER_PROCESS=1; fi
-# NSH can exit successfully with no runnable matches. Reuse a caller's JUnit report.
 filtered=0
 report=
 previous=

@@ -1,5 +1,3 @@
-// Fixed preview ending Dec 26, 2026. Values in millions, in chronological order.
-// [daily total, kimi-coding/k3.1-pro, chats]
 const recent = [
   [111.3, 102.2, 3],
   [121.2, 110.4, 5],
@@ -100,7 +98,6 @@ export function usageStats(range: number) {
     group(models, model);
     group(projects, project);
   }
-  // Generate one shared set of sample records for the chart, tooltips and both tables.
   const chart = days.map((day) => {
     const rest = day.total - day.kimi;
     const secondary = day.weekday % 2 ? "openai/gpt-5" : "kimi-coding/k3.2-flash";

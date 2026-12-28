@@ -35,14 +35,12 @@ export function createQuit(app: ExitWorkspace) {
     if (waiting()) return;
     phase.set(stop ? "stopping" : "saving");
     await app.initialized;
-    // A failed load never enabled editing. Leave the original store untouched.
     if (!app.ready()) return Application.quit();
     if (app.active() && !stop) {
       phase.set("confirm");
       reopen();
       return;
     }
-    // stopAll waits for each original task and commits its final state.
     const saved = await (stop && app.active() ? app.stopAll() : app.flush()).catch(() => false);
     if (saved && !app.unsaved() && !app.active()) return Application.quit();
     phase.set(app.active() ? "confirm" : "failed");

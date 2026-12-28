@@ -1,7 +1,5 @@
 import type { StoredTool } from "./contracts";
 
-// A command is untrusted text. Export only known runner names, never the
-// arguments, environment, output, task description or the shell wrapper.
 const runner = /^(?:(?:bun|npm|pnpm|yarn) (?:run )?(?:test|check|lint|build|typecheck)|cargo (?:test|check|clippy|build)|go test|nsh (?:test|check)|python3? -m (?:pytest|unittest)|pytest|vitest|jest|dotnet test|node --test|sh tests\/test\.sh)(?=\s|$)/;
 
 function commandName(command: string) {
@@ -23,7 +21,6 @@ function toolResult(call: StoredTool) {
 function localPath(path: string, root: string) {
   const prefix = root.replace(/\/$/, "") + "/";
   const file = root && path.startsWith(prefix) ? path.slice(prefix.length) : path;
-  // A label supplied by a provider is not necessarily a local file name.
   if (!file || file.length > 512 || file.startsWith("/") || /[:\\\p{C}]/u.test(file) ||
       file.split("/").some((s) => !s || s === ".." || s === "." || s === "~")) return "";
   return file;
@@ -37,7 +34,6 @@ export function handoffEvidence(call: StoredTool, project = "") {
     return { summary: (call.background ? "后台" : "") + name + " · " + result + " · " + code, paths: [] };
   }
   if (call.action !== "Patch") return;
-  // No file contents are read. Paths are optional even when the tool completed.
   const changes = call.target.trim() ? call.target.split("\n") : [];
   const paths = changes.flatMap((change) => {
     const pair = change.split(" → ").map((path) => localPath(path, project || call.cwd));

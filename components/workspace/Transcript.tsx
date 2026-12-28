@@ -159,7 +159,6 @@ export function Transcript(p: { chat: Session; app: Preview }) {
   const end = () => scroll?.scrollToEnd({ animated: false });
   const lastTurn = computed(() => turns().at(-1));
   effect(() => {
-    // New conversations and newly sent messages jump down. Streaming text leaves the reader in place.
     if (!lastTurn()) return;
     distance.set(0);
     scrolled.set(false);
@@ -206,7 +205,6 @@ export function Transcript(p: { chat: Session; app: Preview }) {
                 }}
                 style={{
                   marginTop: spacing(p.chat.messages()[i() - 1], m()),
-                  // Leave the copy target outside the text, including before hover.
                   ...(m().kind === "user" || m().kind.startsWith("tool")
                     ? {}
                     : { paddingRight: 24, marginRight: wide() ? -24 : -16 }),

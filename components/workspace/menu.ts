@@ -1,6 +1,5 @@
 import { cleanup, effect, keymap, signal, untracked, type ScrollRef, type ViewRef } from "nsh";
 
-// Prefixes outrank substrings. Preserve the source order within each group.
 export function ranked<T>(items: readonly T[], query: string, label: (item: T) => string = String) {
   const text = query.toLowerCase().trim();
   if (!text) return [...items];
@@ -29,7 +28,6 @@ export function rankedProjects(
   return ranked(names, query, (id) => label(id) + "\n" + path(id));
 }
 
-// Bind only while the popup is visible so arrows and Return never leak into the composer.
 export function menuKeys(
   open: () => boolean,
   move: (delta: number) => void,
@@ -51,8 +49,6 @@ export function menuKeys(
   });
 }
 
-// Daily menus key their rows by position. Reveal only after a query or key
-// move has settled, never when a stationary pointer crosses a scrolling row.
 export function menuRows(active: () => number, legacy?: (i: number) => void) {
   const rows = new Map<number, ViewRef>();
   let frame = 0;
@@ -85,7 +81,6 @@ export function menuCursor(
 ) {
   const active = signal(-1);
   let list: ScrollRef | undefined;
-  // Only the legacy preview passes a scroll ref instead of native row refs.
   const rows = menuRows(active, (i) => list?.scrollTo({ y: Math.max(0, i * rowHeight - 94) }));
   function set(i: number) {
     active.set(i);

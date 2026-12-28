@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check real Git metadata, including commits introduced through a merge or bundle."""
 from pathlib import Path
 import subprocess
 import sys
@@ -25,7 +24,6 @@ def check_history(revision):
 
 
 def install(source=None):
-    # Never replace custom hooks or point Git at executable files from a checkout.
     if subprocess.run(["git", "config", "--get", "core.hooksPath"], stdout=subprocess.DEVNULL).returncode != 1:
         sys.exit("Existing core.hooksPath. Integrate the identity checks into your current hooks.")
     directory = Path(git("rev-parse", "--git-path", "hooks"))

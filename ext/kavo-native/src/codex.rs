@@ -44,10 +44,8 @@ const IDLE: Duration = Duration::from_secs(180);
 pub const EVENTS: usize = 32;
 const CONTROL_SLOTS: usize = 8;
 const MAX_FRAME: usize = 1024 * 1024;
-// A single historical turn may contain many individually valid live events.
 const MAX_HISTORY_FRAME: usize = 16 * MAX_FRAME;
 const MAX_OUTPUT: usize = 64 * 1024;
-// Codex starts the next turn of an active goal moments after the last one ends.
 const GOAL_GRACE: Duration = Duration::from_secs(15);
 
 pub enum Update {
@@ -115,7 +113,6 @@ impl Request {
 
     fn cancelled_before_send(&self) -> Result<String> {
         if self.dispatch.is_some() {
-            // Delivery::NotSent restores the consumed Daily draft.
             Err("已取消，本轮未发送。".into())
         } else {
             Ok("interrupted".into())
@@ -186,8 +183,6 @@ impl Request {
         }
         dispatch.verify(cwd, original)?;
         let (prior_turns, handoff, fork) = crate::store::verify_dispatch(dispatch, command)?;
-        // Only the outbound request gets skill instructions. Neither the handoff
-        // excerpt nor attachment text can introduce new skill references.
         crate::projects::append_skills(cwd, dispatch, &mut self.text)?;
         if let Some(prefix) = handoff {
             if self.compact() {
@@ -198,8 +193,6 @@ impl Request {
         if Path::new(command).canonicalize().ok().as_deref() != Some(Path::new(command)) {
             return Err("原 CLI 路径不可用或已变更。".into());
         }
-        // Pin a recovered binding before opening the CLI. Failed resumes must
-        // keep that id and can never fall back to thread/start.
         if thread.is_none() {
             *thread = original.map(str::to_owned);
         }
@@ -268,7 +261,6 @@ impl Request {
         tool: Option<ToolInfo>,
         approval: Option<ApprovalInfo>,
     ) -> Result<()> {
-        // One producer per turn. Always leave a slot for the outcome, even on overload.
         if self.events.capacity() <= 1 {
             return Err("Codex event queue full. Connection closed.".into());
         }
@@ -288,8 +280,6 @@ impl Request {
     }
 }
 
-// Keep child I/O and timers off the NSH VM thread. The command channel owns
-// the session lifetime, and each turn has its own cancellation and output.
 pub fn spawn(cwd: String, command: String) -> Result<mpsc::Sender<Request>> {
     let (tx, rx) = mpsc::channel(1);
     run_worker(serve(cwd, command, rx))?;
@@ -310,7 +300,6 @@ pub fn run_worker(task: impl Future<Output = ()> + Send + 'static) -> Result<()>
     Ok(())
 }
 
-// Keep this binding across server restarts. A path can point elsewhere on resume.
 #[derive(PartialEq)]
 struct SessionDirectory<'a> {
     folder: &'a str,
@@ -362,8 +351,6 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                 next=requests.recv()=>next,
                 notification=active.read_unprompted(MAX_FRAME)=>{
                     match notification {
-                        // Codex resumed an active goal by itself. That turn has no
-                        // approvals or display here: stop it and hold the goal.
                         Ok(msg) if msg["method"] == "turn/started"
                             && msg["params"]["threadId"] == active.thread =>
                         {
@@ -394,7 +381,6 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                 continue;
             }
         };
-        // Reconfirm the sandbox and effective model before applying a mode change.
         if server
             .as_ref()
             .is_some_and(|s| s.mode != request.mode || s.selected != request.model)
@@ -436,7 +422,6 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                 }
             }
         }
-        // Keep only the reserved ids while the new turn is running.
         let prior_ids = prior_turns.into_keys().collect();
         let Some(connected) = server.as_mut() else {
             break;
@@ -467,7 +452,6 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             continue;
         }
         let validation = if let Some(dispatch) = &request.dispatch {
-            // Daily uses the same provider catalog as the picker, including after a manual refresh.
             Catalog::new(&cwd, &command, &dispatch.identity).and_then(|catalog| {
                 catalog.check(&request.model, &request.effort, dispatch.images())
             })
@@ -475,7 +459,6 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             tokio::select! {
                 biased;
                 _ = request.cancelled.recv() => {
-                    // A cancelled catalog RPC can leave a partial frame on this connection.
                     connected.terminate().await;
                     server = None;
                     let status = request.cancelled_before_send();
@@ -632,7 +615,6 @@ fn matches_policy(result: &Value, mode: Mode, cwd: &Path) -> bool {
         && (!mode.asks() || result.get("approvalsReviewer").is_none_or(|v| v == "user"))
         && expected.as_object().unwrap().iter().all(|(key, value)| {
             if key == "writableRoots" {
-                // Codex implicitly adds cwd. Reject additional configured write roots.
                 actual[key].as_array().is_some_and(|roots| {
                     roots
                         .iter()
@@ -644,8 +626,6 @@ fn matches_policy(result: &Value, mode: Mode, cwd: &Path) -> bool {
         })
 }
 
-// The local history is authoritative. Compare completed replies by native
-// turn and item id without importing old items into the current turn.
 fn verify_replay(turns: &Value, history: &PriorTurns) -> Result<()> {
     const CONFLICT: &str =
         "原线程的回复与本地记录不一致。已保留本地历史，本轮未发送，请核对原线程。";
@@ -659,8 +639,6 @@ fn verify_replay(turns: &Value, history: &PriorTurns) -> Result<()> {
         let Some(Some(replies)) = history.get(id) else {
             continue;
         };
-        // Older servers omit itemsView. Summaries and unloaded turns can
-        // omit or shorten messages even when the turn itself has ended.
         if turn["status"] != "completed" || turn.get("itemsView").is_some_and(|view| view != "full")
         {
             continue;
@@ -736,7 +714,6 @@ impl Server {
                 "initialize",
                 json!({
                     "clientInfo":{"name":"kavo","title":"Kavo","version":env!("CARGO_PKG_VERSION")},
-                    // Request the decision list and any additional command permissions.
                     "capabilities":{"experimentalApi":true}
                 }),
             )
@@ -813,7 +790,6 @@ impl Server {
             {
                 return Err("Codex 未返回独立的分叉线程，本轮未发送。".into());
             }
-            // Older servers can ignore lastTurnId and include later turns.
             let page = server
                 .rpc(
                     "thread/turns/list",
@@ -828,8 +804,6 @@ impl Server {
         }
         if let OpenThread::Resume(_, history) = open {
             let turns = &result["thread"]["turns"];
-            // Legacy servers may include turns despite excludeTurns. Compare
-            // those directly, and never send the stored transcript as input.
             if turns.as_array().is_none_or(Vec::is_empty) && history.values().any(Option::is_some) {
                 server.verify_pages(history).await?;
             } else {
@@ -884,11 +858,6 @@ impl Server {
         self.read_frame(MAX_FRAME).await
     }
 
-    /// Reads (`thread/goal/get`) or changes the thread's goal and keeps the
-    /// result. `None` when this Codex has no goals feature.
-    ///
-    /// `early` keeps the notifications that arrive before the answer: a goal is
-    /// activated once its turn has begun, and that turn's items must not be lost.
     async fn goal(
         &mut self,
         method: &str,
@@ -898,8 +867,6 @@ impl Server {
         params["threadId"] = json!(self.thread);
         let id = self.send_request(self.prepare(method, params)?).await?;
         let mut response = loop {
-            // With a live turn, an incoming approval is a separate request,
-            // even if its numeric id matches this RPC's id.
             let msg = if early.is_some() {
                 self.read().await?
             } else {
@@ -918,7 +885,6 @@ impl Server {
         let error = response["error"]["message"]
             .as_str()
             .map(str::to_owned);
-        // As T3 Code reads it: the feature is off, or the method is unknown.
         let lower = error.as_deref().unwrap_or_default().to_ascii_lowercase();
         if error.is_some()
             && !["goals feature is disabled", "method not found", "unknown method", "not supported"]
@@ -943,8 +909,6 @@ impl Server {
         request.emit("goal", &self.thread, &goal::goal_payload(self.goal.as_ref()))
     }
 
-    /// Codex continues an active goal as soon as the thread loads. No turn of
-    /// Kavo's is running: hold it until the user's next message.
     async fn hold_resumed_goal(&mut self) -> Result<()> {
         if let Some(GoalReply::Goal(goal)) = self.goal("thread/goal/get", json!({}), None).await?
             && goal.active()
@@ -962,8 +926,6 @@ impl Server {
         }
     }
 
-    /// Leaves a goal paused between Kavo's turns: a turn without Kavo's
-    /// approvals and display must never run.
     async fn hold_goal(&mut self, request: &Request) -> Result<()> {
         if self.goal.as_ref().is_some_and(Goal::active) {
             self.pause_goal().await?;
@@ -972,19 +934,14 @@ impl Server {
         Ok(())
     }
 
-    /// The turn Codex starts by itself after a completed goal turn; `None` when
-    /// the goal ends, the user stops, or none follows.
     async fn next_goal_turn(
         &mut self,
         request: &mut Request,
         early: &mut VecDeque<Value>,
     ) -> Result<Option<String>> {
-        // The previous turn no longer accepts steer or question replies while
-        // we wait to see if the server starts its successor.
         request.emit("goalTurn", "", "")?;
         let limit = Instant::now() + self.goal_grace;
         loop {
-            // Messages that arrived while an answer was pending come first.
             let msg = if let Some(msg) = early.pop_front() {
                 msg
             } else {
@@ -1022,7 +979,6 @@ impl Server {
         }
     }
 
-    /// A control word (`/goal`, `/goal clear`, `/goal pause`) never reaches the model.
     async fn goal_control(&mut self, request: &mut Request, command: &GoalCommand) -> Result<String> {
         let current = self.goal("thread/goal/get", json!({}), None).await?;
         let text = match (command, current) {
@@ -1045,7 +1001,6 @@ impl Server {
         Ok("completed".into())
     }
 
-    /// Interrupts a turn Kavo did not start and holds the goal that drove it.
     async fn stop_unowned(&mut self, turn: Option<&str>) {
         let Some(turn) = turn else { return };
         let frame = self.prepare("turn/interrupt", json!({"threadId":self.thread,"turnId":turn}));
@@ -1058,7 +1013,6 @@ impl Server {
     }
 
     async fn read_frame(&mut self, limit: usize) -> Result<Value> {
-        // select! can cancel a partial read. Account for bytes already in the frame.
         let remaining = limit + 1 - self.frame.len();
         let n = (&mut self.stdout)
             .take(remaining as u64)
@@ -1150,8 +1104,6 @@ impl Server {
         self.turn_with_source(request, "", &HashSet::new()).await
     }
 
-    // The compact RPC returns {}, not a turn id. Either the acknowledgement
-    // or the thread's turn/started notification may arrive first.
     async fn start_compaction(
         &mut self,
         frame: Vec<u8>,
@@ -1194,7 +1146,6 @@ impl Server {
     ) -> Result<String> {
         let goal_command = goal::goal_command(&request.text);
         if let Some(control @ (GoalCommand::Show | GoalCommand::Clear | GoalCommand::Pause)) = &goal_command {
-            // The control reaches Codex like any turn: its receipt is written first.
             if let Some(dispatch) = &request.dispatch {
                 dispatch.verify(&self.cwd, Some(&self.thread))?;
                 if request.cancellation_pending() {
@@ -1219,8 +1170,6 @@ impl Server {
         }
         let mut params = json!({"threadId":self.thread,"input":request.inputs()?,
             "approvalPolicy":policy(self.mode), "sandboxPolicy":sandbox_policy(self.mode, &self.cwd)});
-        // As T3 Code starts a goal: it is set and held paused until this turn
-        // has begun, so Codex cannot start one on its own first.
         if let Some(command) = goal_command
             .as_ref()
             .filter(|c| matches!(c, GoalCommand::Set(_) | GoalCommand::Resume))
@@ -1289,7 +1238,6 @@ impl Server {
                 crate::store::Phase::Possible,
             )?;
             if request.cancellation_pending() {
-                // No write has started. Only the worker can retract this receipt.
                 if let Err(error) = crate::store::retract_possible(dispatch, command, &self.thread)
                 {
                     request.delivery = Delivery::InFlight;
@@ -1298,7 +1246,6 @@ impl Server {
                 return request.cancelled_before_send();
             }
         }
-        // After dispatch the request may already have run. Wait for its ID before interrupting.
         request.delivery = Delivery::InFlight;
         let mut stopping = None;
         let mut early = VecDeque::new();
@@ -1321,7 +1268,6 @@ impl Server {
                 }
             }.map_err(|_| format!("Codex {method} timed out"))??
         };
-        // Only an explicit JSON-RPC rejection proves that no turn was started.
         if result.get("result").is_none()
             && matches!(result["error"]["code"].as_i64(), Some(-32602..=-32600))
             && result["error"]["message"].is_string()
@@ -1330,14 +1276,10 @@ impl Server {
         }
         let result = Self::result(method, result)?;
         let turn = field(&result, "/turn/id")?.to_owned();
-        // A new request has already been sent. Never attach its output or
-        // cancellation to an old turn when the server reuses its id.
         if prior_turns.contains(&turn) {
             return Err("Codex 返回了已记录的轮次编号，请核对原线程。".into());
         }
         request.emit("started", &turn, "")?;
-        // This turn is already in flight. Keep its items and approvals even if
-        // activation fails, and report the failure once the outcome is known.
         let mut activation_error = None;
         if matches!(goal_command, Some(GoalCommand::Set(_)) | Some(GoalCommand::Resume)) {
             let activate = self.goal("thread/goal/set", json!({"status":"active"}), Some(&mut early));
@@ -1398,7 +1340,6 @@ impl Server {
                         return Err(message.into());
                     }
                     next=self.read()=> next?,
-                    // Consume already available item completions and invalidations first.
                     Some(input)=request.interactions.recv(),if interrupt.is_none()=>{
                         request.flush_text()?;
                         match input {
@@ -1442,7 +1383,6 @@ impl Server {
                 && msg["params"]["threadId"] == self.thread
                 && msg["params"]["turn"]["id"] != turn.as_str()
             {
-                // A turn Kavo did not start has no approvals or display here.
                 let id = msg["params"]["turn"]["id"].as_str().unwrap_or_default().to_owned();
                 let frame = self.prepare("turn/interrupt", json!({"threadId":self.thread,"turnId":id}))?;
                 self.send_request(frame).await?;
@@ -1450,8 +1390,6 @@ impl Server {
             }
             match state.receive(request, &msg, interrupt)? {
                 Step::End(status) => {
-                    // Codex starts the next turn of an active goal itself: follow
-                    // it under this request, or hold the goal before returning.
                     if status == "completed" && let Some(error) = activation_error {
                         request.delivery = Delivery::Confirmed;
                         self.hold_goal(request).await?;

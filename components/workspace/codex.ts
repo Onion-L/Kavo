@@ -9,8 +9,6 @@ import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
 type Target = Pick<Session, "messages" | "draft">;
-// Store the timestamp in a readable status alongside "Stopped". It's only
-// used for presentation, never for deciding whether a command succeeded.
 const compactPrefix = "Context compacted at ";
 export function compactionTime(text: string) {
   return text.startsWith(compactPrefix) ? Date.parse(text.slice(compactPrefix.length)) : undefined;
@@ -24,7 +22,6 @@ function toolRecord(id: string, initial: ToolState) {
     const limit = 65536;
     value.set({
       ...next,
-      // JSON persisted through Rust must never contain an unpaired surrogate.
       output: next.output.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ""),
       truncated: next.truncated || next.output.length > limit,
     });
@@ -54,8 +51,6 @@ export function restoreTools(calls: StoredTool[]): ToolGroup {
   return restored;
 }
 
-// Each turn has its own item ids. Keep records stable as output streams so
-// expanding a tool or scrolling its details survives subsequent deltas.
 export function trackTools(target: Target) {
   const records = new Map<string, ToolRecord>();
   function add(id: string, info: ToolState) {
@@ -69,7 +64,6 @@ export function trackTools(target: Target) {
     const call = records.get(id);
     if (!call) return add(id, info);
     const before = call.value();
-    // A final task notification may add output after a terminal status patch.
     const finalOutput = before.background?.taskId && before.background.taskId === info.background?.taskId
       && before.state === info.state;
     if (before.action !== "Permission" && before.state !== "running" && !finalOutput) return;
@@ -116,7 +110,6 @@ export function trackTools(target: Target) {
     }
     call.update({ ...before, state, verdict: choice || before.verdict });
   }
-  // Once the per-turn CLI disconnects, an unconfirmed task can no longer be observed.
   function finish(state: string) {
     for (const call of records.values()) {
       const before = call.value();
@@ -126,7 +119,6 @@ export function trackTools(target: Target) {
   return { item, output, truncated, approval, verdict, finish };
 }
 
-// A picker can inspect the other provider without changing the draft or its binding.
 function modelCatalog(harness: Harness) {
   const local = harness === "claude" ? ClaudeModels : OpenCodeModels;
   const api = harness === "codex" ? CodexModels : local;
@@ -139,7 +131,6 @@ function modelCatalog(harness: Harness) {
   const stale = signal(false);
   type Discovery = { cli: string; version: string | null };
   const discovery = signal<Discovery>();
-  // Keep the last good catalog for inspection, but never offer stale choices.
   const choices = () => stale() ? [] : options();
   let lookup: { cwd: string; command: string } | undefined;
   function reset(keepChoice = false) {
@@ -177,7 +168,6 @@ function modelCatalog(harness: Harness) {
         ? await local.list(cwd, command, identity, binding, refresh)
         : await CodexModels.list(cwd, command, identity, pinned, refresh);
       if (lookup !== source) return;
-      // A cache hit is just options. Only a fresh handshake carries launch evidence.
       const result: ModelOption[] | (Discovery & { options: ModelOption[] }) = JSON.parse(raw);
       const available = Array.isArray(result) ? result : result.options;
       const live = Array.isArray(result) ? undefined : { cli: result.cli, version: result.version };
@@ -202,8 +192,6 @@ function modelCatalog(harness: Harness) {
   };
 }
 
-// Only validated native prompts reach this boundary. Keep each form and its
-// partial answers with its owning request across tab switches, outside Draft.
 export function questionRequest(id: string, prompts: Prompt[], message?: MessageQuestion) {
   const fields = prompts.map((prompt) => {
     const value = signal("");
@@ -239,7 +227,6 @@ export type QuestionRequest = ReturnType<typeof questionRequest>;
 type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | "succeeded";
 let connectionOrder = 0;
 
-// Callbacks always reference the sending conversation, even in the background.
 export function createHarnessChat(initial: Harness = "codex") {
   const harness = signal<Harness>(initial);
   const providers = { codex: modelCatalog("codex"), opencode: modelCatalog("opencode"), claude: modelCatalog("claude") };
@@ -309,7 +296,6 @@ export function createHarnessChat(initial: Harness = "codex") {
     } else form.error.set("未能提交，请核对当前问题。");
   }
   const todos = signal<TodoItem[]>([]);
-  // The thread's goal as the native side last reported it; undefined when none.
   const goal = signal<Goal | undefined>();
 
   async function send(
@@ -356,7 +342,6 @@ export function createHarnessChat(initial: Harness = "codex") {
     }
     steerUnconfirmed.set(false);
     const manual = text === "/compact";
-    // As T3 Code's provider commands, a goal control runs without a model reply.
     const goalWord = parseGoalCommand(text);
     let recorded = goalWord?.type === "clear" || goalWord?.type === "pause";
     function recordCompaction() {
@@ -397,7 +382,6 @@ export function createHarnessChat(initial: Harness = "codex") {
             todos.set([]);
             if (!stopping()) status.set("working");
           } else if (event.kind === "goalTurn") {
-            // Keep the first turn id for the stored Kavo turn.
             endInteractions();
             activeTurn.set(event.id);
           } else if (event.kind === "steered" || event.kind === "steerRejected") {
@@ -447,7 +431,6 @@ export function createHarnessChat(initial: Harness = "codex") {
                 }
               }
             } catch {
-              // Ignore malformed optional quota telemetry.
             }
           } else if (event.kind === "plan") {
             todos.set(parsePlanText(event.text));
@@ -488,7 +471,6 @@ export function createHarnessChat(initial: Harness = "codex") {
                 kind: "reply",
                 nativeId: event.id,
                 updatedAt: Date.now(),
-                // Only the terminal transaction may persist the authoritative reply.
                 partial:
                   event.kind === "message"
                     ? before?.kind === "reply"
@@ -528,7 +510,6 @@ export function createHarnessChat(initial: Harness = "codex") {
       tools.finish("unknown");
       append({ kind: "error", text: error instanceof Error ? error.message : String(error) });
     } finally {
-      // An idle worker can disconnect without a UI event. Only claim a past handshake.
       if (connection()?.state === "connected") report("succeeded");
       if (connection()?.state === "connecting") connection.set(null);
       endInteractions();
@@ -567,7 +548,6 @@ export function createHarnessChat(initial: Harness = "codex") {
     if (clearConnection) connection.set(null);
   }
   function disconnect() {
-    // Retain the last connection result for the current provider's settings.
     detach(false);
     resetModels();
   }
