@@ -317,8 +317,8 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const keys = computed(() => shortcuts.map(([title, entries]) => ({
     title, rows: entries.filter(([label, combo]) => matches("Shortcuts", title, label, combo)),
   })).filter((g) => g.rows.length));
-  const sources = computed(() => harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录", harnessLabel(h))));
-  const dirty = () => harnesses.some((h) => commands[h]().trim() !== app.providerCommand(h)());
+  const sources = computed(() => app.device.values().streamerMode ? [] : harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录", harnessLabel(h))));
+  const dirty = () => !app.device.values().streamerMode && harnesses.some((h) => commands[h]().trim() !== app.providerCommand(h)());
   const keyboardLabel = (combo: string) => {
     if (combo === "@") return combo;
     if (combo === "alt+1…9") return keymap.label("alt+1") + " – " + keymap.label("alt+9");
@@ -374,6 +374,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
       onOpenChange={(e) => { if (!e.open) nav.close(); }}
       class="m-auto flex-row overflow-hidden rounded-2xl border border-line-strong bg-surface"
       style={{
+        cursor: app.device.values().pointerCursor ? "pointer" : undefined,
         width: Math.min(1232, Math.floor(p.width * (narrow() ? 0.95 : 0.86))),
         // Keep the search field below the native macOS window controls.
         height: Math.min(824, p.height - 88, Math.floor(p.height * 0.89)),
@@ -447,11 +448,11 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
         </If>
         <Scroll ref={(node) => (content = node)} class="flex-1" testID="settings-content">
           <View class="w-full self-center" style={{
-            maxWidth: !search() && section() === "Appearance" ? 980 : 850,
+            maxWidth: !search() && section() === "Appearance" ? 860 : 850,
             paddingHorizontal: narrow() ? 18 : 32, paddingVertical: narrow() ? 16 : 28, gap: narrow() ? 22 : 32,
           }}>
             <If when={showAppearance()}>
-              <AppearanceSettings app={app} query={search()} narrow={narrow()} openStudio={(m) => studio.set(m)} />
+              <AppearanceSettings app={app} query={search()} narrow={narrow()} openStudio={(m) => studio.set(m)} onReset={reset} />
             </If>
             <Each of={fields()}>
               {(group) => (
@@ -462,6 +463,11 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
                 </Section>
               )}
             </Each>
+            <If when={!search() && section() === "Providers" && app.device.values().streamerMode}>
+              <Section title="模型提供商">
+                <View class="px-4 py-4" testID="streamer-providers-hidden"><Body>主播模式已开启，模型提供商的 CLI 路径与配置已隐藏。</Body></View>
+              </Section>
+            </If>
             <If when={sources().length}>
               <View class="gap-3">
                 <View class="pl-4"><Label size={15} weight={600}>模型提供商</Label></View>

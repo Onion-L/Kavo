@@ -620,7 +620,10 @@ function swatchList(colors: ThemeColors) {
 }
 
 function ThemeExport(p: { app: Daily; themeId: string; onClose: () => void }) {
-  const theme = () => p.app.device.themes().find((t) => t.id === p.themeId);
+  const theme = () => {
+    const t = p.app.appearance.targets().find((item) => item.id === p.themeId);
+    return t ? { ...t, id: t.builtin ? undefined : t.id } : undefined;
+  };
   const json = () => {
     const t = theme();
     return t ? serializeTheme({ id: t.id, name: t.name, light: t.light, dark: t.dark }) : "";

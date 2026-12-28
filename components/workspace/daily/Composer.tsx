@@ -452,6 +452,7 @@ export function Composer(p: {
         <If when={slash.rich()} else={
           <Input
             multiline
+            autoCorrect={app.device.values().smartPunctuation}
             autoFocus
             testID="message"
             accessibilityLabel="Message"
@@ -483,6 +484,7 @@ export function Composer(p: {
           />
         }>
           <SkillEditor
+            autoCorrect={app.device.values().smartPunctuation}
             ref={register}
             skills={slash.skills()}
             value={chat.draft()}

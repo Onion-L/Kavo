@@ -372,6 +372,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   return (
     <View
       class="flex-1 bg-chrome"
+      style={{ cursor: app.device.values().pointerCursor ? "pointer" : undefined }}
       onLayout={(e) => {
         width.set(e.bounds.size.width);
         height.set(e.bounds.size.height);

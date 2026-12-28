@@ -2,7 +2,7 @@ import { colorScheme } from "nsh";
 import { defaultPalette, type Palette } from "./appearanceTheme";
 
 export type FontValue = string | undefined;
-export type FontSlot = "regular" | "mono" | "prompt" | "terminal";
+export type FontSlot = "regular" | "mono" | "prompt" | "terminal" | "content";
 
 export interface FontSizes {
   code: () => number;
@@ -12,11 +12,33 @@ export interface FontSizes {
   terminalLine: () => number;
 }
 
+export interface FontWeights {
+  ui: () => number;
+  content: () => number;
+  code: () => number;
+}
+
 export interface ThemeRuntime {
   palette: () => Palette;
   fonts: Record<FontSlot, () => FontValue>;
   sizes: FontSizes;
+  weights: FontWeights;
+  streamerMode: () => boolean;
   fontSmoothing: () => boolean;
+}
+
+const defaultWeights: FontWeights = {
+  ui: () => 400,
+  content: () => 400,
+  code: () => 400,
+};
+
+export function fontWeights(): FontWeights {
+  return runtime ? runtime.weights : defaultWeights;
+}
+
+export function streamerMode(): boolean {
+  return runtime ? runtime.streamerMode() : false;
 }
 
 const defaultSizes: FontSizes = {

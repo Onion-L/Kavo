@@ -188,7 +188,7 @@ export function ColorFieldControl(p: {
           class="flex-row items-center gap-2 h-8 px-2 rounded-lg bg-elevated border border-line hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
         >
           <View
-            class="size-4 rounded-[4px] border border-line-strong"
+            class="size-3.5 rounded-full border border-line-strong"
             style={{ backgroundColor: p.color }}
           />
           <Label literal size={12} color={themePalette().inkSoft}>{p.color.toUpperCase()}</Label>
@@ -265,6 +265,7 @@ export function FontPicker(p: {
   testID: string;
   allowSystem?: boolean;
   monospace?: boolean;
+  triggerWidth?: number;
   onChange: (value: string) => void;
 }) {
   const open = signal(false);
@@ -319,7 +320,8 @@ export function FontPicker(p: {
         <View
           testID={p.testID}
           accessibilityLabel={p.label}
-          class="flex-row items-center justify-between gap-2 w-[196px] h-[30px] px-2.5 rounded-lg bg-elevated border border-line hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+          class="flex-row items-center justify-between gap-2 h-[30px] px-2.5 rounded-lg bg-elevated border border-line hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
+          style={{ width: p.triggerWidth ?? 196 }}
         >
           <View class="flex-1 min-w-0">
             <Text
@@ -428,5 +430,37 @@ export function FontPicker(p: {
         </If>
       </Scroll>
     </Popover>
+  );
+}
+
+export function SegmentedSwitch(p: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  label: string;
+  testID: string;
+}) {
+  return (
+    <View
+      class="flex-row items-center rounded-lg bg-elevated border border-line p-0.5 gap-0.5"
+      accessibilityLabel={p.label}
+    >
+      <Each of={p.options}>
+        {(opt) => (
+          <Button
+            testID={p.testID + "-" + opt().value}
+            accessibilityLabel={p.label + " " + opt().label}
+            selected={p.value === opt().value}
+            selectedStyle={{ backgroundColor: themePalette().selected }}
+            class="h-7 px-3 rounded-md items-center justify-center hover:bg-hover"
+            onPress={() => p.onChange(opt().value)}
+          >
+            <Label size={12} weight={p.value === opt().value ? 500 : 400} color={p.value === opt().value ? themePalette().ink : themePalette().muted}>
+              {opt().label}
+            </Label>
+          </Button>
+        )}
+      </Each>
+    </View>
   );
 }

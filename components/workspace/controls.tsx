@@ -3,7 +3,7 @@ import { translations } from "./zh-CN";
 import { colorScheme, context, Image, Text, View, type ImageAsset, type JSX } from "nsh";
 import { Button, Menu, MenuItem, Toggle } from "nsh/base";
 import { Tooltip } from "../ui";
-import { fontSlot, fontSmoothing as bridgeFontSmoothing, foregroundColor, hasThemeRuntime, palette, tc } from "./themeBridge";
+import { fontSlot, fontSmoothing as bridgeFontSmoothing, fontWeights, foregroundColor, hasThemeRuntime, palette, tc } from "./themeBridge";
 
 export { palette as themePalette, tc } from "./themeBridge";
 import "../../assets/fonts/Geist-Medium.ttf";
@@ -233,6 +233,9 @@ export const font = {
   get terminal() {
     return hasThemeRuntime() ? fontSlot("terminal") : mono;
   },
+  get content() {
+    return hasThemeRuntime() ? fontSlot("content") : font.regular;
+  },
 };
 export function selectionColor(dark: string) {
   return tc(dark);
@@ -340,7 +343,7 @@ export function Label(p: {
       style={{
         fontFamily: font.regular,
         fontSize: p.size ?? 13,
-        fontWeight: p.weight ?? 400,
+        fontWeight: p.weight ?? fontWeights().ui(),
         color: foreground(p.color ?? ink),
         fontSmoothing: bridgeFontSmoothing() ? "antialiased" : undefined,
         numberOfLines: 1,

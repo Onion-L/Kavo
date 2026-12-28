@@ -1,7 +1,8 @@
 import { Clipboard, computed, reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../ui";
-import { fontSizes } from "./themeBridge";
+import { fontSizes, fontWeights, streamerMode } from "./themeBridge";
+import { maskSensitiveText } from "./redaction";
 import { Action, appearance, font, tones, Icon, type Glyph, Label, muted, row, t, tc } from "./controls";
 import { motion } from "./motion";
 import type { Approval, ToolGroup, ToolRecord, ToolState } from "./codex";
@@ -89,7 +90,7 @@ function notice(calls: ToolState[], states: Phase[], active: boolean) {
 
 export function ToolBlock(p: { text: string; truncated?: boolean; diff?: boolean }) {
   const more = signal(false);
-  const lines = computed(() => p.text.trimEnd().split("\n"));
+  const lines = computed(() => (streamerMode() ? maskSensitiveText(p.text) : p.text).trimEnd().split("\n"));
   const limit = () => (more() ? 400 : 24);
   const visible = computed(() => lines().slice(0, limit()));
   return (
@@ -101,7 +102,7 @@ export function ToolBlock(p: { text: string; truncated?: boolean; diff?: boolean
       <View class="flex-row items-start gap-2">
         <Text
           class="flex-1"
-          style={{ fontFamily: font.mono, fontSize: fontSizes().code(), lineHeight: Math.round(fontSizes().code() * 1.5), color: tones().code }}
+          style={{ fontFamily: font.mono, fontWeight: fontWeights().code(), fontSize: fontSizes().code(), lineHeight: Math.round(fontSizes().code() * 1.5), color: tones().code }}
         >
           <Each of={visible()} key="index">
             {(line, i) => (
@@ -205,6 +206,7 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
         <Text
           style={{
             fontSize: fontSizes().code(),
+            fontWeight: fontWeights().code(),
             fontFamily: font.mono,
             flex: 1,
             numberOfLines: 1,
@@ -212,7 +214,7 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
             color: tones().code,
           }}
         >
-          {target()}
+          {streamerMode() ? maskSensitiveText(target()) : target()}
         </Text>
         <Label size={12} color={statusColor(p.state)}>
           {badge()}

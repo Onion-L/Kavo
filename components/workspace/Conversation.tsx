@@ -11,7 +11,8 @@ import { Attachments } from "./daily/Attachments";
 import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
 import { withCodeWrap } from "./appearanceTheme";
-import { fontSizes } from "./themeBridge";
+import { fontSizes, fontWeights } from "./themeBridge";
+import { maskSensitiveText } from "./redaction";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { harnessLabel } from "./handoff";
@@ -63,7 +64,7 @@ function Answer(p: { app: Daily; index: number; text: string; size: number; stre
   const prefs = p.app.device.values;
   const doc = computed(() =>
     withCodeWrap(
-      TextView.parse(p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
+      TextView.parse(prefs().streamerMode ? maskSensitiveText(p.text) : p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
       prefs().wordWrap,
     ),
   );
@@ -77,17 +78,19 @@ function Answer(p: { app: Daily; index: number; text: string; size: number; stre
       codeBlockActions={[{ id: "copy", label: "复制代码" }]}
       styles={{
         root: {
-          fontFamily: font.regular,
+          fontFamily: font.content,
+          fontWeight: fontWeights().content(),
           fontSize: p.size,
           lineHeight: p.size + 11,
           color: themePalette().inkSoft,
           fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
         },
         strong: { color: themePalette().ink, fontWeight: 600 },
-        code: { fontFamily: font.code, fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
+        code: { fontFamily: font.code, fontWeight: fontWeights().code(), fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
         codeBlock: { backgroundColor: themePalette().codeBg, borderRadius: 10, padding: 12 },
         codeBlockCode: {
           fontFamily: font.code,
+          fontWeight: fontWeights().code(),
           fontSize: fontSizes().code(),
           lineHeight: Math.round(fontSizes().code() * 1.6),
           color: themePalette().codeInk,
@@ -133,7 +136,7 @@ const followDistance = 42;
 
 export function Conversation(p: Props) {
   const prefs = p.app.device.values;
-  const textSize = () => prefs().textSize === "large" ? 17 : prefs().textSize === "small" ? 13 : 15;
+  const textSize = () => prefs().textSize;
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
   const compact = () => (p.height ?? 900) <= 770;
@@ -289,14 +292,15 @@ export function Conversation(p: Props) {
                   <Attachments app={p.app} files={user().attachments ?? []} />
                   <Text
                     style={{
-                      fontFamily: font.regular,
+                      fontFamily: font.content,
+                      fontWeight: fontWeights().content(),
                       color: themePalette().bubbleInk,
                       fontSize: textSize(),
                       lineHeight: textSize() + 10,
                       fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
                     }}
                   >
-                    <Each of={skillParts(user().text, user().skills ?? [])} key="index">
+                    <Each of={skillParts(user().text, user().skills ?? []).map((part) => ({ ...part, text: prefs().streamerMode ? maskSensitiveText(part.text) : part.text }))} key="index">
                       {(part) => (
                         <Text style={part().skill ? {
                           fontWeight: 500, color: themePalette().skillInk, backgroundColor: themePalette().skillBg,

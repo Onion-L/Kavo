@@ -8,6 +8,7 @@ import { Body } from "../overlays";
 export function DiffReview(p: {
   chat: Chat;
   wrap?: boolean;
+  markers?: string;
   path: string;
   patch: string;
   full: boolean;
@@ -84,7 +85,7 @@ export function DiffReview(p: {
             layout={split() ? "split" : "unified"}
             inline="word"
             softWrap={p.wrap ?? true}
-            indicators="classic"
+            indicators={(p.markers ?? "signs") === "color" ? "none" : "classic"}
             fontFamily={font.code}
             fontSize={fontSizes().code()}
             lineHeight={20}

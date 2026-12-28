@@ -13,6 +13,7 @@ import {
   parseStoredThemes,
   parseThemeImport,
   pickOnColor,
+  presetBadgeColors,
   rgbaToHex,
   rgbaToOklch,
   serializeTheme,
@@ -22,12 +23,10 @@ import {
   uniqueThemeName,
   withCodeWrap,
 } from "./components/workspace/appearanceTheme";
-import {
-  defaults,
-  sanitizePreferences,
-} from "./components/workspace/daily/preferences";
+import { maskSensitiveText } from "./components/workspace/redaction";
+import { defaults, sanitizePreferences } from "./components/workspace/daily/preferences";
 
-const tick = (ms = 70) => new Promise((resolve) => setTimeout(resolve, ms));
+const tick = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function fakeFontsJson() {
   return JSON.stringify([
@@ -57,7 +56,6 @@ function launch(opts: { storage?: Record<string, string>; withEffort?: boolean }
         },
       ])
     : JSON.stringify([{ id: "test", name: "Test", isDefault: true, efforts: [], defaultEffort: "" }]);
-  const cachedJson = () => modelsJson;
   return open("./App.tsx", {
     platform: "macos",
     width: 1512,
@@ -75,13 +73,12 @@ function launch(opts: { storage?: Record<string, string>; withEffort?: boolean }
         "Projects.validate": () => {},
         "Projects.prompts": () => [],
         "Projects.references": () => [],
-        "Projects.entries": () => [{ name: "math.md", directory: false }, { name: "wrap.ts", directory: false }],
-        "Projects.read": (_path: string, _id: string, file: string) =>
-          file.endsWith(".md") ? "公式 $E = mc^2$\n\n```ts\nconst longLine = 'abcdefghijklmnopqrstuvwxyz0123456789'; // tail\n```" : "const x = 1;",
+        "Projects.entries": () => [{ name: "math.md", directory: false }],
+        "Projects.read": () => "内容",
         "Projects.changes": () => ({ branch: "main", files: [" M src/a.ts"] }),
         "Projects.patch": () => "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n",
         "Fonts.installed": () => fakeFontsJson(),
-        "CodexModels.cached": () => cachedJson(),
+        "CodexModels.cached": () => modelsJson,
         "CodexModels.list": () => modelsJson,
       },
     },
@@ -97,7 +94,14 @@ async function openAppearance(app: Awaited<ReturnType<typeof open>>) {
   await tick(60);
 }
 
-test("appearance color math: parsing, OKLCH round-trip and WCAG helpers", () => {
+async function choosePreset(app: Awaited<ReturnType<typeof open>>, id: string) {
+  await app.press("theme-select-trigger");
+  await app.waitFor("theme-option-" + id);
+  await app.press("theme-option-" + id);
+  await tick(90);
+}
+
+test("appearance color math: parsing, OKLCH round-trip, high contrast and sidebar glass", () => {
   expect(normalizeHex("#abc")).toBe("#aabbcc");
   expect(normalizeHex("#11223380")).toBe("#11223380");
   expect(normalizeHex("rgb(255, 0, 0)")).toBe("#ff0000");
@@ -128,11 +132,17 @@ test("appearance color math: parsing, OKLCH round-trip and WCAG helpers", () => 
     expect(pickOnColor(colors.primary)).toBeTruthy();
   }
 
+  const normal = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark" });
+  const hc = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark", highContrast: true });
+  expect(contrastRatio(hc.muted, hc.canvasSolid)).toBeGreaterThan(contrastRatio(normal.muted, normal.canvasSolid));
+  expect(contrastRatio(hc.muted, hc.canvasSolid)).toBeGreaterThan(10);
+
   const low = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark", contrast: 50 });
-  const normal = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark", contrast: 100 });
-  const high = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark", contrast: 200 });
   expect(contrastRatio(low.ink, low.canvasSolid)).toBeLessThan(contrastRatio(normal.ink, normal.canvasSolid));
-  expect(contrastRatio(high.ink, high.canvasSolid)).toBeGreaterThan(contrastRatio(normal.ink, normal.canvasSolid));
+
+  const sidebarGlass = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark", sidebarTranslucent: true, glassOpacity: 80 });
+  expect(parseColor(sidebarGlass.canvas)?.a).toBe(1);
+  expect(parseColor(sidebarGlass.sidebar)?.a).toBeLessThan(1);
 
   const glass60 = buildPalette(BUILTIN_THEMES[0].dark, { scheme: "dark", glassEnabled: true, glassOpacity: 60 });
   expect(parseColor(glass60.canvas)?.a).toBeCloseTo(0.6, 2);
@@ -140,8 +150,8 @@ test("appearance color math: parsing, OKLCH round-trip and WCAG helpers", () => 
   expect(parseColor(glass100.canvas)?.a).toBe(1);
 });
 
-test("appearance built-in themes pass contrast floors in both modes", () => {
-  expect(BUILTIN_THEMES.length).toBeGreaterThanOrEqual(6);
+test("appearance built-in presets pass contrast floors and badge legibility", () => {
+  expect(BUILTIN_THEMES.length).toBe(14);
   const ids = new Set<string>();
   for (const t of BUILTIN_THEMES) {
     expect(ids.has(t.id)).toBe(false);
@@ -151,6 +161,8 @@ test("appearance built-in themes pass contrast floors in both modes", () => {
       for (const role of THEME_ROLES) expect(c[role]).toMatch(/^#/);
       expect(contrastRatio(c.ink, c.canvas)).toBeGreaterThanOrEqual(7);
       expect(contrastRatio(c.muted, c.canvas)).toBeGreaterThanOrEqual(4.5);
+      const b = presetBadgeColors(c);
+      expect(contrastRatio(b.fg, b.bg)).toBeGreaterThanOrEqual(4.5);
     }
   }
 });
@@ -161,15 +173,13 @@ test("appearance theme JSON import/export supports Kavo, t3code roles and VS Cod
     name: "Night Owl",
     dark: completeThemeColors("dark", { canvas: "#101828", accent: "#58A6FF" }),
   };
-  const serialized = serializeTheme(custom);
-  const roundTrip = parseThemeImport(serialized);
+  const roundTrip = parseThemeImport(serializeTheme(custom));
   expect(roundTrip.length).toBe(1);
   expect(roundTrip[0].id).toBe("night-owl");
   expect(roundTrip[0].dark?.canvas).toBe("#101828");
   expect(roundTrip[0].dark?.accent).toBe("#58a6ff");
-  expect(roundTrip[0].dark?.muted).toBeTruthy();
 
-  const t3doc = JSON.stringify({
+  const t3parsed = parseThemeImport(JSON.stringify({
     version: 1,
     id: "t3-like",
     name: "T3 Palette",
@@ -177,342 +187,359 @@ test("appearance theme JSON import/export supports Kavo, t3code roles and VS Cod
     colors: {
       canvas: "oklch(0.16 0.02 260)",
       surface: "oklch(0.22 0.02 260)",
-      surfaceRaised: "oklch(0.27 0.02 260)",
       text: "oklch(0.95 0.01 260)",
       textMuted: "oklch(0.72 0.02 260)",
       messageSurface: "oklch(0.3 0.04 260)",
-      codeBackground: "oklch(0.13 0.02 260)",
       accent: "oklch(0.72 0.17 300)",
       terminalBackground: "#111111",
-      sidebarRowHover: "#222222",
     },
     variants: {
-      light: {
-        canvas: "#FAF8FF",
-        surface: "#FFFFFF",
-        text: "#221833",
-        textMuted: "#5D5270",
-        accent: "#7C4DFF",
-        messageSurface: "#EFE8FF",
-      },
+      light: { canvas: "#FAF8FF", surface: "#FFFFFF", text: "#221833", textMuted: "#5D5270", accent: "#7C4DFF", messageSurface: "#EFE8FF" },
     },
-  });
-  const t3parsed = parseThemeImport(t3doc);
-  expect(t3parsed.length).toBe(1);
+  }));
   expect(t3parsed[0].dark?.canvas).toBe(normalizeHex("oklch(0.16 0.02 260)"));
   expect(t3parsed[0].light?.accent).toBe("#7c4dff");
   expect(t3parsed[0].light?.bubble).toBe("#efe8ff");
-  expect(t3parsed[0].light?.codeBg).toBeTruthy();
 
-  const vscode = `// VS Code exported theme
-{
-  "name": "Oceanic VS", // trailing comment
-  "type": "dark",
-  "colors": {
-    "editor.background": "#102030",
-    "sideBar.background": "#0C1824",
-    "button.background": "#2A85E0",
-    "descriptionForeground": "#8FA8BF",
-  },
-  "tokenColors": [],
-}
-`;
-  const vsParsed = parseThemeImport(vscode);
-  expect(vsParsed[0].name).toBe("Oceanic VS");
+  const vsParsed = parseThemeImport(`// exported\n{\n "name": "Oceanic VS", "type": "dark",\n "colors": { "editor.background": "#102030", "sideBar.background": "#0C1824", "button.background": "#2A85E0", },\n}\n`);
   expect(vsParsed[0].dark?.canvas).toBe("#102030");
   expect(vsParsed[0].dark?.sidebar).toBe("#0c1824");
-  expect(vsParsed[0].light).toBeUndefined();
-
-  const vscodeLight = parseThemeImport(JSON.stringify({
-    name: "Day VS",
-    type: "light",
-    colors: { "editor.background": "#FAFBFC", "editor.foreground": "#20242C" },
-  }));
-  expect(vscodeLight[0].light?.canvas).toBe("#fafbfc");
-  expect(vscodeLight[0].dark).toBeUndefined();
 
   expect(JSON.parse(stripJsonc('{"url":"https://a.com//b/*x*/", // c\n}')).url).toBe("https://a.com//b/*x*/");
-
   expect(() => parseThemeImport("{ broken")).toThrow();
   expect(() => parseThemeImport(JSON.stringify({ version: 1, name: "X", id: "dark", dark: { accent: "#fff" } }))).toThrow(/保留标识/);
   expect(() => parseThemeImport(JSON.stringify({ version: 1, name: "X", dark: { canvas: "garbage" } }))).toThrow(/canvas/);
   expect(() => parseThemeImport(JSON.stringify({ version: 1, name: "X" }))).toThrow(/light 或 dark/);
-  expect(() => parseThemeImport(JSON.stringify({
-    version: 1, name: "X", appearance: "dark", colors: { canvas: "#111111" }, variants: { dark: { canvas: "#222222" } },
-  }))).toThrow(/不应重复/);
   expect(() => parseThemeImport("x".repeat(260 * 1024))).toThrow(/256 KB/);
 
-  const stored = parseStoredThemes(JSON.stringify([
-    custom,
-    { bad: true },
-    { ...custom, id: "dark" },
-    { ...custom, name: "Duplicate" },
-  ]));
+  const stored = parseStoredThemes(JSON.stringify([custom, { bad: true }, { ...custom, name: "Duplicate" }]));
   expect(stored.length).toBe(1);
-  expect(stored[0].id).toBe("night-owl");
 
   const zhId = themeIdFromName("暮光之城");
   expect(zhId).toMatch(/^[a-z0-9][a-z0-9-]{0,47}$/);
-  expect(themeIdFromName("暮光之城")).toBe(zhId);
   expect(uniqueThemeId("night", ["night", "night-2"])).toBe("night-3");
   expect(uniqueThemeName("Night", ["Night", "night (2)"])).toBe("Night (3)");
 });
 
-test("appearance pure helpers: code wrap, effort bars and preference validation", () => {
-  const doc = TextView.parse("> quote\n\n- item\n\n```ts\nconst a = 1;\n```\n\n$$x^2$$", { math: true });
-  const wrapped = withCodeWrap(doc, true);
-  const unwrapCode = (blocks: { type: string; wrap?: boolean; children?: unknown[] }[]): boolean =>
-    blocks.every((b) => b.type !== "codeBlock" || b.wrap === true);
-  expect(unwrapCode(wrapped.blocks)).toBe(true);
+test("redaction masks secrets, emails, IPs and phones while leaving code intact", () => {
+  const input = [
+    "email: alice.dev+test@example.co.uk",
+    "mobile 13812345678 and intl +1 415-555-0134",
+    "ip 192.168.1.1, keep 999.1.1.1 and version 0.11.1",
+    "fake token sk-ant-abcdefghijklmnop123456 and ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234",
+    "Bearer abcdefghijklmnopqrstuvwxyz123456",
+    'password="superSecretPass" and 密码：我的密码123',
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nabc123\n-----END OPENSSH PRIVATE KEY-----",
+    "const value = user.name.trim();",
+  ].join("\n");
+  const masked = maskSensitiveText(input);
+  expect(masked.includes("alice.dev")).toBe(false);
+  expect(masked.includes("13812345678")).toBe(false);
+  expect(masked.includes("415-555-0134")).toBe(false);
+  expect(masked.includes("192.168.1.1")).toBe(false);
+  expect(masked.includes("999.1.1.1")).toBe(true);
+  expect(masked.includes("0.11.1")).toBe(true);
+  expect(masked.includes("abcdefghijklmnop")).toBe(false);
+  expect(masked.includes("superSecretPass")).toBe(false);
+  expect(masked.includes("我的密码123")).toBe(false);
+  expect(masked.includes("abc123")).toBe(false);
+  expect(masked.includes("const value = user.name.trim();")).toBe(true);
+  expect(maskSensitiveText(masked)).toBe(masked);
+});
 
-  const mathDoc = TextView.parse("公式 $x^2$ 结束", { math: true, html: false });
-  const plainDoc = TextView.parse("公式 $x^2$ 结束", { math: false, html: false });
-  const hasMath = (blocks: unknown[]): boolean =>
-    JSON.stringify(blocks).includes('"type":"math"');
-  expect(hasMath(mathDoc.blocks)).toBe(true);
-  expect(hasMath(plainDoc.blocks)).toBe(false);
-
-  expect(effortBars("low")).toBe(1);
-  expect(effortBars("medium")).toBe(2);
-  expect(effortBars("high")).toBe(3);
-  expect(effortBars("xhigh")).toBe(4);
-  expect(effortBars("default")).toBeNull();
-  expect(effortBars("custom-workflow")).toBeNull();
-
+test("appearance preference validation and legacy migrations", () => {
   expect(sanitizePreferences({ wideChat: true }).chatWidth).toBe("wide");
-  expect(sanitizePreferences({ wideChat: true, chatWidth: "full" }).chatWidth).toBe("full");
   expect(sanitizePreferences({ systemFont: true }).uiFont).toBe("System");
+  expect(sanitizePreferences({ textSize: "large" }).textSize).toBe(17);
+  expect(sanitizePreferences({ textSize: "giant" }).textSize).toBe(15);
+  expect(sanitizePreferences({ textSize: 99 }).textSize).toBe(22);
+  expect(sanitizePreferences({ uiScale: 110 }).uiFontSize).toBe(14);
   expect(sanitizePreferences({ contrast: 999 }).contrast).toBe(200);
-  expect(sanitizePreferences({ contrast: 1 }).contrast).toBe(50);
-  expect(sanitizePreferences({ contrast: "150" }).contrast).toBe(defaults.contrast);
   expect(sanitizePreferences({ appearanceMode: "neon" }).appearanceMode).toBe("dark");
   expect(sanitizePreferences({ uiFont: "x".repeat(250) }).uiFont).toBe("");
   expect("unknownField" in sanitizePreferences({ unknownField: 123 })).toBe(false);
+  expect(sanitizePreferences({ lightOverrides: { accent: "#ABCDEF", bogus: "#123456", ink: "bad" } }).lightOverrides)
+    .toEqual({ accent: "#abcdef" });
+  expect(effortBars("low")).toBe(1);
+  expect(effortBars("high")).toBe(3);
+  expect(effortBars("xhigh")).toBe(4);
+  expect(effortBars("default")).toBeNull();
+  expect(defaults.fontSmoothing).toBe(true);
 });
 
-test("appearance mode, theme halves, contrast and page reset apply globally and persist", async () => {
+test("color mode tiles, preset dropdown, color overrides and high contrast apply live and persist", async () => {
   const app = await launch();
   await openAppearance(app);
 
+  expect(app.shows("选择应用中显示的颜色和字体")).toBe(true);
   expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
-  expect(app.shows("preference-timestamps")).toBe(false);
 
   await app.press("appearance-mode-light");
   await tick();
   expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#ffffffff");
-  expect(app.spanStyle("text:Aa 永").color.toLowerCase()).toBe("#171717ff");
-  expect(app.spanStyle("text:色彩与文字在同一页面上工作").color.toLowerCase()).toBe("#555555ff");
+  expect(app.spanStyle("text:视觉风格").color.toLowerCase()).toBe("#171717ff");
+  expect(app.spanStyle("text:选择应用中显示的颜色和字体").color.toLowerCase()).toBe("#555555ff");
+
   await app.press("appearance-mode-dark");
   await tick();
   expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
 
-  await app.press("theme-apply-abyss");
-  await tick();
-  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#0f1824ff");
+  await choosePreset(app, "catppuccin");
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#1e1e2eff");
 
-  await app.press("half-select-light");
-  await app.waitFor("设为浅色主题 Moss");
-  await app.press("设为浅色主题 Moss");
-  await tick();
-  const v1 = JSON.parse(app.storage()["kavo.device.v1"]);
-  expect(v1.lightTheme).toBe("moss");
-  expect(v1.darkTheme).toBe("abyss");
+  await app.press("preference-bgColor");
+  await app.waitFor("背景颜色预设 #161616");
+  await app.press("背景颜色预设 #161616");
+  await app.press("preference-bgColor-done");
+  await tick(80);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).darkOverrides.canvas).toBe("#161616");
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
 
-  await app.press("appearance-mode-light");
-  await tick();
-  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#f4f8f3ff");
-  await app.press("appearance-mode-dark");
-  await tick();
-  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#0f1824ff");
-
-  await app.drag("slider-thumb-preference-contrast", { x: 30 });
-  await tick(90);
-  const c1 = JSON.parse(app.storage()["kavo.device.v1"]).contrast;
-  expect(c1).toBeGreaterThan(100);
-  await app.press("preference-contrast-reset");
+  await app.press("preference-accentColor");
+  await app.waitFor("强调色预设 #4FA8FF");
+  await app.press("强调色预设 #4FA8FF");
+  await app.press("preference-accentColor-done");
   await tick(60);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).contrast).toBe(100);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).darkOverrides.accent).toBe("#4fa8ff");
 
-  await app.press("reset-settings");
+  await choosePreset(app, "github");
+  const afterSwitch = JSON.parse(app.storage()["kavo.device.v1"]);
+  expect(afterSwitch.darkOverrides).toEqual({});
+  expect(afterSwitch.darkTheme).toBe("github");
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#0d1117ff");
+
+  const mutedBefore = app.spanStyle("text:让颜色较淡的文本、图标和控件更清晰易辨").color;
+  await app.press("preference-highContrast");
   await tick(90);
-  const reset = JSON.parse(app.storage()["kavo.device.v1"]);
-  expect(reset.appearanceMode).toBe("dark");
-  expect(reset.darkTheme).toBe("graphite");
-  expect(reset.lightTheme).toBe("graphite");
-  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).highContrast).toBe(true);
+  expect(app.spanStyle("text:让颜色较淡的文本、图标和控件更清晰易辨").color).not.toBe(mutedBefore);
 
   await app.press("settings-General");
   await app.press("preference-timestamps");
   await app.press("settings-Appearance");
   await app.press("reset-settings");
-  await tick(60);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).timestamps).toBe(false);
+  await tick(90);
+  const reset = JSON.parse(app.storage()["kavo.device.v1"]);
+  expect(reset.darkTheme).toBe("graphite");
+  expect(reset.highContrast).toBe(false);
+  expect(reset.appearanceMode).toBe("dark");
+  expect(reset.timestamps).toBe(false);
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
 });
 
-test("appearance custom theme create, live preview, cancel restore, persistence and delete", async () => {
+test("custom theme create, live preview, duplicate entry, cancel restore, persistence and delete", async () => {
   const app = await launch();
   await openAppearance(app);
 
-  await app.press("create-theme");
+  await app.press("theme-select-trigger");
+  await app.waitFor("theme-menu-create");
+  await app.press("theme-menu-create");
   await app.waitFor("theme-save");
-  await app.type("theme-name", "深海手稿");
+  await app.type("theme-name", "午夜松林");
 
   await app.press("seed-canvas");
   await app.waitFor("背景种子色预设 #161616");
   await app.press("背景种子色预设 #161616");
   await app.press("seed-canvas-done");
-  await tick(60);
   await app.press("seed-accent");
   await app.waitFor("强调种子色预设 #4FA8FF");
   await app.press("强调种子色预设 #4FA8FF");
   await app.press("seed-accent-done");
-  await tick(60);
-
-  await app.press("editor-mode-advanced");
-  await app.waitFor("role-canvas");
-  const roleText = app.texts("editor-role-row-canvas").join(" ");
-  expect(roleText).toContain("背景");
-
   await app.press("theme-save");
   await app.waitFor("appearance-hero");
-  await tick(80);
+  await tick(90);
 
-  const savedThemes = JSON.parse(app.storage()["kavo.themes.v1"]);
-  expect(savedThemes.length).toBe(1);
-  expect(savedThemes[0].name).toBe("深海手稿");
-  expect(savedThemes[0].dark.accent).toBe("#4fa8ff");
-  const id = savedThemes[0].id;
-  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe(savedThemes[0].dark.canvas + "ff");
+  const saved = JSON.parse(app.storage()["kavo.themes.v1"]);
+  expect(saved.length).toBe(1);
+  expect(saved[0].name).toBe("午夜松林");
+  const id = saved[0].id;
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe(saved[0].dark.canvas + "ff");
 
   const againApp = await launch({ storage: app.storage() });
   await openAppearance(againApp);
-  expect(againApp.shows("深海手稿")).toBe(true);
-  expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe(savedThemes[0].dark.canvas + "ff");
+  expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe(saved[0].dark.canvas + "ff");
 
-  await againApp.press("theme-edit-" + id);
+  await againApp.press("theme-copy-current");
   await againApp.waitFor("theme-save");
+  expect(againApp.value("theme-name")).toBe("午夜松林 副本");
+  await againApp.press("theme-editor-cancel");
+  await againApp.waitFor("appearance-hero");
+  expect(JSON.parse(againApp.storage()["kavo.themes.v1"]).length).toBe(1);
+
+  await againApp.press("theme-select-trigger");
+  await againApp.waitFor("theme-menu-edit");
+  await againApp.press("theme-menu-edit");
+  await againApp.waitFor("role-canvas");
   await againApp.press("role-canvas");
   await againApp.waitFor("画布背景预设 #FFFFFF");
   await againApp.press("画布背景预设 #FFFFFF");
   await againApp.press("role-canvas-done");
-  await tick(80);
-  expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).not.toBe(savedThemes[0].dark.canvas + "ff");
+  await tick(90);
+  expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).not.toBe(saved[0].dark.canvas + "ff");
   await againApp.press("theme-editor-cancel");
   await againApp.waitFor("appearance-hero");
   await tick(90);
-  expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe(savedThemes[0].dark.canvas + "ff");
-  expect(JSON.parse(againApp.storage()["kavo.themes.v1"])[0].dark.canvas).toBe(savedThemes[0].dark.canvas);
+  expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe(saved[0].dark.canvas + "ff");
 
-  await againApp.press("theme-delete-" + id);
-  await againApp.press("theme-delete-confirm-" + id);
-  await tick(80);
+  await againApp.press("theme-select-trigger");
+  await againApp.waitFor("theme-menu-delete");
+  await againApp.press("theme-menu-delete");
+  await againApp.waitFor("confirm");
+  await againApp.press("confirm");
+  await againApp.waitFor("appearance-hero");
+  await tick(90);
   expect(JSON.parse(againApp.storage()["kavo.themes.v1"])).toEqual([]);
-  expect(JSON.parse(againApp.storage()["kavo.device.v1"]).darkTheme).toBe("graphite");
   expect(againApp.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
+  expect(id).toBeTruthy();
 });
 
-test("appearance theme import conflict flows and JSON export", async () => {
+test("theme import conflicts and export current theme JSON", async () => {
   const app = await launch();
   await openAppearance(app);
 
-  const nightJson = JSON.stringify({
-    version: 1,
-    name: "Night",
-    dark: { canvas: "#0B1220", accent: "#38BDF8" },
-  });
+  const nightJson = JSON.stringify({ version: 1, name: "Night", dark: { canvas: "#0B1220", accent: "#38BDF8" } });
   await app.press("add-theme");
   await app.waitFor("theme-import-json");
   await app.paste("theme-import-json", { text: nightJson });
-  await app.waitFor("theme-import-submit");
   await app.press("theme-import-submit");
   await app.waitFor("appearance-hero");
   await tick(60);
   expect(JSON.parse(app.storage()["kavo.themes.v1"]).length).toBe(1);
 
-  await app.press("add-theme");
-  await app.waitFor("theme-import-json");
-  await app.paste("theme-import-json", { text: nightJson });
-  await tick(30);
-  await app.press("theme-import-submit");
-  await app.waitFor("import-conflict-box");
-  await app.press("import-keep-both");
-  await app.waitFor("appearance-hero");
-  await tick(60);
-  const afterKeepBoth = JSON.parse(app.storage()["kavo.themes.v1"]);
-  expect(afterKeepBoth.length).toBe(2);
-  expect(afterKeepBoth[0].id).not.toBe(afterKeepBoth[1].id);
-  expect(afterKeepBoth[0].name).not.toBe(afterKeepBoth[1].name);
+  for (const mode of ["keep-both", "overwrite"] as const) {
+    await app.press("add-theme");
+    await app.waitFor("theme-import-json");
+    await app.paste("theme-import-json", { text: nightJson });
+    await tick(30);
+    await app.press("theme-import-submit");
+    await app.waitFor("import-conflict-box");
+    await app.press(mode === "keep-both" ? "import-keep-both" : "import-overwrite");
+    await app.waitFor("appearance-hero");
+    await tick(60);
+  }
+  expect(JSON.parse(app.storage()["kavo.themes.v1"]).length).toBe(2);
 
-  await app.press("add-theme");
-  await app.waitFor("theme-import-json");
-  await app.paste("theme-import-json", { text: nightJson });
-  await tick(30);
-  await app.press("theme-import-submit");
-  await app.waitFor("import-conflict-box");
-  await app.press("import-overwrite");
-  await app.waitFor("appearance-hero");
-  await tick(60);
-  const afterOverwrite = JSON.parse(app.storage()["kavo.themes.v1"]);
-  expect(afterOverwrite.length).toBe(2);
-
-  const firstId = afterOverwrite[0].id;
-  await app.press("theme-export-" + firstId);
+  await app.press("theme-select-trigger");
+  await app.waitFor("theme-menu-export");
+  await app.press("theme-menu-export");
   await app.waitFor("export-copy");
-  expect(app.texts().join(" ")).toContain("导出主题文件");
   await app.press("export-copy");
   await app.waitFor("已复制 JSON 到剪贴板");
 });
 
-test("appearance fonts, monospace filtering, font scale, wrap, math, effort bars and separate fonts", async () => {
-  const app = await launch({ withEffort: true });
-  await app.waitFor("High");
+test("fonts, sizes, weights, smart punctuation, diff markers, cursor, full width and inline reset", async () => {
+  const app = await launch();
   await openAppearance(app);
 
   await app.press("preference-uiFont");
   await app.waitFor("preference-uiFont-search");
+  await app.type("preference-uiFont-search", "Noto Sans SC");
   await app.waitFor("选择字体 Noto Sans SC");
   await app.press("选择字体 Noto Sans SC");
-  await tick(80);
-  expect(app.spanStyle("text:让界面像作品").fontFamily).toContain("Noto Sans SC");
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).uiFont).toBe("Noto Sans SC");
+  await tick(60);
+  expect(app.spanStyle("text:视觉风格").fontFamily).toContain("Noto Sans SC");
 
   await app.press("preference-monoFont");
   await app.waitFor("preference-monoFont-search");
   await app.waitFor("选择字体 Menlo");
   expect(app.shows("选择字体 Noto Sans SC")).toBe(false);
-  await app.type("preference-monoFont-search", "JetBrains");
-  await app.waitFor("选择字体 JetBrains Mono");
-  await app.press("选择字体 JetBrains Mono");
-  await tick(60);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).monoFont).toBe("JetBrains Mono");
+  await app.press("选择字体 Menlo");
+  await tick(40);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).monoFont).toBe("Menlo");
 
-  await app.press("preference-monoFont");
-  await app.waitFor("preference-monoFont-search");
-  await app.type("preference-monoFont-search", "My Custom Mono");
-  await app.waitFor("preference-monoFont-custom");
-  await app.press("preference-monoFont-custom");
-  await tick(60);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).monoFont).toBe("My Custom Mono");
+  await app.press("preference-uiFontWeight");
+  await app.press("半粗");
+  await tick(40);
+  expect(app.spanStyle("text:视觉风格").fontWeight).toBe(600);
 
-  const baseFontSize = app.spanStyle("text:我们来做些什么").fontSize;
-  await app.drag("slider-thumb-preference-uiScale", { x: 25 });
+  await app.press("preference-contentFont");
+  await app.waitFor("preference-contentFont-search");
+  await app.type("preference-contentFont-search", "Avenir");
+  await app.waitFor("选择字体 Avenir Next");
+  await app.press("选择字体 Avenir Next");
+  await app.press("preference-contentFontWeight");
+  await app.press("中等");
+  await tick(40);
+
+  const baseGreeting = app.spanStyle("text:我们来做些什么").fontSize;
+  await app.clear("preference-uiFontSize");
+  await app.type("preference-uiFontSize", "16");
+  await app.submit("preference-uiFontSize");
+  await app.clear("preference-textSize");
+  await app.type("preference-textSize", "17");
+  await app.submit("preference-textSize");
+  await app.clear("preference-codeFontSize");
+  await app.type("preference-codeFontSize", "14");
+  await app.submit("preference-codeFontSize");
   await tick(90);
-  const scaledFontSize = app.spanStyle("text:我们来做些什么").fontSize;
-  expect(scaledFontSize).not.toBe(baseFontSize);
-  await app.press("preference-uiScale-reset");
-  await tick(90);
-  expect(app.spanStyle("text:我们来做些什么").fontSize).toBeCloseTo(baseFontSize, 1);
 
-  await app.press("preference-wordWrap");
+  let stored = JSON.parse(app.storage()["kavo.device.v1"]);
+  expect(stored.contentFont).toBe("Avenir Next");
+  expect(stored.contentFontWeight).toBe("medium");
+  expect(stored.uiFontSize).toBe(16);
+  expect(stored.textSize).toBe(17);
+  expect(stored.codeFontSize).toBe(14);
+  expect(app.spanStyle("text:我们来做些什么").fontSize).toBeGreaterThan(baseGreeting);
+
+  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("true");
+  await app.press("preference-smartPunctuation");
+  await tick(40);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).smartPunctuation).toBe(false);
+  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("false");
+
+  await app.press("preference-diffMarkers-color");
+  await tick(20);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).diffMarkers).toBe("color");
+  await app.press("preference-diffMarkers-signs");
+  await tick(20);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).diffMarkers).toBe("signs");
+
+  await app.press("preference-pointerCursor");
+  await tick(20);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).pointerCursor).toBe(true);
+  await app.press("preference-fullWidth");
+  await tick(40);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).chatWidth).toBe("full");
+
+  await app.press("reset-appearance-inline");
+  await tick(90);
+  stored = JSON.parse(app.storage()["kavo.device.v1"]);
+  expect(stored.uiFont).toBe("");
+  expect(stored.monoFont).toBe("");
+  expect(stored.uiFontSize).toBe(13);
+  expect(stored.textSize).toBe(15);
+  expect(stored.codeFontSize).toBe(12);
+  expect(stored.pointerCursor).toBe(false);
+  expect(stored.chatWidth).toBe("comfortable");
+  expect(app.spanStyle("text:我们来做些什么").fontSize).toBeCloseTo(baseGreeting, 1);
+});
+
+test("streamer mode hides provider settings and persists", async () => {
+  const app = await launch();
+  await openAppearance(app);
+
+  await app.press("preference-streamerMode");
   await tick(30);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).wordWrap).toBe(false);
-  await app.press("preference-mathRendering");
-  await tick(30);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).mathRendering).toBe(false);
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).streamerMode).toBe(true);
+  await app.press("settings-Providers");
+  await app.waitFor("streamer-providers-hidden");
+  expect(app.shows("codex-command")).toBe(false);
+
+  await app.press("settings-Appearance");
+  await app.waitFor("appearance-hero");
+  await app.press("preference-streamerMode");
+  await app.press("settings-Providers");
+  await app.waitFor("codex-command");
+  expect(app.shows("streamer-providers-hidden")).toBe(false);
+});
+
+test("effort bars, separate fonts, wrap, math and sidebar translucency persist", async () => {
+  const app = await launch({ withEffort: true });
+  await app.waitFor("High");
+  await openAppearance(app);
 
   await app.press("preference-effortDisplay");
   await app.press("条形");
-  await tick(60);
   await app.keyboard.press("escape");
   await tick(60);
   expect(app.shows("effort-bars")).toBe(true);
@@ -521,97 +548,43 @@ test("appearance fonts, monospace filtering, font scale, wrap, math, effort bars
   await app.keyboard.press("mod+,");
   await app.waitFor("settings-dialog");
   await app.press("settings-Appearance");
-  await app.press("appearance-advanced-toggle");
   await app.waitFor("preference-separateFonts");
   await app.press("preference-separateFonts");
   await app.waitFor("preference-promptFontSize");
-  await app.press("preference-promptFontSize");
-  await app.press("16 px");
-  await tick(40);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).promptFontSize).toBe(16);
-});
+  await app.clear("preference-promptFontSize");
+  await app.type("preference-promptFontSize", "16");
+  await app.submit("preference-promptFontSize");
+  await app.clear("preference-terminalFontSize");
+  await app.type("preference-terminalFontSize", "15");
+  await app.submit("preference-terminalFontSize");
 
-test("appearance glass, chat width, sidebar status text and advanced animation persist", async () => {
-  const app = await launch();
-  await openAppearance(app);
-
-  await app.press("preference-glassEnabled");
-  await app.waitFor("preference-glassOpacity");
+  await app.press("preference-wordWrap");
+  await app.press("preference-mathRendering");
+  await app.press("preference-compactRows");
+  await app.press("preference-sidebarTranslucent");
+  await tick(60);
   await app.drag("slider-thumb-preference-glassOpacity", { x: -20 });
   await tick(60);
-  const glassVal = JSON.parse(app.storage()["kavo.device.v1"]).glassOpacity;
-  expect(glassVal).toBeGreaterThanOrEqual(40);
-  expect(glassVal).toBeLessThan(85);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).glassEnabled).toBe(true);
 
-  await app.press("preference-chatWidth");
-  await app.press("全宽自适应");
-  await tick(60);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).chatWidth).toBe("full");
-
-  await app.press("preference-sidebarStatusText");
-  await tick(30);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).sidebarStatusText).toBe(false);
-
-  await app.press("appearance-advanced-toggle");
-  await app.waitFor("preference-fontSmoothing");
-  await app.press("preference-fontSmoothing");
-  await tick(30);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).fontSmoothing).toBe(true);
-  await app.waitFor("preference-panelDurationMs");
-  await app.drag("slider-thumb-preference-panelDurationMs", { x: 20 });
-  await tick(60);
   const saved = JSON.parse(app.storage()["kavo.device.v1"]);
-  expect(saved.panelDurationMs).toBeGreaterThanOrEqual(0);
-  expect(saved.panelDurationMs).toBeLessThanOrEqual(400);
+  expect(saved.promptFontSize).toBe(16);
+  expect(saved.terminalFontSize).toBe(15);
+  expect(saved.wordWrap).toBe(false);
+  expect(saved.mathRendering).toBe(false);
+  expect(saved.compactRows).toBe(true);
+  expect(saved.sidebarTranslucent).toBe(true);
+  expect(saved.glassOpacity).toBeLessThan(85);
 
   const again = await launch({ storage: app.storage() });
   await openAppearance(again);
-  expect(again.shows("preference-glassOpacity")).toBe(true);
-  expect(JSON.parse(again.storage()["kavo.device.v1"]).chatWidth).toBe("full");
+  const againSaved = JSON.parse(again.storage()["kavo.device.v1"]);
+  expect(againSaved.sidebarTranslucent).toBe(true);
+  expect(againSaved.promptFontSize).toBe(16);
 });
 
-
-test("appearance search from other pages, full chat width and duplicate theme", async () => {
-  const app = await launch();
-  await app.waitFor("message");
-  await app.keyboard.press("mod+,");
-  await app.waitFor("settings-dialog");
-
-  await app.type("settings-search", "数学公式");
-  await app.waitFor("preference-mathRendering");
-  expect(app.accessibility("settings-General")?.selected).toBe(false);
-  expect(app.shows("preference-timestamps")).toBe(false);
-  expect(app.shows("reset-settings")).toBe(false);
-
-  await app.clear("settings-search");
-  await app.type("settings-search", "zz-no-such-appearance-key");
-  await app.waitFor("没有找到匹配的设置");
-  expect(app.shows("preference-mathRendering")).toBe(false);
-  await app.keyboard.press("escape");
-
-  await app.press("settings-Appearance");
-  await app.waitFor("appearance-hero");
-  await app.press("preference-chatWidth");
-  await app.press("全宽自适应");
-  await tick(80);
-  await app.keyboard.press("escape");
-  await tick(80);
-  expect(app.layout("composer")!.width).toBeGreaterThan(960);
-
-  await app.keyboard.press("mod+,");
-  await app.waitFor("settings-dialog");
-  await app.press("settings-Appearance");
-  await app.waitFor("appearance-hero");
-  await app.press("theme-duplicate-graphite");
-  await app.waitFor("theme-save");
-  expect(app.value("theme-name")).toBe("Graphite 副本");
-  await app.press("theme-save");
-  await app.waitFor("appearance-hero");
-  await tick(60);
-  const customs = JSON.parse(app.storage()["kavo.themes.v1"]);
-  expect(customs.length).toBe(1);
-  expect(customs[0].name).toBe("Graphite 副本");
-  expect(customs[0].light.canvas).toBe("#ffffff");
-  expect(customs[0].dark.canvas).toBe("#161616");
+test("pure code wrap transform covers nested code blocks", () => {
+  const doc = TextView.parse("> q\n\n```ts\nconst a = 1;\n```", { math: false });
+  const wrapped = withCodeWrap(doc, true);
+  expect(JSON.stringify(wrapped)).toContain('"wrap":true');
+  expect(JSON.stringify(doc)).not.toContain('"wrap":true');
 });

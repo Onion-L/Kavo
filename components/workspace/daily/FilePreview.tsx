@@ -2,7 +2,7 @@ import { Scroll, View, computed } from "nsh";
 import { Editor, TextView, type EditorDecoration } from "nsh/base";
 import { font, themePalette } from "../controls";
 import { withCodeWrap } from "../appearanceTheme";
-import { fontSizes } from "../themeBridge";
+import { fontSizes, fontWeights } from "../themeBridge";
 import { Body } from "../overlays";
 
 export const isMarkdown = (path: string) => /\.(md|mdx|markdown|mdown|mkd|mkdn)$/i.test(path);
@@ -74,10 +74,10 @@ export function FilePreview(p: { path: string; text: string; rendered: boolean; 
               links="report"
               codeBlockActions={[{ id: "copy", label: "复制代码" }]}
               styles={{
-                root: { fontFamily: font.regular, fontSize: 14, lineHeight: 23, color: themePalette().codeInk },
-                code: { fontFamily: font.code, fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
+                root: { fontFamily: font.content, fontSize: 14, lineHeight: 23, color: themePalette().codeInk },
+                code: { fontFamily: font.code, fontWeight: fontWeights().code(), fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
                 codeBlock: { backgroundColor: themePalette().codeBg, borderRadius: 8, padding: 10 },
-                codeBlockCode: { fontFamily: font.code, fontSize: fontSizes().code(), lineHeight: Math.round(fontSizes().code() * 1.6), color: themePalette().codeInk },
+                codeBlockCode: { fontFamily: font.code, fontWeight: fontWeights().code(), fontSize: fontSizes().code(), lineHeight: Math.round(fontSizes().code() * 1.6), color: themePalette().codeInk },
                 link: { color: themePalette().link },
               }}
             />

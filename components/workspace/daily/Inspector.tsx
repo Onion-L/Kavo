@@ -186,7 +186,7 @@ export function Inspector(p: {
         </View>
       </If>
       <If when={reviewing() && ready()}>
-        <DiffReview chat={chat} wrap={app.device.values().wordWrap} patch={content()} path={file()} stage={changes()[index()]?.label ?? ""}
+        <DiffReview chat={chat} markers={app.device.values().diffMarkers} wrap={app.device.values().wordWrap} patch={content()} path={file()} stage={changes()[index()]?.label ?? ""}
           full={full()} context={() => { full.update((v) => !v); void load(); }} />
       </If>
       <If when={browsing()}>

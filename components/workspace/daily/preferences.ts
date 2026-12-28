@@ -1,8 +1,11 @@
 import { Notifications, signal, Storage } from "nsh";
 import { harnessNames } from "../handoff";
 import {
+  THEME_ROLES,
+  normalizeHex,
   parseStoredThemes,
   type CustomTheme,
+  type ThemeColors,
 } from "../appearanceTheme";
 
 export const defaults = {
@@ -11,7 +14,7 @@ export const defaults = {
   timestamps: true,
   runningFirst: false,
   projectOrder: "added",
-  textSize: "medium",
+  textSize: 15,
   chatWidth: "comfortable",
   compactRows: false,
   commandEnter: false,
@@ -27,34 +30,49 @@ export const defaults = {
   lightTheme: "graphite",
   darkTheme: "graphite",
   contrast: 100,
+  highContrast: false,
   glassEnabled: false,
   glassOpacity: 85,
   windowMaterial: "sidebar",
+  sidebarTranslucent: false,
   wordWrap: true,
   mathRendering: true,
   effortDisplay: "label",
   sidebarStatusText: true,
   panelDurationMs: 200,
-  fontSmoothing: false,
+  fontSmoothing: true,
+  smartPunctuation: true,
+  streamerMode: false,
+  diffMarkers: "signs",
+  pointerCursor: false,
   uiFont: "",
-  uiScale: 100,
+  uiFontSize: 13,
+  uiFontWeight: "regular",
+  contentFont: "",
+  contentFontWeight: "regular",
   monoFont: "",
   codeFontSize: 12,
+  codeFontWeight: "regular",
   separateFonts: false,
   promptFont: "",
   promptFontSize: 14,
   terminalFont: "",
   terminalFontSize: 12,
+  lightOverrides: {} as Partial<ThemeColors>,
+  darkOverrides: {} as Partial<ThemeColors>,
 };
 
 export const choices = {
   projectOrder: { added: "添加顺序", recent: "最近活跃", name: "项目名称" },
-  textSize: { small: "小 · 13", medium: "标准 · 15", large: "大 · 17" },
   newChat: { last: "上次使用", ...harnessNames },
   chatWidth: { comfortable: "适中 · 736", wide: "宽屏 · 960", full: "全宽自适应" },
   appearanceMode: { system: "跟随系统", light: "浅色", dark: "深色" },
   windowMaterial: { sidebar: "侧栏材质", window: "窗口材质", popover: "浮层材质", hud: "HUD 材质" },
   effortDisplay: { label: "文字", bars: "条形" },
+  uiFontWeight: { regular: "常规", medium: "中等", semibold: "半粗" },
+  contentFontWeight: { regular: "常规", medium: "中等", semibold: "半粗" },
+  codeFontWeight: { regular: "常规", medium: "中等", bold: "粗体" },
+  diffMarkers: { color: "颜色", signs: "+/-" },
 };
 
 export type Preference = keyof typeof defaults;
@@ -63,7 +81,8 @@ export type Preferences = typeof defaults;
 const numberRanges: Partial<Record<Preference, [number, number]>> = {
   contrast: [50, 200],
   glassOpacity: [40, 100],
-  uiScale: [85, 120],
+  textSize: [12, 22],
+  uiFontSize: [12, 20],
   codeFontSize: [10, 18],
   promptFontSize: [12, 20],
   terminalFontSize: [8, 20],
@@ -72,6 +91,7 @@ const numberRanges: Partial<Record<Preference, [number, number]>> = {
 
 const longStrings: Partial<Record<Preference, number>> = {
   uiFont: 200,
+  contentFont: 200,
   monoFont: 200,
   promptFont: 200,
   terminalFont: 200,
@@ -82,15 +102,35 @@ const longStrings: Partial<Record<Preference, number>> = {
 const key = "kavo.device.v1";
 const themesKey = "kavo.themes.v1";
 
+function sanitizeOverrides(raw: unknown): Partial<ThemeColors> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Partial<ThemeColors> = {};
+  for (const role of THEME_ROLES) {
+    const v = (raw as Record<string, unknown>)[role];
+    if (typeof v === "string" && normalizeHex(v)) out[role] = normalizeHex(v)!;
+  }
+  return out;
+}
+
 export function sanitizePreferences(raw: unknown): Preferences {
   const prefs: Preferences = { ...defaults };
   if (!raw || typeof raw !== "object") return prefs;
-  const saved = raw as Record<string, unknown>;
-  if (saved.chatWidth === undefined && saved.wideChat === true) prefs.chatWidth = "wide";
-  if (saved.uiFont === undefined && saved.systemFont === true) prefs.uiFont = "System";
+  const saved = { ...(raw as Record<string, unknown>) };
+  if (saved.chatWidth === undefined && saved.wideChat === true) saved.chatWidth = "wide";
+  if (saved.uiFont === undefined && saved.systemFont === true) saved.uiFont = "System";
+  if (saved.textSize === "small") saved.textSize = 13;
+  else if (saved.textSize === "medium") saved.textSize = 15;
+  else if (saved.textSize === "large") saved.textSize = 17;
+  if (saved.uiFontSize === undefined && typeof saved.uiScale === "number" && Number.isFinite(saved.uiScale)) {
+    saved.uiFontSize = Math.round(13 * saved.uiScale / 100);
+  }
   for (const k of Object.keys(defaults) as Preference[]) {
     if (!Object.hasOwn(saved, k)) continue;
     const value = saved[k];
+    if (k === "lightOverrides" || k === "darkOverrides") {
+      Object.assign(prefs, { [k]: sanitizeOverrides(value) });
+      continue;
+    }
     if (typeof value !== typeof defaults[k]) continue;
     if (k in choices && (typeof value !== "string" || !Object.hasOwn(choices[k as keyof typeof choices], value))) continue;
     if (k in numberRanges) {
@@ -189,10 +229,13 @@ export function devicePreferences() {
 
 const appearanceKeys = [
   "textSize", "compactRows", "appearanceMode", "lightTheme", "darkTheme",
-  "contrast", "glassEnabled", "glassOpacity", "windowMaterial", "chatWidth",
-  "wordWrap", "mathRendering", "effortDisplay", "sidebarStatusText", "panelDurationMs",
-  "fontSmoothing", "uiFont", "uiScale", "monoFont", "codeFontSize",
+  "contrast", "highContrast", "glassEnabled", "glassOpacity", "windowMaterial", "sidebarTranslucent",
+  "chatWidth", "wordWrap", "mathRendering", "effortDisplay", "sidebarStatusText", "panelDurationMs",
+  "fontSmoothing", "smartPunctuation", "streamerMode", "diffMarkers", "pointerCursor",
+  "uiFont", "uiFontSize", "uiFontWeight", "contentFont", "contentFontWeight",
+  "monoFont", "codeFontSize", "codeFontWeight",
   "separateFonts", "promptFont", "promptFontSize", "terminalFont", "terminalFontSize",
+  "lightOverrides", "darkOverrides",
 ] as const satisfies readonly Preference[];
 
 export function appearanceDefaultsPatch(): Partial<Preferences> {

@@ -1,6 +1,7 @@
 import { colorScheme, computed, cleanup, effect, setColorScheme, setFontScale, setTheme, signal } from "nsh";
 import type { Backdrop } from "nsh/desktop";
 import {
+  THEME_ROLES,
   BUILTIN_THEMES,
   THEME_ID_PATTERN,
   buildPalette,
@@ -14,9 +15,11 @@ import {
   type AppearanceScheme,
   type CustomTheme,
   type Palette,
+  normalizeHex,
   type PaletteOptions,
   type ParsedTheme,
   type ThemeColors,
+  type ThemeRole,
 } from "../appearanceTheme";
 import {
   installThemeRuntime,
@@ -128,18 +131,36 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
 
   function paletteOptions(scheme: AppearanceScheme): PaletteOptions {
     const v = device.values();
-    return { scheme, contrast: v.contrast, glassEnabled: v.glassEnabled, glassOpacity: v.glassOpacity };
+    return {
+      scheme,
+      contrast: v.contrast,
+      highContrast: v.highContrast,
+      glassEnabled: v.glassEnabled,
+      glassOpacity: v.glassOpacity,
+      sidebarTranslucent: v.sidebarTranslucent,
+    };
+  }
+
+  function mergedHalfColors(id: string, half: AppearanceScheme): ThemeColors {
+    const base = halfColors(id, half);
+    const v = device.values();
+    const overrides = half === "light" ? v.lightOverrides : v.darkOverrides;
+    const merged: ThemeColors = { ...base, ...overrides };
+    if (overrides.accent && base.primary.toLowerCase() === base.accent.toLowerCase()) {
+      merged.primary = overrides.accent;
+    }
+    return merged;
   }
 
   const lightPalette = computed(() => {
     const pv = preview();
-    const colors = pv && pv.scheme === "light" ? pv.colors : halfColors(device.values().lightTheme, "light");
+    const colors = pv && pv.scheme === "light" ? pv.colors : mergedHalfColors(device.values().lightTheme, "light");
     return buildPalette(colors, paletteOptions("light"));
   });
 
   const darkPalette = computed(() => {
     const pv = preview();
-    const colors = pv && pv.scheme === "dark" ? pv.colors : halfColors(device.values().darkTheme, "dark");
+    const colors = pv && pv.scheme === "dark" ? pv.colors : mergedHalfColors(device.values().darkTheme, "dark");
     return buildPalette(colors, paletteOptions("dark"));
   });
 
@@ -161,6 +182,9 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
       case "terminal":
         if (v.separateFonts && v.terminalFont) return quoteFamily(v.terminalFont);
         return resolveFont("mono");
+      case "content":
+        if (v.contentFont) return v.contentFont === "System" ? undefined : quoteFamily(v.contentFont);
+        return resolveFont("regular");
     }
   }
 
@@ -171,8 +195,15 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
       mono: () => resolveFont("mono"),
       prompt: () => resolveFont("prompt"),
       terminal: () => resolveFont("terminal"),
+      content: () => resolveFont("content"),
     },
     fontSmoothing: () => device.values().fontSmoothing,
+    weights: {
+      ui: () => (device.values().uiFontWeight === "semibold" ? 600 : device.values().uiFontWeight === "medium" ? 500 : 400),
+      content: () => (device.values().contentFontWeight === "semibold" ? 600 : device.values().contentFontWeight === "medium" ? 500 : 400),
+      code: () => (device.values().codeFontWeight === "bold" ? 700 : device.values().codeFontWeight === "medium" ? 500 : 400),
+    },
+    streamerMode: () => device.values().streamerMode,
     sizes: {
       code: () => device.values().codeFontSize,
       prompt: () => (device.values().separateFonts ? device.values().promptFontSize : 14),
@@ -196,7 +227,7 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
       lastColorScheme = schemeMode;
       setColorScheme(schemeMode);
     }
-    const scale = v.uiScale / 100;
+    const scale = v.uiFontSize / 13;
     if (scale !== lastFontScale) {
       lastFontScale = scale;
       setFontScale(scale);
@@ -237,7 +268,7 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
 
   function windowAttributes(): { transparent: boolean; backdrop: Backdrop } {
     const v = device.values();
-    const glassOn = v.glassEnabled && v.glassOpacity < 100;
+    const glassOn = (v.glassEnabled || v.sidebarTranslucent) && v.glassOpacity < 100;
     return { transparent: glassOn, backdrop: glassOn ? (v.windowMaterial as Backdrop) : "none" };
   }
 
@@ -252,6 +283,23 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
     if (t.dark) patch.darkTheme = id;
     if (Object.keys(patch).length) await device.update(patch);
     return { light: !!patch.lightTheme, dark: !!patch.darkTheme };
+  }
+
+  async function applyPreset(id: string) {
+    const t = targetFor(id);
+    const patch: Partial<Preferences> = { lightOverrides: {}, darkOverrides: {} };
+    if (t.light) patch.lightTheme = id;
+    if (t.dark) patch.darkTheme = id;
+    await device.update(patch);
+  }
+
+  async function setColorOverride(role: ThemeRole, value: string) {
+    const hex = normalizeHex(value);
+    if (!hex) return;
+    const half: AppearanceScheme = colorScheme() === "light" ? "light" : "dark";
+    if (!THEME_ROLES.includes(role)) return;
+    if (half === "light") await device.update({ lightOverrides: { ...device.values().lightOverrides, [role]: hex } });
+    else await device.update({ darkOverrides: { ...device.values().darkOverrides, [role]: hex } });
   }
 
   async function assignHalf(id: string, half: AppearanceScheme) {
@@ -366,6 +414,8 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
     windowAttributes,
     setMode,
     applyTheme,
+    applyPreset,
+    setColorOverride,
     assignHalf,
     saveCustomTheme,
     importThemes,

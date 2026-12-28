@@ -40,7 +40,7 @@ export function SkillEditor(p: {
   ref: (node: ComposerRef) => void; edit: (value: string) => void;
   size: (height: number) => void; paste: (paste: RichEditorPastedFiles) => void;
   focus: (focused: boolean) => void; compose: (composing: boolean) => void;
-  submit: () => void; enter: boolean;
+  submit: () => void; enter: boolean; autoCorrect?: boolean;
 }) {
   const skill = defineExtension({
     name: "skill",
@@ -80,6 +80,7 @@ export function SkillEditor(p: {
   });
   return (
     <RichEditor
+      autoCorrect={p.autoCorrect}
       testID="message"
       accessibilityLabel="Message"
       editor={editor}
