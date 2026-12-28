@@ -3,6 +3,7 @@ import { signal } from "nsh";
 import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import { parsePlanText, type TodoItem } from "./daily/progress";
 import { harnessLabel } from "./handoff";
+import { parseGoalCommand, readGoal, type Goal } from "./daily/goal";
 import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
@@ -67,7 +68,10 @@ export function trackTools(target: Target) {
     const call = records.get(id);
     if (!call) return add(id, info);
     const before = call.value();
-    if (before.action !== "Permission" && before.state !== "running") return;
+    // A final task notification may add output after a terminal status patch.
+    const finalOutput = before.background?.taskId && before.background.taskId === info.background?.taskId
+      && before.state === info.state;
+    if (before.action !== "Permission" && before.state !== "running" && !finalOutput) return;
     const missingPatch = info.action === "Patch" && before.action === "Patch" && !info.target;
     call.update({
       ...info,
@@ -111,9 +115,11 @@ export function trackTools(target: Target) {
     }
     call.update({ ...before, state, verdict: choice || before.verdict });
   }
+  // Once the per-turn CLI disconnects, an unconfirmed task can no longer be observed.
   function finish(state: string) {
     for (const call of records.values()) {
-      if (call.value().state === "running") call.update({ ...call.value(), state });
+      const before = call.value();
+      if (before.state === "running") call.update({ ...before, state: before.background ? "unknown" : state });
     }
   }
   return { item, output, truncated, approval, verdict, finish };
@@ -227,6 +233,8 @@ export function createHarnessChat(initial: Harness = "codex") {
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
   const todos = signal<TodoItem[]>([]);
+  // The thread's goal as the native side last reported it; undefined when none.
+  const goal = signal<Goal | undefined>();
 
   async function send(
     target: Target,
@@ -247,7 +255,9 @@ export function createHarnessChat(initial: Harness = "codex") {
     const append = (message: Message) =>
       target.messages.update((list) => withMessage(list, list.length, message));
     const manual = text === "/compact";
-    let recorded = false;
+    // As T3 Code's provider commands, a goal control runs without a model reply.
+    const goalWord = parseGoalCommand(text);
+    let recorded = goalWord?.type === "clear" || goalWord?.type === "pause";
     function recordCompaction() {
       recorded = true;
       compacting.set(false);
@@ -327,6 +337,8 @@ export function createHarnessChat(initial: Harness = "codex") {
           } else if (event.kind === "compacted") {
             if (!compacting()) usage.set(undefined);
             if (!manual) recordCompaction();
+          } else if (event.kind === "goal") {
+            goal.set(readGoal(event.text));
           } else if (event.tool) tools.item(event.id, event.tool);
           else if (event.kind === "output") tools.output(event.id, event.text);
           else if (event.kind === "truncated") tools.truncated(event.id);
@@ -443,10 +455,12 @@ export function createHarnessChat(initial: Harness = "codex") {
       quota.set([]);
       quotaPlan.set("");
       todos.set([]);
+      goal.set(undefined);
     },
     usage,
     quota,
     quotaPlan,
+    goal,
     compacting,
     lastCompact,
     harness,

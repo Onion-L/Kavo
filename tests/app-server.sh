@@ -152,13 +152,45 @@ interrupt() {
   printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"interrupted"}}}\n' "$turn"
   id=$((id+2))
 }
-if [ "${KAVO_PERF_SEND:-}" = 1 ]; then exec python3 "$(dirname "$0")/perf/peer.py"; fi
+# Goal requests arrive in the loop below, after any replay pages Kavo verifies.
 id=3
+# Reply texts keep the numbering tests expect: a goal read or change takes an RPC id too.
+goal_rpcs=0
+# Goals live in this process, as they do in one app-server. A goal turn is
+# followed by the next turn Codex starts itself; the held one waits for a stop.
+kavo_goal=null
+kavo_goal_objective=
+kavo_goal_status=paused
+# A new goal has no usage yet; the turn that follows spends some.
+kavo_goal_tokens=0
+kavo_goal_time=0
+goal_json() {
+  printf '{\"threadId\":\"a\",\"objective\":\"%s\",\"status\":\"%s\",\"createdAt\":1,\"updatedAt\":2,\"tokensUsed\":%s,\"tokenBudget\":null,\"timeUsedSeconds\":%s}' "$kavo_goal_objective" "$kavo_goal_status" "$kavo_goal_tokens" "$kavo_goal_time"
+}
 while IFS= read -r msg; do
   case "$msg" in
     *'"model/list"'*) catalog "$msg"; continue ;;
     *'"thread/turns/list"'*)
       printf '{"id":%d,"result":{"data":[],"nextCursor":null}}\n' "$id"
+      id=$((id+1))
+      continue ;;
+    *'"thread/goal/get"'*)
+      goal_rpcs=$((goal_rpcs+1))
+      printf '{"id":%d,"result":{"goal":%s}}\n' "$id" "$kavo_goal"
+      id=$((id+1))
+      continue ;;
+    *'"thread/goal/set"'*)
+      goal_rpcs=$((goal_rpcs+1))
+      case "$msg" in *'"objective":"'*) kavo_goal_objective=$(printf '%s' "$msg" | sed 's/.*"objective":"\([^"]*\)".*/\1/') ;; esac
+      case "$msg" in *'"status":"paused"'*) kavo_goal_status=paused ;; *'"status":"active"'*) kavo_goal_status=active ;; esac
+      kavo_goal=$(goal_json)
+      printf '{"id":%d,"result":{"goal":%s}}\n' "$id" "$kavo_goal"
+      id=$((id+1))
+      continue ;;
+    *'"thread/goal/clear"'*)
+      goal_rpcs=$((goal_rpcs+1))
+      kavo_goal=null
+      printf '{"id":%d,"result":{"cleared":true}}\n' "$id"
       id=$((id+1))
       continue ;;
     *'"thread/compact/start"'*)
@@ -199,6 +231,16 @@ while IFS= read -r msg; do
   # RPC numbering restarts on reconnect. Codex turn IDs must stay unique.
   turn="$$-$id"
   printf '{"id":%d,"result":{"turn":{"id":"t%s"}}}\n' "$id" "$turn"
+  # Kavo lets the goal go once its turn has begun.
+  case "$msg" in
+    *"goal is already set"*)
+      IFS= read -r activate
+      case "$activate" in *'"method":"thread/goal/set"'*'"status":"active"'*) ;; *) exit 37 ;; esac
+      kavo_goal_status=active
+      kavo_goal=$(goal_json)
+      printf '{"id":%d,"result":{"goal":%s}}\n' "$((id+1))" "$kavo_goal"
+      id=$((id+1)) ;;
+  esac
   case "$msg" in
     *context-probe*)
       printf '{"method":"thread/tokenUsage/updated","params":{"threadId":"a","turnId":"t%s","tokenUsage":{"last":{"totalTokens":124000},"total":{"totalTokens":481000},"modelContextWindow":200000}}}\n' "$turn"
@@ -223,6 +265,13 @@ while IFS= read -r msg; do
       continue ;;
     *hold-terminal*)
       printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"partial"}}\n' "$turn" ;;
+    *"goal is already set"*)
+      if [ -n "${KAVO_GOAL_HOLD:-}" ]; then
+        printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"Working on the goal: %s"}}\n' "$turn" "$kavo_goal_objective"
+        IFS= read -r answer
+        interrupt "$answer"
+        continue
+      fi ;;
     *slow-reply*)
       printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"B-start"}}\n' "$turn"
       sleep 1.5 ;;
@@ -233,9 +282,21 @@ while IFS= read -r msg; do
     *drop-after-id*) exit 0 ;;
     *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"; exit 0 ;;
   esac
-  printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$id"
+  printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$((id - goal_rpcs))"
   printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"tail"}}\n' "$turn"
   case "$msg" in *hold-terminal*) sleep 1.5 ;; esac
   printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"completed"}}}\n' "$turn"
+  case "$msg" in
+    *"goal is already set"*)
+      turn2="g$id"
+      printf '{"method":"turn/started","params":{"threadId":"a","turn":{"id":"%s"}}}\n' "$turn2"
+      printf '{"method":"item/completed","params":{"threadId":"a","turnId":"%s","item":{"type":"agentMessage","id":"m2","text":"goal continued"}}}\n' "$turn2"
+      kavo_goal_status=complete
+      kavo_goal_tokens=2400
+      kavo_goal_time=77
+      kavo_goal=$(goal_json)
+      printf '{"method":"thread/goal/updated","params":{"threadId":"a","goal":%s}}\n' "$kavo_goal"
+      printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"%s","status":"completed"}}}\n' "$turn2" ;;
+  esac
   id=$((id+1))
 done

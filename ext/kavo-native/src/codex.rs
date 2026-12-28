@@ -1,6 +1,7 @@
 mod approvals;
 mod catalog;
 mod events;
+mod goal;
 mod models;
 mod plan;
 mod tools;
@@ -10,7 +11,7 @@ use crate::{Mode, store::PriorTurns};
 pub use approvals::Answer;
 pub(super) use catalog::Catalog;
 pub(crate) use plan::emit as emit_plan;
-pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
+pub use events::{ApprovalInfo, BackgroundInfo, CodexEvent, ToolInfo, TurnOutcome};
 pub use models::list_models;
 use serde_json::{Value, json};
 use std::{
@@ -26,6 +27,7 @@ use tokio::{
     sync::mpsc,
     time::{Instant, timeout, timeout_at},
 };
+use goal::{Goal, GoalCommand, GoalReply};
 use turn::{Step, Turn};
 
 type Result<T> = std::result::Result<T, String>;
@@ -40,6 +42,8 @@ const MAX_FRAME: usize = 1024 * 1024;
 // A single historical turn may contain many individually valid live events.
 const MAX_HISTORY_FRAME: usize = 16 * MAX_FRAME;
 const MAX_OUTPUT: usize = 64 * 1024;
+// Codex starts the next turn of an active goal moments after the last one ends.
+const GOAL_GRACE: Duration = Duration::from_secs(15);
 
 pub enum Update {
     Event(Box<CodexEvent>),
@@ -351,9 +355,19 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             tokio::select! {
                 next=requests.recv()=>next,
                 notification=active.read_unprompted(MAX_FRAME)=>{
-                    if notification.is_err() {
-                        active.terminate().await;
-                        server=None;
+                    match notification {
+                        // Codex resumed an active goal by itself. That turn has no
+                        // approvals or display here: stop it and hold the goal.
+                        Ok(msg) if msg["method"] == "turn/started"
+                            && msg["params"]["threadId"] == active.thread =>
+                        {
+                            active.stop_unowned(msg["params"]["turn"]["id"].as_str()).await;
+                        }
+                        Ok(_) => {}
+                        Err(_) => {
+                            active.terminate().await;
+                            server=None;
+                        }
                     }
                     continue;
                 }
@@ -395,7 +409,12 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                 }
             };
             match connected {
-                Ok(s) => {
+                Ok(mut s) => {
+                    if resume.is_some() && let Err(error) = s.hold_resumed_goal().await {
+                        s.terminate().await;
+                        request.end(Err(error));
+                        continue;
+                    }
                     thread_id = Some(s.thread.clone());
                     server = Some(s);
                 }
@@ -424,7 +443,14 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             request.end(Err(e));
             continue;
         }
-        if let Err(e) = request.emit("connected", &connected.thread, &connected.model) {
+        if let Err(e) = request
+            .emit("connected", &connected.thread, &connected.model)
+            .and(if connected.goal.is_some() {
+                connected.emit_goal(&request)
+            } else {
+                Ok(())
+            })
+        {
             request.end(Err(e));
             continue;
         }
@@ -530,6 +556,19 @@ struct Server {
     selected: String,
     mode: Mode,
     cwd: String,
+    goal: Option<Goal>,
+    goal_grace: Duration,
+}
+
+fn goal_status(status: &str) -> &'static str {
+    match status {
+        "active" => "进行中",
+        "paused" => "已暂停",
+        "blocked" => "受阻",
+        "usageLimited" => "用量受限",
+        "budgetLimited" => "已达预算",
+        _ => "已完成",
+    }
 }
 
 fn field<'a>(data: &'a Value, path: &str) -> Result<&'a str> {
@@ -668,6 +707,8 @@ impl Server {
             selected: String::new(),
             mode: Mode::ReadOnly,
             cwd: cwd.to_string_lossy().into_owned(),
+            goal: None,
+            goal_grace: GOAL_GRACE,
         };
         let hello = server
             .rpc(
@@ -792,6 +833,176 @@ impl Server {
 
     async fn read(&mut self) -> Result<Value> {
         self.read_frame(MAX_FRAME).await
+    }
+
+    /// Reads (`thread/goal/get`) or changes the thread's goal and keeps the
+    /// result. `None` when this Codex has no goals feature.
+    ///
+    /// `early` keeps the notifications that arrive before the answer: a goal is
+    /// activated once its turn has begun, and that turn's items must not be lost.
+    async fn goal(
+        &mut self,
+        method: &str,
+        mut params: Value,
+        mut early: Option<&mut VecDeque<Value>>,
+    ) -> Result<Option<GoalReply>> {
+        params["threadId"] = json!(self.thread);
+        let id = self.send_request(self.prepare(method, params)?).await?;
+        let mut response = loop {
+            // With a live turn, an incoming approval is a separate request,
+            // even if its numeric id matches this RPC's id.
+            let msg = if early.is_some() {
+                self.read().await?
+            } else {
+                self.read_unprompted(MAX_FRAME).await?
+            };
+            if msg["id"] == id && msg.get("method").is_none() {
+                break msg;
+            }
+            if let Some(early) = early.as_deref_mut() {
+                if early.len() >= EVENTS {
+                    return Err("Codex 目标回执超出缓冲区。".into());
+                }
+                early.push_back(msg);
+            }
+        };
+        let error = response["error"]["message"]
+            .as_str()
+            .map(str::to_owned);
+        // As T3 Code reads it: the feature is off, or the method is unknown.
+        let lower = error.as_deref().unwrap_or_default().to_ascii_lowercase();
+        if error.is_some()
+            && !["goals feature is disabled", "method not found", "unknown method", "not supported"]
+                .iter()
+                .any(|needle| lower.contains(needle))
+        {
+            return Err(format!("{method}: {}", error.unwrap_or_default()));
+        }
+        if error.is_some() {
+            return Ok(None);
+        }
+        let result = response["result"].take();
+        let reply = goal::goal_reply(method, &result);
+        self.goal = match &reply {
+            GoalReply::Goal(goal) => Some(goal.clone()),
+            GoalReply::Cleared => None,
+        };
+        Ok(Some(reply))
+    }
+
+    fn emit_goal(&self, request: &Request) -> Result<()> {
+        request.emit("goal", &self.thread, &goal::goal_payload(self.goal.as_ref()))
+    }
+
+    /// Codex continues an active goal as soon as the thread loads. No turn of
+    /// Kavo's is running: hold it until the user's next message.
+    async fn hold_resumed_goal(&mut self) -> Result<()> {
+        if let Some(GoalReply::Goal(goal)) = self.goal("thread/goal/get", json!({}), None).await?
+            && goal.active()
+        {
+            self.pause_goal().await?;
+        }
+        Ok(())
+    }
+
+    async fn pause_goal(&mut self) -> Result<()> {
+        let reply = self.goal("thread/goal/set", json!({"status":"paused"}), None).await?;
+        match reply {
+            Some(GoalReply::Goal(goal)) if !goal.active() => Ok(()),
+            _ => Err("Codex 未确认目标已暂停，请核对原线程。".into()),
+        }
+    }
+
+    /// Leaves a goal paused between Kavo's turns: a turn without Kavo's
+    /// approvals and display must never run.
+    async fn hold_goal(&mut self, request: &Request) -> Result<()> {
+        if self.goal.as_ref().is_some_and(Goal::active) {
+            self.pause_goal().await?;
+            self.emit_goal(request)?;
+        }
+        Ok(())
+    }
+
+    /// The turn Codex starts by itself after a completed goal turn; `None` when
+    /// the goal ends, the user stops, or none follows.
+    async fn next_goal_turn(
+        &mut self,
+        request: &mut Request,
+        early: &mut VecDeque<Value>,
+    ) -> Result<Option<String>> {
+        let limit = Instant::now() + self.goal_grace;
+        loop {
+            // Messages that arrived while an answer was pending come first.
+            let msg = if let Some(msg) = early.pop_front() {
+                msg
+            } else {
+                tokio::select! {
+                    biased;
+                    _=request.cancelled.recv()=>return Ok(None),
+                    _=tokio::time::sleep_until(limit)=>return Ok(None),
+                    next=self.read()=>next?,
+                }
+            };
+            if msg["params"]["threadId"] != self.thread {
+                continue;
+            }
+            match msg["method"].as_str() {
+                Some("thread/goal/updated") => {
+                    self.goal = goal::parse_goal(&msg["params"]["goal"]);
+                    self.emit_goal(request)?;
+                    if !self.goal.as_ref().is_some_and(Goal::active) {
+                        return Ok(None);
+                    }
+                }
+                Some("thread/goal/cleared") => {
+                    self.goal = None;
+                    self.emit_goal(request)?;
+                    return Ok(None);
+                }
+                Some("turn/started") => {
+                    return Ok(msg["params"]["turn"]["id"]
+                        .as_str()
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A control word (`/goal`, `/goal clear`, `/goal pause`) never reaches the model.
+    async fn goal_control(&mut self, request: &mut Request, command: &GoalCommand) -> Result<String> {
+        let current = self.goal("thread/goal/get", json!({}), None).await?;
+        let text = match (command, current) {
+            (_, None) => return Err("当前 Codex 不支持目标。".into()),
+            (_, Some(GoalReply::Cleared)) => Some("没有设置目标。".to_owned()),
+            (GoalCommand::Clear, Some(GoalReply::Goal(_))) => {
+                self.goal("thread/goal/clear", json!({}), None).await?;
+                None
+            }
+            (GoalCommand::Pause, Some(GoalReply::Goal(_))) => {
+                self.pause_goal().await?;
+                None
+            }
+            (_, Some(GoalReply::Goal(goal))) => Some(format!("目标（{}）：{}", goal_status(goal.status), goal.objective)),
+        };
+        self.emit_goal(request)?;
+        if let Some(text) = text {
+            request.emit("message", "goal", &text)?;
+        }
+        Ok("completed".into())
+    }
+
+    /// Interrupts a turn Kavo did not start and holds the goal that drove it.
+    async fn stop_unowned(&mut self, turn: Option<&str>) {
+        let Some(turn) = turn else { return };
+        let frame = self.prepare("turn/interrupt", json!({"threadId":self.thread,"turnId":turn}));
+        if let Ok(frame) = frame {
+            let _ = self.send_request(frame).await;
+        }
+        if self.goal.as_ref().is_some_and(Goal::active) {
+            let _ = self.goal("thread/goal/set", json!({"status":"paused"}), None).await;
+        }
     }
 
     async fn read_frame(&mut self, limit: usize) -> Result<Value> {
@@ -929,8 +1140,65 @@ impl Server {
         command: &str,
         prior_turns: &HashSet<String>,
     ) -> Result<String> {
+        let goal_command = goal::goal_command(&request.text);
+        if let Some(control @ (GoalCommand::Show | GoalCommand::Clear | GoalCommand::Pause)) = &goal_command {
+            // The control reaches Codex like any turn: its receipt is written first.
+            if let Some(dispatch) = &request.dispatch {
+                dispatch.verify(&self.cwd, Some(&self.thread))?;
+                if request.cancellation_pending() {
+                    return request.cancelled_before_send();
+                }
+                crate::store::record_dispatch(
+                    dispatch,
+                    command,
+                    &self.thread,
+                    crate::store::Phase::Possible,
+                )?;
+                if request.cancellation_pending() {
+                    if let Err(error) = crate::store::retract_possible(dispatch, command, &self.thread) {
+                        request.delivery = Delivery::InFlight;
+                        return Err(error);
+                    }
+                    return request.cancelled_before_send();
+                }
+            }
+            request.delivery = Delivery::InFlight;
+            return self.goal_control(request, control).await;
+        }
         let mut params = json!({"threadId":self.thread,"input":request.inputs()?,
             "approvalPolicy":policy(self.mode), "sandboxPolicy":sandbox_policy(self.mode, &self.cwd)});
+        // As T3 Code starts a goal: it is set and held paused until this turn
+        // has begun, so Codex cannot start one on its own first.
+        if let Some(command) = goal_command
+            .as_ref()
+            .filter(|c| matches!(c, GoalCommand::Set(_) | GoalCommand::Resume))
+        {
+            params["input"] = json!(command.input().unwrap_or_default());
+            let current = match self.goal("thread/goal/get", json!({}), None).await? {
+                Some(current) => current,
+                None => return Err("当前 Codex 不支持目标。".into()),
+            };
+            match (&command, current) {
+                (GoalCommand::Set(objective), GoalReply::Goal(_)) => {
+                    self.goal("thread/goal/clear", json!({}), None).await?;
+                    self.goal("thread/goal/set", json!({"objective":objective,"status":"paused"}), None).await?;
+                }
+                (GoalCommand::Set(objective), _) => {
+                    self.goal("thread/goal/set", json!({"objective":objective,"status":"paused"}), None).await?;
+                }
+                (GoalCommand::Resume, GoalReply::Goal(goal)) if goal.status != "complete" => {}
+                (GoalCommand::Resume, GoalReply::Goal(_)) => {
+                    self.emit_goal(request)?;
+                    return request.emit("message", "goal", "目标已完成。").map(|()| "completed".into());
+                }
+                (GoalCommand::Resume, GoalReply::Cleared) => {
+                    self.emit_goal(request)?;
+                    return request.emit("message", "goal", "没有设置目标。").map(|()| "completed".into());
+                }
+                _ => {}
+            }
+            self.emit_goal(request)?;
+        }
         if self.mode.asks() {
             params["approvalsReviewer"] = json!("user");
         }
@@ -1009,22 +1277,39 @@ impl Server {
             request.delivery = Delivery::Confirmed;
         }
         let result = Self::result(method, result)?;
-        let turn = field(&result, "/turn/id")?;
+        let turn = field(&result, "/turn/id")?.to_owned();
         // A new request has already been sent. Never attach its output or
         // cancellation to an old turn when the server reuses its id.
-        if prior_turns.contains(turn) {
+        if prior_turns.contains(&turn) {
             return Err("Codex 返回了已记录的轮次编号，请核对原线程。".into());
         }
-        request.emit("started", turn, "")?;
+        request.emit("started", &turn, "")?;
+        // This turn is already in flight. Keep its items and approvals even if
+        // activation fails, and report the failure once the outcome is known.
+        let mut activation_error = None;
+        if matches!(goal_command, Some(GoalCommand::Set(_)) | Some(GoalCommand::Resume)) {
+            let activate = self.goal("thread/goal/set", json!({"status":"active"}), Some(&mut early));
+            match timeout(STARTUP, activate).await {
+                Ok(Ok(Some(GoalReply::Goal(goal)))) if goal.active() => self.emit_goal(request)?,
+                Ok(Ok(Some(_))) => {
+                    self.emit_goal(request)?;
+                    activation_error = Some("Codex 未返回进行中的目标。".to_owned());
+                }
+                Ok(Ok(None)) => activation_error = Some("当前 Codex 不支持目标。".to_owned()),
+                Ok(Err(error)) => activation_error = Some(error),
+                Err(_) => activation_error = Some("Codex 未及时确认目标状态。".to_owned()),
+            }
+        }
         let thread = self.thread.clone();
         let cwd = self.cwd.clone();
-        let mut state = Turn::new(&thread, turn, &cwd);
+        let mut turn = turn;
+        let mut state = Turn::new(&thread, &turn, &cwd);
         let mut interrupt = None;
         let mut deadline = Instant::now() + IDLE;
         loop {
             if let Some(limit) = stopping.take() {
                 deadline = limit;
-                let params = json!({"threadId":self.thread,"turnId":turn});
+                let params = json!({"threadId":self.thread,"turnId":turn.as_str()});
                 interrupt = Some(
                     timeout_at(
                         limit,
@@ -1063,8 +1348,53 @@ impl Server {
                     next=self.read()=> next?,
                 }
             };
+            if matches!(msg["method"].as_str(), Some("thread/goal/updated" | "thread/goal/cleared"))
+                && msg["params"]["threadId"] == self.thread
+            {
+                self.goal = if msg["method"] == "thread/goal/cleared" {
+                    None
+                } else {
+                    goal::parse_goal(&msg["params"]["goal"])
+                };
+                self.emit_goal(request)?;
+                deadline = Instant::now() + IDLE;
+                continue;
+            }
+            if msg["method"] == "turn/started"
+                && msg["params"]["threadId"] == self.thread
+                && msg["params"]["turn"]["id"] != turn.as_str()
+            {
+                // A turn Kavo did not start has no approvals or display here.
+                let id = msg["params"]["turn"]["id"].as_str().unwrap_or_default().to_owned();
+                let frame = self.prepare("turn/interrupt", json!({"threadId":self.thread,"turnId":id}))?;
+                self.send_request(frame).await?;
+                continue;
+            }
             match state.receive(request, &msg, interrupt)? {
-                Step::End(status) => return Ok(status.into()),
+                Step::End(status) => {
+                    // Codex starts the next turn of an active goal itself: follow
+                    // it under this request, or hold the goal before returning.
+                    if status == "completed" && let Some(error) = activation_error {
+                        request.delivery = Delivery::Confirmed;
+                        self.hold_goal(request).await?;
+                        return Err(format!("本轮已完成，但未能确认目标已激活。{error}"));
+                    }
+                    if status == "completed"
+                        && self.goal.as_ref().is_some_and(Goal::active)
+                        && let Some(next) = self.next_goal_turn(request, &mut early).await?
+                    {
+                        turn = next;
+                        state = Turn::new(&thread, &turn, &cwd);
+                        interrupt = None;
+                        deadline = Instant::now() + IDLE;
+                        continue;
+                    }
+                    if let Err(error) = self.hold_goal(request).await {
+                        request.delivery = Delivery::Confirmed;
+                        return Err(error);
+                    }
+                    return Ok(status.into());
+                }
                 Step::Progress if interrupt.is_none() => deadline = Instant::now() + IDLE,
                 Step::Progress | Step::Ignore => {}
                 Step::Unsupported => {

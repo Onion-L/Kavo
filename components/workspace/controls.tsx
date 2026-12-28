@@ -110,6 +110,8 @@ import moon from "../../assets/icons/moon.svg";
 import monitor from "../../assets/icons/monitor.svg";
 import download from "../../assets/icons/download.svg";
 import upload from "../../assets/icons/upload.svg";
+import goal from "../../assets/icons/goal.svg";
+import power from "../../assets/icons/power.svg";
 const providerLogos = { codex, opencode, kimi, claude, antigravity };
 const icons = {
   ...providerLogos,
@@ -163,6 +165,8 @@ const icons = {
   monitor,
   download,
   upload,
+  goal,
+  power,
   plus,
   down,
   left,
@@ -379,6 +383,8 @@ export function Action(p: {
   selected?: boolean;
   pressed?: boolean;
   disabled?: boolean;
+  /** Whether a disabled control dims; a row of icons that never dim stays even, as T3 Code's do. */
+  dim?: boolean;
   onPress: () => void;
 }) {
   const body = () => (
@@ -386,7 +392,7 @@ export function Action(p: {
       {(name) => <Icon name={name()} size={p.glyphSize} />}
     </If>
   );
-  const className = "items-center justify-center disabled:opacity-40 " + hover + " " + pressClass;
+  const className = "items-center justify-center " + (p.dim === false ? "" : "disabled:opacity-40 ") + hover + " " + pressClass;
   const style = { ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 };
   if (p.pressed !== undefined) {
     return (

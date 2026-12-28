@@ -19,6 +19,8 @@ import { Tooltip } from "./components/ui";
 import { appearance, Icon, Label, row, t, tones, tc } from "./components/workspace/controls";
 import { createDaily, isStandalone, type Chat, type Daily } from "./components/workspace/daily";
 import { Conversation, Decision } from "./components/workspace/Conversation";
+import type { ToolRecord } from "./components/workspace/codex";
+import { backgroundRecords, taskCommand, taskTitle } from "./components/workspace/daily/tasks";
 import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
 import { Composer } from "./components/workspace/daily/Composer";
 import { ProgressDock } from "./components/workspace/daily/ProgressDock";
@@ -152,12 +154,16 @@ function sessionView(chat: Chat, reader: object) {
   return {
     reader,
     chat,
+    tasks: computed(() => backgroundRecords(chat.messages())),
     branch: signal(""),
     requested: signal<{ path: string; changes: boolean }>(),
     inspected: signal(false),
     revision: signal(0),
     rightPreview: signal<number>(),
     editingQuote: signal<EditingQuote | undefined>(),
+    // Background commands opened in the inspector, the last one shown.
+    taskTabs: signal<string[]>([]),
+    task: signal<string | undefined>(),
   };
 }
 
@@ -186,6 +192,18 @@ function Session(
   function showFile(path: string, changes = false) {
     p.session.requested.set({ path, changes });
     if (!app.right()) p.toggleRight();
+  }
+  function showTask(record: ToolRecord) {
+    p.session.taskTabs.update((open) => (open.includes(record.id) ? open : [...open, record.id]));
+    p.session.task.set(record.id);
+    if (!app.right()) p.toggleRight();
+  }
+  // Claude ends a background command itself: the stop asks the agent, as a new turn when idle.
+  function stopTask(record: ToolRecord) {
+    const chat = p.session.chat;
+    const busy = chat.busy();
+    void app.sendControl(chat, `请停止后台任务「${taskTitle(record.value())}」，命令：${taskCommand(record.value())}`);
+    if (busy) p.onQuote();
   }
   // The editor, approvals and first-send animation belong to a single chat.
   function Controls({ session }: { session: typeof p.session }) {
@@ -273,6 +291,8 @@ function Session(
           onEditQuote={(editing) => p.session.editingQuote.set(editing)}
           editingQuote={p.session.editingQuote()}
           blocked={p.blocked}
+          onTask={showTask}
+          onStopTask={stopTask}
         />
       </If>
       <If when={editingQuote()}>
@@ -508,6 +528,17 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   revision={c().revision()}
                   requested={c().requested()}
                   onBranch={c().branch.set}
+                  tasks={{
+                    open: c().taskTabs,
+                    active: c().task,
+                    record: (id: string) => c().tasks().find((record) => record.id === id),
+                    select: c().task.set,
+                    close: (id: string) => {
+                      const open = c().taskTabs().filter((task) => task !== id);
+                      c().taskTabs.set(open);
+                      if (c().task() === id) c().task.set(open.at(-1));
+                    },
+                  }}
                 />
                 <Resize
                   value={app.rightWidth}

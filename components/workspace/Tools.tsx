@@ -259,7 +259,7 @@ export function Tools(p: {
   // The conversation presents one summary, even if text separates the calls.
   // Keep the original records and their expansion state across stream updates.
   const groups = () => (Array.isArray(p.group) ? p.group : [p.group]);
-  const calls = computed(() => groups().flatMap((group) => group.calls()));
+  const calls = computed(() => groups().flatMap((group) => group.calls()).filter((call) => !call.value().background));
   const states = computed(() =>
     calls().map((call) =>
       phase(

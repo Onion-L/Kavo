@@ -9,6 +9,7 @@ import type { Message } from "./preview";
 import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
 import { formatQuotes, type QuoteRef } from "./daily/quoteState";
+import { parseGoalCommand } from "./daily/goal";
 import { createUsageLoader } from "./daily/usageData";
 import { createAppearance } from "./daily/appearance";
 
@@ -774,7 +775,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return LocalStore.previewAttachment(JSON.stringify(file));
   }
   const tasks = new Set<Promise<void>>();
-  async function run(c: Chat, compact: boolean) {
+  async function run(c: Chat, command?: string) {
+    const keepDraft = command !== undefined;
     const { path, identity } = c.project;
     const thread = c.codex;
     const transfer = c.handoff();
@@ -790,12 +792,12 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
-    const original = compact ? "/compact" : c.draft();
-    const skills = compact ? [] : c.skills();
-    const files = compact ? [] : [...c.files()];
-    const quotes = compact ? [] : [...c.quotes()];
-    const attachments = compact ? [] : c.attachments();
-    const changed = () => !compact && (
+    const original = command ?? c.draft();
+    const skills = keepDraft ? [] : c.skills();
+    const files = keepDraft ? [] : [...c.files()];
+    const quotes = keepDraft ? [] : [...c.quotes()];
+    const attachments = keepDraft ? [] : c.attachments();
+    const changed = () => !keepDraft && (
       original !== c.draft() || skills !== c.skills() || attachments !== c.attachments() ||
       c.importing() || JSON.stringify(files) !== JSON.stringify(c.files()) ||
       quotes.length !== c.quotes().length || quotes.some((q, i) => q !== c.quotes()[i])
@@ -815,6 +817,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     ].filter(Boolean).join("\n")
       || (attachments.length ? "请查看附件。" : "");
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
+    // Only Codex runs goals: the other CLIs would take the command for a prompt.
+    if (harness !== "codex" && parseGoalCommand(text)) {
+      c.error.set("只有 Codex 支持目标命令。");
+      return;
+    }
     if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || text === "/compact")) {
       c.error.set("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
       return;
@@ -888,8 +895,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, compact);
-        if (!compact && row.title === "新建会话")
+        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft);
+        if (!keepDraft && row.title === "新建会话")
           row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
         return () =>
@@ -909,7 +916,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
             c.messages.update((list) => [...list, { kind: "user", text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
-            if (!compact && !changed()) {
+            if (!keepDraft && !changed()) {
               c.editDraft("");
               c.files.set([]);
               c.quotes.set([]);
@@ -947,7 +954,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }
       // A login rejection reached the original thread. Keep its failure in history
       // and only restore editable input when the user has not started another draft.
-      if (!compact && restoreDraft) restoreInput();
+      if (!keepDraft && restoreDraft) restoreInput();
       if (result === "notSent") {
         const last = c.messages().at(-1);
         if (!staleSource)
@@ -960,7 +967,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           thread.selected.set(prev);
           thread.effort.set(effort);
         }
-        if (compact || restoreInput()) c.messages.update((list) => list.slice(0, offset));
+        if (keepDraft || restoreInput()) c.messages.update((list) => list.slice(0, offset));
       }
       if (transfer) {
         if (result === "notSent" || result === "failed") {
@@ -983,7 +990,25 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
   }
   function send(c: Chat, compact = false) {
-    const task = run(c, compact);
+    return dispatch(c, compact ? "/compact" : undefined);
+  }
+  function sendControl(c: Chat, text: string, edit = false) {
+    if (c.handoff() || c.importing() || c.codex.needsReview()) {
+      c.error.set("请先完成交接、附件导入或结果核对，再操作任务。");
+      return;
+    }
+    const hasDraft = c.draft() || c.files().length || c.skills().length || c.attachments().length || c.quotes().length;
+    if (hasDraft) {
+      if (!edit && !c.busy()) return dispatch(c, text);
+      c.error.set("已保留草稿，请先处理草稿再操作。");
+      return;
+    }
+    // Leave a retryable command in an empty editor if preparation fails.
+    c.editDraft(text, []);
+    if (!edit && !c.busy()) return send(c);
+  }
+  function dispatch(c: Chat, command?: string) {
+    const task = run(c, command);
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
     return task;
@@ -1070,6 +1095,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     previewAttachment,
     apply,
     send,
+    sendControl,
     cancel,
     stopAll,
     answer,

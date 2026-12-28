@@ -38,6 +38,21 @@ pub struct ToolInfo {
     pub output: String,
     pub state: String,
     pub exit_code: Option<i32>,
+    /// A command the CLI keeps running after the turn, as Claude's background Bash.
+    pub background: Option<BackgroundInfo>,
+}
+
+#[derive(Clone, Default)]
+pub struct BackgroundInfo {
+    /// The CLI's task id, known once the launch is confirmed.
+    pub task_id: Option<String>,
+    /// What the agent said the command does.
+    pub description: Option<String>,
+    /// Milliseconds since the epoch.
+    pub started_at: Option<f64>,
+    pub completed_at: Option<f64>,
+    /// Where the CLI writes the command's output.
+    pub output_file: Option<String>,
 }
 
 pub struct ApprovalInfo {

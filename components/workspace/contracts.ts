@@ -78,6 +78,14 @@ export type StoredTool = {
   exitCode?: number | null;
   verdict?: string;
   truncated?: boolean;
+  /** A command the CLI keeps running past its turn, with the CLI's task record. */
+  background?: {
+    taskId?: string | null;
+    description?: string | null;
+    startedAt?: number | null;
+    completedAt?: number | null;
+    outputFile?: string | null;
+  } | null;
 };
 export type Item = { id: string; nativeId: string } & (
   | { kind: "user" | "reply" | "error" | "status"; text: string }

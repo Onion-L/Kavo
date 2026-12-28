@@ -1,6 +1,6 @@
 import {
   Clipboard, cleanup, computed, effect, List, Overlay, reduceMotion, Scroll, signal, Text, View,
-  type Bounds, type ListRef,
+  type Bounds, type ListRef, type ViewRef,
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
@@ -10,7 +10,7 @@ import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
 import { Attachments } from "./daily/Attachments";
 import { skillParts } from "./daily/mention";
-import { conversationColumn } from "./daily/layout";
+import { conversationColumn, conversationGutter } from "./daily/layout";
 import type { SkillRef } from "./contracts";
 import {
   annotateDocument, locateQuoteRange, quoteContext, quoteError, selectionQuote, type MatchedQuote,
@@ -19,8 +19,11 @@ import {
 import { QuotePin, type EditingQuote } from "./daily/Quotes";
 import { withCodeWrap } from "./appearanceTheme";
 import { displayText, fontSizes, fontWeights, fontSmoothing } from "./themeBridge";
+import { TimelineMinimap, minimapTargetOffset } from "./daily/Minimap";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
+import { BackgroundTasks } from "./daily/BackgroundTasks";
+import type { ToolRecord } from "./codex";
 import { harnessLabel } from "./handoff";
 import { motion, pressClass, pressTransition } from "./motion";
 
@@ -34,7 +37,14 @@ type Props = {
   onEditQuote?: (editing: EditingQuote | undefined) => void;
   editingQuote?: EditingQuote;
   blocked?: boolean;
+  onTask?: (record: ToolRecord) => void;
+  onStopTask?: (record: ToolRecord) => void;
 };
+
+// Background commands sit in the turn's tool groups; the card lists them apart.
+function background(groups: Turn["tools"]) {
+  return groups.flatMap((group) => group.calls()).filter((call) => call.value().background);
+}
 
 function unsentAttachments(message: Message) {
   return message.kind === "status" ? message.attachments ?? [] : [];
@@ -260,7 +270,13 @@ export function Conversation(p: Props) {
   const textSize = () => prefs().textSize;
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
+  const goalCard = () => p.chat.codex.harness() === "codex" && !!p.chat.codex.goal();
+  const closingCard = () => {
+    const last = turns().at(-1);
+    return !!last && background(last.tools).length > 0;
+  };
   const compact = () => (p.height ?? 900) <= 770;
+  const turnGap = () => (compact() ? 14 : 18);
   function statusLabel() {
     const { codex } = p.chat;
     if (codex.stopping()) return "正在停止…";
@@ -299,6 +315,11 @@ export function Conversation(p: Props) {
     });
   }
   let scroll: ListRef;
+  let root: ViewRef;
+  const area = signal<Bounds>();
+  // The minimap lights the turns the list has on screen and centres on the window.
+  const viewable = signal<ReadonlySet<number>>(new Set());
+  const windowTop = signal(0);
   const following = signal(p.chat.follow);
   const saved = p.chat.follow ? undefined : anchors.get(p.chat);
   let restoring = !p.chat.follow;
@@ -479,7 +500,17 @@ export function Conversation(p: Props) {
     });
   }
   return (
-    <View class="flex-1 min-h-0" testID="conversation">
+    <View
+      class="flex-1 min-h-0"
+      testID="conversation"
+      ref={(node) => (root = node)}
+      onLayout={(e) => {
+        area.set(e.bounds);
+        void root.measure().then((position) => {
+          if (position) windowTop.set(position.pagePosition.y);
+        });
+      }}
+    >
       {/* NSH 0.11.1 rejects `selectable` on `<List>` itself; opt chrome out with `select-none` (userSelect), as View `selectable={false}` does not reach child texts. */}
       <View class="flex-1 min-h-0" selectable onSelectionChange={onSelectionChange}>
         <List
@@ -488,6 +519,7 @@ export function Conversation(p: Props) {
           class="flex-1"
           testID="transcript"
           ref={(v) => (scroll = v)}
+          onViewableItemsChange={({ viewableItems }) => viewable.set(new Set(viewableItems.map((item) => item.index)))}
           estimatedItemSize={180}
           initialScrollAtEnd={p.chat.follow}
           initialScrollIndex={saved?.index}
@@ -497,7 +529,8 @@ export function Conversation(p: Props) {
           }}
           contentStyle={{
             paddingTop: compact() ? 10 : 22,
-            paddingBottom: compact() ? 15 : 28,
+            // A closing card or the goal card sits a few points above the chips, as T3 Code's do.
+            paddingBottom: goalCard() ? 38 : closingCard() ? 4 : compact() ? 15 : 28,
           }}
           onLayout={() => {
             if (!restoring) return;
@@ -539,7 +572,7 @@ export function Conversation(p: Props) {
               class="w-full self-center"
               style={{
                 ...conversationColumn(p.height, prefs().chatWidth),
-                paddingTop: i() ? (compact() ? 14 : 18) : 0,
+                paddingTop: i() ? turnGap() : 0,
               }}
             >
               <If when={turn().user?.handoff}>
@@ -654,7 +687,12 @@ export function Conversation(p: Props) {
                     </Each>
                   </View>
                 </If>
-                <If when={turn().answer && !(p.chat.codex.busy() && i() === turns().length - 1)}>
+                {/* T3 Code shows no reply actions under a turn that a background card closes. */}
+                <If when={
+                  turn().answer &&
+                  !background(turn().tools).length &&
+                  !(p.chat.codex.busy() && i() === turns().length - 1)
+                }>
                   <View
                     class="select-none h-[26px] flex-row gap-px items-center"
                     style={{
@@ -695,6 +733,14 @@ export function Conversation(p: Props) {
                     </If>
                   </View>
                 </If>
+                {/* As in T3's timeline, the card closes the turn, right above the editor's chips. */}
+                <If when={background(turn().tools).length}>
+                  <BackgroundTasks
+                    records={() => background(turn().tools)}
+                    onOpen={(record) => p.onTask?.(record)}
+                    onStop={p.onStopTask ? (record) => p.onStopTask?.(record) : undefined}
+                  />
+                </If>
               </View>
             </View>
           )}
@@ -725,6 +771,21 @@ export function Conversation(p: Props) {
           </Overlay>
         )}
       </If>
+      <TimelineMinimap
+        turns={turns}
+        viewable={viewable}
+        size={() => area()}
+        gutter={() => conversationGutter(area()?.size.width ?? 0, p.height, prefs().chatWidth)}
+        centre={p.height === undefined ? undefined : () => p.height! / 2 - windowTop()}
+        room={p.height === undefined ? undefined : () => p.height!}
+        blocked={p.blocked}
+        onJump={(index) => scroll.scrollToIndex({
+          index,
+          // A row opens with the gap above its request; land the request itself at the offset.
+          viewOffset: -(minimapTargetOffset - (index ? turnGap() : 0)),
+          animated: !reduceMotion(),
+        })}
+      />
       <If when={!following()}>
         <Button
           class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-elevated hover:bg-selected border border-line-strong shadow-lg " + pressClass}

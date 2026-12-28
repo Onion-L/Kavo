@@ -55,6 +55,7 @@
 - 从候选中选定才会插入[技能标签](../../components/workspace/daily/SkillEditor.tsx)。粘贴同名文字不会加载技能。同名多选以最后一次来源为准，换端后失效需重选。发送内容因[执行端](APP-SERVER.md#技能正文)而异。
 - 普通模板展开成可编辑文字。参数替换 `$ARGUMENTS`，无占位符时追加到末尾。发出后进入历史，也可能出现在交接摘录里。
 - `/model`、`/permissions` 打开菜单，`/plan`、`/review`、`/test` 插入提示。单独发送 `/compact` 会[压缩上下文](APP-SERVER.md#上下文与压缩)。
+- `/goal 目标` 给 Codex 设置[目标](APP-SERVER.md#目标)，`/goal resume` 让它继续，这两个会开一轮；`/goal`、`/goal edit` 查看和 `/goal pause`、`/goal clear` 只调 RPC，不经过模型。其他执行端发送 `/goal` 直接提示「只有 Codex 支持目标命令。」，不启动 CLI。
 
 ### 选择模型与交接
 
@@ -86,6 +87,14 @@
 
 在[对话](../../components/workspace/Conversation.tsx)正文选中文字（支持 Markdown、代码块、用户气泡及跨轮次拖选），松手后选区上方浮出「添加到对话」。点它会在原处保留蓝色高亮与编号角标（`1`、`2`…），在上方弹出「添加可选评论...」胶囊输入框（`Enter`／`↑` 或点外部保存，`Esc` 关闭且保留引用），并在[输入框](../../components/workspace/daily/Composer.tsx)上方显示引用标签与 `⋯` 菜单（见 [Quotes.tsx](../../components/workspace/daily/Quotes.tsx) 与 [quoteState.ts](../../components/workspace/daily/quoteState.ts)），不改写草稿正文。点击角标或标签可再次编辑评论；未发送引用随草稿保存在 SQLite v7（含可选评论及 `prefix`/`suffix`/`start`/`end` 上下文锚点），重开或崩溃未发送恢复后继续还原高亮和角标；发送时把引用和可选评论一并格式化为 `> …` 随消息发出并清空标签。`selectable` 放在 `<List>` 外的 `<View>` 上（NSH 0.11.1 的 `<List>` 不接收该属性），复制操作栏、交接分割线、「上下文已压缩」与运行进度等非正文用 `select-none` 排除在选择外。用例见 [Daily.test.tsx](../../Daily.test.tsx) 的 `daily quote`、[Recovery.test.tsx](../../Recovery.test.tsx) 的恢复引用用例与 [migration.rs](../../ext/kavo-native/src/store/tests/migration.rs) 的 v6→v7 迁移用例。
 
+对话达到两轮后，左缘留白处有[迷你图](../../components/workspace/daily/Minimap.tsx)。指针进入距对话边缘 32 点的命中区时淡入：每条刻度对应一轮，整列按窗口垂直居中、间距 8 点，视口内的轮次提亮；轮次多于轨道容量时邻近的合并成一条。悬停的刻度变长变亮，相邻两条依次变宽，右侧浮出该轮请求的首行和最后一条回复的三行预览（去掉 Markdown 标记）。点击跳到该轮，请求停在列表顶部下方 24 点；键盘聚焦后 ↑ ↓ Home End 移动，Enter 跳转，Esc 收起。留白不足 46 点时命中区收到边缘 8 点宽。预览只遮显示，不拦截下面的正文操作。用例见 [Daily.test.tsx](../../Daily.test.tsx) 的 `minimap` 用例。
+
+Claude 的后台命令（Bash 的 `run_in_background`）不在[工具摘要](../../components/workspace/Tools.tsx)里占行，而是在所属轮次末尾显示[后台 Bash 卡片](../../components/workspace/daily/BackgroundTasks.tsx)（和 T3 Code 的时间线一样：卡片收尾一轮，比输入框两侧各缩进 4 点，其下不再显示复制回复等操作）：标题行写「后台 Bash」和仍在运行的数量，每行列出描述、`$ 命令` 和时长（运行中每秒刷新，结束后是总时长），失败红字。点一行在[右栏](../../components/workspace/daily/Inspector.tsx)打开该任务的标签页（[TaskPanel.tsx](../../components/workspace/daily/TaskPanel.tsx)）：命令、输出末尾和状态；多个任务并列为标签页，关掉最后一个回到文件视图。输入框上方的状态胶囊显示「后台 Bash ● 运行数」：卡片下方 4 点、输入框上方 5 点，只有第一枚是浅色。卡片随对话滚到末尾时才紧贴胶囊。任务清单仍由[进度面板](#进度)展示。同一条后台命令只在任务胶囊计数一次。记录随轮次保存在 SQLite v8（`StoredTool.background`）。协议和限制见[Claude Code 发送和停止](APP-SERVER.md#claude-code-发送和停止)，用例见 [Daily.test.tsx](../../Daily.test.tsx) 的 `daily tasks` 用例。
+
+Codex 线程有[目标](APP-SERVER.md#目标)时，输入框上方先显示[目标卡片](../../components/workspace/daily/GoalCard.tsx)：图标、「目标」和用量（`1k tokens`，有预算时 `1k / 10k tokens`，满一分钟再加时长），右侧依次是编辑、暂停、继续、清除四个按钮，下一行是目标原文。编辑只在输入框为空且没有附件和引用时把 `/goal 目标` 放回草稿；暂停只在目标进行中可用，继续只在对话空闲且目标未完成、未进行中时可用，其余置灰（[goal.ts](../../components/workspace/daily/goal.ts)）。按钮和 T3 Code 一样发送 `/goal pause` 等消息：对话忙时先停止，确认中断后再发，不排队。胶囊行因此多一枚排在前面的「◎ 目标 进行中」（浅色那枚），进行中为绿色，其余状态灰色。卡片和胶囊只反映当前连接报告的目标，不写入历史。用例见 [Daily.test.tsx](../../Daily.test.tsx) 的 `daily goal` 用例。
+
+「停止任务」向代理发送停止请求，不直接结束进程。空闲时，停止请求和目标控制命令单独发送，保留已有草稿，不带走文件、附件、引用或技能。忙时若有草稿，停止任务按钮会提示先处理草稿。目标卡片、后台命令卡片、胶囊、任务面板和迷你图使用工作区的主题色。主播模式下，预览、目标、命令、任务名称和输出沿用正文的敏感信息遮蔽规则。
+
 ### 工作区卡片
 
 顶栏右侧的列表图标打开[工作区卡片](../../components/workspace/daily/WorkspaceCard.tsx)。每次打开重新读取本机与 [Git 状态](../../ext/kavo-native/src/projects/workspace.rs)。独立对话不显示脚本和 Git。
@@ -97,6 +106,8 @@
 - **会话关系**　来自 Codex 的[子智能体工具记录](../../components/workspace/daily/agents.ts)，OpenCode 和 Claude Code 暂无此数据。本轮结束后仍未报告终态的显示「状态未知」。
 
 ## 右栏与文件
+
+有后台任务标签页打开时，右栏显示任务而不是文件；关掉最后一个标签页回到文件。
 
 在「文件」里点目录行就地展开或收起[文件树](../../components/workspace/daily/FileTree.tsx)。方向键上下选行、左右展开或收起，Enter 预览文件。文件名显示不全时悬停可看完整相对路径。预览返回后仍选中原文件。刷新会重读根目录和已展开的目录，子目录读取失败时可收起再展开重试。
 

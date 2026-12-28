@@ -365,6 +365,73 @@ fn v6_upgrade_backs_up_and_persists_draft_quotes() {
 }
 
 #[test]
+fn v7_upgrade_backs_up_and_persists_background_commands() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    open(dir)
+        .unwrap()
+        .pragma_update(None, "user_version", 7)
+        .unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let call = json!({
+        "id": "toolu_1",
+        "action": "Run",
+        "target": "sleep 8 && echo BG_DONE",
+        "invocation": "sleep 8 && echo BG_DONE",
+        "cwd": "/example",
+        "output": "BG_DONE",
+        "state": "done",
+        "background": {
+            "taskId": "bdqirlcyw",
+            "description": "Background sleep test",
+            "startedAt": 1790285131896.0,
+            "completedAt": 1790285141896.0,
+            "outputFile": "/tmp/claude/tasks/bdqirlcyw.output",
+        },
+    });
+    data["revision"] = json!(2);
+    let turn = json!({
+        "key": "t2", "turnId": "t2", "bindingId": "binding-s1",
+        "request": data["sessions"][0]["draft"]["settings"],
+        "confirmedModel": "model",
+        "consumed": data["sessions"][0]["draft"],
+        "status": "completed",
+        "items": [{
+            "kind": "tools", "id": "t2:1", "nativeId": "", "calls": [call],
+        }],
+    });
+    data["sessions"][0]["turns"].as_array_mut().unwrap().push(turn.clone());
+    commit(dir, &data).unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert!(!dir.join("daily-v7-1").exists());
+    let backup = database(&dir.join("daily-v7"), DATABASE, true).unwrap();
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        7
+    );
+
+    // A v7 database carrying v8 background data must be rejected rather than silently rewritten.
+    database(dir, DATABASE, false)
+        .unwrap()
+        .pragma_update(None, "user_version", 7)
+        .unwrap();
+    assert_eq!(open(dir).err(), Some(StoreError::Incompatible));
+
+    // Unknown fields inside the marker are rejected rather than dropped.
+    let mut unknown = call.clone();
+    unknown["background"]["pid"] = json!(42);
+    let mut bad = history(dir);
+    let mut turn = turn.clone();
+    turn["items"][0]["calls"] = json!([unknown]);
+    bad["sessions"][0]["turns"].as_array_mut().unwrap().push(turn);
+    assert_eq!(Snapshot::parse(&bad.to_string()).err(), Some(StoreError::Invalid));
+}
+
+#[test]
 fn v4_upgrade_keeps_open_code_sources_and_pending_receipts() {
     let root = Temp::new();
     let dir = &root.0;

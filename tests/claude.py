@@ -77,6 +77,25 @@ def frame(kind, **kw):
     emit(type=kind, session_id=session, **kw)
 frame("system", subtype="init", cwd=str(Path.cwd()), model="other" if text=="mismatch" else model, permissionMode=mode,
       tools=option("--tools").split(","), mcp_servers=[], user_message_uuids=[uid])
+if text == "ui-invalidate":
+    frame("system", subtype="ui_invalidate")
+    frame("command_lifecycle", subtype="started")
+def finished():
+    frame("system", subtype="task_notification", task_id="review-job", status="completed", summary="all done")
+if text in ("early-end", "late-end", "updated-end", "unconfirmed-end"):
+    # Protocol fixture only. No actual command runs.
+    tool = "Bash"
+    payload = dict(command="printf ok",run_in_background=True,description="Only a fixture")
+    frame("assistant", message=dict(model=model,id=tool,content=[dict(type="tool_use",name=tool,id=tool,input=payload)]))
+    emit(type="control_request",request_id="rpc-"+tool,request=dict(subtype="can_use_tool",tool_name=tool,tool_use_id=tool,input=payload))
+    msg = json.loads(input())
+    assert msg["response"]["response"]["behavior"] == "allow"
+    emit(**msg)
+    frame("user",message=dict(content=[dict(type="tool_result",tool_use_id=tool,is_error=False,content="Command running in background with ID: review-job.")]))
+    if text == "early-end":
+        finished()
+    if text == "updated-end":
+        frame("system", subtype="task_updated", task_id="review-job", patch=dict(status="completed"))
 if text == "approval-check":
     assert mode == "default"
     # Queue two independent requests. No shell command or write is executed.
@@ -137,3 +156,8 @@ else:
     frame("result", user_message_uuid=uid, user_message_uuids=[uid], subtype="success",is_error=False,
           terminal_reason="completed",stop_reason="end_turn",result=answer)
 assert not sys.stdin.read()
+if text in ("late-end", "updated-end"):
+    finished()
+if text == "unconfirmed-end":
+    emit(type="system", session_id="different", subtype="task_notification", task_id="review-job", status="completed")
+    frame("system", subtype="task_notification", user_message_uuid="other", task_id="review-job", status="completed")

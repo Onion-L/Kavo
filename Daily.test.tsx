@@ -3,9 +3,20 @@ import { projectTurns, withMessage } from "./components/workspace/turns";
 import {
   annotateDocument, commentTooLong, quoteError, formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
 } from "./components/workspace/daily/quoteState";
+import { defaultPalette } from "./components/workspace/appearanceTheme";
 import { parsePlanText, parseTodos, todoProgress } from "./components/workspace/daily/progress";
+import {
+  minimapCenter, minimapHitStrip, minimapIndexAt, minimapMark, minimapMarkCount, minimapPreview,
+  minimapRailHeight, minimapScale,
+} from "./components/workspace/daily/Minimap";
+import { conversationGutter } from "./components/workspace/daily/layout";
+import {
+  backgroundRecords, taskCommand, taskDuration, taskElapsed, taskState, taskStatusLabel, taskTitle,
+} from "./components/workspace/daily/tasks";
+import { restoreTools, type ToolState } from "./components/workspace/codex";
+import { goalControls, goalStatusLabel, goalTokens, parseGoalCommand, readGoal } from "./components/workspace/daily/goal";
 import type { Message } from "./components/workspace/preview";
-import type { Snapshot } from "./components/workspace/contracts";
+import type { Snapshot, StoredTool } from "./components/workspace/contracts";
 const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
 
 async function openCodeDraft(failFirst = false, compact = false) {
@@ -700,7 +711,7 @@ test("daily reading: reversing a return to bottom stops following new output", a
   expect(app.layout("message-0")!.y).toBe(y);
 });
 
-async function readingWindow() {
+async function readingWindow(privateMode = false) {
   const settings = { model: "m", mode: "readOnly" as const, effort: "" };
   const draft = { id: "d", text: "", files: [], revision: 1, settings };
   const snapshot: Snapshot = {
@@ -717,8 +728,8 @@ async function readingWindow() {
         key: id + i, bindingId: id, turnId: id + i, request: settings, confirmedModel: "m",
         consumed: draft, status: "completed",
         items: [
-          { id: i + "/0", nativeId: "", kind: "user", text: "question " + i },
-          { id: i + "/1", nativeId: "r", kind: "reply", text: id === "other" ? "another reply" : ("answer " + i + "\n\n").repeat(i % 4 + 1) },
+          { id: i + "/0", nativeId: "", kind: "user", text: privateMode ? "demo@example.org" : "question " + i },
+          { id: i + "/1", nativeId: "r", kind: "reply", text: privateMode ? "result@example.org" : id === "other" ? "another reply" : ("answer " + i + "\n\n").repeat(i % 4 + 1) },
         ],
       })),
     })),
@@ -732,6 +743,7 @@ async function readingWindow() {
   });
   return open("./App.tsx", {
     width: 1250, height: 760, platform: "macos", clock: {}, reducedMotion: true,
+    storage: { "kavo.device.v1": JSON.stringify({ streamerMode: privateMode }) },
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
@@ -755,6 +767,325 @@ test("daily reading: messages and composer share edges across window sizes", asy
     expect(reply.width).toBe(editor.width);
     expect(user.x + user.width).toBe(editor.x + editor.width);
   }
+});
+
+test("daily reading: minimap geometry follows the turn count, the room and the pointer", () => {
+  expect(minimapRailHeight(15, 949)).toBe(112);
+  expect(minimapRailHeight(2, 949)).toBe(8);
+  expect(minimapRailHeight(100, 760)).toBe(524);
+  expect(minimapRailHeight(1000, 760)).toBe(524);
+  expect(minimapRailHeight(5, 200)).toBe(32);
+  expect(minimapRailHeight(40, 200)).toBe(64);
+  expect(minimapCenter(0, 15, 112)).toBe(0);
+  expect(minimapCenter(6, 15, 112)).toBe(48);
+  expect(minimapCenter(14, 15, 112)).toBe(112);
+  expect(minimapCenter(3, 1, 0)).toBe(0);
+  expect(minimapMarkCount(15, 112)).toBe(15);
+  expect(minimapMarkCount(300, 524)).toBe(105);
+  expect(minimapMarkCount(1, 524)).toBe(1);
+  expect(minimapMarkCount(10, 0)).toBe(10);
+  expect([0, 150, 299].map((i) => minimapMark(i, 300, 105))).toEqual([0, 52, 104]);
+  expect(minimapMark(7, 15, 15)).toBe(7);
+  expect([0, 48, 51, 52, 56, 112].map((y) => minimapIndexAt(y, 112, 15))).toEqual([0, 6, 6, 7, 7, 14]);
+  expect(minimapIndexAt(3, 10, 1)).toBe(0);
+  expect(minimapIndexAt(3, 0, 15)).toBeNull();
+  expect(minimapHitStrip(280)).toEqual({ left: 32, width: 40 });
+  expect(minimapHitStrip(60)).toEqual({ left: 32, width: 28 });
+  expect(minimapHitStrip(46)).toEqual({ left: 32, width: 14 });
+  expect(minimapHitStrip(45.9)).toEqual({ left: 0, width: 8 });
+  expect(minimapHitStrip(3)).toEqual({ left: 0, width: 3 });
+  expect(minimapHitStrip(0)).toEqual({ left: 0, width: 0 });
+  expect(minimapHitStrip(Number.NaN)).toEqual({ left: 0, width: 0 });
+  expect([null, 0, 1, 2, 3, 9].map(minimapScale)).toEqual([1, 1, 2 / 3, 5 / 12, 1 / 3, 1 / 3]);
+  expect(conversationGutter(1196)).toBe(230);
+  expect(conversationGutter(784)).toBe(31);
+  expect(conversationGutter(1600, 900, "wide")).toBe(320);
+  expect(conversationGutter(1600, 900, "full")).toBe(31);
+  expect(conversationGutter(1600, 600, "full")).toBe(16);
+  expect(conversationGutter(600, 600)).toBe(16);
+});
+
+test("daily reading: minimap preview flattens the request and the turn's last reply", () => {
+  const turns = projectTurns()([
+    { kind: "user", text: "commit" },
+    { kind: "reply", text: "先看差异" },
+    { kind: "reply", text: "已提交到 main：cdce230 feat(store):\npersist draft quotes  with `context` anchors" },
+  ]);
+  expect(minimapPreview(turns[0])).toEqual({
+    title: "commit",
+    body: "已提交到 main：cdce230 feat(store): persist draft quotes with context anchors",
+  });
+  const skills = [{ name: "review", key: "r" }];
+  const [queued] = projectTurns()([
+    { kind: "user", text: "$review  请检查\n第二行", skills },
+    { kind: "status", text: "已停止" },
+  ]);
+  expect(minimapPreview(queued)).toEqual({ title: "$review 请检查 第二行" });
+  const [restored] = projectTurns()([{ kind: "reply", text: "**仅有回复**" }]);
+  expect(minimapPreview(restored)).toEqual({ title: "User message", body: "仅有回复" });
+});
+
+test("daily reading: minimap respects streamer mode for both sides of the turn", async () => {
+  const app = await readingWindow(true);
+  await app.hover("timeline-minimap");
+  await app.waitFor("minimap-card-title");
+  expect(app.texts("minimap-card-title")).toEqual(["[邮箱已隐藏]"]);
+  expect(app.texts("minimap-card-body")).toEqual(["[邮箱已隐藏]"]);
+});
+
+test("daily reading: hovering the minimap previews the turn under the pointer and a click jumps to it", async () => {
+  const app = await readingWindow();
+  const strip = app.layout("timeline-minimap")!;
+  expect([strip.width, strip.height]).toEqual([40, 524]);
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(app.count("minimap-strip-0")).toBe(1);
+  expect(app.count("minimap-strip-99")).toBe(1);
+  expect(app.count("minimap-strip-100")).toBe(0);
+  // The list follows the end, so only its last turns are lit.
+  expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
+  expect(app.viewStyle("minimap-inview-0")!.opacity).toBe(0);
+  await app.hover("timeline-minimap");
+  await app.wait(200);
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(1);
+  expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
+  expect(app.texts("minimap-card-body")).toEqual(["answer 50 answer 50 answer 50"]);
+  expect(app.viewStyle("minimap-strip-50")!.backgroundColor).toBe(defaultPalette("dark").subtle + "ff");
+  expect(app.viewStyle("minimap-strip-49")!.backgroundColor).toBe(defaultPalette("dark").hoverSolid + "ff");
+  expect(app.viewStyle("minimap-card")!.borderWidths).toEqual([1, 1, 1, 1]);
+  expect(app.viewStyle("minimap-card")!.cornerRadii).toEqual([12, 12, 12, 12]);
+  const card = app.layout("minimap-card")!;
+  // One line of reply: 12 + 20 + 4 + 20 + 12, and the border.
+  expect([card.width, card.height]).toEqual([320, 70]);
+  expect(card.x).toBe(strip.x + 32);
+  expect(card.y + card.height / 2).toBeCloseTo(strip.y + (50 / 99) * 524, 0);
+  await app.press("timeline-minimap");
+  await app.wait(300);
+  // Far rows are placed from estimates, so the request lands near the top rather than exactly.
+  const landed = app.layout("message-100")!.y - app.layout("transcript")!.y;
+  expect(landed >= -1 && landed < 60).toBe(true);
+  expect(app.viewStyle("minimap-inview-50")!.opacity).toBeCloseTo(0.55, 4);
+  expect(app.viewStyle("minimap-inview-99")!.opacity).toBe(0);
+  expect(app.shows("回到底部")).toBe(true);
+  await app.hover("composer");
+  await app.wait(200);
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+});
+
+test("daily tasks: state, title, duration and elapsed time follow the CLI's task record", () => {
+  const tool = (state: string, extra: Partial<ToolState> = {}): ToolState => ({
+    action: "Run", target: "npm run dev", invocation: "npm run dev", cwd: "/example", output: "", state, ...extra,
+  });
+  expect([tool("running"), tool("done"), tool("failed"), tool("stopped"), tool("denied"), tool("")].map(taskState))
+    .toEqual(["running", "done", "failed", "stopped", "unknown", "unknown"]);
+  expect(taskTitle(tool("done", { background: { description: "  Start dev server " } }))).toBe("Start dev server");
+  expect(taskTitle(tool("done"))).toBe("npm run dev");
+  expect(taskTitle({ ...tool("done"), invocation: "" })).toBe("npm run dev");
+  expect(taskCommand({ ...tool("done"), invocation: "" })).toBe("npm run dev");
+  expect(taskCommand(tool("done"))).toBe("npm run dev");
+  const now = 1_000_000;
+  const running = tool("running", { background: { startedAt: now - 12_000 } });
+  expect(taskElapsed(running, now)).toBe(12_000);
+  expect(taskElapsed(tool("done", { background: { startedAt: now - 200_000, completedAt: now - 77_000 } }), now + 10_000))
+    .toBe(123_000);
+  // A record that ended without an end time, or started in the future, still shows something sane.
+  expect(taskElapsed(tool("stopped", { background: { startedAt: now - 5_000 } }), now)).toBe(5_000);
+  expect(taskElapsed(tool("failed", { background: { startedAt: now + 3_000, completedAt: now } }), now)).toBe(0);
+  expect(taskElapsed(tool("running", { background: { taskId: "b1" } }), now)).toBeUndefined();
+  expect(taskElapsed(tool("done", { background: { startedAt: Number.NaN } }), now)).toBeUndefined();
+  expect(taskElapsed(tool("done"), now)).toBeUndefined();
+  expect([0, 12_999, 59_999, 60_000, 77_000, 3_599_999, 3_600_000, 7_383_000, -5].map((ms) => taskDuration(ms, false)))
+    .toEqual(["0s", "12s", "59s", "1m 00s", "1m 17s", "59m 59s", "1h 00m", "2h 03m", "0s"]);
+  expect([0, 12_999, 59_999, 60_000, 77_000, 3_600_000, 7_383_000].map((ms) => taskDuration(ms, true)))
+    .toEqual(["0 秒", "12 秒", "59 秒", "1 分钟 0 秒", "1 分钟 17 秒", "1 小时 0 分", "2 小时 3 分"]);
+  expect((["running", "done", "failed", "stopped", "unknown"] as const).map((state) => taskStatusLabel(state, true)))
+    .toEqual(["运行中", "已完成", "已失败", "已停止", "状态未知"]);
+  expect(taskStatusLabel("running", false)).toBe("Running");
+  const stored: StoredTool[] = [
+    { id: "a", action: "Run", target: "pwd", invocation: "pwd", cwd: "/example", output: "/example", state: "done" },
+    { id: "b", action: "Run", target: "npm run dev", invocation: "npm run dev", cwd: "/example", output: "", state: "running",
+      background: { taskId: "b", description: "Start dev server", startedAt: now } },
+  ];
+  const [group, other] = [restoreTools(stored), restoreTools(stored.slice(1))];
+  const messages: Message[] = [{ kind: "user", text: "go" }, group, { kind: "reply", text: "ok" }, other];
+  expect(backgroundRecords(messages).map((record) => record.id)).toEqual(["b", "b"]);
+  expect(backgroundRecords([{ kind: "user", text: "no tools" }])).toEqual([]);
+});
+
+const taskNow = Date.parse("2026-12-28T10:00:00Z");
+async function taskWindow(privateMode = false) {
+  const settings = { model: "m", mode: "readOnly" as const, effort: "" };
+  const draft = { id: "d", text: "", files: [], revision: 1, settings };
+  const run = (
+    id: string, command: string, state: string,
+    background?: { taskId?: string; description?: string; startedAt?: number; completedAt?: number; outputFile?: string },
+    output = "Command running in background with ID: " + id + ".\nOutput is being written to: /tmp/" + id + ".output.",
+  ): StoredTool => ({ id, action: "Run", target: command, invocation: command, cwd: "/example", output, state, background });
+  const snapshot: Snapshot = {
+    revision: 1, current: "tasks",
+    preferences: {
+      left: true, right: false, leftWidth: 254, rightWidth: 344, command: "codex", favorites: [],
+    },
+    projects: [{ id: "p", path: "/example", name: "Example", identity: "3:7" }],
+    sessions: [{
+      id: "tasks", projectId: "p", title: "tasks", updated: 1, identity: "3:7", draft,
+      activeBindingId: "tasks", needsReview: false,
+      bindings: [{ id: "tasks", harness: "codex", command: "codex", threadId: "tasks", confirmedModel: "m" }],
+      turns: [{
+        key: "tasks0", bindingId: "tasks", turnId: "tasks0", request: settings, confirmedModel: "m",
+        consumed: draft, status: "completed",
+        items: [
+          { id: "0/0", nativeId: "", kind: "user", text: "在后台启动开发服务器" },
+          { id: "0/1", nativeId: "", kind: "tools", calls: [
+            run("plain", "pwd", "done", undefined, "/example"),
+            run("server", privateMode ? "echo demo@example.org" : "npm run dev", "running", {
+              taskId: "b1", description: privateMode ? "Start demo@example.org" : "Start dev server", startedAt: taskNow - 77_000,
+            }, privateMode ? "Output demo@example.org" : undefined),
+            run("build", "npm run build", "done", {
+              taskId: "b2", description: "Build the bundle", startedAt: taskNow - 200_000, completedAt: taskNow - 77_000,
+              outputFile: "/tmp/b2.output",
+            }),
+            run("watch", "npm run watch", "failed", { taskId: "b3", startedAt: taskNow - 5_000, completedAt: taskNow - 3_000 }),
+          ] },
+          { id: "0/2", nativeId: "", kind: "reply", text: "服务器已在后台启动。" },
+        ],
+      }],
+    }],
+  };
+  // The stop button tries a real turn; the empty catalog keeps it from leaving the test.
+  const validations: unknown[][] = [];
+  const app = await open("./App.tsx", {
+    width: 1250, height: 760, platform: "macos", clock: { time: taskNow }, reducedMotion: true,
+    storage: { "kavo.device.v1": JSON.stringify({ streamerMode: privateMode }) },
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
+        "LocalStore.save": () => {},
+        "LocalStore.select": () => {},
+        "Projects.validate": (...args: unknown[]) => { validations.push(args); },
+        "CodexModels.cached": () => "",
+        "CodexModels.list": () => "[]",
+      },
+    },
+  });
+  return { app, validations };
+}
+
+test("daily tasks: streamer mode masks the task row, tab, command and output", async () => {
+  const { app } = await taskWindow(true);
+  await app.waitFor("background-tasks");
+  expect(app.texts("task-title-server")).toEqual(["Start [邮箱已隐藏]"]);
+  expect(app.texts("task-line-server")).toEqual(["$ echo [邮箱已隐藏]"]);
+  await app.press("task-server");
+  await app.waitFor("task-panel");
+  expect(app.texts("task-tab-server")).toEqual(["Start [邮箱已隐藏]"]);
+  expect(app.texts("task-command")).toEqual(["$ echo [邮箱已隐藏]"]);
+  expect(app.texts("task-output")).toEqual(["Output [邮箱已隐藏]"]);
+});
+
+test("daily tasks: the card lists background commands apart from the tool summary and the chips count the live ones", async () => {
+  const { app } = await taskWindow();
+  await app.waitFor("background-tasks");
+  expect(app.texts("task-header")).toEqual(["后台 Bash1运行中"]);
+  expect(app.texts("task-header-count")).toEqual(["1"]);
+  expect(app.texts("task-header-state")).toEqual(["运行中"]);
+  expect(app.texts("task-title-server")).toEqual(["Start dev server"]);
+  expect(app.texts("task-line-server")).toEqual(["$ npm run dev"]);
+  // The running task counts up on the app's clock; the ended ones show their final duration.
+  expect(app.texts("task-time-server")[0]).toMatch(/^1 分钟 1\d 秒$/);
+  expect(app.texts("task-time-build")).toEqual(["2 分钟 3 秒"]);
+  expect(app.texts("task-time-watch")).toEqual(["2 秒"]);
+  expect(app.texts("task-title-watch")).toEqual(["npm run watch"]);
+  expect(app.count("task-stop-server")).toBe(1);
+  expect(app.count("task-stop-build")).toBe(0);
+  expect(app.count("task-stop-watch")).toBe(0);
+  // A plain command stays in the tool summary; background ones leave it.
+  expect(app.count("task-plain")).toBe(0);
+  expect(app.shows("已执行 1 条命令")).toBe(true);
+  expect(app.texts("chip-background")).toEqual(["后台 Bash1"]);
+  expect(app.count("progress-bash")).toBe(0);
+  expect(app.count("chip-progress")).toBe(0);
+  await app.clock!.fastForward(5_000);
+  await app.wait(20);
+  expect(app.texts("task-time-server")[0]).toMatch(/^1 分钟 2\d 秒$/);
+  expect(app.texts("task-time-build")).toEqual(["2 分钟 3 秒"]);
+  expect(app.viewStyle("background-tasks")!.cornerRadii).toEqual([12, 12, 12, 12]);
+  const card = app.layout("background-tasks")!;
+  const composer = app.layout("composer")!;
+  // As T3 Code's card: inset from the editor, closing the turn right above the chips.
+  expect([card.x, card.width]).toEqual([composer.x + 4, composer.width - 8]);
+  const chips = app.layout("task-chips")!;
+  expect([chips.x - composer.x, Math.round(composer.y - (chips.y + chips.height))]).toEqual([16, 5]);
+  // A card closes the turn: no reply actions show under it.
+  expect(app.count("reply-action-fade")).toBe(0);
+});
+
+test("daily tasks: goal, task and inspector surfaces follow appearance changes", async () => {
+  const app = await open("./tests/TaskAppearance.tsx", { platform: "macos", width: 740, height: 720 });
+  await app.waitFor("goal-card");
+  const surfaces = () => ["goal-card", "background-tasks", "chip-goal", "task-output"]
+    .map((id) => app.viewStyle(id)?.backgroundColor);
+  await app.setColorScheme("light");
+  expect(surfaces()).toEqual(["#f6f6f7ff", "#f6f6f7ff", "#f1f1f3ff", "#f1f1f3ff"]);
+  await app.setColorScheme("dark");
+  expect(surfaces()).toEqual(["#141414ff", "#141414ff", "#262626ff", "#262626ff"]);
+});
+
+test("daily tasks: stop preserves the unfinished message", async () => {
+  const { app } = await taskWindow();
+  await app.waitFor("background-tasks");
+  await app.type("message", "尚未发送的笔记");
+  await app.press("task-stop-server");
+  await app.waitFor("重试");
+  expect(app.value("message")).toBe("尚未发送的笔记");
+});
+
+test("daily tasks: a row opens its task in the inspector, and stopping asks the agent in a new turn", async () => {
+  const { app, validations } = await taskWindow();
+  await app.waitFor("background-tasks");
+  expect(app.count("inspector")).toBe(0);
+  await app.press("task-server");
+  await app.waitFor("task-panel");
+  expect(app.texts("task-tab-server")).toEqual(["Start dev server"]);
+  expect(app.texts("task-command")).toEqual(["$ npm run dev"]);
+  expect(app.texts("task-output")).toEqual([
+    "Command running in background with ID: server.\nOutput is being written to: /tmp/server.output.",
+  ]);
+  expect(app.texts("task-status")).toEqual(["运行中"]);
+  expect(app.viewStyle("task-tab-server")!.backgroundColor).toBe(defaultPalette("dark").lineStrongSolid + "ff");
+  // A second task joins as a tab; each tab shows its own command.
+  await app.press("task-build");
+  await app.waitFor("task-tab-build");
+  expect(app.texts("task-tab-build")).toEqual(["Build the bundle"]);
+  expect(app.texts("task-command")).toEqual(["$ npm run build"]);
+  expect(app.viewStyle("task-tab-build")!.backgroundColor).toBe(defaultPalette("dark").lineStrongSolid + "ff");
+  expect(app.viewStyle("task-tab-server")!.backgroundColor).toBe(defaultPalette("dark").inlineBg + "ff");
+  expect(app.texts("task-status")).toEqual(["已完成"]);
+  await app.press("task-open-server");
+  await app.wait(20);
+  expect(app.texts("task-command")).toEqual(["$ npm run dev"]);
+  expect(app.texts("task-status")).toEqual(["运行中"]);
+  // The stop is a request to the agent, written into the draft and sent as its own turn.
+  await app.press("task-stop-server");
+  await app.waitFor("重试");
+  // One dispatch: the model lookup and the send itself each check the project.
+  expect(validations).toEqual([["/example", "3:7", []], ["/example", "3:7", []]]);
+  expect(app.value("message")).toBe("请停止后台任务「Start dev server」，命令：npm run dev");
+  expect(app.texts("task-status")).toEqual(["运行中"]);
+  // The first close removes the first tab; the last one shown stays, then the inspector returns to its files.
+  await app.press("task-open-build");
+  await app.wait(20);
+  await app.press("label:关闭任务 >> nth=0");
+  await app.wait(100);
+  expect(app.count("task-tab-server")).toBe(0);
+  expect(app.count("task-tab-build")).toBe(1);
+  expect(app.texts("task-command")).toEqual(["$ npm run build"]);
+  await app.press("label:关闭任务 >> nth=0");
+  await app.wait(100);
+  expect(app.count("task-panel")).toBe(0);
+  expect(app.count("task-tab-build")).toBe(0);
+  expect(app.count("inspector-content")).toBe(1);
+  expect(app.shows("变更")).toBe(true);
+  expect(app.value("message")).toBe("请停止后台任务「Start dev server」，命令：npm run dev");
 });
 
 test("daily reading: search shows matched history and opens the original conversation", async () => {
@@ -1159,6 +1490,58 @@ async function openCodeBridge(kind: "standalone" | "project") {
   await app.waitFor("local/basic/");
   return app;
 }
+
+test("daily goal: commands, reports and controls follow T3 Code's goal", () => {
+  expect(parseGoalCommand("/goal")).toEqual({ type: "show" });
+  expect(parseGoalCommand(" /goal edit ")).toEqual({ type: "show" });
+  expect(parseGoalCommand("/goal clear")).toEqual({ type: "clear" });
+  expect(parseGoalCommand("/goal PAUSE")).toEqual({ type: "pause" });
+  expect(parseGoalCommand("/goal resume")).toEqual({ type: "resume" });
+  expect(parseGoalCommand("/goal all tests pass\n")).toEqual({ type: "set", objective: "all tests pass" });
+  expect(parseGoalCommand("/goalship it")).toBeUndefined();
+  expect(parseGoalCommand("please /goal x")).toBeUndefined();
+  expect(readGoal("")).toBeUndefined();
+  expect(readGoal("not json")).toBeUndefined();
+  const report = { objective: " ship it ", status: "active", tokensUsed: 1200, tokenBudget: null, timeUsedSeconds: 77 };
+  expect(readGoal(JSON.stringify(report))).toEqual({ objective: "ship it", status: "active", tokensUsed: 1200, tokenBudget: undefined, timeUsedSeconds: 77 });
+  expect(readGoal(JSON.stringify({ ...report, status: "done" }))).toBeUndefined();
+  expect(readGoal(JSON.stringify({ ...report, tokensUsed: -1 }))).toBeUndefined();
+  expect([0, 999, 1000, 1500, 999_999, 1_500_000].map(goalTokens)).toEqual(["0", "999", "1k", "2k", "1m", "1.5m"]);
+  expect((["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"] as const).map((status) => goalStatusLabel(status, true)))
+    .toEqual(["进行中", "已暂停", "受阻", "用量受限", "已达预算", "已完成"]);
+  expect(goalStatusLabel("active", false)).toBe("In progress");
+  const goal = { objective: "x", tokensUsed: 0, timeUsedSeconds: 0 };
+  expect(goalControls({ ...goal, status: "active" }, false)).toEqual({ pause: true, resume: false });
+  expect(goalControls({ ...goal, status: "paused" }, false)).toEqual({ pause: false, resume: true });
+  // A resume waits for the thread to go idle, as T3 Code's does.
+  expect(goalControls({ ...goal, status: "blocked" }, true)).toEqual({ pause: false, resume: false });
+  expect(goalControls({ ...goal, status: "complete" }, false)).toEqual({ pause: false, resume: false });
+});
+
+test("daily goal: a control leaves draft text and file references on disk and out of the request", async () => {
+  const app = await setup();
+  await app.press("goal-draft");
+  await app.waitFor("保留原文|app-server.sh|0|/goal");
+  expect(app.shows("draft=保留原文")).toBe(true);
+  expect(app.shows("没有设置目标。")).toBe(true);
+});
+
+test("daily goal: a /goal turn follows Codex's next goal turn, and the controls change the goal", async () => {
+  const app = await setup();
+  await app.press("goal");
+  await app.waitFor("goal continued");
+  await app.waitFor("idle");
+  await app.waitFor("goal=complete/ship it");
+  await app.press("goal-show");
+  await app.waitFor("目标（已完成）：ship it");
+  await app.press("goal-pause");
+  await app.waitFor("idle");
+  await app.waitFor("goal=paused/ship it");
+  await app.press("goal-clear");
+  await app.waitFor("goal=none");
+  await app.press("goal-clear");
+  await app.waitFor("没有设置目标。");
+});
 
 test("daily handoff: two native threads with the same ID share only the approved turn excerpts", async () => {
   const app = await openCodeBridge("standalone");
@@ -1586,11 +1969,13 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
   await restored.waitFor("idle");
 });
 
-test("daily Claude: pending edits and commands keep their own one-time decisions", async () => {
+async function claudeTaskWindow() {
   const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: project + "/app-server.sh" });
   await app.clear("claude-command");
   await app.paste("claude-command", { text: project + "/claude.py" });
   await app.press("confirm");
@@ -1603,6 +1988,29 @@ test("daily Claude: pending edits and commands keep their own one-time decisions
   await app.keyboard.press("escape");
   await app.keyboard.press("alt+p");
   await app.press("mode-confirm");
+  return app;
+}
+
+for (const variant of ["early-end", "late-end", "updated-end", "unconfirmed-end"]) {
+  test("daily Claude: background state after " + variant, async () => {
+    const app = await claudeTaskWindow();
+    await app.type("message", variant);
+    await app.press("send");
+    await app.waitFor("decide-allow");
+    await app.press("decide-allow");
+    await app.waitFor("Claude first");
+    await app.waitFor("background-tasks");
+    await app.waitFor("send");
+    expect(app.shows("chip-background")).toBe(false);
+    await app.press("Only a fixture");
+    await app.waitFor("task-panel");
+    expect(app.texts("task-status")).toEqual([variant === "unconfirmed-end" ? "状态未知" : "已完成"]);
+    if (variant !== "unconfirmed-end") expect(app.texts("task-output")).toEqual(["all done"]);
+  });
+}
+
+test("daily Claude: pending edits and commands keep their own one-time decisions", async () => {
+  const app = await claudeTaskWindow();
   await app.type("message", "approval-check");
   await app.press("send");
   await app.waitFor("decide-deny");

@@ -155,6 +155,229 @@ async fn interrupt_targets_the_bound_turn_and_waits_for_confirmation() {
     assert_eq!(status, "interrupted");
 }
 
+fn goal(status: &str, tokens: u64) -> Value {
+    json!({"threadId":"a","objective":"ship it","status":status,"createdAt":1,"updatedAt":2,
+        "tokensUsed":tokens,"tokenBudget":null,"timeUsedSeconds":77})
+}
+/// Peer lines that send a reply or a notification, or wait for one that contains `needle`.
+fn reply(id: i64, result: Value) -> String {
+    format!("echo '{}'\n", json!({"id":id,"result":result}))
+}
+fn notify(method: &str, params: Value) -> String {
+    format!("echo '{}'\n", json!({"method":method,"params":params}))
+}
+fn expects(needle: &str) -> String {
+    format!("expect '{needle}'\n")
+}
+const UNEXPECTED: &str = "read -r unexpected; exit 9\n";
+
+#[tokio::test]
+async fn goal_control_words_change_the_goal_and_never_start_a_model_turn() {
+    let active = reply(3, json!({"goal":goal("active", 1200)}));
+    for (text, actions, events) in [
+        ("/goal", vec![], vec![("goal", "active 1200"), ("message", "目标（进行中）：ship it")]),
+        ("/goal pause", vec![("thread/goal/set", r#""status":"paused""#)], vec![("goal", "paused 1200")]),
+        ("/goal clear", vec![("thread/goal/clear", "")], vec![("goal", "")]),
+    ] {
+        let mut script = format!("{READY}{}", expects(r#""method":"thread/goal/get""#));
+        script.push_str(&active);
+        for (index, (method, needle)) in actions.iter().enumerate() {
+            script.push_str(&expects(&format!(r#""method":"{method}""#)));
+            if !needle.is_empty() {
+                script.push_str(&format!("case \"$line\" in *'{needle}'*) ;; *) exit 31 ;; esac\n"));
+            }
+            script.push_str(&if method.ends_with("set") {
+                reply(4 + index as i64, json!({"goal":goal("paused", 1200)}))
+            } else {
+                reply(4 + index as i64, json!({"cleared":true}))
+            });
+        }
+        script.push_str(UNEXPECTED);
+        let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+        let (mut req, _cancel, mut rx) = request("");
+        req.text = text.into();
+        assert_eq!(server.turn(&mut req).await.unwrap(), "completed", "{text}");
+        let mut seen = vec![];
+        while let Ok(Update::Event(event)) = rx.try_recv() {
+            seen.push(match event.kind.as_str() {
+                "goal" if event.text.is_empty() => (String::from("goal"), String::new()),
+                "goal" => {
+                    let parsed: Value = serde_json::from_str(&event.text).unwrap_or(Value::Null);
+                    (String::from("goal"), format!("{} {}", parsed["status"].as_str().unwrap_or(""), parsed["tokensUsed"]))
+                }
+                kind => (kind.to_owned(), event.text.clone()),
+            });
+        }
+        let expected: Vec<_> = events.iter().map(|(kind, text)| (kind.to_string(), text.to_string())).collect();
+        assert_eq!(seen, expected, "{text}");
+        // The control went to Codex like a turn; none of it reached the model.
+        assert!(matches!(req.delivery, Delivery::InFlight));
+    }
+    for (answer, expected) in [
+        (json!({"id":3,"result":{"goal":null}}).to_string(), Ok("没有设置目标。")),
+        (
+            r#"{"id":3,"error":{"code":-32601,"message":"Method not found"}}"#.to_owned(),
+            Err("当前 Codex 不支持目标。"),
+        ),
+    ] {
+        let script = format!("{READY}{}echo '{answer}'\n{UNEXPECTED}", expects(r#""method":"thread/goal/get""#));
+        let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+        let (mut req, _cancel, mut rx) = request("");
+        req.text = "/goal pause".into();
+        let result = server.turn(&mut req).await;
+        match expected {
+            Ok(text) => {
+                assert_eq!(result.unwrap(), "completed");
+                let Update::Event(cleared) = rx.try_recv().unwrap() else { panic!() };
+                assert_eq!((cleared.kind.as_str(), cleared.text.as_str()), ("goal", ""));
+                let Update::Event(event) = rx.try_recv().unwrap() else { panic!() };
+                assert_eq!((event.kind.as_str(), event.text.as_str()), ("message", text));
+            }
+            Err(error) => assert_eq!(result.unwrap_err(), error),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_pause_must_not_report_success_while_the_goal_is_active() {
+    let script = format!(
+        "{READY}{}{}{}{}{UNEXPECTED}",
+        expects(r#""method":"thread/goal/get""#),
+        reply(3, json!({"goal":goal("active", 1200)})),
+        expects(r#""method":"thread/goal/set""#),
+        reply(4, json!({"goal":goal("active", 1200)})),
+    );
+    let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+    let (mut req, _cancel, _rx) = request("");
+    req.text = "/goal pause".into();
+    assert!(server.turn(&mut req).await.unwrap_err().contains("未确认目标已暂停"));
+}
+
+#[tokio::test]
+async fn failed_goal_activation_preserves_the_started_turn_and_reports_the_error() {
+    let mut script = format!("{READY}{}", expects(r#""method":"thread/goal/get""#));
+    script.push_str(&reply(3, json!({"goal":null})));
+    script.push_str(&expects(r#""method":"thread/goal/set""#));
+    script.push_str(&reply(4, json!({"goal":goal("paused", 0)})));
+    script.push_str(&expects(r#""method":"turn/start""#));
+    script.push_str(&reply(5, json!({"turn":{"id":"t"}})));
+    script.push_str(&expects(r#""method":"thread/goal/set""#));
+    script.push_str(&notify(
+        "item/completed",
+        json!({"threadId":"a","turnId":"t","item":{"type":"agentMessage","id":"m","text":"first"}}),
+    ));
+    script.push_str("echo '{\"id\":6,\"error\":{\"code\":-32000,\"message\":\"activation refused\"}}'\n");
+    script.push_str(&notify("turn/completed", json!({"threadId":"a","turn":{"id":"t","status":"completed"}})));
+    script.push_str(UNEXPECTED);
+    let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+    let (mut req, _cancel, mut rx) = request("");
+    req.text = "/goal ship it".into();
+    let error = server.turn(&mut req).await.unwrap_err();
+    assert!(error.contains("activation refused"), "{error}");
+    assert!(matches!(req.delivery, Delivery::Confirmed));
+    let mut received = false;
+    while let Ok(Update::Event(event)) = rx.try_recv() {
+        received |= event.text == "first";
+    }
+    assert!(received);
+}
+
+#[tokio::test]
+async fn a_goal_turn_is_held_until_it_starts_then_follows_codex_until_the_goal_ends() {
+    let mut script = format!("{READY}{}", expects(r#""method":"thread/goal/get""#));
+    script.push_str(&reply(3, json!({"goal":null})));
+    script.push_str(&expects(r#""method":"thread/goal/set""#));
+    script.push_str("case \"$line\" in *'\"objective\":\"ship it\",\"status\":\"paused\"'*) ;; *) exit 21 ;; esac\n");
+    script.push_str(&reply(4, json!({"goal":goal("paused", 0)})));
+    // Codex has the objective: the turn opens with T3 Code's sentence, not the command.
+    script.push_str(&expects(r#""method":"turn/start""#));
+    script.push_str("case \"$line\" in *\"This thread's goal is already set. Do not call create_goal. Start working on it now: ship it\"*) ;; *) exit 22 ;; esac\n");
+    script.push_str("case \"$line\" in *'/goal'*) exit 23 ;; esac\n");
+    script.push_str(&reply(5, json!({"turn":{"id":"t"}})));
+    script.push_str(&expects(r#""method":"thread/goal/set""#));
+    script.push_str("case \"$line\" in *'\"status\":\"active\"'*) ;; *) exit 24 ;; esac\n");
+    script.push_str(&reply(6, json!({"goal":goal("active", 0)})));
+    script.push_str(&notify("thread/goal/updated", json!({"threadId":"a","goal":goal("active", 2400)})));
+    script.push_str(&notify(
+        "item/completed",
+        json!({"threadId":"a","turnId":"t","item":{"type":"agentMessage","id":"m","text":"first"}}),
+    ));
+    script.push_str(&notify("turn/completed", json!({"threadId":"a","turn":{"id":"t","status":"completed"}})));
+    // Codex starts the next goal turn itself: it runs under the same Kavo turn.
+    script.push_str(&notify("turn/started", json!({"threadId":"a","turn":{"id":"t2"}})));
+    script.push_str(&notify(
+        "item/completed",
+        json!({"threadId":"a","turnId":"t2","item":{"type":"agentMessage","id":"m2","text":"second"}}),
+    ));
+    script.push_str(&notify(
+        "thread/goal/updated",
+        json!({"threadId":"a","goal":goal("complete", 2500)}),
+    ));
+    script.push_str(&notify(
+        "turn/completed",
+        json!({"threadId":"a","turn":{"id":"t2","status":"completed"}}),
+    ));
+    script.push_str(UNEXPECTED);
+    let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+    let (mut req, _cancel, mut rx) = request("");
+    req.text = "/goal ship it".into();
+    assert_eq!(server.turn(&mut req).await.unwrap(), "completed");
+    let mut seen = vec![];
+    while let Ok(Update::Event(event)) = rx.try_recv() {
+        seen.push(match event.kind.as_str() {
+            "goal" => {
+                let parsed: Value = serde_json::from_str(&event.text).unwrap();
+                (String::from("goal"), format!("{} {}", parsed["status"].as_str().unwrap_or(""), parsed["tokensUsed"]))
+            }
+            kind => (kind.to_owned(), event.text.clone()),
+        });
+    }
+    // Held paused until the turn has begun, then reported as Codex goes.
+    let expected: [(&str, &str); 7] = [
+        ("goal", "paused 0"),
+        ("started", ""),
+        ("goal", "active 0"),
+        ("goal", "active 2400"),
+        ("message", "first"),
+        ("message", "second"),
+        ("goal", "complete 2500"),
+    ];
+    let expected: Vec<_> = expected.iter().map(|(kind, text)| (kind.to_string(), text.to_string())).collect();
+    assert_eq!(seen, expected);
+}
+
+#[tokio::test]
+async fn an_active_goal_is_held_paused_between_kavo_turns() {
+    let mut script = format!("{READY}{STARTED}");
+    script.push_str(&notify(
+        "thread/goal/updated",
+        json!({"threadId":"a","goal":goal("active", 900)}),
+    ));
+    script.push_str(&notify(
+        "turn/completed",
+        json!({"threadId":"a","turn":{"id":"t","status":"completed"}}),
+    ));
+    script.push_str(&expects(r#""method":"thread/goal/set""#));
+    script.push_str("case \"$line\" in *'\"status\":\"paused\"'*) ;; *) exit 26 ;; esac\n");
+    script.push_str(&reply(4, json!({"goal":goal("paused", 900)})));
+    script.push_str(UNEXPECTED);
+    let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+    server.goal_grace = Duration::from_millis(200);
+    let (mut req, _cancel, mut rx) = request("");
+    assert_eq!(server.turn(&mut req).await.unwrap(), "completed");
+    let mut goals = vec![];
+    while let Ok(Update::Event(event)) = rx.try_recv() {
+        if event.kind == "goal" {
+            let parsed: Value = serde_json::from_str(&event.text).unwrap();
+            goals.push(parsed["status"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(goals, ["active", "paused"]);
+    assert_eq!(server.goal.as_ref().map(|goal| goal.status), Some("paused"));
+}
+
+
+
 #[tokio::test]
 async fn writable_modes_verify_handshake_and_send_the_same_turn_policy() {
     for (mode, name, approval, settings) in [
@@ -436,6 +659,13 @@ case "$thread" in
 esac
 printf '{"id":2,"result":{"thread":{"id":"a"},"model":"local","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"never"}}\n' "$(pwd -P)"
 id=3
+case "$thread" in
+  *'"method":"thread/resume"'*)
+    IFS= read -r goal
+    case "$goal" in *'"method":"thread/goal/get"'*'"threadId":"a"'*) ;; *) exit 4 ;; esac
+    printf '{"id":3,"result":{"goal":null}}\n'
+    id=4 ;;
+esac
 while read -r line; do
   case "$line" in *'"method":"turn/start"'*) echo turn >> "$log" ;; *) exit 3 ;; esac
   printf '{"id":%s,"result":{"turn":{"id":"t"}}}\n' "$id"

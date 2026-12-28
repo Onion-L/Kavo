@@ -36,6 +36,17 @@ OpenCode 用量为空时仍能请求压缩，但生成摘要需要可用的模�
 
 [OpenCode 1.19.6 手动压缩](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/service.ts#L570-L588)只生成摘要。自动压缩和普通回复共用 [ACP 文本事件](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/acp/event.ts#L214-L245)，所以[适配器](../../ext/kavo-native/src/acp/summary.rs)用专用线程库中的 [`summary` 标记](https://github.com/anomalyco/opencode/blob/v1.19.6/packages/opencode/src/session/compaction.ts#L395-L419)区分。无法核实时保留普通回复，不能根据内容或用量猜测。已识别的摘要不参加搜索和交接，原始历史仍可用于回放核对。
 
+## 目标
+
+目标（goal）是 Codex 线程自己的状态：[`thread/goal/get`、`thread/goal/set`、`thread/goal/clear`](https://developers.openai.com/codex/app-server/) 读写，`thread/goal/updated`、`thread/goal/cleared` 通知变化（本机 Codex 0.180.0 的协议）。Codex 会在一轮完成后自己接着开下一轮去追求目标，所以 Kavo 只在[自己的请求](../../ext/kavo-native/src/codex.rs)内放行它：
+
+- `/goal 文本` 和 `/goal resume` 按 Codex 客户端的做法启动：先用 RPC 把目标设为 `paused`（设定新目标前清掉旧的），`turn/start` 的首条输入是「目标已设定，不要调用 create_goal」加目标原文（恢复时输入为空），轮次开始后再设为 `active`。若激活失败，仍接收这轮的回复和审批。确认本轮结束后显示激活错误，不重发，也不自动接着跑。暂停后仍收到进行中状态时提示核对原线程。
+- 一轮完成时，若目标仍是 `active`，Kavo 在同一请求内等 Codex 的下一个 `turn/started`（宽限 [`GOAL_GRACE`](../../ext/kavo-native/src/codex.rs)，默认 15 秒）并跟随它，直到目标不再是 `active`、用户停止或没有下一轮。
+- 一轮结束返回前把 `active` 的目标按回 `paused`；恢复线程后也先按回。空闲时收到不是 Kavo 开的 `turn/started`，先打断它再按回目标。没有 Kavo 的审批和展示的轮次不会运行。
+- `/goal`、`/goal clear`、`/goal pause` 不开模型轮次，只调 RPC：查看用一条消息报告「目标（状态）：原文」，没有目标时报告「没有设置目标。」。它们和其他轮次一样先写派发回执。
+
+Codex 回复目标功能被关闭或方法未知时按不支持处理（「当前 Codex 不支持目标。」），其他 RPC 错误按失败报告。Claude Code（禁用了斜杠命令）和 OpenCode 1.19.6 没有这个协议。命令解析和报告解析见 [goal.rs](../../ext/kavo-native/src/codex/goal.rs)，行为见 [codex 测试](../../ext/kavo-native/src/codex/tests.rs) 的 `goal_control_words_…`、`a_goal_turn_…`、`an_active_goal_…`，界面见[对话阅读](WORKSPACE.md#对话阅读)。
+
 ## 模型来源
 
 Codex 的[模型列表](../../ext/kavo-native/src/codex/catalog.rs)按真实 CLI 路径、`CODEX_HOME` 和配置范围隔离。项目或上级目录存在 `.codex/config.toml`，或使用自定义启动脚本时，不能直接套用其他项目的列表。
@@ -98,6 +109,8 @@ Codex 接收技能名。OpenCode 和 Claude Code 在发送前[重新读取所选
 [Claude 适配器](../../ext/kavo-native/src/claude/turn.rs)每轮使用独立进程，续聊靠原线程 ID。原生斜杠指令、手动压缩和外部 MCP 均关闭，组织策略和钩子仍由 CLI 决定。权限见[审批与停止](APPROVALS.md)。
 
 [控制响应](../../ext/kavo-native/src/claude/stream.rs)只能确认中断请求已被接收。只有收到本轮的中断结果才能显示已停止。派发后失联、线程冲突或缺失结果都需要核对。
+
+后台命令：Bash 的 `run_in_background` 经[审批](APPROVALS.md#一次请求只能答一次)放行后，由工具结果「Command running in background with ID: …」确认启动；[流](../../ext/kavo-native/src/claude/stream.rs)把随后的 `task_started`、`task_updated`、`task_notification` 系统消息按任务 ID 写回同一条工具记录（状态、起止时间、输出文件末尾 64 KiB）。无关的系统通知不参与任务匹配。收到本轮结果后，若还有待确认的任务，关闭标准输入并最多等待 2 秒，只接收同一会话和轮次内已登记任务的通知。流关闭或超时后，未确认结束的任务显示「状态未知」，不再计入运行数。两轮之间没有常驻监听，后续轮次不会自动补齐旧任务的状态。停止对话不结束后台命令，「停止任务」按钮只是请代理停它，见[对话阅读](WORKSPACE.md#对话阅读)。
 
 Claude Code 2.1.358 的模型目录未声明图片能力。按[图片实测](../archive/CLAUDE-RESULTS.md#云端图片识别)开放 `claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5` 和 `claude-sonnet-5-6`。前三者通过云端识图，最后一项仅验证本机传输。其他型号仍可接收 UTF-8 文本附件。CLI 可能另存图片副本。
 
