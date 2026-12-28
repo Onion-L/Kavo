@@ -1,7 +1,7 @@
 import { cleanup, effect, keymap, Picker, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, t, tc, tones, foreground } from "../controls";
+import { Action, font, Icon, Label, muted, t, tc, tones, foreground, themePalette } from "../controls";
 import { fontSizes } from "../themeBridge";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
@@ -80,6 +80,52 @@ function HandoffEditor(p: { chat: Chat; close: () => void }) {
   );
 }
 
+type ElevatedMode = "autoEdit" | "fullAccess";
+
+function PermissionDialog(p: {
+  mode: ElevatedMode;
+  source: Harness;
+  close: () => void;
+  allow: () => void;
+}) {
+  const full = p.mode === "fullAccess";
+  const action = "允许" + permissions[p.mode].label;
+  const message = full
+    ? "从下一轮起，" + harnessLabel(p.source) + " 在本会话中可直接修改项目外的文件、执行命令和联网，无需再次确认。"
+    : "从下一轮起，Codex 在本会话中可直接修改项目文件，并在沙箱内执行命令。";
+  return (
+    <Dialog
+      open
+      role="alertdialog"
+      testID="permission-dialog"
+      backdropTestID="permission-backdrop"
+      animation="fade"
+      accessibilityLabel={action + "？"}
+      accessibilityDescription={message}
+      onOpenChange={(e) => { if (!e.open) p.close(); }}
+      backdropClass="bg-black/60"
+      class="m-auto w-[420px] max-w-[92%] p-5 gap-3 rounded-2xl bg-surface border border-line shadow-xl"
+    >
+      <Label size={16} weight={500}>{action + "？"}</Label>
+      <Body size={13}>{message}</Body>
+      <View class="flex-row gap-2 justify-end mt-2">
+        <Pill id="cancel-permission" label="取消" onPress={p.close} />
+        <Button
+          testID="allow-permission"
+          accessibilityLabel={action}
+          class={"h-[30px] px-3 rounded-lg justify-center hover:opacity-90 " + pressClass}
+          style={{ ...pressTransition, backgroundColor: full ? themePalette().danger : themePalette().primary }}
+          onPress={p.allow}
+        >
+          <Label size={12.5} weight={500} color={full ? themePalette().onDanger : themePalette().onPrimary}>
+            {action}
+          </Label>
+        </Button>
+      </View>
+    </Dialog>
+  );
+}
+
 function Permissions(p: {
   app: Daily;
   chat: Chat;
@@ -89,7 +135,7 @@ function Permissions(p: {
 }) {
   const { app, chat } = p;
   const focus = returnToComposer();
-  const warning = signal<"autoEdit" | "fullAccess">();
+  const warning = signal<{ mode: ElevatedMode; source: Harness; handoff: ReturnType<Chat["handoff"]> }>();
   effect(() => { if (!p.active) warning.set(undefined); });
   const selected = (): SelectableMode => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const available = () => {
@@ -118,42 +164,31 @@ function Permissions(p: {
       currentMode !== mode && currentMode !== "fullAccess" &&
       (mode === "fullAccess" || (mode === "autoEdit" && chat.nextHarness() === "codex"))
     ) {
-      cursor.active.set(0);
-      warning.set(mode);
+      warning.set({ mode, source: chat.nextHarness(), handoff: chat.handoff() });
       return;
     }
     apply(mode);
   }
-  const cursor = menuCursor(
-    () => p.active,
-    () => warning() ? 2 : available().length,
-    () => available().indexOf(selected()),
-    (i) => {
-      const mode = warning();
-      if (!mode) choose(i);
-      else if (i === 1) apply(mode);
-      else close();
-    },
-    false,
-  );
+  const menuOpen = () => p.active && !warning();
+  const cursor = menuCursor(menuOpen, () => available().length, () => available().indexOf(selected()), choose, false);
   return (
-    <ActionMenu
-      hint={"权限  " + keymap.label("alt+p")}
-      label="permissions"
-      above
-      anchor={p.anchor}
-      width={warning() ? 284 : 292}
-      class="px-2 h-8 gap-1.5 rounded-lg shrink-0"
-      open={p.active}
-      change={p.change}
-      trigger={
-        <>
-          <Icon name={current().icon} size={14} color={current().tint ?? "#9A9A9A"} />
-          <Label color={current().tint ?? muted} size={12.5}>{current().label}</Label>
-        </>
-      }
-    >
-      <If when={!warning()}>
+    <>
+      <ActionMenu
+        hint={"权限  " + keymap.label("alt+p")}
+        label="permissions"
+        above
+        anchor={p.anchor}
+        width={292}
+        class="px-2 h-8 gap-1.5 rounded-lg shrink-0"
+        open={menuOpen()}
+        change={p.change}
+        trigger={
+          <>
+            <Icon name={current().icon} size={14} color={current().tint ?? "#9A9A9A"} />
+            <Label color={current().tint ?? muted} size={12.5}>{current().label}</Label>
+          </>
+        }
+      >
         <Each of={available()}>
           {(mode, i) => (
             <Item
@@ -169,37 +204,25 @@ function Permissions(p: {
             />
           )}
         </Each>
-      </If>
-      <If when={warning()}>
-        {(mode) => (
-          <>
-            <View class="p-2 gap-1">
-              <Label weight={500}>{"允许" + permissions[mode()].label + "？"}</Label>
-              <Body>
-                {mode() === "fullAccess"
-                  ? "从下一轮起，本会话可直接修改项目外的文件、执行命令和联网。"
-                  : "从下一轮起，Codex 可以修改项目文件，也可以在沙箱内直接执行命令。"}
-              </Body>
-            </View>
-            <Item
-              id="cancel-permission"
-              name="取消"
-              active={cursor.active() === 0}
-              onHover={() => cursor.active.set(0)}
-              onPress={close}
-            />
-            <Item
-              id="allow-permission"
-              name={"允许" + permissions[mode()].label}
-              danger={mode() === "fullAccess"}
-              active={cursor.active() === 1}
-              onHover={() => cursor.active.set(1)}
-              onPress={() => apply(mode())}
-            />
-          </>
+      </ActionMenu>
+      <If when={p.active ? warning() : undefined}>
+        {(request) => (
+          <PermissionDialog
+            mode={request().mode}
+            source={request().source}
+            close={close}
+            allow={() => {
+              const pending = request();
+              if (pending.source !== chat.nextHarness() || pending.handoff !== chat.handoff()) {
+                close();
+                return;
+              }
+              apply(pending.mode);
+            }}
+          />
         )}
       </If>
-    </ActionMenu>
+    </>
   );
 }
 

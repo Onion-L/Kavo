@@ -1,4 +1,5 @@
 import { colorScheme, computed, cleanup, effect, setColorScheme, setFontScale, setTheme, signal } from "nsh";
+import { codexSwatch } from "../codexThemes";
 import type { Backdrop } from "nsh/desktop";
 import {
   THEME_ROLES,
@@ -6,9 +7,7 @@ import {
   THEME_ID_PATTERN,
   buildPalette,
   completeThemeColors,
-  findBuiltinTheme,
   isReservedThemeId,
-  resolveHalfColors,
   uniqueThemeId,
   uniqueThemeName,
   type AppearanceMode,
@@ -115,24 +114,19 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
     return [...custom, ...builtins];
   });
 
-  function targetFor(id: string): { light?: ThemeColors; dark?: ThemeColors } {
-    const found = targets().find((t) => t.id === id);
-    if (found) return found;
-    const builtin = BUILTIN_THEMES[0];
-    return { light: builtin.light, dark: builtin.dark };
+  function targetFor(id: string) {
+    return targets().find((t) => t.id === id) ?? BUILTIN_THEMES[0];
   }
 
   function halfColors(id: string, half: AppearanceScheme): ThemeColors {
-    const t = targetFor(id);
-    if (t.light || t.dark) return resolveHalfColors({ light: t.light, dark: t.dark }, half);
-    const fallback = findBuiltinTheme("graphite")!;
-    return half === "light" ? fallback.light : fallback.dark;
+    return targetFor(id)[half] ?? BUILTIN_THEMES[0][half];
   }
 
   function paletteOptions(scheme: AppearanceScheme): PaletteOptions {
     const v = device.values();
     return {
       scheme,
+      swatch: preview()?.scheme === scheme ? undefined : codexSwatch(scheme === "light" ? v.lightTheme : v.darkTheme, scheme),
       contrast: v.contrast,
       highContrast: v.highContrast,
       glassEnabled: v.glassEnabled,
@@ -287,9 +281,17 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
 
   async function applyPreset(id: string) {
     const t = targetFor(id);
-    const patch: Partial<Preferences> = { lightOverrides: {}, darkOverrides: {} };
-    if (t.light) patch.lightTheme = id;
-    if (t.dark) patch.darkTheme = id;
+    // Some dark-only Codex themes also have a standalone Kavo light alternative.
+    const paired = !!codexSwatch(id, "light") === !!codexSwatch(id, "dark");
+    const patch: Partial<Preferences> = {};
+    if (t.light && (paired || colorScheme() === "light")) {
+      patch.lightTheme = id;
+      patch.lightOverrides = {};
+    }
+    if (t.dark && (paired || colorScheme() === "dark")) {
+      patch.darkTheme = id;
+      patch.darkOverrides = {};
+    }
     await device.update(patch);
   }
 

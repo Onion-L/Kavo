@@ -1,3 +1,4 @@
+import { CODEX_PRESETS, type Swatch } from "./codexThemes";
 import type { TextViewBlock, TextViewDocument } from "nsh/base";
 
 export const THEME_ROLES = [
@@ -33,8 +34,8 @@ export interface ThemeDefinition {
   name: string;
   hint: string;
   builtin: boolean;
-  light: ThemeColors;
-  dark: ThemeColors;
+  light?: ThemeColors;
+  dark?: ThemeColors;
 }
 
 export interface ParsedTheme {
@@ -104,6 +105,7 @@ export interface PaletteOptions {
   glassEnabled?: boolean;
   glassOpacity?: number;
   sidebarTranslucent?: boolean;
+  swatch?: Swatch;
 }
 
 export const RESERVED_THEME_IDS = [
@@ -376,13 +378,17 @@ export function buildPalette(colors: ThemeColors, opts: PaletteOptions): Palette
   const codeBg = compositeOver(colors.codeBg, canvasSolid);
   const codeInk = solveContrast(mixHex(ink, muted, 0.16), codeBg, 7);
   const status = scheme === "dark" ? darkStatus : lightStatus;
-  const addedBg = mixHex(codeBg, status.added, scheme === "dark" ? 0.15 : 0.13);
-  const removedBg = mixHex(codeBg, status.removed, scheme === "dark" ? 0.15 : 0.12);
-  const addedWord = mixHex(codeBg, status.added, scheme === "dark" ? 0.3 : 0.24);
-  const removedWord = mixHex(codeBg, status.removed, scheme === "dark" ? 0.3 : 0.24);
+  const dark = scheme === "dark";
+  const added = opts.swatch ? opts.swatch.added ?? (dark ? "#40c977" : "#00a240") : status.added;
+  const removed = opts.swatch ? opts.swatch.removed ?? (dark ? "#fa423e" : "#ba2623") : status.removed;
+  const skill = opts.swatch ? (dark ? "#ad7bf9" : "#924ff7") : accent;
+  const addedBg = mixHex(codeBg, added, scheme === "dark" ? 0.15 : 0.13);
+  const removedBg = mixHex(codeBg, removed, scheme === "dark" ? 0.15 : 0.12);
+  const addedWord = mixHex(codeBg, added, scheme === "dark" ? 0.3 : 0.24);
+  const removedWord = mixHex(codeBg, removed, scheme === "dark" ? 0.3 : 0.24);
   const danger = mixHex(scheme === "dark" ? "#C93B32" : "#C42B22", status.error, 0.15);
-  const skillBg = mixHex(surface, accent, scheme === "dark" ? 0.2 : 0.14);
-  const skillInk = solveContrast(accent, skillBg, 4.5);
+  const skillBg = mixHex(surface, skill, scheme === "dark" ? 0.2 : 0.14);
+  const skillInk = solveContrast(skill, skillBg, 4.5);
 
   return {
     scheme,
@@ -418,8 +424,8 @@ export function buildPalette(colors: ThemeColors, opts: PaletteOptions): Palette
     codeBg,
     codeInk,
     inlineBg: mixHex(canvasSolid, ink, scheme === "dark" ? 0.11 : 0.08),
-    added: status.added,
-    removed: status.removed,
+    added,
+    removed,
     addedBg,
     removedBg,
     addedWord,
@@ -438,7 +444,7 @@ export function buildPalette(colors: ThemeColors, opts: PaletteOptions): Palette
   };
 }
 
-export function deriveThemeColors(scheme: AppearanceScheme, canvasInput: string, accentInput: string): ThemeColors {
+export function deriveThemeColors(scheme: AppearanceScheme, canvasInput: string, accentInput: string, inkInput?: string): ThemeColors {
   const fallbackCanvas = scheme === "dark" ? "#161616" : "#F7F7F8";
   const fallbackAccent = scheme === "dark" ? "#5DA7FF" : "#2B6CB0";
   const canvas = compositeOver(normalizeHex(canvasInput) ?? fallbackCanvas, fallbackCanvas);
@@ -456,7 +462,7 @@ export function deriveThemeColors(scheme: AppearanceScheme, canvasInput: string,
   const codeBg = dark ? mixDark(0.26) : mixHex(mixDark(0.04), accent, 0.03);
 
   const baseText = dark ? "#F4F4F6" : "#17181A";
-  const ink = solveContrast(baseText, canvasRole, 7);
+  const ink = solveContrast(inkInput ?? baseText, canvasRole, 7);
   const mutedSeed = dark ? mixHex(ink, canvasRole, 0.36) : mixHex(ink, canvasRole, 0.4);
   const muted = solveContrast(mutedSeed, surface, 4.6);
   const border = alphaHex(ink, dark ? 0.13 : 0.12);
@@ -520,7 +526,24 @@ const graphiteLight: ThemeColors = {
 
 const FALLBACK = { light: graphiteLight, dark: graphiteDark };
 
-export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
+// These light alternatives predate the dark-only Codex presets with the same IDs.
+const legacyLight: Partial<Record<string, ThemeColors>> = {
+  "ayu": { canvas: "#FCFCFC", sidebar: "#F2F4F5", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#1A2430", muted: "#5C6773", border: "#E1E7ED", accent: "#E68A00", primary: "#F29718", bubble: "#EEF2F4", codeBg: "#F4F6F7" },
+  "dracula": { canvas: "#FAF8FF", sidebar: "#F0EBFC", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#282A36", muted: "#5A5E75", border: "#D8D0F2", accent: "#7C4DFF", primary: "#7C4DFF", bubble: "#EFE9FE", codeBg: "#F1EDFB" },
+  "nord": { canvas: "#ECEFF4", sidebar: "#E5E9F0", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#2E3440", muted: "#4C566A", border: "#D8DEE9", accent: "#5E81AC", primary: "#5E81AC", bubble: "#E5E9F0", codeBg: "#E5E9F0" },
+  "tokyo-night": { canvas: "#E1E2E7", sidebar: "#D5D6DB", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#1F2335", muted: "#4F556E", border: "#B4B5B9", accent: "#2E7DE9", primary: "#2E7DE9", bubble: "#D5D6DB", codeBg: "#D5D6DB" },
+};
+
+function presetColors(scheme: AppearanceScheme, swatch: Swatch): ThemeColors {
+  const { canvas, ink, accent } = swatch;
+  return {
+    ...deriveThemeColors(scheme, canvas, accent, ink),
+    accent,
+    primary: accent,
+  };
+}
+
+export const BUILTIN_THEMES = [
   {
     id: "graphite",
     name: "Graphite",
@@ -689,71 +712,15 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
       codeBg: "#140C09",
     },
   },
-  {
-    id: "catppuccin",
-    name: "Catppuccin",
-    hint: "Mocha 与 Latte 柔和紫调",
+  ...CODEX_PRESETS.map((preset): ThemeDefinition => ({
+    id: preset.id,
+    name: preset.name,
+    hint: "Codex",
     builtin: true,
-    light: { canvas: "#EFF1F5", sidebar: "#E6E9EF", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#4C4F69", muted: "#5C5F77", border: "#ACB0BE", accent: "#8839EF", primary: "#8839EF", bubble: "#E6E9EF", codeBg: "#E6E9EF" },
-    dark: { canvas: "#1E1E2E", sidebar: "#181825", surface: "#313244", elevated: "#45475A", ink: "#CDD6F4", muted: "#A6ADC8", border: "#45475A", accent: "#CBA6F7", primary: "#CBA6F7", bubble: "#313244", codeBg: "#181825" },
-  },
-  {
-    id: "dracula",
-    name: "Dracula",
-    hint: "经典紫与深夜灰蓝",
-    builtin: true,
-    light: { canvas: "#FAF8FF", sidebar: "#F0EBFC", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#282A36", muted: "#5A5E75", border: "#D8D0F2", accent: "#7C4DFF", primary: "#7C4DFF", bubble: "#EFE9FE", codeBg: "#F1EDFB" },
-    dark: { canvas: "#282A36", sidebar: "#21222C", surface: "#2F3142", elevated: "#3D4054", ink: "#F8F8F2", muted: "#B3BCE8", border: "#44475A", accent: "#BD93F9", primary: "#BD93F9", bubble: "#383A4D", codeBg: "#21222C" },
-  },
-  {
-    id: "github",
-    name: "GitHub",
-    hint: "清晰的工程蓝",
-    builtin: true,
-    light: { canvas: "#FFFFFF", sidebar: "#F6F8FA", surface: "#F6F8FA", elevated: "#FFFFFF", ink: "#1F2328", muted: "#656D76", border: "#D1D9E0", accent: "#0969DA", primary: "#1F6FEB", bubble: "#F6F8FA", codeBg: "#F6F8FA" },
-    dark: { canvas: "#0D1117", sidebar: "#010409", surface: "#161B22", elevated: "#21262D", ink: "#E6EDF3", muted: "#8B949E", border: "#30363D", accent: "#58A6FF", primary: "#1F6FEB", bubble: "#161B22", codeBg: "#161B22" },
-  },
-  {
-    id: "gruvbox",
-    name: "Gruvbox",
-    hint: "复古暖橙与羊皮纸",
-    builtin: true,
-    light: { canvas: "#FBF1C7", sidebar: "#F2E5BC", surface: "#F9F5D7", elevated: "#FBF1C7", ink: "#3C3836", muted: "#665C54", border: "#D5C4A1", accent: "#D65D0E", primary: "#D65D0E", bubble: "#EBDBB2", codeBg: "#F2E5BC" },
-    dark: { canvas: "#282828", sidebar: "#1D2021", surface: "#3C3836", elevated: "#504945", ink: "#EBDBB2", muted: "#B8AE9C", border: "#504945", accent: "#FE8019", primary: "#FE8019", bubble: "#3C3836", codeBg: "#1D2021" },
-  },
-  {
-    id: "nord",
-    name: "Nord",
-    hint: "极地冰蓝",
-    builtin: true,
-    light: { canvas: "#ECEFF4", sidebar: "#E5E9F0", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#2E3440", muted: "#4C566A", border: "#D8DEE9", accent: "#5E81AC", primary: "#5E81AC", bubble: "#E5E9F0", codeBg: "#E5E9F0" },
-    dark: { canvas: "#2E3440", sidebar: "#272C36", surface: "#3B4252", elevated: "#434C5E", ink: "#ECEFF4", muted: "#B4BCCB", border: "#434C5E", accent: "#88C0D0", primary: "#88C0D0", bubble: "#3B4252", codeBg: "#272C36" },
-  },
-  {
-    id: "tokyo-night",
-    name: "Tokyo Night",
-    hint: "霓虹夜色",
-    builtin: true,
-    light: { canvas: "#E1E2E7", sidebar: "#D5D6DB", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#1F2335", muted: "#4F556E", border: "#B4B5B9", accent: "#2E7DE9", primary: "#2E7DE9", bubble: "#D5D6DB", codeBg: "#D5D6DB" },
-    dark: { canvas: "#1A1B26", sidebar: "#16161E", surface: "#1F2335", elevated: "#24283B", ink: "#C0CAF5", muted: "#9AA5CE", border: "#292E42", accent: "#7AA2F7", primary: "#7AA2F7", bubble: "#24283B", codeBg: "#16161E" },
-  },
-  {
-    id: "ayu",
-    name: "Ayu",
-    hint: "蜜柑暖金",
-    builtin: true,
-    light: { canvas: "#FCFCFC", sidebar: "#F2F4F5", surface: "#FFFFFF", elevated: "#FFFFFF", ink: "#1A2430", muted: "#5C6773", border: "#E1E7ED", accent: "#E68A00", primary: "#F29718", bubble: "#EEF2F4", codeBg: "#F4F6F7" },
-    dark: { canvas: "#0F1419", sidebar: "#0B0E13", surface: "#151B22", elevated: "#1C252E", ink: "#E6E1CF", muted: "#A3ADAD", border: "#25313D", accent: "#FFAE57", primary: "#FFAE57", bubble: "#1C252E", codeBg: "#0B0E13" },
-  },
-  {
-    id: "everforest",
-    name: "Everforest",
-    hint: "森林苔绿",
-    builtin: true,
-    light: { canvas: "#FDF6E3", sidebar: "#EFEBD4", surface: "#FFFDF5", elevated: "#FFFFFF", ink: "#3D4B50", muted: "#5F6D63", border: "#E5DFC5", accent: "#8DA101", primary: "#8DA101", bubble: "#EFEBD4", codeBg: "#F4F0D9" },
-    dark: { canvas: "#2D353B", sidebar: "#232A2E", surface: "#343F44", elevated: "#3D4A50", ink: "#D3C6AA", muted: "#9FA996", border: "#3D4A50", accent: "#A7C080", primary: "#A7C080", bubble: "#3A464C", codeBg: "#232A2E" },
-  },
-] as const;
+    light: preset.light ? presetColors("light", preset.light) : legacyLight[preset.id],
+    dark: preset.dark && presetColors("dark", preset.dark),
+  })),
+] as const satisfies readonly ThemeDefinition[];
 
 export function findBuiltinTheme(id: string) {
   return BUILTIN_THEMES.find((t) => t.id === id);

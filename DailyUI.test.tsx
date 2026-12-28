@@ -1466,7 +1466,7 @@ test("daily models: browsing and favorites only move the preview, choices commit
   expect(setup.commands.length).toBe(1);
 });
 
-test("daily permissions: three rows without readOnly, outside press closes and popup clears composer", async () => {
+test("daily permissions: menu avoids the composer and centered confirmation defaults to cancel without sending", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
   await add(app, "/work");
@@ -1491,17 +1491,35 @@ test("daily permissions: three rows without readOnly, outside press closes and p
   expect(app.accessibility("permissions")?.expanded).toBe(false);
   await app.press("permissions");
   await app.press("mode-autoEdit");
+  expect(app.shows("permission-dialog")).toBe(true);
+  expect(app.shows("mode-confirm")).toBe(false);
+  await app.press("cancel-permission");
+  expect(app.shows("逐次确认")).toBe(true);
+  await app.press("permissions");
+  await app.press("mode-autoEdit");
   await app.press("allow-permission");
   expect(app.shows("自动编辑")).toBe(true);
   await app.press("permissions");
   await app.keyboard.press("down");
   await app.keyboard.press("enter");
   expect(app.shows("允许完全访问？")).toBe(true);
+  expect(app.accessibility("permissions")?.expanded).toBe(false);
+  const dialog = app.layout("permission-dialog")!;
+  expect(Math.abs(dialog.x + dialog.width / 2 - 400)).toBeLessThan(2);
+  expect(Math.abs(dialog.y + dialog.height / 2 - 300)).toBeLessThan(2);
+  expect(app.layout("cancel-permission")!.y).toBe(app.layout("allow-permission")!.y);
   await app.keyboard.press("enter");
+  expect(app.shows("permission-dialog")).toBe(false);
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.press("permissions");
+  await app.press("mode-fullAccess");
+  await app.press("permission-backdrop", { position: { x: 24, y: 24 } });
+  expect(app.shows("permission-dialog")).toBe(false);
   expect(app.shows("自动编辑")).toBe(true);
   await app.press("permissions");
   await app.press("mode-fullAccess");
   await app.keyboard.press("escape");
+  expect(app.shows("permission-dialog")).toBe(false);
   expect(app.shows("自动编辑")).toBe(true);
   await app.press("permissions");
   await app.press("mode-fullAccess");

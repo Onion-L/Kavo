@@ -4,6 +4,7 @@ import { Icon, Label, themePalette } from "../controls";
 import { Body, Confirm } from "../overlays";
 import type { Prompt } from "../preview";
 import {
+  BUILTIN_THEMES,
   presetBadgeColors,
   type AppearanceMode,
   type AppearanceScheme,
@@ -25,7 +26,7 @@ import {
 const SECTION_INDEX: { id: string; terms: string }[] = [
   { id: "mode", terms: "颜色模式 appearancemode 浅色 深色 跟随系统 模式 color scheme mode" },
   { id: "highContrast", terms: "高对比度模式 highcontrast 对比度 contrast" },
-  { id: "theme", terms: "主题 预设 主题预设 theme preset 导入 导出" },
+  { id: "theme", terms: "主题 预设 主题预设 视觉风格 theme preset 导入 导出 " + BUILTIN_THEMES.map((t) => t.name.toLowerCase()).join(" ") },
   { id: "accent", terms: "强调色 accent 高亮 选中 颜色" },
   { id: "bg", terms: "背景 背景颜色 background canvas 画布 颜色" },
   { id: "fg", terms: "前景 前景色 foreground 主要文本 文字颜色 ink 颜色" },
@@ -206,21 +207,23 @@ export function AppearanceSettings(p: {
   const shownHalf = (): AppearanceScheme => (isLightShown() ? "light" : "dark");
   const activeThemeId = () => (isLightShown() ? device.values().lightTheme : device.values().darkTheme);
 
-  const presetTargets = computed<ThemeTarget[]>(() => app.appearance.targets().filter((t) => t.builtin));
   const customTargets = computed<ThemeTarget[]>(() => app.appearance.targets().filter((t) => !t.builtin));
   const allTargets = computed<ThemeTarget[]>(() => app.appearance.targets());
 
-  function colorsOfTarget(id: string): ThemeColors {
-    const t = allTargets().find((item) => item.id === id);
+  const themeGroups = computed(() => {
     const half = shownHalf();
-    const fallback = presetTargets()[0];
-    const picked = t?.[half] ?? t?.[half === "light" ? "dark" : "light"] ?? fallback?.[half];
-    return picked!;
-  }
+    const presets = allTargets()
+      .filter((t) => t.builtin && t[half])
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return [
+      { title: "预设主题", items: presets },
+      { title: "自定义主题", items: customTargets() },
+    ].filter((group) => group.items.length);
+  });
 
   function activeHalfBase(): ThemeColors {
     const v = device.values();
-    const base = colorsOfTarget(activeThemeId());
+    const base = allTargets().find((t) => t.id === activeThemeId())?.[shownHalf()] ?? BUILTIN_THEMES[0][shownHalf()];
     const overrides = isLightShown() ? v.lightOverrides : v.darkOverrides;
     const out: ThemeColors = { ...base, ...overrides };
     if (overrides.accent && base.primary.toLowerCase() === base.accent.toLowerCase()) out.primary = overrides.accent;
@@ -301,43 +304,32 @@ export function AppearanceSettings(p: {
                     </View>
                   }
                 >
-                  <View class="px-2 pt-1 pb-1.5"><Label size={11} color={themePalette().muted}>预设主题</Label></View>
-                  <Each of={presetTargets()}>
-                    {(t) => (
-                      <MenuItem
-                        testID={"theme-option-" + t().id}
-                        accessibilityLabel={"选择主题 " + t().name}
-                        class="flex-row items-center gap-2.5 h-9 px-2 rounded-lg hover:bg-hover"
-                        onSelect={() => void app.appearance.applyPreset(t().id)}
-                      >
-                        <ThemeBadge colors={t()[shownHalf()] ?? t()[isLightShown() ? "dark" : "light"]!} />
-                        <Label literal flex size={12.5} color={themePalette().ink}>{t().name}</Label>
-                        <If when={activeThemeId() === t().id}>
-                          <Icon name="check" size={13} color={themePalette().link} />
-                        </If>
-                      </MenuItem>
+                  <Each of={themeGroups()}>
+                    {(group, index) => (
+                      <>
+                        <If when={index() > 0}><MenuSeparator class="mx-2 my-1 h-px bg-line" /></If>
+                        <View class="px-2 py-1">
+                          <Label literal size={11} color={themePalette().muted}>{group().title}</Label>
+                        </View>
+                        <Each of={group().items}>
+                          {(t) => (
+                            <MenuItem
+                              testID={"theme-option-" + t().id}
+                              accessibilityLabel={"选择主题 " + t().name}
+                              class="flex-row items-center gap-2.5 h-9 px-2 rounded-lg hover:bg-hover"
+                              onSelect={() => void app.appearance.applyPreset(t().id)}
+                            >
+                              <ThemeBadge colors={t()[shownHalf()] ?? t()[isLightShown() ? "dark" : "light"]!} />
+                              <Label literal flex size={12.5} color={themePalette().ink}>{t().name}</Label>
+                              <If when={activeThemeId() === t().id}>
+                                <Icon name="check" size={13} color={themePalette().link} />
+                              </If>
+                            </MenuItem>
+                          )}
+                        </Each>
+                      </>
                     )}
                   </Each>
-                  <If when={customTargets().length}>
-                    <MenuSeparator class="mx-2 my-1 h-px bg-line" />
-                    <View class="px-2 py-1"><Label size={11} color={themePalette().muted}>自定义主题</Label></View>
-                    <Each of={customTargets()}>
-                      {(t) => (
-                        <MenuItem
-                          testID={"theme-option-" + t().id}
-                          accessibilityLabel={"选择主题 " + t().name}
-                          class="flex-row items-center gap-2.5 h-9 px-2 rounded-lg hover:bg-hover"
-                          onSelect={() => void app.appearance.applyPreset(t().id)}
-                        >
-                          <ThemeBadge colors={t()[shownHalf()] ?? t()[isLightShown() ? "dark" : "light"]!} />
-                          <Label literal flex size={12.5} color={themePalette().ink}>{t().name}</Label>
-                          <If when={activeThemeId() === t().id}>
-                            <Icon name="check" size={13} color={themePalette().link} />
-                          </If>
-                        </MenuItem>
-                      )}
-                    </Each>
-                  </If>
                   <MenuSeparator class="mx-2 my-1 h-px bg-line" />
                   <MenuItem
                     testID="theme-menu-export"

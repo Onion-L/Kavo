@@ -24,6 +24,7 @@ import {
   uniqueThemeName,
   withCodeWrap,
 } from "./components/workspace/appearanceTheme";
+import { CODEX_PRESETS, codexSwatch } from "./components/workspace/codexThemes";
 import { maskSensitiveText } from "./components/workspace/redaction";
 import { defaults, sanitizePreferences } from "./components/workspace/daily/preferences";
 
@@ -97,8 +98,8 @@ async function openAppearance(app: Awaited<ReturnType<typeof open>>) {
 
 async function choosePreset(app: Awaited<ReturnType<typeof open>>, id: string) {
   await app.press("theme-select-trigger");
-  await app.waitFor("theme-option-" + id);
-  await app.press("theme-option-" + id);
+  await app.waitFor("id:theme-option-" + id);
+  await app.press("id:theme-option-" + id);
   await tick(90);
 }
 
@@ -152,18 +153,40 @@ test("appearance color math: parsing, OKLCH round-trip, high contrast and sideba
 });
 
 test("appearance built-in presets pass contrast floors and badge legibility", () => {
-  expect(BUILTIN_THEMES.length).toBe(14);
+  expect(BUILTIN_THEMES.length).toBe(35);
+  expect(BUILTIN_THEMES.filter((t) => t.light).length).toBe(26);
+  expect(BUILTIN_THEMES.filter((t) => t.dark).length).toBe(34);
   const ids = new Set<string>();
   for (const t of BUILTIN_THEMES) {
     expect(ids.has(t.id)).toBe(false);
     ids.add(t.id);
     for (const half of ["light", "dark"] as const) {
       const c = t[half];
+      if (!c) continue;
       for (const role of THEME_ROLES) expect(c[role]).toMatch(/^#/);
       expect(contrastRatio(c.ink, c.canvas)).toBeGreaterThanOrEqual(7);
       expect(contrastRatio(c.muted, c.canvas)).toBeGreaterThanOrEqual(4.5);
       const b = presetBadgeColors(c);
       expect(contrastRatio(b.fg, b.bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
+
+test("Codex palette variants cover both mode lists and keep their diff colors", () => {
+  expect(CODEX_PRESETS.length).toBe(29);
+  expect(CODEX_PRESETS.filter((p) => p.light).length).toBe(16);
+  expect(CODEX_PRESETS.filter((p) => p.dark).length).toBe(28);
+  for (const preset of CODEX_PRESETS) {
+    const target = BUILTIN_THEMES.find((t) => t.id === preset.id)!;
+    expect(target.name).toBe(preset.name);
+    for (const scheme of ["light", "dark"] as const) {
+      const swatch = codexSwatch(preset.id, scheme);
+      if (!swatch) continue;
+      const palette = buildPalette(target[scheme]!, { scheme, swatch });
+      expect(palette.canvasSolid).toBe(swatch.canvas);
+      expect(palette.accent).toBe(swatch.accent);
+      if (swatch.added) expect(palette.added).toBe(swatch.added);
+      if (swatch.removed) expect(palette.removed).toBe(swatch.removed);
     }
   }
 });
@@ -266,6 +289,68 @@ test("appearance preference validation and legacy migrations", () => {
   expect(effortBars("xhigh")).toBe(4);
   expect(effortBars("default")).toBeNull();
   expect(defaults.fontSmoothing).toBe(true);
+});
+
+test("appearance lists built-in themes together by name in both color modes", async () => {
+  const app = await launch();
+  await openAppearance(app);
+  for (const mode of ["dark", "light"]) {
+    await app.press("appearance-mode-" + mode);
+    await tick();
+    await app.press("theme-select-trigger");
+    await app.waitFor("theme-option-abyss");
+    expect(app.shows("预设主题")).toBe(true);
+    const abyss = app.layout("theme-option-abyss")!;
+    expect(app.layout("id:theme-option-codex:absolutely")!.y).toBeLessThan(abyss.y);
+    expect(app.layout("theme-option-ayu")!.y).toBeGreaterThan(abyss.y);
+    await app.keyboard.press("escape");
+  }
+});
+
+test("Codex presets follow the displayed mode and keep the other mode intact for one-sided themes", async () => {
+  const app = await launch();
+  await openAppearance(app);
+  await app.press("appearance-mode-dark");
+  await choosePreset(app, "codex:codex");
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#181818ff");
+  await app.press("theme-select-trigger");
+  await app.waitFor("id:theme-option-codex:matrix");
+  expect(app.shows("id:theme-option-codex:proof")).toBe(false);
+  await app.press("id:theme-option-codex:matrix");
+  await tick(90);
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#040805ff");
+  await app.press("preference-accentColor");
+  await app.waitFor("强调色预设 #4FA8FF");
+  await app.press("强调色预设 #4FA8FF");
+  await app.press("preference-accentColor-done");
+  await tick(60);
+  await app.press("appearance-mode-light");
+  await tick();
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#ffffffff");
+  await app.press("theme-select-trigger");
+  await app.waitFor("id:theme-option-codex:proof");
+  expect(app.shows("id:theme-option-codex:matrix")).toBe(false);
+  await app.press("id:theme-option-codex:proof");
+  await tick(90);
+  expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#f5f3edff");
+  const stored = JSON.parse(app.storage()["kavo.device.v1"]);
+  expect(stored.darkTheme).toBe("codex:matrix");
+  expect(stored.darkOverrides.accent).toBe("#4fa8ff");
+  expect(stored.lightTheme).toBe("codex:proof");
+
+  const reopened = await launch({ storage: app.storage() });
+  await openAppearance(reopened);
+  expect(reopened.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#f5f3edff");
+  await reopened.press("appearance-mode-dark");
+  await tick();
+  expect(reopened.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#040805ff");
+  await reopened.press("theme-select-trigger");
+  await reopened.waitFor("theme-option-graphite");
+  await reopened.scroll("theme-option-graphite", 1800);
+  expect(reopened.layout("id:theme-option-codex:xcode")?.clipped).toBe(false);
+  await reopened.press("id:theme-option-codex:xcode");
+  await tick();
+  expect(reopened.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#1f1f24ff");
 });
 
 test("color mode tiles, preset dropdown, color overrides and high contrast apply live and persist", async () => {
