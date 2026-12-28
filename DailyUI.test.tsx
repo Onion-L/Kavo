@@ -679,11 +679,16 @@ test("daily settings: search across pages, keep device preferences on restart an
   await app.press("settings-Appearance");
   await app.press("preference-fullWidth");
   await app.keyboard.press("escape");
+  const full = app.layout("composer")!;
+  expect(full.x + full.width).toBe(app.layout("workspace-card")!.x - 32);
+  await app.press("workspace-card-toggle");
   expect(app.layout("composer")?.width).toBeGreaterThan(900);
   expect(app.value("message")).toBe("保留草稿");
   expect(setup.commands).toEqual([]);
   const again = await workspace(true, undefined, false, "", { storage: app.storage() }).app;
   await again.waitFor("message");
+  expect(again.layout("composer")?.width).toBe(full.width);
+  await again.press("workspace-card-toggle");
   expect(again.layout("composer")?.width).toBeGreaterThan(900);
   await again.press("Settings");
   await again.press("settings-Appearance");
@@ -702,6 +707,7 @@ test("daily settings: ignore unknown or invalid preferences without blocking val
   };
   const app = await workspace(true, undefined, false, "", { storage }).app;
   await app.waitFor("message");
+  await app.setViewport(1680, 949);
   expect(app.layout("composer")?.width).toBe(960);
   await app.press("Settings");
   await app.press("settings-Appearance");

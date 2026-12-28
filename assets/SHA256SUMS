@@ -1,5 +1,9 @@
 3c57143f22dac950efebf84002e360bba5458c7b90fe583b0667aaaef1a7256e  ./Lucide-LICENSE.txt
-c7567f8754e14ced1734a04bc2deba24ce206f2734a800009bfead27e4afcbb7  ./NOTICE.md
+c0b047fbe9fc0b19d90ac98bcf5cd028edbeb0419fa266e0ba74cc3910b11b03  ./NOTICE.md
+543eed483332a5455e8a35e4c03a3cece45d36e93a3e84e8f9ae9f8a8e9daabd  ./editors/cursor.png
+c6245f4a78f2d83c05b47ebfd9d69c9d9d0cb665755bc9afe2d3c761a78920ef  ./editors/finder.png
+65e0a6cfc86c39b44ea0ff4161b262ccff22185bc81dbb11eae53908d95ce9dd  ./editors/vscode.png
+1591ba9f5bc3f64df94f2cff4d2d5b204ad4ae99b561ff418419cbd1d7ae493b  ./editors/zed.png
 a611cc6c46d5d4276a0a48eaa74515770ef05370ed532110a3e555e1840fdc05  ./fonts/Geist-Medium.ttf
 930853ee1daa68554d9e35c8a9175affb74f699fad9a5da6ee5ebe76379d9137  ./fonts/Geist-OFL.txt
 a79334bea16e53922ead1025dc56417df7a01870f07727189f85c57a7ecd8fd1  ./fonts/Geist-SemiBold.ttf

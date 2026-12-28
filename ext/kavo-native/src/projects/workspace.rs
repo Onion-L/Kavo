@@ -11,7 +11,6 @@ use std::{
 
 #[derive(JsObject)]
 pub struct Workspace {
-    computer: String,
     editors: Vec<String>,
     /// Top level of the working tree. Absent when the project is not in a repository.
     repository: Option<String>,
@@ -45,23 +44,6 @@ fn bundle(name: &str) -> Option<PathBuf> {
         .into_iter()
         .map(|folder| folder.join(name))
         .find(|app| app.is_dir())
-}
-
-fn computer() -> String {
-    let command = if cfg!(target_os = "macos") {
-        ("/usr/sbin/scutil", ["--get", "ComputerName"].as_slice())
-    } else {
-        ("uname", ["-n"].as_slice())
-    };
-    Command::new(command.0)
-        .args(command.1)
-        .stderr(Stdio::null())
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|name| name.trim().to_owned())
-        .unwrap_or_default()
 }
 
 fn line(root: &Path, args: &[&str]) -> Option<String> {
@@ -164,13 +146,16 @@ fn totals(root: &Path, from: Option<&str>) -> Result<(i32, i32), String> {
 pub(super) fn describe(path: &str, identity: &str) -> Result<Workspace, String> {
     let root = verify(path, identity)?;
     let mut result = Workspace {
-        computer: computer(),
         editors: EDITORS
             .iter()
             .filter(|(_, app)| bundle(app).is_some())
             .map(|(id, _)| (*id).to_owned())
             .collect(),
-        repository: line(&root, &["rev-parse", "--show-toplevel"]),
+        repository: if identity.starts_with(super::SOLO) {
+            None
+        } else {
+            line(&root, &["rev-parse", "--show-toplevel"])
+        },
         linked: false,
         branch: String::new(),
         branches: Vec::new(),
@@ -271,6 +256,17 @@ mod tests {
     fn read(repo: &Repo) -> Workspace {
         let info = inspect(repo.0.to_str().unwrap()).unwrap();
         describe(&info.path, &info.identity).unwrap()
+    }
+
+    #[test]
+    fn standalone_card_skips_git_even_if_the_chat_created_a_repository() {
+        let repo = Repo::new("solo-card");
+        let info = inspect(repo.0.to_str().unwrap()).unwrap();
+        let solo = describe(&info.path, &format!("solo:{}", info.identity)).unwrap();
+        assert!(solo.repository.is_none());
+        assert!(solo.branch.is_empty());
+        assert!(solo.added.is_none());
+        assert!(read(&repo).repository.is_some());
     }
 
     #[test]

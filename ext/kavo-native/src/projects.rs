@@ -418,7 +418,7 @@ impl Projects {
         background(move || changes(&verify(&path, &identity)?)).await
     }
 
-    /// Describe the machine, installed editors and Git state for the workspace card.
+    /// Describe installed editors and Git state for the workspace card.
     pub async fn workspace(path: String, identity: String) -> Result<Workspace, String> {
         background(move || workspace::describe(&path, &identity)).await
     }

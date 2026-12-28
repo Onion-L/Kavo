@@ -45,7 +45,7 @@ async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
       "LocalStore.select": () => {},
       "CodexModels.cached": () => "",
       "Projects.workspace": () => ({
-        computer: "onion的MacBook Pro", editors: ["zed", "vscode", "finder"], repository: "/repo", linked: false,
+        computer: "Fixture Mac", editors: ["zed", "cursor", "vscode", "finder"], repository: "/repo", linked: false,
         branch: state.branch, branches: ["main", "topic/card"], base: "origin/main", added: 2064, removed: 365,
       }),
       "Projects.openIn": (path: string, _identity: string, editor: string) => {
@@ -68,7 +68,7 @@ async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
   return { app, calls, state };
 }
 
-test("workspace card: shows the machine, Git totals and past agents", async () => {
+test("workspace card: stays beside the conversation with Git totals and past agents", async () => {
   const { app } = await boot(history([
     agent("1", "spawnAgent", "核对审批流程\n细节", { a: { status: "running", message: null } }),
     agent("2", "spawnAgent", "查找布局问题", { b: { status: "pendingInit", message: null } }),
@@ -77,10 +77,19 @@ test("workspace card: shows the machine, Git totals and past agents", async () =
     agent("5", "wait", "", { c: { status: "running", message: null } }),
     // Another tool may reuse the name with an unrelated result.
     agent("6", "wait", "", { other: { status: "fine" } }),
-  ]));
-  expect(app.shows("workspace-card")).toBe(false);
-  await app.press("workspace-card-toggle");
-  await app.waitFor("onion的MacBook Pro");
+  ]), { width: 1512, height: 949 });
+  expect(app.shows("workspace-card")).toBe(true);
+  await app.waitFor("workspace-changes");
+  expect(app.shows("Fixture Mac")).toBe(false);
+  expect(app.shows("workspace-computer")).toBe(false);
+  const frame = app.layout("workspace")!;
+  const card = app.layout("workspace-card")!;
+  const composer = app.layout("composer")!;
+  expect(card.width).toBe(280);
+  expect(frame.x + frame.width - card.x - card.width).toBe(13);
+  expect(card.y - app.layout("conversation")!.y).toBe(12);
+  expect(composer.x + composer.width).toBeLessThanOrEqual(card.x - 32);
+  expect(composer.width).toBe(736);
   for (const text of ["本地工作副本", "在 Zed 中打开", "添加项目脚本", "对比 origin/main", "+2,064", "−365", "会话关系", "1 失败"])
     expect(app.shows(text)).toBe(true);
   expect(app.shows("id:previous-agents >> text:3")).toBe(true);
@@ -89,24 +98,93 @@ test("workspace card: shows the machine, Git totals and past agents", async () =
   for (const text of ["核对审批流程", "失败", "查找布局问题", "已完成", "智能体 3", "状态未知"])
     expect(app.shows("id:agent-list >> text:" + text)).toBe(true);
   expect(app.layout("workspace-card")!.clipped).toBe(false);
+  await app.press("Toggle left sidebar");
+  await app.type("message", "继续输入");
   await app.keyboard.press("escape");
+  expect(app.layout("workspace-card")!.x).toBe(card.x);
+  await app.press("workspace-card-toggle");
   await app.waitFor("workspace-card", { state: "gone" });
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-changes");
+  expect(app.value("message")).toBe("继续输入");
 });
 
-test("workspace card: remembers the chosen editor and keeps failures visible", async () => {
+test("workspace card: narrow popover omits the machine and shows each actual app icon", async () => {
   const { app, calls, state } = await boot(history([]));
+  expect(app.shows("workspace-card")).toBe(false);
   await app.press("workspace-card-toggle");
   await app.waitFor("在 Zed 中打开");
+  expect(app.shows("Fixture Mac")).toBe(false);
+  expect(app.shows("id:workspace-open >> id:editor-logo-zed")).toBe(true);
   expect(app.shows("会话关系")).toBe(false);
   await app.press("选择其他应用");
+  for (const id of ["zed", "cursor", "vscode", "finder"])
+    expect(app.shows("id:open-" + id + " >> id:editor-logo-" + id)).toBe(true);
   await app.press("open-vscode");
   await app.waitFor("workspace-card", { state: "gone" });
   await app.press("workspace-card-toggle");
   await app.waitFor("在 VS Code 中打开");
+  expect(app.shows("id:workspace-open >> id:editor-logo-vscode")).toBe(true);
   state.failOpen = true;
   await app.press("workspace-open");
   await app.waitFor("应用未能打开此目录。");
   expect(calls).toEqual(["open /repo/app vscode"]);
+});
+
+test("workspace card: an open picker becomes resident when room returns and never covers the editor", async () => {
+  const { app, calls } = await boot(history([]), { width: 800, height: 600 });
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-open");
+  await app.press("选择其他应用");
+  await app.setViewport(1512, 949);
+  await app.press("open-cursor");
+  await app.waitFor("在 Cursor 中打开");
+  expect(app.shows("open-cursor")).toBe(false);
+  expect(app.shows("workspace-card")).toBe(true);
+  expect(calls).toEqual(["open /repo/app cursor"]);
+  await app.press("Toggle right sidebar");
+  await app.waitFor("workspace-card", { state: "gone" });
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-open");
+  const popup = app.layout("workspace-card")!;
+  const panel = app.layout("right-panel")!;
+  expect(panel.x - popup.x - popup.width).toBeGreaterThanOrEqual(12);
+  expect(panel.x - popup.x - popup.width).toBeLessThanOrEqual(26);
+  await app.keyboard.press("escape");
+  await app.waitFor("workspace-card", { state: "gone" });
+  await app.press("Toggle right sidebar");
+  await app.waitFor("workspace-card");
+  await app.setViewport(1820, 949);
+  const area = app.layout("workspace")!;
+  const composer = app.layout("composer")!;
+  expect(Math.abs(composer.x + composer.width / 2 - area.x - area.width / 2)).toBeLessThanOrEqual(1);
+});
+
+test("workspace card: switching to a standalone session keeps its own visibility and directory", async () => {
+  const record = history([]);
+  const { projects, sessions } = record.snapshot!;
+  const id = "solo:other";
+  projects.push({ id, name: "No project", path: "/isolated", identity: "solo:1:3" });
+  sessions.push({ ...sessions[0], id: "other", title: "Standalone", projectId: id, identity: "solo:1:3" });
+  const { app, calls } = await boot(record, { width: 1512 });
+  await app.waitFor("workspace-branch");
+  await app.press("workspace-card-toggle");
+  await app.press("session-other");
+  await app.waitFor("workspace-open");
+  expect(app.shows("独立工作目录")).toBe(true);
+  expect(app.shows("workspace-branch")).toBe(false);
+  expect(app.shows("script-add")).toBe(false);
+  expect(app.shows("workspace-computer")).toBe(false);
+  await app.press("workspace-open");
+  expect(calls).toEqual(["open /isolated zed"]);
+  expect(app.shows("workspace-card")).toBe(true);
+  await app.press("session-s");
+  expect(app.shows("workspace-card")).toBe(false);
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-branch");
+  await app.press("session-other");
+  await app.waitFor("独立工作目录");
+  expect(app.shows("workspace-branch")).toBe(false);
 });
 
 test("workspace card: switching a branch refreshes the open panel", async () => {

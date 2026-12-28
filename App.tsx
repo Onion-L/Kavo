@@ -28,6 +28,7 @@ import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
 import { Composer } from "./components/workspace/daily/Composer";
 import { ProgressDock } from "./components/workspace/daily/ProgressDock";
 import { QuoteCommentPopover, type EditingQuote } from "./components/workspace/daily/Quotes";
+import { WorkspaceCanvas } from "./components/workspace/daily/WorkspaceCard";
 import { Inspector } from "./components/workspace/daily/Inspector";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
 import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./components/workspace/daily/Navigation";
@@ -129,8 +130,6 @@ type Shell = {
 function Main(p: Shell & {
   children: JSX.Element;
   rightInset?: number;
-  showChanges: () => void;
-  onSwitch: (branch: string) => void;
 }) {
   const { app } = p.nav;
   return (
@@ -144,8 +143,6 @@ function Main(p: Shell & {
         left={p.left}
         toggleRight={p.toggleRight}
         toggleTerminal={p.toggleTerminal}
-        showChanges={p.showChanges}
-        onSwitch={p.onSwitch}
         height={p.height}
       />
       <If when={app.unsaved()}>
@@ -497,58 +494,64 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           nav={nav}
           left={pinned()}
           toggleRight={toggleRight}
-          showChanges={() => {
-            current()[0]?.requested.set({ path: "", changes: true });
-            if (!app.right()) toggleRight();
-          }}
-          onSwitch={(branch) => {
-            const session = current()[0];
-            session?.branch.set(branch);
-            session?.revision.update((n) => n + 1);
-          }}
           toggleTerminal={toggleTerminal}
           height={height()}
           rightInset={right() ? rightWidth() + 7 : 0}
         >
-          <If
-            when={app.ready() && current().length}
-            else={
-              <View class="flex-1 items-center justify-center pb-[44px] px-6" testID="conversation">
-                <If when={app.ready() && app.error() && !nav.creating()}>
-                  <View class="items-center gap-5" testID="workspace-failed">
-                    <Label size={18} weight={500}>无法创建独立工作区</Label>
-                    <View class="flex-row gap-2">
-                      <Pill id="add-project" label={t("Add project")} onPress={nav.add} />
-                      <Pill id="retry-workspace" label="重试" primary onPress={nav.standalone} />
-                    </View>
-                  </View>
-                </If>
-              </View>
-            }
+          <WorkspaceCanvas
+            app={app}
+            panel={nav.card}
+            height={height() - (app.chat() ? terminalHeight(app.chat()!) : 0)}
+            showChanges={() => {
+              current()[0]?.requested.set({ path: "", changes: true });
+              if (!app.right()) toggleRight();
+            }}
+            onSwitch={(branch) => {
+              const session = current()[0];
+              session?.branch.set(branch);
+              session?.revision.update((n) => n + 1);
+            }}
           >
-            <Each of={current()} key={(s) => s.reader}>
-              {(c) => (
-                <Session
-                  nav={nav}
-                  toggleRight={toggleRight}
-                  session={c()}
-                  editor={(node) => (editor = node)}
-                  height={height() - terminalHeight(c().chat)}
-                  blocked={quit.pending() || app.managing() || !!nav.modal() || overlay()}
-                  capture={captured.set}
-                  onQuote={() => {
-                    const chat = c().chat;
-                    cancelAnimationFrame(frame);
-                    frame = requestAnimationFrame(() => {
-                      if (app.chat() !== chat || app.managing() || nav.modal() || overlay() || captured() || quit.pending()) return;
-                      editor?.focus();
-                      editor?.setSelection(chat.draft().length);
-                    });
-                  }}
-                />
-              )}
-            </Each>
-          </If>
+            <If
+              when={app.ready() && current().length}
+              else={
+                <View class="flex-1 items-center justify-center pb-[44px] px-6" testID="conversation">
+                  <If when={app.ready() && app.error() && !nav.creating()}>
+                    <View class="items-center gap-5" testID="workspace-failed">
+                      <Label size={18} weight={500}>无法创建独立工作区</Label>
+                      <View class="flex-row gap-2">
+                        <Pill id="add-project" label={t("Add project")} onPress={nav.add} />
+                        <Pill id="retry-workspace" label="重试" primary onPress={nav.standalone} />
+                      </View>
+                    </View>
+                  </If>
+                </View>
+              }
+            >
+              <Each of={current()} key={(s) => s.reader}>
+                {(c) => (
+                  <Session
+                    nav={nav}
+                    toggleRight={toggleRight}
+                    session={c()}
+                    editor={(node) => (editor = node)}
+                    height={height() - terminalHeight(c().chat)}
+                    blocked={quit.pending() || app.managing() || !!nav.modal() || overlay()}
+                    capture={captured.set}
+                    onQuote={() => {
+                      const chat = c().chat;
+                      cancelAnimationFrame(frame);
+                      frame = requestAnimationFrame(() => {
+                        if (app.chat() !== chat || app.managing() || nav.modal() || overlay() || captured() || quit.pending()) return;
+                        editor?.focus();
+                        editor?.setSelection(chat.draft().length);
+                      });
+                    }}
+                  />
+                )}
+              </Each>
+            </If>
+          </WorkspaceCanvas>
           <Each of={current()}>
             {(c) => (
               <If when={c().chat.terminal.open()}>

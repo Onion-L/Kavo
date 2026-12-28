@@ -16,6 +16,17 @@
 
 Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当前支持范围](../docs/PRODUCT.md#当前支持范围)。
 
+## 工作区打开方式
+
+图标仅用于标识已安装的应用，权利归各自所有者。取自各应用 `Contents/Info.plist` 的 `CFBundleIconFile` 指向的 `Contents/Resources/` 文件。按下表的 ICNS 类型取出原始 PNG 数据，去掉 8 字节的块头后可逐字节核对。显示时保留透明边距和原色。
+
+| 文件 | 应用与版本 | 来源与类型 |
+| --- | --- | --- |
+| `editors/zed.png` | [Zed](https://zed.dev/) 1.33.0 | `Zed.icns` · `ic09` |
+| `editors/cursor.png` | [Cursor](https://cursor.com/) 3.36.4 | `Cursor.icns` · `ic12` |
+| `editors/vscode.png` | [Visual Studio Code](https://code.visualstudio.com/) 1.132.0 | `Code.icns` · `ic12` |
+| `editors/finder.png` | macOS 访达 27.0 | `Finder.icns` · `ic07` |
+
 ## 通用图标和字体
 
 第三方资源路径相对于上游 npm 包的 `package/` 目录。文件按原字节保存，程序不依赖这些 npm 包。

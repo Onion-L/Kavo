@@ -1,20 +1,79 @@
-import { cleanup, computed, Overlay, Scroll, signal, Text, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, Image, linkedSignal, Overlay, Scroll, signal, Text, View, type ImageAsset, type JSX, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
+import { currentWindow } from "nsh/desktop";
+import zed from "../../../assets/editors/zed.png";
+import cursor from "../../../assets/editors/cursor.png";
+import vscode from "../../../assets/editors/vscode.png";
+import finder from "../../../assets/editors/finder.png";
 import { Tooltip } from "../../ui";
 import { displayText } from "../themeBridge";
-import { Action, font, hover, Icon, Label, muted, selectionColor, tc, tones, type Glyph } from "../controls";
+import { Action, font, hover, Icon, Label, muted, tc, tones, type Glyph } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
-import { pressClass, pressTransition } from "../motion";
 import { Body, field, Find, NoResults, Pill } from "../overlays";
 import { agentsOf, agentStates, type Agent } from "./agents";
+import { conversationColumn, conversationGutter, titleBarHeight } from "./layout";
 import type { ProjectScript } from "./preferences";
 
-const editors: Record<string, { name: string; icon: Glyph }> = {
-  zed: { name: "Zed", icon: "zed" },
-  cursor: { name: "Cursor", icon: "cursor" },
-  vscode: { name: "VS Code", icon: "vscode" },
-  finder: { name: "访达", icon: "finder" },
+const editors: Record<string, { name: string; logo: ImageAsset }> = {
+  zed: { name: "Zed", logo: zed },
+  cursor: { name: "Cursor", logo: cursor },
+  vscode: { name: "VS Code", logo: vscode },
+  finder: { name: "访达", logo: finder },
 };
+const gap = 12;
+const cardWidth = 280;
+const space = gap + cardWidth + 32;
+
+export function workspacePanel(app: Daily) {
+  const size = signal({ width: 0, height: 0 });
+  const hidden = new WeakSet<Chat>();
+  const inline = computed(() => size().width >= space + 31 + 640 && size().height >= 160 + 2 * gap);
+  const open = linkedSignal(() => {
+    const chat = app.chat();
+    return !!chat && inline() && !hidden.has(chat);
+  });
+  function toggle() {
+    const chat = app.chat();
+    if (!chat) return;
+    if (inline() && open()) hidden.add(chat);
+    else if (!open()) hidden.delete(chat);
+    open.update((v) => !v);
+  }
+  return { size, inline, open, toggle, anchor: undefined as ViewRef | undefined };
+}
+
+type Panel = ReturnType<typeof workspacePanel>;
+type CardProps = {
+  app: Daily;
+  panel: Panel;
+  height: number;
+  showChanges: () => void;
+  onSwitch: (branch: string) => void;
+};
+
+export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
+  const { panel, app } = p;
+  // Preserve centering until the card needs some of the conversation's right gutter.
+  const inset = computed(() => {
+    if (!panel.inline() || !panel.open()) return 0;
+    const width = app.device.values().chatWidth;
+    const padding = conversationColumn(p.height, width).paddingHorizontal;
+    const gutter = conversationGutter(panel.size().width, p.height, width);
+    return Math.max(0, Math.min(space - padding, 2 * (space - gutter)));
+  });
+  return (
+    <View class="flex-1 min-h-0" onLayout={({ bounds }) => panel.size.set(bounds.size)}>
+      <View class="flex-1 min-h-0" style={{ marginRight: inset() }}>{p.children}</View>
+      <Each of={panel.open() && app.chat() ? [app.chat()!] : []}>
+        {(chat) => (
+          <WorkspaceCard app={app} panel={panel} chat={chat()} height={p.height}
+            showChanges={p.showChanges} onSwitch={p.onSwitch} />
+        )}
+      </Each>
+    </View>
+  );
+}
+
 const item = "flex-row items-center h-8 gap-2.5 px-2.5 ";
 const text = "#D0D0D0";
 const branchLimit = 50;
@@ -41,7 +100,8 @@ function Section(p: { title?: string; first?: boolean; children: JSX.Element }) 
 
 function Row(p: {
   id?: string;
-  icon: Glyph;
+  icon?: Glyph;
+  editor?: string;
   label: string;
   literal?: boolean;
   hint?: string;
@@ -54,7 +114,13 @@ function Row(p: {
 }) {
   const content = () => (
     <>
-      <Icon name={p.icon} />
+      <If when={p.editor}>
+        {(id) => (
+          <Image src={editors[id()].logo} testID={"editor-logo-" + id()}
+            style={{ width: 20, height: 20, marginHorizontal: -2, flexShrink: 0, objectFit: "contain", pointerEvents: "none" }} />
+        )}
+      </If>
+      <If when={p.icon}>{(icon) => <Icon name={icon()} />}</If>
       <View class="flex-1 min-w-0">
         <Label literal={p.literal} middle={p.literal} color={tc(text)} weight={500}>{p.label}</Label>
       </View>
@@ -126,23 +192,15 @@ function AgentRow(p: { agent: Agent; active: boolean }) {
   );
 }
 
-export function WorkspaceCard(p: {
-  app: Daily;
-  chat: Chat;
-  room: number;
-  showChanges: () => void;
-  onSwitch: (branch: string) => void;
-}) {
-  const { app, chat } = p;
+function WorkspaceCard(p: CardProps & { chat: Chat }) {
+  const { app, chat, panel } = p;
   const solo = isStandalone(chat.project);
-  const open = signal(false);
   const expanded = signal<"editors" | "branches" | "script" | undefined>();
   const agentsOpen = signal(false);
   const info = signal<Awaited<ReturnType<Daily["workspace"]>>>();
   const error = signal("");
   const switching = signal(false);
   const query = signal("");
-  let trigger!: ViewRef;
   let generation = 0;
   cleanup(() => { generation++; });
 
@@ -159,20 +217,24 @@ export function WorkspaceCard(p: {
       error.set(e instanceof Error ? e.message : String(e));
     }
   }
-  function toggle() {
-    open.update((v) => !v);
-    expanded.set(undefined);
-    error.set("");
-    query.set("");
-    if (open()) void load();
-  }
+  void load();
+  cleanup(currentWindow().on("focusChange", ({ focused }) => {
+    if (focused && !switching()) void load();
+  }));
+  let wasBusy = false;
+  effect(() => {
+    const busy = chat.busy();
+    if (wasBusy && !busy && !solo) void load();
+    wasBusy = busy;
+  });
   function expand(name: "editors" | "branches" | "script") {
     expanded.update((v) => v === name ? undefined : name);
     error.set("");
     query.set("");
   }
   function close() {
-    if (open()) toggle();
+    expanded.set(undefined);
+    if (!panel.inline() && app.chat() === chat) panel.open.set(false);
   }
 
   const installed = () => (info()?.editors ?? []).filter((id) => Object.hasOwn(editors, id));
@@ -235,9 +297,6 @@ export function WorkspaceCard(p: {
     return (
       <>
         <Section first>
-          <If when={info()?.computer}>
-            {(name) => <Row id="workspace-computer" icon="laptop" literal label={name()} />}
-          </If>
           <Row
             id="workspace-folder"
             icon="folder"
@@ -248,7 +307,7 @@ export function WorkspaceCard(p: {
             {(id) => (
               <>
                 <View class="flex-row items-center">
-                  <Row id="workspace-open" flex icon={editors[id()].icon}
+                  <Row id="workspace-open" flex editor={id()}
                     label={"在 " + editors[id()].name + " 中打开"} onPress={() => void launch(id())} />
                   <If when={installed().length > 1}>
                     <Action label="选择其他应用" icon={expanded() === "editors" ? "down" : "right"}
@@ -259,7 +318,7 @@ export function WorkspaceCard(p: {
                   <View class="pl-4">
                     <Each of={installed()}>
                       {(other) => (
-                        <Row id={"open-" + other()} icon={editors[other()].icon} label={editors[other()].name}
+                        <Row id={"open-" + other()} editor={other()} label={editors[other()].name}
                           selected={other() === id()} onPress={() => void launch(other())} />
                       )}
                     </Each>
@@ -368,44 +427,46 @@ export function WorkspaceCard(p: {
     );
   }
 
+  const surface = "rounded-2xl border border-line bg-elevated overflow-hidden";
+  function CardBody() {
+    const room = () => panel.inline() ? panel.size().height - 2 * gap : p.height - titleBarHeight - gap;
+    return (
+      <Scroll style={{ maxHeight: Math.max(0, room() - 2) }}>
+        <Content />
+        <If when={error()}>
+          <View class="px-4 pb-3" testID="workspace-card-error">
+            <Body color={tones().error}>{displayText(error())}</Body>
+          </View>
+        </If>
+      </Scroll>
+    );
+  }
   return (
-    <>
-      <Button
-        ref={(node) => { trigger = node; }}
-        testID="workspace-card-toggle"
+    <If when={panel.inline()} else={
+      <Overlay
+        anchor={panel.anchor}
+        placement="bottom"
+        align="end"
+        offset={gap}
+        margin={gap}
+        testID="workspace-card"
         accessibilityLabel="工作区信息"
-        tooltip={<Tooltip>工作区信息</Tooltip>}
-        class={"size-7 items-center justify-center " + hover + " " + pressClass}
-        style={{ ...pressTransition, backgroundColor: open() ? selectionColor("#ffffff1c") : undefined }}
-        hasPopup
-        expanded={open()}
-        onPress={toggle}
+        onPressOutside={close}
+        onCancel={() => expanded() ? expanded.set(undefined) : close()}
+        class={surface + " shadow-xl"}
+        style={{ width: cardWidth }}
       >
-        <Icon name="list" />
-      </Button>
-      <If when={open()}>
-        <Overlay
-          anchor={trigger}
-          placement="bottom"
-          align="end"
-          offset={8}
-          margin={10}
-          accessibilityLabel="工作区信息"
-          onPressOutside={close}
-          onCancel={() => expanded() ? expanded.set(undefined) : close()}
-          class="rounded-2xl border border-line bg-elevated shadow-xl overflow-hidden"
-          style={{ width: 312 }}
-        >
-          <Scroll testID="workspace-card" style={{ maxHeight: Math.max(160, p.room) }}>
-            <Content />
-            <If when={error()}>
-              <View class="px-4 pb-3" testID="workspace-card-error">
-                <Body color={tones().error}>{displayText(error())}</Body>
-              </View>
-            </If>
-          </Scroll>
-        </Overlay>
-      </If>
-    </>
+        <CardBody />
+      </Overlay>
+    }>
+      <View
+        testID="workspace-card"
+        accessibilityLabel="工作区信息"
+        class={surface + " absolute"}
+        style={{ top: gap, right: gap, width: cardWidth }}
+      >
+        <CardBody />
+      </View>
+    </If>
   );
 }

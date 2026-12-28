@@ -16,7 +16,7 @@ import { displayText } from "../themeBridge";
 import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { RewindDialog, type RewindTarget } from "./Rewind";
-import { WorkspaceCard } from "./WorkspaceCard";
+import { workspacePanel } from "./WorkspaceCard";
 import { panelHeader, titleBarHeight } from "./layout";
 
 const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
@@ -142,6 +142,7 @@ export function navigation(app: Daily, resume: () => void) {
   }
   return {
     app,
+    card: workspacePanel(app),
     modal,
     manage,
     creating,
@@ -737,8 +738,6 @@ export function Header(p: {
   nav: Navigation;
   left: boolean;
   height: number;
-  showChanges: () => void;
-  onSwitch: (branch: string) => void;
   toggleRight: () => void;
   toggleTerminal: (chat: Chat) => void;
 }) {
@@ -813,29 +812,34 @@ export function Header(p: {
                 </Label>
               </Button>
             </If>
-            <Each of={[chat()]}>
-              {(c) => (
-                <WorkspaceCard
-                  app={app}
-                  chat={c()}
-                  room={p.height - titleBarHeight}
-                  showChanges={p.showChanges}
-                  onSwitch={p.onSwitch}
-                />
-              )}
-            </Each>
-            <Action
-              label="Toggle terminal"
-              icon="terminal"
-              pressed={chat().terminal.open()}
-              onPress={() => p.toggleTerminal(chat())}
-            />
-            <Action
-              label="Toggle right sidebar"
-              icon="rightPanel"
-              selected={app.right()}
-              onPress={p.toggleRight}
-            />
+            <View class="flex-row gap-1" ref={(node) => { nav.card.anchor = node; }}>
+              <Button
+                testID="workspace-card-toggle"
+                accessibilityLabel="工作区信息"
+                tooltip={<Tooltip>工作区信息</Tooltip>}
+                class={row + " size-7 justify-center " + pressClass}
+                style={pressTransition}
+                selected={nav.card.open()}
+                selectedStyle={{ backgroundColor: tc("#ffffff1c") }}
+                hasPopup={!nav.card.inline()}
+                expanded={nav.card.open()}
+                onPress={nav.card.toggle}
+              >
+                <Icon name="list" />
+              </Button>
+              <Action
+                label="Toggle terminal"
+                icon="terminal"
+                pressed={chat().terminal.open()}
+                onPress={() => p.toggleTerminal(chat())}
+              />
+              <Action
+                label="Toggle right sidebar"
+                icon="rightPanel"
+                selected={app.right()}
+                onPress={p.toggleRight}
+              />
+            </View>
           </>
         )}
       </If>
