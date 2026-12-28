@@ -507,7 +507,7 @@ function ThemeImport(p: { app: Daily; onClose: () => void }) {
           <View class={cardBox + " p-4 gap-3"}>
             <Label size={14} weight={600}>从文件导入</Label>
             <Body color={themePalette().muted}>
-              选择 Kavo 主题 JSON（version: 1）、t3code 主题 JSON 或 VS Code 主题 JSON；单文件不超过 {Math.round(MAX_THEME_JSON_BYTES / 1024)} KB，可一次多选。
+              选择 Kavo 主题 JSON（version: 1 或角色配色格式）或 VS Code 主题 JSON；单文件不超过 {Math.round(MAX_THEME_JSON_BYTES / 1024)} KB，可一次多选。
             </Body>
             <View class="flex-row items-center gap-2 pt-1">
               <Button

@@ -191,7 +191,7 @@ test("Codex palette variants cover both mode lists and keep their diff colors", 
   }
 });
 
-test("appearance theme JSON import/export supports Kavo, t3code roles and VS Code JSONC", () => {
+test("appearance theme JSON import/export supports Kavo, role palettes and VS Code JSONC", () => {
   const custom = {
     id: "night-owl",
     name: "Night Owl",
@@ -203,10 +203,10 @@ test("appearance theme JSON import/export supports Kavo, t3code roles and VS Cod
   expect(roundTrip[0].dark?.canvas).toBe("#101828");
   expect(roundTrip[0].dark?.accent).toBe("#58a6ff");
 
-  const t3parsed = parseThemeImport(JSON.stringify({
+  const roleParsed = parseThemeImport(JSON.stringify({
     version: 1,
-    id: "t3-like",
-    name: "T3 Palette",
+    id: "role-palette",
+    name: "Role Palette",
     appearance: "dark",
     colors: {
       canvas: "oklch(0.16 0.02 260)",
@@ -221,9 +221,9 @@ test("appearance theme JSON import/export supports Kavo, t3code roles and VS Cod
       light: { canvas: "#FAF8FF", surface: "#FFFFFF", text: "#221833", textMuted: "#5D5270", accent: "#7C4DFF", messageSurface: "#EFE8FF" },
     },
   }));
-  expect(t3parsed[0].dark?.canvas).toBe(normalizeHex("oklch(0.16 0.02 260)"));
-  expect(t3parsed[0].light?.accent).toBe("#7c4dff");
-  expect(t3parsed[0].light?.bubble).toBe("#efe8ff");
+  expect(roleParsed[0].dark?.canvas).toBe(normalizeHex("oklch(0.16 0.02 260)"));
+  expect(roleParsed[0].light?.accent).toBe("#7c4dff");
+  expect(roleParsed[0].light?.bubble).toBe("#efe8ff");
 
   const vsParsed = parseThemeImport(`// exported\n{\n "name": "Oceanic VS", "type": "dark",\n "colors": { "editor.background": "#102030", "sideBar.background": "#0C1824", "button.background": "#2A85E0", },\n}\n`);
   expect(vsParsed[0].dark?.canvas).toBe("#102030");

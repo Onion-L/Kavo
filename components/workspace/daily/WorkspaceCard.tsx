@@ -1,10 +1,11 @@
-import { cleanup, computed, effect, Image, linkedSignal, Overlay, Scroll, signal, Text, View, type ImageAsset, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, effect, Image, keymap, linkedSignal, Overlay, Scroll, signal, Text, View, type ImageAsset, type JSX, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
-import zed from "../../../assets/editors/zed.png";
-import cursor from "../../../assets/editors/cursor.png";
-import vscode from "../../../assets/editors/vscode.png";
-import finder from "../../../assets/editors/finder.png";
+import zedLogo from "../../../assets/editors/zed.svg";
+import cursorLogo from "../../../assets/editors/cursor.svg";
+import vscodeLogo from "../../../assets/editors/vscode.svg";
+import finderLogo from "../../../assets/editors/finder.png";
+import antigravityLogo from "../../../assets/editors/antigravity.svg";
 import { Tooltip } from "../../ui";
 import { displayText } from "../themeBridge";
 import { Action, font, hover, Icon, Label, muted, tc, tones, type Glyph } from "../controls";
@@ -14,12 +15,14 @@ import { agentsOf, agentStates, type Agent } from "./agents";
 import { conversationColumn, conversationGutter, titleBarHeight } from "./layout";
 import type { ProjectScript } from "./preferences";
 
-const editors: Record<string, { name: string; logo: ImageAsset }> = {
-  zed: { name: "Zed", logo: zed },
-  cursor: { name: "Cursor", logo: cursor },
-  vscode: { name: "VS Code", logo: vscode },
-  finder: { name: "访达", logo: finder },
+const editors: Record<string, { name: string; logo: ImageAsset; mono?: boolean }> = {
+  cursor: { name: "Cursor", logo: cursorLogo, mono: true },
+  vscode: { name: "VS Code", logo: vscodeLogo },
+  zed: { name: "Zed", logo: zedLogo, mono: true },
+  antigravity: { name: "Antigravity", logo: antigravityLogo },
+  finder: { name: "Finder", logo: finderLogo },
 };
+const editorOrder = ["cursor", "vscode", "zed", "antigravity", "finder"];
 const gap = 12;
 const cardWidth = 280;
 const space = gap + cardWidth + 32;
@@ -51,8 +54,33 @@ type CardProps = {
   onSwitch: (branch: string) => void;
 };
 
+function installedIds(info: { editors: string[] } | undefined) {
+  return editorOrder.filter((id) => info?.editors.includes(id));
+}
+
+function preferredId(list: string[], saved: string) {
+  return list.includes(saved) ? saved : list.includes("zed") ? "zed" : list[0];
+}
+
+async function openPreferred(app: Daily, chat: Chat) {
+  const list = installedIds(await app.workspace(chat));
+  const id = preferredId(list, app.device.values().editor);
+  if (!id) throw new Error("没有找到可用的编辑器应用。");
+  await app.openIn(chat, id);
+  if (app.device.values().editor !== id) void app.device.update({ editor: id });
+}
+
 export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
   const { panel, app } = p;
+  effect(() => {
+    return keymap.bind("mod+o", () => {
+      const chat = app.chat();
+      if (!chat || app.managing()) return;
+      void openPreferred(app, chat).catch((e: unknown) => {
+        chat.error.set(e instanceof Error ? e.message : String(e));
+      });
+    }, { when: "always", overFocused: true });
+  });
   const inset = computed(() => {
     if (!panel.inline() || !panel.open()) return 0;
     const width = app.device.values().chatWidth;
@@ -74,7 +102,7 @@ export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
 }
 
 const item = "flex-row items-center h-8 gap-2.5 px-2.5 ";
-const text = "#D0D0D0";
+const text = "#D6D6D6";
 const branchLimit = 50;
 
 const brief = (value: string) => {
@@ -96,10 +124,27 @@ function Section(p: { title?: string; first?: boolean; children: JSX.Element }) 
   );
 }
 
+function EditorLogo(p: { id: string; size?: number }) {
+  const meta = () => editors[p.id];
+  return (
+    <Image
+      src={meta().logo}
+      testID={"editor-logo-" + p.id}
+      style={{
+        width: p.size ?? 16,
+        height: p.size ?? 16,
+        flexShrink: 0,
+        objectFit: "contain",
+        pointerEvents: "none",
+        tintColor: meta().mono ? tones().ink : undefined,
+      }}
+    />
+  );
+}
+
 function Row(p: {
   id?: string;
   icon?: Glyph;
-  editor?: string;
   label: string;
   literal?: boolean;
   hint?: string;
@@ -112,12 +157,6 @@ function Row(p: {
 }) {
   const content = () => (
     <>
-      <If when={p.editor}>
-        {(id) => (
-          <Image src={editors[id()].logo} testID={"editor-logo-" + id()}
-            style={{ width: 20, height: 20, marginHorizontal: -2, flexShrink: 0, objectFit: "contain", pointerEvents: "none" }} />
-        )}
-      </If>
       <If when={p.icon}>{(icon) => <Icon name={icon()} />}</If>
       <View class="flex-1 min-w-0">
         <Label literal={p.literal} middle={p.literal} color={tc(text)} weight={500}>{p.label}</Label>
@@ -193,6 +232,9 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
   const { app, chat, panel } = p;
   const solo = isStandalone(chat.project);
   const expanded = signal<"editors" | "branches" | "script" | undefined>();
+  const editorHover = signal(false);
+  const splitNode = signal<ViewRef>();
+  const splitWidth = signal(cardWidth - 24);
   const agentsOpen = signal(false);
   const info = signal<Awaited<ReturnType<Daily["workspace"]>>>();
   const error = signal("");
@@ -234,11 +276,8 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
     if (!panel.inline() && app.chat() === chat) panel.open.set(false);
   }
 
-  const installed = () => (info()?.editors ?? []).filter((id) => Object.hasOwn(editors, id));
-  const editor = () => {
-    const saved = app.device.values().editor;
-    return installed().includes(saved) ? saved : installed()[0];
-  };
+  const installed = () => installedIds(info());
+  const editor = () => preferredId(installed(), app.device.values().editor);
   async function launch(id: string) {
     error.set("");
     try {
@@ -300,28 +339,83 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
             hint={chat.project.path}
           />
           <If when={editor()}>
-            {(id) => (
-              <>
-                <View class="flex-row items-center">
-                  <Row id="workspace-open" flex editor={id()}
-                    label={"在 " + editors[id()].name + " 中打开"} onPress={() => void launch(id())} />
-                  <If when={installed().length > 1}>
-                    <Action label="选择其他应用" icon={expanded() === "editors" ? "down" : "right"}
-                      size={32} glyphSize={14} onPress={() => expand("editors")} />
-                  </If>
-                </View>
-                <If when={expanded() === "editors"}>
-                  <View class="pl-4">
-                    <Each of={installed()}>
-                      {(other) => (
-                        <Row id={"open-" + other()} editor={other()} label={editors[other()].name}
-                          selected={other() === id()} onPress={() => void launch(other())} />
-                      )}
-                    </Each>
+            {(id) => {
+              const menuOpen = () => expanded() === "editors";
+              const title = () => "在 " + editors[id()].name + " 中打开";
+              return (
+                <>
+                  <View
+                    ref={(node) => { splitNode.set(node); }}
+                    testID="workspace-open-split"
+                    class={"flex-row items-center rounded-lg " + (menuOpen() || editorHover() ? "bg-hover" : "")}
+                    onLayout={(e) => splitWidth.set(e.bounds.size.width)}
+                    onMouseEnter={() => editorHover.set(true)}
+                    onMouseLeave={() => editorHover.set(false)}
+                  >
+                    <Button
+                      testID="workspace-open"
+                      accessibilityLabel={title()}
+                      tooltip={<Tooltip>{title() + "  " + keymap.label("mod+o")}</Tooltip>}
+                      class="flex-1 min-w-0 h-8 flex-row items-center gap-2.5 px-2.5"
+                      onPress={() => void launch(id())}
+                    >
+                      <EditorLogo id={id()} />
+                      <Label literal flex size={13} color={tc(text)} weight={500}>{title()}</Label>
+                    </Button>
+                    <If when={installed().length > 1}>
+                      <View class="flex-row items-center self-stretch">
+                        <View class={"w-px h-4 self-center " + (menuOpen() || editorHover() ? "bg-line-strong" : "bg-transparent")} />
+                        <Button
+                          testID="workspace-editors"
+                          accessibilityLabel="选择其他应用"
+                          tooltip={<Tooltip>选择其他应用</Tooltip>}
+                          hasPopup
+                          expanded={menuOpen()}
+                          class="w-8 h-8 items-center justify-center shrink-0 rounded-r-lg hover:bg-active"
+                          onPress={() => expand("editors")}
+                        >
+                          <Icon name="down" size={14} color={tones().muted} />
+                        </Button>
+                      </View>
+                    </If>
                   </View>
-                </If>
-              </>
-            )}
+                  <If when={menuOpen() && installed().length > 1}>
+                    <Overlay
+                      anchor={splitNode()}
+                      placement="bottom"
+                      align="end"
+                      offset={6}
+                      margin={10}
+                      testID="editor-menu"
+                      accessibilityLabel="选择其他应用"
+                      onPressOutside={() => expanded.set(undefined)}
+                      onCancel={() => expanded.set(undefined)}
+                      class="rounded-xl border border-line bg-elevated shadow-xl p-1.5"
+                      style={{ width: splitWidth() }}
+                    >
+                      <View class="gap-0.5">
+                        <Each of={installed()}>
+                          {(other) => (
+                            <Button
+                              testID={"open-" + other()}
+                              accessibilityLabel={editors[other()].name}
+                              class="flex-row items-center h-8 gap-2.5 px-2.5 rounded-lg hover:bg-hover"
+                              onPress={() => void launch(other())}
+                            >
+                              <EditorLogo id={other()} />
+                              <Label literal flex size={13} color={tones().ink} weight={500}>{editors[other()].name}</Label>
+                              <If when={other() === editor()}>
+                                <Label literal size={12} color={tones().muted}>{keymap.label("mod+o")}</Label>
+                              </If>
+                            </Button>
+                          )}
+                        </Each>
+                      </View>
+                    </Overlay>
+                  </If>
+                </>
+              );
+            }}
           </If>
           <If when={!solo}>
             <Each of={scripts()}>

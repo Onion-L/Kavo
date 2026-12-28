@@ -21,10 +21,11 @@ pub struct Workspace {
     removed: Option<i32>,
 }
 
-const EDITORS: [(&str, &str); 4] = [
-    ("zed", "Zed.app"),
+const EDITORS: [(&str, &str); 5] = [
     ("cursor", "Cursor.app"),
     ("vscode", "Visual Studio Code.app"),
+    ("zed", "Zed.app"),
+    ("antigravity", "Antigravity.app"),
     ("finder", "Finder.app"),
 ];
 
@@ -353,6 +354,7 @@ mod tests {
         let dir = env::temp_dir().canonicalize().unwrap();
         let info = inspect(dir.to_str().unwrap()).unwrap();
         assert!(open(&info.path, &info.identity, "finder").is_err());
+        assert!(open(&info.path, &info.identity, "antigravity").is_err());
         assert!(open(&info.path, &info.identity, "/bin/sh").is_err());
     }
 }

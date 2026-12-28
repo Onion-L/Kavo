@@ -45,7 +45,7 @@ async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
       "LocalStore.select": () => {},
       "CodexModels.cached": () => "",
       "Projects.workspace": () => ({
-        computer: "Fixture Mac", editors: ["zed", "cursor", "vscode", "finder"], repository: "/repo", linked: false,
+        computer: "Fixture Mac", editors: ["zed", "cursor", "vscode", "finder", "antigravity"], repository: "/repo", linked: false,
         branch: state.branch, branches: ["main", "topic/card"], base: "origin/main", added: 2064, removed: 365,
       }),
       "Projects.openIn": (path: string, _identity: string, editor: string) => {
@@ -116,8 +116,11 @@ test("workspace card: narrow popover omits the machine and shows each actual app
   expect(app.shows("Fixture Mac")).toBe(false);
   expect(app.shows("id:workspace-open >> id:editor-logo-zed")).toBe(true);
   expect(app.shows("会话关系")).toBe(false);
+  const cardHeight = app.layout("workspace-card")!.height;
   await app.press("选择其他应用");
-  for (const id of ["zed", "cursor", "vscode", "finder"])
+  await app.waitFor("editor-menu");
+  expect(app.layout("workspace-card")!.height).toBe(cardHeight);
+  for (const id of ["cursor", "vscode", "zed", "antigravity", "finder"])
     expect(app.shows("id:open-" + id + " >> id:editor-logo-" + id)).toBe(true);
   await app.press("open-vscode");
   await app.waitFor("workspace-card", { state: "gone" });
@@ -128,6 +131,37 @@ test("workspace card: narrow popover omits the machine and shows each actual app
   await app.press("workspace-open");
   await app.waitFor("应用未能打开此目录。");
   expect(calls).toEqual(["open /repo/app vscode"]);
+});
+
+test("workspace card: editor dropdown floats below its split row and mod+o opens the remembered editor", async () => {
+  const { app, calls } = await boot(history([]), { width: 1512, height: 949 });
+  await app.waitFor("workspace-open");
+  const cardHeight = app.layout("workspace-card")!.height;
+  await app.press("选择其他应用");
+  await app.waitFor("editor-menu");
+  const menu = app.layout("editor-menu")!;
+  const split = app.layout("workspace-open-split")!;
+  expect(app.layout("workspace-card")!.height).toBe(cardHeight);
+  expect(menu.y).toBe(split.y + split.height + 6);
+  expect(menu.x + menu.width).toBe(split.x + split.width);
+  expect(app.shows("id:open-zed >> text:⌘O")).toBe(true);
+  expect(app.texts()).toContain("Antigravity");
+  expect(app.texts()).toContain("Finder");
+  await app.keyboard.press("escape");
+  await app.waitFor("editor-menu", { state: "gone" });
+  expect(app.shows("workspace-card")).toBe(true);
+
+  await app.press("选择其他应用");
+  await app.press("open-antigravity");
+  await app.waitFor("在 Antigravity 中打开");
+  expect(app.shows("editor-menu")).toBe(false);
+  expect(calls).toEqual(["open /repo/app antigravity"]);
+
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-card", { state: "gone" });
+  await app.keyboard.press("mod+o");
+  await app.waitUntil(() => calls.length === 2);
+  expect(calls).toEqual(["open /repo/app antigravity", "open /repo/app antigravity"]);
 });
 
 test("workspace card: an open picker becomes resident when room returns and never covers the editor", async () => {

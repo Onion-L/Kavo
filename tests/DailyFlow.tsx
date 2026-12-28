@@ -380,7 +380,7 @@ function Flow() {
           })}
           {command("progress-demo", () => {
             c().codex.todos.set([
-              { title: "Baseline tests + research t3code/Kavo data sources", status: "done" },
+              { title: "Baseline tests + research Kavo data sources", status: "done" },
               { title: "Implement native usage.rs scanner, pricing, aggregation, limits + Rust tests", status: "done" },
               { title: "Implement TS usageData.ts (pricing cache/loader, merge/format) and wire daily.ts + oxlint", status: "done" },
               { title: "Build Usage.tsx dialog UI and add sidebar entry next to Settings", status: "done" },

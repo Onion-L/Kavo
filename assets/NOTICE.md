@@ -14,18 +14,19 @@
 | `providers/claude.svg` | [Claude Code 文档](https://code.claude.com/docs/en/overview)的[横排标志](https://mintcdn.com/claude-code/c5r9_6tjPMzFdDDT/logo/light.svg) | 取首个独立星形 path，保留原色与坐标，画布为左侧 28×28 的图形区域 |
 | `providers/antigravity.svg` | [Google Antigravity](https://antigravity.google/) IDE 2.9.0 | 与应用内 `Contents/Resources/app/out/media/antigravity-gradient-logo.svg` 逐字节核对 |
 
-Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当前支持范围](../docs/PRODUCT.md#当前支持范围)。
+Kimi Code 和 Antigravity 作为模型提供方仅在预览夹具中展示。正式工作区见[当前支持范围](../docs/PRODUCT.md#当前支持范围)。
 
 ## 工作区打开方式
 
-图标仅用于标识已安装的应用，权利归各自所有者。取自各应用 `Contents/Info.plist` 的 `CFBundleIconFile` 指向的 `Contents/Resources/` 文件。按下表的 ICNS 类型取出原始 PNG 数据，去掉 8 字节的块头后可逐字节核对。显示时保留透明边距和原色。
+SVG 图标取自 [Dashboard Icons](https://dashboardicons.com/) 官方目录（通过其公共目录接口的 `get_icon`、`get_icon_svg` 核对条目、原始 SVG 与许可信息），仅用于标识已安装应用，商标权利归各自品牌所有者。运行时不访问网络。Apache-2.0 与 LobeHub MIT 的许可全文及版权行见 [`Icons-LICENSE.txt`](Icons-LICENSE.txt)。
 
-| 文件 | 应用与版本 | 来源与类型 |
+| 文件 | Dashboard Icons 条目与上游来源 | 许可、核对与着色 |
 | --- | --- | --- |
-| `editors/zed.png` | [Zed](https://zed.dev/) 1.33.0 | `Zed.icns` · `ic09` |
-| `editors/cursor.png` | [Cursor](https://cursor.com/) 3.36.4 | `Cursor.icns` · `ic12` |
-| `editors/vscode.png` | [Visual Studio Code](https://code.visualstudio.com/) 1.132.0 | `Code.icns` · `ic12` |
-| `editors/finder.png` | macOS 访达 27.0 | `Finder.icns` · `ic07` |
+| `editors/cursor.svg` | [Simple Icons 外部条目 `cursor`](https://dashboardicons.com/icons/external/simpleicons/cursor)（上游 `https://cursor.com/brand`） | CC0-1.0（Simple Icons 集合许可）；原 SVG 的 `viewBox="0 0 24 24"` 和 `path` 不变，仅根元素 `fill="#000000"` 改为 `fill="currentColor"`，界面按主题墨色着色 |
+| `editors/zed.svg` | [Simple Icons 外部条目 `zedindustries`](https://dashboardicons.com/icons/external/simpleicons/zedindustries)（上游为 Zed 官方仓库 `assets/icons/logo_96.svg`） | CC0-1.0（Simple Icons 集合许可）；原 SVG 的 `viewBox="0 0 24 24"` 和 `path` 不变，仅根元素 `fill="#084CCF"` 改为 `fill="currentColor"`，界面按主题墨色着色 |
+| `editors/vscode.svg` | [原生条目 `vscode`](https://dashboardicons.com/icons/vscode)，即仓库 `svg/vscode.svg` | Apache-2.0；逐字节复制未修改（3275 字节，git blob SHA-1 为 `5cb0e77160a240f1f0b3d799bf7e09f4b2dfa93f`），保留官方蓝色原色 |
+| `editors/antigravity.svg` | [LobeHub 外部条目 `antigravity`](https://dashboardicons.com/icons/external/lobehub/antigravity)（对应上游 `antigravity-color.svg`） | MIT（LobeHub Icons）；原始 SVG 未修改（`viewBox="0 0 24 24"`），保留彩色渐变原色 |
+| `editors/finder.png` | Dashboard Icons 目录无 macOS 访达 SVG（其公共接口 `search_icons` 查询 `Finder` 仅返回 `iconfinder`、`plane-finder` 等无关条目），改用 macOS 访达 27.0 官方 `Finder.icns` · `ic13`（256×256） | 按 ICNS 块头解析取出 `ic13` 的完整 PNG 数据块，去掉 8 字节块头后逐字节核对；保留官方蓝脸原色，不应用着色 |
 
 ## 通用图标和字体
 
@@ -43,11 +44,11 @@ Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当�
 | `icons/*.svg` | Lucide Contributors 与 Cole Bemis。[lucide-static 0.541.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.541.0.tgz) 的 `icons/` 同名文件 | 按 [Lucide 许可](https://lucide.dev/license)保留 [ISC 及 Feather 部分的 MIT 声明](Lucide-LICENSE.txt) |
 | `fonts/Geist.ttf`、`Geist-Medium.ttf`、`Geist-SemiBold.ttf` | Vercel 与 basement.studio。[geist 1.10.0](https://registry.npmjs.org/geist/-/geist-1.10.0.tgz) 的 `dist/fonts/geist-sans/`，Regular 文件本地名省略 `-Regular` | 按 [Geist 项目](https://github.com/vercel/geist-font)说明随附 [SIL OFL 1.1](fonts/Geist-OFL.txt) |
 | `fonts/GeistMono.ttf` | 同一 Geist 包的 `dist/fonts/geist-mono/GeistMono-Regular.ttf` | 同上 |
-| `fonts/SymbolsNerdFontMono-Regular.ttf` | [ryanoasis/nerd-fonts v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1) 的 `NerdFontsSymbolsOnly.tar.xz` | 终端 Nerd Font / Powerline 图标回退（参考 T3 Code）；随附 [MIT 许可](fonts/NerdFonts-LICENSE.txt)，各图标集上游许可详见 nerd-fonts 审计记录 |
+| `fonts/SymbolsNerdFontMono-Regular.ttf` | [ryanoasis/nerd-fonts v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1) 的 `NerdFontsSymbolsOnly.tar.xz` | 终端 Nerd Font / Powerline 图标回退；随附 [MIT 许可](fonts/NerdFonts-LICENSE.txt)，各图标集上游许可详见 nerd-fonts 审计记录 |
 
 ## 重新核对
 
-下载对应版本并对照注册表元数据的 `dist.integrity`，同时检查原压缩包的 SHA-256。解包后逐个用 `cmp` 核对上表第三方资源、Lucide 的 `LICENSE` 和 Geist 的 `LICENSE.txt`。更换版本先复核许可，再更新本页和校验表。分发时一并携带两份许可及本页。
+下载对应版本并对照注册表元数据的 `dist.integrity`，同时检查原压缩包的 SHA-256。解包后逐个用 `cmp` 核对上表第三方资源、Lucide 的 `LICENSE` 和 Geist 的 `LICENSE.txt`。更换版本先复核许可，再更新本页和校验表。分发时一并携带上述许可文件及本页。
 
 | 压缩包 | SHA-256 |
 | --- | --- |

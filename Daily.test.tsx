@@ -1571,7 +1571,7 @@ async function openCodeBridge(kind: "standalone" | "project") {
   return app;
 }
 
-test("daily goal: commands, reports and controls follow T3 Code's goal", () => {
+test("daily goal: commands, reports and controls", () => {
   expect(parseGoalCommand("/goal")).toEqual({ type: "show" });
   expect(parseGoalCommand(" /goal edit ")).toEqual({ type: "show" });
   expect(parseGoalCommand("/goal clear")).toEqual({ type: "clear" });
@@ -2321,7 +2321,7 @@ test("daily progress: dock shows completed todos and a running background comman
   await app.waitFor("progress-card");
   expect(app.shows("当前进度")).toBe(true);
   expect(app.shows("6/6")).toBe(true);
-  expect(app.shows("Baseline tests + research t3code/Kavo data sources")).toBe(true);
+  expect(app.shows("Baseline tests + research Kavo data sources")).toBe(true);
   expect(app.shows("progress-bash")).toBe(true);
   expect(app.shows("后台 Bash")).toBe(true);
   await app.press("progress-pill");
