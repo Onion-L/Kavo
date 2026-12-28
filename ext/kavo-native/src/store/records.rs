@@ -81,6 +81,12 @@ struct Session {
     // Only the draft survives restart. Auto-dispatch permission lives in the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queued: Option<Draft>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    queue: Vec<QueueItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_edit: Option<QueueItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue_pending: Option<QueuePosition>,
     bindings: Vec<Binding>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     active_binding_id: Option<String>,
@@ -90,6 +96,20 @@ struct Session {
     retained_summaries: Vec<(String, String)>,
     turns: Vec<Turn>,
     needs_review: bool,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct QueueItem {
+    key: String,
+    draft: Draft,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct QueuePosition {
+    key: String,
+    index: usize,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -321,6 +341,30 @@ impl Draft {
 }
 
 impl Session {
+    fn valid_queue(&self) -> bool {
+        let valid = |d: &Draft| d.valid() && d.id == self.draft.id && d.handoff.is_none();
+        if let Some(legacy) = &self.queued {
+            return valid(legacy)
+                && self.queue.is_empty()
+                && self.queue_edit.is_none()
+                && self.queue_pending.is_none();
+        }
+        let mut keys = HashSet::with_capacity(self.queue.len());
+        self.queue
+            .iter()
+            .all(|q| !q.key.is_empty() && keys.insert(&q.key) && valid(&q.draft))
+            && self.queue_edit.as_ref().is_none_or(|q| {
+                keys.contains(&q.key) && valid(&q.draft) && self.draft.handoff.is_none()
+            })
+            && self.queue_pending.as_ref().is_none_or(|q| {
+                !q.key.is_empty()
+                    && !keys.contains(&q.key)
+                    && self.turns.last().is_some_and(|t| {
+                        t.status == Status::Pending && t.consumed.handoff.is_none()
+                    })
+            })
+    }
+
     fn protected(&self) -> bool {
         self.needs_review
             || self
@@ -345,6 +389,12 @@ fn is_zero(value: &usize) -> bool {
 impl Snapshot {
     pub(super) fn has_queue(&self) -> bool {
         self.sessions.iter().any(|s| s.queued.is_some())
+    }
+
+    pub(super) fn has_ordered_queue(&self) -> bool {
+        self.sessions
+            .iter()
+            .any(|s| !s.queue.is_empty() || s.queue_edit.is_some() || s.queue_pending.is_some())
     }
 
     pub(super) fn has_timeline(&self) -> bool {
@@ -415,6 +465,12 @@ impl Snapshot {
                 .attachments
                 .iter()
                 .chain(s.queued.iter().flat_map(|q| &q.attachments))
+                .chain(
+                    s.queue
+                        .iter()
+                        .chain(&s.queue_edit)
+                        .flat_map(|q| &q.draft.attachments),
+                )
                 .chain(s.turns.iter().flat_map(|t| &t.consumed.attachments))
         })
     }
@@ -436,6 +492,12 @@ impl Snapshot {
                 .attachments
                 .iter_mut()
                 .chain(s.queued.iter_mut().flat_map(|q| &mut q.attachments))
+                .chain(
+                    s.queue
+                        .iter_mut()
+                        .chain(&mut s.queue_edit)
+                        .flat_map(|q| &mut q.draft.attachments),
+                )
                 .chain(s.turns.iter_mut().flat_map(|t| &mut t.consumed.attachments))
         }) {
             if file.data.is_some() {
@@ -526,9 +588,7 @@ impl Snapshot {
                     .get(&s.project_id)
                     .is_none_or(|p| p.identity != s.identity)
                 || !s.draft.valid()
-                || s.queued.as_ref().is_some_and(|q| {
-                    !q.valid() || q.id != s.draft.id || q.handoff.is_some()
-                })
+                || !s.valid_queue()
                 || !drafts.insert(&s.draft.id)
             {
                 return false;

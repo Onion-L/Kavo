@@ -2352,7 +2352,7 @@ test("queue live: consume once after completion and leave a newer draft in the e
   await app.waitFor("queue-active");
   expect(app.value("message")).toBe("");
   await app.type("message", "这是新草稿");
-  expect(app.shows("queue-send")).toBe(false);
+  expect(app.shows("queue-send")).toBe(true);
   await app.press("decide-allow");
   await app.waitFor("final4");
   await app.waitFor("send");
@@ -2433,3 +2433,189 @@ for (const scenario of ["drop", "fail", "permissions"]) {
     expect(app.shows("final4")).toBe(false);
   });
 }
+
+async function queueWindow(prompt = "ask-before-completing") {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 900 });
+  await startCommandChat(app);
+  await app.type("message", prompt);
+  await app.press("send");
+  await app.waitFor(prompt === "ask-before-completing" ? "decide-allow" : "stop");
+  return app;
+}
+
+test("queue list: drain three distinct turns in order without consuming the next draft", async () => {
+  const app = await queueWindow();
+  for (const text of ["first queued", "second queued", "third queued"]) {
+    await app.type("message", text);
+    expect(app.shows("queue-send")).toBe(true);
+    await app.keyboard.press("enter");
+    expect(app.value("message")).toBe("");
+  }
+  await app.type("message", "留在输入框");
+  await app.press("decide-allow");
+  await app.waitFor("final6");
+  await app.waitFor("send");
+  const texts = app.texts();
+  for (const [i, text] of ["first queued", "second queued", "third queued"].entries()) {
+    expect(texts.filter((t) => t === text).length).toBe(1);
+    expect(texts.indexOf(text) < texts.indexOf("final" + (i + 4))).toBe(true);
+    expect(texts.indexOf(text) > texts.indexOf("final" + (i + 3))).toBe(true);
+  }
+  expect(app.value("message")).toBe("留在输入框");
+  expect(app.shows("queue-active")).toBe(false);
+});
+
+async function addQueued(app: Awaited<ReturnType<typeof queueWindow>>, ...messages: string[]) {
+  for (const text of messages) {
+    await app.type("message", text);
+    await app.waitFor("queue-send");
+    await app.press("queue-send");
+  }
+}
+
+test("queue list: collapse, reorder, cancel and save edits without losing an unrelated draft", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "alpha", "beta", "gamma", "to discard");
+  expect(app.shows("queue-edit-2")).toBe(false);
+  await app.press("queue-toggle");
+  await app.press("queue-remove-3");
+  await app.press("queue-up-2");
+  await app.press("queue-down");
+  await app.type("message", "do not send");
+  await app.press("queue-edit-1");
+  expect(app.value("message")).toBe("alpha");
+  await app.type("message", " discarded");
+  await app.press("queue-cancel");
+  expect(app.value("message")).toBe("do not send");
+  await app.press("queue-edit-1");
+  expect(app.value("message")).toBe("alpha");
+  await app.clear("message");
+  await app.type("message", "edited alpha");
+  await app.keyboard.press("enter");
+  expect(app.value("message")).toBe("do not send");
+  await app.press("decide-allow");
+  await app.waitFor("final6");
+  await app.waitFor("send");
+  expect(app.texts().filter((s) => ["gamma", "alpha", "edited alpha", "beta", "to discard"].includes(s)))
+    .toEqual(["gamma", "edited alpha", "beta"]);
+  expect(app.value("message")).toBe("do not send");
+});
+
+test("queue list: pause, append while idle, send one out of order and explicitly resume the rest", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "A first", "B chosen");
+  await app.press("queue-pause");
+  await app.press("decide-allow");
+  await app.waitFor("send");
+  await app.waitFor("queue-paused");
+  await addQueued(app, "C last");
+  await app.type("message", "stay");
+  await app.press("queue-now-1");
+  await app.waitFor("final4");
+  await app.waitFor("send");
+  expect(app.shows("queue-paused")).toBe(true);
+  expect(app.shows("final5")).toBe(false);
+  await app.press("queue-resume");
+  await app.waitFor("final6");
+  await app.waitFor("send");
+  expect(app.texts().filter((s) => ["A first", "B chosen", "C last"].includes(s)))
+    .toEqual(["B chosen", "A first", "C last"]);
+  expect(app.value("message")).toBe("stay");
+});
+
+test("queue list: a failure in the middle holds the tail, resuming never repeats a failed turn", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "one success", "ask-before-completing middle queue-fail", "remaining message");
+  await app.press("queue-pause");
+  await app.press("queue-resume");
+  await app.waitFor("queue-active");
+  await app.press("decide-allow");
+  await app.waitFor("final4");
+  await app.waitFor("decide-allow");
+  await app.press("decide-allow");
+  await app.waitFor("send");
+  await app.waitFor("queue-paused");
+  expect(app.shows("queue-edit-1")).toBe(false);
+  await app.press("queue-resume");
+  await app.waitFor("queue-paused", { state: "gone" });
+  await app.waitFor("send");
+  expect(app.shows("queue-paused")).toBe(false);
+  expect(app.texts().filter((s) => s === "ask-before-completing middle queue-fail" || s === "remaining message"))
+    .toEqual(["ask-before-completing middle queue-fail", "remaining message"]);
+});
+
+for (const result of ["confirmed", "reject", "unconfirmed"]) {
+  test("queue list: steer a selected item, " + result, async () => {
+    const app = await queueWindow("steer-check-" + result);
+    await addQueued(app, "still queued", "more");
+    await app.type("message", "working draft");
+    await app.waitFor("queue-now-1");
+    await app.press("queue-now-1");
+    await app.waitFor("final4");
+    if (result === "confirmed") await app.waitFor("final5");
+    await app.waitFor("send");
+    expect(app.value("message")).toBe("working draft");
+    expect(app.shows("queue-paused")).toBe(result !== "confirmed");
+    expect(app.shows("queue-edit-1")).toBe(result === "reject");
+    if (result === "reject") {
+      await app.press("queue-edit-1");
+      expect(app.value("message")).toBe("more");
+    }
+    if (result === "unconfirmed") expect(app.texts().join("").includes("这条补充未获确认")).toBe(true);
+  });
+}
+
+test("queue list: Claude waits for both original approvals before sending the next two messages", async () => {
+  const app = await claudeTaskWindow();
+  await app.type("message", "approval-check");
+  await app.press("send");
+  await app.waitFor("Claude Code · 2 项待确认");
+  await addQueued(app, "first Claude follow-up", "second Claude follow-up");
+  expect(app.shows("queue-now")).toBe(false);
+  await app.press("decide-deny");
+  await app.waitFor("id:approval-bar >> text:printf ok");
+  expect(app.shows("queue-active")).toBe(true);
+  await app.press("decide-allow");
+  await app.waitUntil(() => app.texts().filter((s) => s === "Claude resumed").length === 2);
+  await app.waitFor("send");
+  expect(app.shows("queue-active")).toBe(false);
+});
+
+test("queue list: keyboard shortcuts edit the latest and send the first without submitting the editor", async () => {
+  const app = await queueWindow("steer-check");
+  if (!app.shows("right-panel")) await app.keyboard.press("mod+alt+b");
+  await app.waitFor("right-panel");
+  await addQueued(app, "more", "last item");
+  await app.type("message", "independent");
+  await app.keyboard.press("alt+up");
+  expect(app.value("message")).toBe("last item");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("independent");
+  expect(app.shows("right-panel")).toBe(true);
+  await app.keyboard.press("mod+shift+enter");
+  await app.waitFor("final5");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("independent");
+  expect(app.shows("queue-active")).toBe(false);
+  expect(app.texts().join("")).toContain("已补充到本轮");
+  await app.keyboard.press("escape");
+  await app.waitFor("right-panel", { state: "gone" });
+});
+
+test("queue list: a small window keeps approval and queue actions reachable", async () => {
+  const app = await queueWindow();
+  await app.setViewport(780, 520);
+  await addQueued(app, "queue compact A", "queue compact B", "queue compact C");
+  await app.type("message", "still typing");
+  await app.keyboard.press("ctrl+enter");
+  expect(app.value("message")).toBe("still typing");
+  await app.press("queue-toggle");
+  for (const id of ["message", "stop", "decide-allow", "queue-edit", "queue-send", "queue-pause"]) {
+    expect(app.layout(id)?.clipped).toBe(false);
+  }
+  await app.press("queue-pause");
+  await app.press("decide-allow");
+  await app.waitFor("send");
+  await app.waitFor("queue-paused");
+  expect(app.shows("final4")).toBe(false);
+});

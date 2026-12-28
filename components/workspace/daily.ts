@@ -2,8 +2,11 @@ import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
-import { enqueue, matches, withdraw, type FollowUp } from "./daily/followUp";
+import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import {
+  canPromote, changeQueue, enqueue, matches, putBack, sameSettings, scopeFor,
+  type FollowUp, type QueueAction, type QueueScope,
+} from "./daily/followUp";
 import { skillMentions } from "./daily/mention";
 import { providerError } from "./daily/providerStatus";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
@@ -40,6 +43,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     bindingId: key(),
     log: {
       fork: undefined as Fork | undefined,
+      queuePending: undefined as QueuePosition | undefined,
       draft: {
         id: key(),
         revision: 0,
@@ -78,8 +82,9 @@ function conversation(project: Project, initial: Harness = "codex") {
     error: signal(""),
     writerId: signal(""),
     handoff,
-    queued: signal<Draft>(),
-    queueAfter: signal<FollowUp>(),
+    queued: signal<QueueItem[]>([]),
+    queueEdit: signal<QueueItem>(),
+    queueAfter: signal<QueueScope>(),
     dequeueing: signal(false),
     nextHarness,
     get modelError() { return codex.models(nextHarness()).error; },
@@ -100,7 +105,7 @@ export type Daily = ReturnType<typeof createDaily>;
 // A restored chat can already own a CLI thread before it has a visible message.
 export function isBlankSession(c: Chat) {
   return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
-    !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued() &&
+    !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
     (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
@@ -332,6 +337,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.attachments();
       c.handoff();
       c.queued();
+      c.queueEdit();
       c.codex.harness();
       c.codex.mode();
       c.codex.selected();
@@ -514,7 +520,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const staged = c.handoff();
       const transfer = h !== c.codex.harness() && !!c.log.turns.length;
       if (transfer) {
-        if (c.busy() || c.codex.needsReview() || c.codex.approvals().length) return;
+        if (c.queueEdit() || c.busy() || c.codex.needsReview() || c.codex.approvals().length) return;
         c.error.set("");
         const previous = staged?.target === h ? staged : undefined;
         c.handoff.set({
@@ -765,7 +771,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function rewindBlocked(c: Chat) {
     return disposed || !ready() || c !== chat() || c.archived() || c.busy() || c.importing() ||
-      !!c.queued() || !!c.handoff() || c.codex.needsReview() || !!c.codex.approvals().length;
+      !!c.queued().length || !!c.handoff() || c.codex.needsReview() || !!c.codex.approvals().length;
   }
   function filesBusy(c: Chat) {
     const root = c.project.path + "/";
@@ -884,15 +890,73 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   const tasks = new Set<Promise<void>>();
   function queue(c: Chat) {
     if (disposed || managing() || !ready() || c !== chat() || unsaved()) return;
-    if (enqueue(c)) void flush();
-  }
-  function unqueue(c: Chat, edit: boolean) {
-    if (disposed || managing() || !ready() || c !== chat() || c.dequeueing()) return;
-    withdraw(c, edit);
+    enqueue(c, key());
     void flush();
   }
+  function manageQueue(c: Chat, item: QueueItem, action: QueueAction) {
+    if (disposed || managing() || !ready() || c !== chat()) return;
+    changeQueue(c, item, action);
+    void flush();
+  }
+  async function promote(c: Chat, item: QueueItem) {
+    if (!canPromote(c, item)) return;
+    const t = c.codex;
+    const active = t.activeTurn();
+    const index = c.queued().indexOf(item);
+    const text = item.draft.text.trim();
+    const restore = () => {
+      if (putBack(c, item, index)) void flush();
+    };
+    c.dequeueing.set(true);
+    try {
+      // Persist the text on this turn before handing it to the CLI. A crash
+      // after delivery must never turn an unconfirmed steer into a new send.
+      await flush((snapshot) => {
+        const row = snapshot.sessions.find((s) => s.id === c.id);
+        const turn = row?.turns.at(-1);
+        if (!row || turn?.status !== "pending" || t.activeTurn() !== active || !t.canSteer()) return;
+        row.queue = row.queue?.filter((q) => q.key !== item.key);
+        row.turns = [...row.turns.slice(0, -1), { ...turn, items: [...turn.items, t.unconfirmedItem(turn, text)] }];
+        return () => {
+          c.queued.set(row.queue ?? []);
+          if (!c.queued().length) c.queueAfter.set(undefined);
+          if (disposed || c.cancelled || t.activeTurn() !== active || !sameSettings(c, item.draft) ||
+              !t.steer(text, restore)) restore();
+        };
+      });
+    } finally {
+      c.dequeueing.set(false);
+    }
+  }
+  function resumeQueue(c: Chat, selected?: QueueItem) {
+    const item = selected ?? c.queued()[0];
+    const turn = c.log.turns.at(-1);
+    const t = c.codex;
+    if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.dequeueing() ||
+        c.queueEdit() || c.handoff() || t.needsReview() || c.importing() || !turn ||
+        !item || !c.queued().includes(item) || t.stopping()) return;
+    if (!sameSettings(c, item.draft)) {
+      c.error.set("执行端、模型或权限已变化。请切回原设置，或编辑这条消息并按当前设置保存。");
+      return;
+    }
+    if (!t.threadId() || !c.command || turn.bindingId !== c.bindingId) {
+      c.error.set("无法确认原线程，请先核对会话。");
+      return;
+    }
+    const scope = scopeFor(c, turn);
+    if (c.busy()) {
+      if (c.cancelled || turn.status !== "pending" || t.steerUnconfirmed()) return;
+      if (selected) return track(promote(c, item));
+      c.queueAfter.set(scope);
+      return;
+    }
+    c.cancelled = false;
+    return track(run(c, undefined, { scope, item, drain: !selected }));
+  }
   async function run(c: Chat, command?: string, follow?: FollowUp) {
-    const queued = follow?.draft;
+    if (c.queueEdit() || c.dequeueing()) return;
+    const queued = follow?.item.draft;
+    const queuedIndex = follow ? c.queued().indexOf(follow.item) : -1;
     if (follow && (disposed || unsaved() || !matches(c, follow))) return;
     let next: FollowUp | undefined;
     const keepDraft = command !== undefined;
@@ -923,12 +987,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       quotes.length !== c.quotes().length || quotes.some((q, i) => q !== c.quotes()[i])
     );
     function restoreInput() {
-      if (queued) {
-        if (c.queued()) return false;
-        c.queued.set(queued);
-        return true;
-      }
-      if (c.draft() || c.files().length || c.quotes().length || c.attachments().length || c.importing()) return false;
+      if (follow) return putBack(c, follow.item, queuedIndex);
+      if (c.queueEdit() || c.draft() || c.files().length || c.quotes().length || c.attachments().length || c.importing()) return false;
       c.editDraft(original, skills);
       c.files.set(files);
       c.quotes.set(quotes);
@@ -1021,16 +1081,19 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, queued);
+        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, follow?.item);
         if (!keepDraft && row.title === "新建会话")
           row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
         return () =>
           batch(() => {
             staleSource = sourceChanged();
-            if (queued) {
-              c.queued.set(undefined);
+            c.log.queuePending = row.queuePending;
+            if (follow) {
+              c.queued.set(row.queue ?? []);
               c.dequeueing.set(false);
+              if (follow.drain && c.queued().length && !staleSource && !c.cancelled)
+                c.queueAfter.set(scopeFor(c, turn));
             }
             c.log.offset = offset;
             c.log.turns.push(turn);
@@ -1117,9 +1180,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
       }
       const persisted = await flush();
-      const arm = c.queueAfter();
-      if (arm && arm.turn === turn && result === "completed" && persisted &&
-          !disposed && !unsaved() && matches(c, arm)) next = arm;
+      const scope = c.queueAfter();
+      const item = c.queued()[0];
+      if (scope?.turn === turn && item && result === "completed" && persisted &&
+          !disposed && !unsaved() && !thread.steerUnconfirmed() && !c.dequeueing()) {
+        const job = { scope, item, drain: true };
+        if (matches(c, job)) next = job;
+      }
     } catch (e) {
       c.error.set(reason(e));
     } finally {
@@ -1135,8 +1202,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return dispatch(c, compact ? "/compact" : undefined);
   }
   function sendControl(c: Chat, text: string, edit = false) {
-    if (c.handoff() || c.importing() || c.codex.needsReview()) {
-      c.error.set("请先完成交接、附件导入或结果核对，再操作任务。");
+    if (c.queueEdit() || c.handoff() || c.importing() || c.codex.needsReview()) {
+      c.error.set("请先完成队列编辑、交接、附件导入或结果核对，再操作任务。");
       return;
     }
     const hasDraft = c.draft() || c.files().length || c.skills().length || c.attachments().length || c.quotes().length;
@@ -1150,7 +1217,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (!edit && !c.busy()) return send(c);
   }
   function dispatch(c: Chat, command?: string) {
-    const task = run(c, command);
+    return track(run(c, command));
+  }
+  function track(task: Promise<void>) {
     tasks.add(task);
     void task.finally(() => tasks.delete(task));
     return task;
@@ -1245,7 +1314,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     apply,
     send,
     queue,
-    unqueue,
+    manageQueue,
+    resumeQueue,
     sendControl,
     cancel,
     stopAll,

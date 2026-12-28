@@ -111,6 +111,8 @@ export type Fork = {
   turnKey?: string;
   messages: ({ kind: "user"; text: string } | { kind: "reply"; text: string; updatedAt?: number })[];
 };
+export type QueueItem = { key: string; draft: Draft };
+export type QueuePosition = { key: string; index: number };
 export type RecordRow = {
   archived?: boolean;
   fork?: Fork;
@@ -120,7 +122,10 @@ export type RecordRow = {
   title: string;
   updated: number;
   draft: Draft;
-  queued?: Draft;
+  queued?: Draft; // v11 only
+  queue?: QueueItem[];
+  queueEdit?: QueueItem;
+  queuePending?: QueuePosition;
   bindings: Binding[];
   activeBindingId: string | null;
   retained?: number;

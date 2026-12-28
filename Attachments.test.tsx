@@ -171,3 +171,60 @@ test("queue attachments: deliver only the queued files and preserve an independe
   await app.press("send");
   await app.waitFor("final5");
 });
+
+test("queue attachments: reopen mid-edit and keep files of both messages and independent draft", async () => {
+  const app = await editor("codex", "other-folder");
+  await app.type("message", "ask-before-completing");
+  await app.press("send");
+  await app.waitFor("decide-allow");
+  for (const name of ["queued A", "queued B", "unsent draft"]) {
+    await app.type("message", name);
+    app.onPick(() => [{ name: name + ".txt", type: "text/plain", data: new TextEncoder().encode("contents of " + name) }]);
+    await app.keyboard.press("mod+shift+o");
+    await app.waitFor("attachment-draft-0");
+    if (name !== "unsent draft") await app.press("queue-send");
+  }
+  await app.press("queue-edit-1");
+  await app.type("message", " changed");
+  await app.press("decide-allow");
+  await app.waitFor("send");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await open("./App.tsx", window);
+  await again.waitFor("queue-editing");
+  expect(again.value("message")).toBe("queued B changed");
+  expect(again.shows("attachment-draft-0")).toBe(true);
+  await again.press("queue-cancel");
+  await again.waitFor("queue-paused");
+  expect(again.value("message")).toBe("unsent draft");
+  expect(again.shows("attachment-draft-0")).toBe(true);
+  for (const [id, text] of [["queue-edit", "queued A"], ["queue-edit-1", "queued B"]]) {
+    await again.press(id);
+    expect(again.value("message")).toBe(text);
+    await again.waitUntil(() => again.accessibility("attachment-draft-0")?.disabled === false);
+    await again.press("attachment-draft-0");
+    await again.waitFor("关闭附件预览");
+    await again.waitFor("contents of " + text);
+    await again.keyboard.press("escape");
+    await again.press("queue-cancel");
+  }
+  expect(again.shows("stop")).toBe(false);
+});
+
+test("queue attachments: OpenCode sends the image on its own turn, then resumes without it", async () => {
+  const app = await editor("opencode", "local/basic");
+  await app.type("message", "edit-flag");
+  await app.press("send");
+  await app.waitFor("decide-deny");
+  await app.paste("message", { text: "attachment-image", files: [png] });
+  await app.waitFor("attachment-draft-0");
+  await app.press("queue-send");
+  await app.type("message", "attachment-followup");
+  await app.press("queue-send");
+  expect(app.shows("queue-now")).toBe(false);
+  await app.press("decide-deny");
+  await app.waitFor("text:echo:attachment-followup");
+  await app.waitFor("send");
+  expect(app.shows("text:echo:image-received")).toBe(true);
+  expect(app.shows("queue-active")).toBe(false);
+});

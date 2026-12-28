@@ -2,7 +2,7 @@ import { cleanup, effect, keymap, Picker, Scroll, signal, View, type Bounds, typ
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tc, tones, foreground, themePalette } from "../controls";
-import { displayText, fontSizes } from "../themeBridge";
+import { fontSizes } from "../themeBridge";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
@@ -17,6 +17,7 @@ import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
 import { QuoteChips, ReplyBanner } from "./Quotes";
 import { TaskChips } from "./BackgroundTasks";
+import { MessageQueue } from "./MessageQueue";
 import { canQueue } from "./followUp";
 import { GoalCard } from "./GoalCard";
 import { backgroundRecords, taskState } from "./tasks";
@@ -213,7 +214,7 @@ export function Composer(p: {
   const goal = () => (codex.harness() === "codex" ? codex.goal() : undefined);
   // As T3 Code: a goal command stops the work it changes, then goes once that stop is confirmed.
   function goalCommand(text: string) {
-    if (!chat.busy()) {
+    if (!chat.busy() || chat.queueEdit()) {
       void app.sendControl(chat, text);
       return;
     }
@@ -342,8 +343,24 @@ export function Composer(p: {
     }, { when: "always" });
   });
   effect(() => {
-    if (p.blocked || menu() || composing() || files.active() || slash.active() || app.right() || !chat.busy()) return;
-    return keymap.bind("escape", () => app.cancel(chat), { when: "always" });
+    if (p.blocked || menu() || composing() || files.active() || slash.active() || app.right()) return;
+    if (chat.busy() && !chat.queueEdit()) return keymap.bind("escape", () => app.cancel(chat), { when: "always" });
+  });
+  effect(() => {
+    if (!focused() || p.blocked || menu() || composing() || files.active() || slash.active() ||
+        !chat.queued().length || chat.queueEdit()) return;
+    function sendFirst() {
+      const item = chat.queued()[0];
+      if (item) void app.resumeQueue(chat, item);
+    }
+    return keymap.bind({
+      "alt+up": () => {
+        const last = chat.queued().at(-1);
+        if (last) app.manageQueue(chat, last, "edit");
+      },
+      "mod+shift+enter": sendFirst,
+      "ctrl+enter": sendFirst,
+    }, { when: "always", overFocused: true });
   });
   const readyInput = () =>
     !p.blocked &&
@@ -355,9 +372,9 @@ export function Composer(p: {
     !files.active() && !slash.active() &&
     !chat.importing() &&
     !!(chat.draft().trim() || chat.files().length || chat.quotes().some((q) => !q.reply) || chat.attachments().length);
-  const canSend = () => !chat.busy() && readyInput();
   const canFollow = () => readyInput() && !app.unsaved() && canQueue(chat);
-  const canSteer = () => readyInput() && codex.canSteer() && !!chat.draft().trim() &&
+  const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() : readyInput());
+  const canSteer = () => !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
     !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
     !chat.attachments().length && !chat.skills().length && !chat.quotes().length;
   function steer() {
@@ -374,6 +391,7 @@ export function Composer(p: {
   }
   function send() {
     if (!canSend() || app.chat() !== chat) return;
+    if (chat.queueEdit()) return queue();
     void app.send(chat);
     focus();
   }
@@ -385,7 +403,7 @@ export function Composer(p: {
       if (chat.draft() !== "/compact") return slash.cursor.submit();
       slash.close();
     }
-    if (chat.busy()) queue();
+    if (chat.busy() || chat.queueEdit()) queue();
     else send();
   }
   effect(() => {
@@ -469,21 +487,8 @@ export function Composer(p: {
           <HandoffEditor chat={chat} close={() => { setMenu("handoff", false); focus(); }} />
         </If>
       </If>
-      <If when={chat.queued()}>
-        {(draft) => (
-          <View class="flex-row gap-2 items-center px-2 mb-1">
-            <If when={chat.queueAfter() || chat.dequeueing()} else={
-              <View testID="queue-paused"><Label color={muted} size={12}>已暂停</Label></View>
-            }>
-              <View testID="queue-active"><Label size={12}>{chat.dequeueing() ? "准备发送" : "下一轮"}</Label></View>
-            </If>
-            <Label literal flex size={13}>{harnessLabel(draft().harness ?? "codex") + " · " +
-              displayText(draft().text.trim().replace(/\s+/g, " ") || draft().files[0] || draft().attachments?.[0]?.name || "引用")}</Label>
-            <Pill id="queue-edit" label="取回编辑" disabled={chat.dequeueing()}
-              onPress={() => { app.unqueue(chat, true); focus(); }} />
-            <Pill id="queue-remove" label="移除" disabled={chat.dequeueing()} onPress={() => app.unqueue(chat, false)} />
-          </View>
-        )}
+      <If when={chat.queued().length > 0}>
+        <MessageQueue app={app} chat={chat} height={p.height} focus={focus} />
       </If>
       <If when={canFollow() || canSteer() || codex.steering()}>
         <View class="flex-row items-center justify-end gap-2 mb-1">
@@ -492,7 +497,8 @@ export function Composer(p: {
             <Pill id="steer-send" label="立即补充" disabled={!!app.unsaved()} onPress={steer} />
           </If>
           <If when={canFollow()}>
-            <Pill id="queue-send" label={"下一轮发送 " + (app.device.values().commandEnter ? keymap.label("mod+enter") : "↵")} onPress={queue} />
+            <Pill id="queue-send" label={!chat.busy() && !chat.queueEdit() ? "加入队列" :
+              (chat.queueEdit() ? "保存修改 " : "下一轮发送 ") + (app.device.values().commandEnter ? keymap.label("mod+enter") : "↵")} onPress={queue} />
           </If>
         </View>
       </If>
@@ -636,7 +642,7 @@ export function Composer(p: {
             else={
               <Button
                 testID="send"
-                accessibilityLabel={t("Send")}
+                accessibilityLabel={chat.queueEdit() ? "保存修改" : t("Send")}
                 disabled={!canSend()}
                 class={"size-8 items-center justify-center rounded-full active:opacity-80 " + (canSend() ? "bg-primary" : "bg-[#808080]") + " " + pressClass}
                 style={{

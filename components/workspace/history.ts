@@ -1,6 +1,6 @@
 import { handoffLabel } from "./handoff";
 import type { Chat } from "./daily";
-import type { Draft, Harness, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
+import type { Draft, Harness, Item, QueueItem, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
 import type { Message } from "./preview";
 import { compactionTime, restoreTools } from "./codex";
 import { parsePlanText } from "./daily/progress";
@@ -33,7 +33,7 @@ export function draftOf(c: Chat): Draft {
 }
 
 export function itemsOf(c: Chat, turn: Turn): Item[] {
-  return c
+  const items = c
     .messages()
     .slice(c.log.offset)
     .map((m, i): Item => {
@@ -58,6 +58,9 @@ export function itemsOf(c: Chat, turn: Turn): Item[] {
       }
       return { id, nativeId: "", kind: m.kind === "error" ? "error" : "status", text: m.text };
     });
+  const extra = c.codex.supplemental();
+  if (extra && turn.status === "pending") items.push(c.codex.unconfirmedItem(turn, extra));
+  return items;
 }
 
 export function rowOf(c: Chat): RecordRow {
@@ -78,7 +81,9 @@ export function rowOf(c: Chat): RecordRow {
     title: c.title(),
     updated: c.updated(),
     draft: draftOf(c),
-    queued: c.queued(),
+    queue: c.queued().length ? c.queued() : undefined,
+    queueEdit: c.queueEdit(),
+    queuePending: live?.status === "pending" ? c.log.queuePending : undefined,
     needsReview: c.codex.needsReview(),
     retained: c.log.retained || undefined,
     retainedSummaries: c.log.retainedSummaries,
@@ -107,15 +112,21 @@ export function prepare(
   text: string,
   settings: Settings,
   keepDraft = false,
-  queued?: Draft,
+  item?: QueueItem,
 ) {
+  const queued = item?.draft;
   // A menu command consumes neither the editor text nor its attachments.
   const consumed = keepDraft
     ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], skills: undefined, quotes: undefined, attachments: undefined }
     : queued ? { ...queued, revision: row.draft.revision + 1 } : row.draft;
   // Consume the queue and append its pending turn in the same transaction.
   // The editor may already hold unrelated input, with its own attachments.
-  if (queued) row.queued = undefined;
+  if (item) {
+    const index = row.queue?.findIndex((q) => q.key === item.key) ?? -1;
+    if (index < 0) throw new Error("待发消息已经变化，请重新确认。");
+    row.queuePending = { key: item.key, index };
+    row.queue = row.queue!.filter((q) => q.key !== item.key);
+  }
   const turn: Turn = {
     key,
     sentAt: Date.now(),
@@ -174,14 +185,22 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
     if (item.kind === "tools")
       for (const tool of item.calls) if (tool.state === "running") tool.state = "unknown";
   }
+  const pending = row.queuePending;
+  row.queuePending = undefined;
   if (receipt?.phase === "possible" || turn.turnId) {
     turn.status = "unknown";
     row.needsReview = true;
     return;
   }
   turn.status = "notSent";
+  if (pending) {
+    const queue = row.queue ?? [];
+    queue.splice(pending.index, 0, { key: pending.key, draft: turn.consumed });
+    row.queue = queue;
+    return;
+  }
   if (
-    !row.draft.text &&
+    !row.queueEdit && !row.draft.text &&
     !row.draft.files.length &&
     !row.draft.quotes?.length &&
     !row.draft.attachments?.length &&
@@ -204,7 +223,9 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.title.set(row.title);
   c.updated.set(row.updated);
   c.log.draft = row.draft;
-  c.queued.set(row.queued);
+  c.queued.set(row.queue ?? (row.queued ? [{ key: "legacy", draft: row.queued }] : []));
+  c.queueEdit.set(row.queueEdit);
+  c.log.queuePending = undefined;
   c.queueAfter.set(undefined);
   c.log.fork = row.fork;
   c.log.turns = row.turns;
@@ -343,7 +364,10 @@ export function writer(
       // Upload bytes belong only to this commit. Do not clear an attachment
       // that the user added while the write was in flight.
       for (const row of data.sessions) {
-        for (const file of row.queued?.attachments ?? []) delete file.data;
+        for (const item of row.queue ?? []) {
+          for (const file of item.draft.attachments ?? []) delete file.data;
+        }
+        for (const file of row.queueEdit?.draft.attachments ?? []) delete file.data;
         for (const file of row.draft.attachments ?? []) delete file.data;
         for (const file of row.turns.at(-1)?.consumed.attachments ?? []) delete file.data;
       }

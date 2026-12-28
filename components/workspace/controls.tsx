@@ -381,6 +381,7 @@ export function Label(p: {
 }
 
 export function Action(p: {
+  id?: string;
   label: string;
   icon?: Glyph;
   children?: JSX.Element;
@@ -418,6 +419,7 @@ export function Action(p: {
   }
   return (
     <Button
+      testID={p.id}
       accessibilityLabel={p.label}
       tooltip={<Tooltip>{t(p.label)}</Tooltip>}
       class={className}

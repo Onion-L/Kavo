@@ -604,3 +604,44 @@ fn v10_upgrade_preserves_drafts_and_rejects_queued_data_in_older_formats() {
         .unwrap();
     assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
 }
+
+#[test]
+fn v11_upgrade_keeps_single_queued_draft_and_validates_ordered_entries() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    let mut draft = data["sessions"][0]["draft"].clone();
+    draft["text"] = json!("待发一");
+    data["sessions"][0]["queued"] = draft.clone();
+    commit(&dir.0, &data).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 11)
+        .unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v11").join(DATABASE).is_file());
+    data["revision"] = json!(2);
+    let row = &mut data["sessions"][0];
+    row.as_object_mut().unwrap().remove("queued");
+    row["queue"] = json!([{"key":"a","draft":draft},{"key":"b","draft":draft}]);
+    row["queue"][1]["draft"]["text"] = json!("待发二");
+    row["queueEdit"] = json!({"key":"b","draft":draft});
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    for (field, invalid) in [
+        ("/queue/1/key", json!("a")),
+        ("/queueEdit/key", json!("c")),
+        ("/queue/0/draft/id", json!("other")),
+    ] {
+        let mut bad = data.clone();
+        *bad["sessions"][0].pointer_mut(field).unwrap() = invalid;
+        assert_eq!(
+            Snapshot::parse(&bad.to_string()).err(),
+            Some(StoreError::Invalid)
+        );
+    }
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 11)
+        .unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+}

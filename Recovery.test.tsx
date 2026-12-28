@@ -1285,3 +1285,23 @@ test("handoff selection: picker may recover clipped tails but never hidden summa
   expect(choices.includes("recorded answer")).toBe(false);
   expect(choices.includes("@draft.md")).toBe(false);
 });
+
+for (const phase of ["bound", "possible"] as const) {
+  test("queue restore: pending selected message with receipt " + phase, async () => {
+    const history = fixture(phase, "independent");
+    const session = history.snapshot!.sessions[0];
+    session.queue = ["head", "tail"].map((text) => ({ key: text, draft: { ...session.draft, text } }));
+    session.queuePending = { key: "middle", index: 1 };
+    const { app, lookups, saves } = await boot(history);
+    await app.waitFor("queue-paused");
+    await app.waitUntil(() => saves.length > 0);
+    const row = saves.at(-1)!.sessions[0];
+    expect(row.queue?.map((entry) => entry.draft.text)).toEqual(
+      phase === "bound" ? ["head", "first message", "tail"] : ["head", "tail"],
+    );
+    expect(row.queuePending).toBe(undefined);
+    expect(row.needsReview).toBe(phase === "possible");
+    expect(app.value("message")).toBe("independent");
+    expect(lookups).toEqual([]);
+  });
+}

@@ -192,7 +192,7 @@ function sessionTitle(c: Chat) {
 }
 
 function hasDraft(c: Chat) {
-  return !!(c.queued() || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length);
+  return !!(c.queued().length || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length);
 }
 
 function hasContent(c: Chat) {
@@ -956,8 +956,12 @@ function contentMatch(chat: Chat, term: string) {
       after: text.slice(end, end + 96).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+/g, " "),
     };
   }
-  const draft = excerpt(chat.draft(), "Draft") ?? excerpt(chat.queued()?.text ?? "", "Draft");
+  const draft = excerpt(chat.draft(), "Draft");
   if (draft) return draft;
+  for (const item of chat.queued()) {
+    const hit = excerpt(item.draft.text, "Draft");
+    if (hit) return hit;
+  }
   for (const quote of chat.quotes()) {
     const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft");
     if (hit) return hit;

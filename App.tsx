@@ -470,6 +470,12 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   effect(() => {
     if (quit.pending() || nav.modal() || captured() || quoteOpen() || app.chat()?.terminal.focused()) return;
     if (overlay()) return keymap.bind("escape", resume, { when: "always", overFocused: true });
+    const chat = app.chat();
+    const edit = chat?.queueEdit();
+    if (chat && edit) {
+      const item = chat.queued().find((q) => q.key === edit.key);
+      if (item) return keymap.bind("escape", () => app.manageQueue(chat, item, "cancel"), { when: "always" });
+    }
     if (right()) return keymap.bind("escape", () => toggleRight(false), { when: "always" });
   });
 

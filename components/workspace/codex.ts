@@ -274,9 +274,11 @@ export function createHarnessChat(initial: Harness = "codex") {
     return harness() === "codex" && status() === "working" && !!activeTurn() &&
       !compacting() && !waiting() && !steering() && !steerUnconfirmed();
   }
-  function steer(text: string) {
+  let steerRejected: (() => void) | undefined;
+  function steer(text: string, onRejected?: () => void) {
     if (!canSteer() || !text.trim() || text.trim().startsWith("/") || !client?.steer(activeTurn(), text))
       return false;
+    steerRejected = onRejected;
     supplemental.set(text);
     return true;
   }
@@ -321,7 +323,10 @@ export function createHarnessChat(initial: Harness = "codex") {
           ? "Codex 未接受这条补充。\n"
           : "这条补充未获确认，请核对原线程，避免重复发送。\n") + extra });
       }
+      const onRejected = steerRejected;
+      steerRejected = undefined;
       supplemental.set("");
+      if (result === "steerRejected") onRejected?.();
     }
     function endInteractions() {
       activeTurn.set("");
@@ -579,6 +584,12 @@ export function createHarnessChat(initial: Harness = "codex") {
     questions,
     answerQuestion,
     canSteer,
+    activeTurn,
+    supplemental,
+    unconfirmedItem(turn: Turn, text: string) {
+      return { id: turn.key + "/steer", nativeId: "", kind: "error" as const,
+        text: "这条补充未获确认，请核对原线程，避免重复发送。\n" + text };
+    },
     steering,
     steer,
     steerUnconfirmed,
