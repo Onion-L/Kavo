@@ -4,7 +4,7 @@ import {
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
-import { Action, font, Icon, Label, muted, t, tones } from "./controls";
+import { Action, font, Icon, Label, muted, t, themePalette, tones, tc, foreground } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
@@ -17,6 +17,8 @@ import {
   type QuoteRef, type SelectionQuote,
 } from "./daily/quoteState";
 import { QuotePin, type EditingQuote } from "./daily/Quotes";
+import { withCodeWrap } from "./appearanceTheme";
+import { displayText, fontSizes, fontWeights, fontSmoothing } from "./themeBridge";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { harnessLabel } from "./handoff";
@@ -68,9 +70,8 @@ function link(p: Props, url: string) {
   }
 }
 
-function answerMatches(markdown: string, items: { quote: QuoteRef; number: number }[]) {
-  if (!items.length) return undefined;
-  const parsed = TextView.parse(markdown, { html: false, images: false });
+function answerMatches(parsed: ReturnType<typeof TextView.parse>, items: { quote: QuoteRef; number: number }[]) {
+  if (!items.length) return { doc: parsed, ranges: [], placedIds: new Set<string>() };
   const plain = TextView.plainText(parsed);
   const matches: MatchedQuote[] = [];
   for (const item of items) {
@@ -81,6 +82,7 @@ function answerMatches(markdown: string, items: { quote: QuoteRef; number: numbe
 }
 
 function Answer(p: {
+  app: Daily;
   index: number;
   text: string;
   size: number;
@@ -89,65 +91,56 @@ function Answer(p: {
   onPin: (id: string, bounds: Bounds) => void;
   onLink: (url: string) => void;
 }) {
-  const annotated = computed(() => answerMatches(p.text, p.quotes));
-  const styles = () => ({
-    root: {
-      fontFamily: font.regular,
-      fontSize: p.size,
-      lineHeight: p.size + 11,
-      color: "#DEDEDE",
-    },
-    strong: { color: "#F5F5F5", fontWeight: 600 },
-    code: { fontFamily: font.mono, fontSize: p.size - 2, backgroundColor: "#FFFFFF12" },
-    codeBlock: { backgroundColor: "#101010", borderRadius: 10, padding: 12 },
-    codeBlockCode: {
-      fontFamily: font.mono,
-      fontSize: p.size - 2.5,
-      lineHeight: p.size + 4,
-      color: "#E9E9E9",
-    },
-    link: { color: "#ACC3FC" },
-    searchMatch: { backgroundColor: "#2554A8" },
-  });
+  const prefs = p.app.device.values;
+  const parsed = computed(() => withCodeWrap(
+    TextView.parse(p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
+    prefs().wordWrap,
+  ));
+  const annotated = computed(() => answerMatches(parsed(), p.quotes));
   return (
-    <If when={annotated()} else={
-      <TextView
-        testID={"message-" + p.index}
-        markdown={p.text}
-        selectable
-        links="report"
-        options={{ html: false, images: false, streaming: p.streaming }}
-        onLinkPress={({ url }) => p.onLink(url)}
-        codeBlockActions={[{ id: "copy", label: "复制代码" }]}
-        styles={styles()}
-      />
-    }>
-      {(info) => (
-        <TextView
-          testID={"message-" + p.index}
-          document={info().doc}
-          searchMatches={info().ranges}
-          selectable
-          links="report"
-          options={{ html: false, images: false, streaming: p.streaming }}
-          onLinkPress={({ url }) => p.onLink(url)}
-          codeBlockActions={[{ id: "copy", label: "复制代码" }]}
-          renderCustom={(node) => {
-            if (node.name !== "quotePin" || !node.data || typeof node.data !== "object") return <></>;
-            const data = node.data as { id: string; number: number; comment?: string };
-            return (
-              <QuotePin
-                inline
-                number={data.number}
-                comment={data.comment}
-                onPress={(bounds) => p.onPin(data.id, bounds)}
-              />
-            );
-          }}
-          styles={styles()}
-        />
-      )}
-    </If>
+    <TextView
+      testID={"message-" + p.index}
+      document={annotated().doc}
+      searchMatches={annotated().ranges}
+      selectable
+      links="report"
+      onLinkPress={({ url }) => p.onLink(url)}
+      codeBlockActions={[{ id: "copy", label: "复制代码" }]}
+      renderCustom={(node) => {
+        if (node.name !== "quotePin" || !node.data || typeof node.data !== "object") return <></>;
+        const data = node.data as { id: string; number: number; comment?: string };
+        return (
+          <QuotePin
+            inline
+            number={data.number}
+            comment={data.comment}
+            onPress={(bounds) => p.onPin(data.id, bounds)}
+          />
+        );
+      }}
+      styles={{
+        root: {
+          fontFamily: font.content,
+          fontWeight: fontWeights().content(),
+          fontSize: p.size,
+          lineHeight: p.size + 11,
+          color: themePalette().inkSoft,
+          fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
+        },
+        strong: { color: themePalette().ink, fontWeight: 600 },
+        code: { fontFamily: font.code, fontWeight: fontWeights().code(), fontSize: fontSizes().code(), backgroundColor: themePalette().inlineBg },
+        codeBlock: { backgroundColor: themePalette().codeBg, borderRadius: 10, padding: 12 },
+        codeBlockCode: {
+          fontFamily: font.code,
+          fontWeight: fontWeights().code(),
+          fontSize: fontSizes().code(),
+          lineHeight: Math.round(fontSizes().code() * 1.6),
+          color: themePalette().codeInk,
+        },
+        link: { color: themePalette().link },
+        searchMatch: { backgroundColor: "#2554A8" },
+      }}
+    />
   );
 }
 
@@ -172,8 +165,10 @@ function UserText(p: {
   return (
     <Text
       style={{
-        fontFamily: font.regular,
-        color: "#F3F3F3",
+        fontFamily: font.content,
+        fontWeight: fontWeights().content(),
+        fontSmoothing: fontSmoothing() ? "antialiased" : undefined,
+        color: themePalette().bubbleInk,
         fontSize: p.size,
         lineHeight: p.size + 10,
       }}
@@ -182,7 +177,7 @@ function UserText(p: {
         <Each of={segments().parts} key="index">
           {(part) => (
             <Text style={part().skill ? {
-              fontWeight: 500, color: "#B8D9FF", backgroundColor: "#27374A",
+              fontWeight: 500, color: themePalette().skillInk, backgroundColor: themePalette().skillBg,
             } : {}}>{part().text}</Text>
           )}
         </Each>
@@ -262,7 +257,7 @@ const followDistance = 42;
 
 export function Conversation(p: Props) {
   const prefs = p.app.device.values;
-  const textSize = () => prefs().textSize === "large" ? 17 : prefs().textSize === "small" ? 13 : 15;
+  const textSize = () => prefs().textSize;
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
   const compact = () => (p.height ?? 900) <= 770;
@@ -291,7 +286,7 @@ export function Conversation(p: Props) {
   });
   async function copy(turn: Turn) {
     const owner = p.chat;
-    const result = await Clipboard.writeText(turn.answer).catch(() => "failed");
+    const result = await Clipboard.writeText(displayText(turn.answer)).catch(() => "failed");
     if (owner !== p.chat) return;
     copied.set({
       start: turn.start,
@@ -395,14 +390,14 @@ export function Conversation(p: Props) {
       .filter((t): t is Turn => !!t);
     const searchTurns = candidates.length ? candidates : allTurns;
     for (const turn of searchTurns) {
-      if (turn.user && turn.user.text.includes(q.text)) {
-        const range = locateQuoteRange(turn.user.text, { text: q.text, start: q.start });
-        const context = range ? quoteContext(turn.user.text, range) : {};
+      if (turn.user && displayText(turn.user.text).includes(q.text)) {
+        const range = locateQuoteRange(displayText(turn.user.text), { text: q.text, start: q.start });
+        const context = range ? quoteContext(displayText(turn.user.text), range) : {};
         return { turnStart: turn.start, messageIndex: turn.start, start: range?.start, end: range?.end, ...context };
       }
       for (const item of turn.body) {
         if (item.message.kind !== "reply") continue;
-        const plain = TextView.plainText(TextView.parse(item.message.text, { html: false, images: false }));
+        const plain = TextView.plainText(parseReply(item.message.text));
         if (plain.includes(q.text)) {
           const range = locateQuoteRange(plain, { text: q.text, start: q.start });
           const context = range ? quoteContext(plain, range) : {};
@@ -412,6 +407,9 @@ export function Conversation(p: Props) {
     }
     const fallbackTurn = candidates[0]?.start ?? -1;
     return { turnStart: fallbackTurn, messageIndex: -1 };
+  }
+  function parseReply(text: string) {
+    return TextView.parse(displayText(text), { html: false, images: false, math: prefs().mathRendering });
   }
   function numberedQuotes() {
     return p.chat.quotes().map((item, i) => ({ quote: item, number: i + 1 }));
@@ -424,11 +422,11 @@ export function Conversation(p: Props) {
       if (entry.quote.turnStart !== turn.start) return false;
       if (entry.quote.messageIndex < 0) return true;
       if (entry.quote.messageIndex === turn.start && turn.user) {
-        return !locateQuoteRange(turn.user.text, entry.quote);
+        return !locateQuoteRange(displayText(turn.user.text), entry.quote);
       }
       const bodyItem = turn.body.find((b) => b.index === entry.quote.messageIndex);
       if (!bodyItem || bodyItem.message.kind !== "reply") return true;
-      const info = answerMatches(bodyItem.message.text, [entry]);
+      const info = answerMatches(parseReply(bodyItem.message.text), [entry]);
       return !info?.placedIds.has(entry.quote.id);
     });
   }
@@ -527,7 +525,7 @@ export function Conversation(p: Props) {
             if (!p.chat.follow) remember();
           }}
           footer={
-            <View class="select-none w-full self-center" style={conversationColumn(p.height, prefs().wideChat)}>
+            <View class="select-none w-full self-center" style={conversationColumn(p.height, prefs().chatWidth)}>
               <If when={p.chat.busy()}>
                 <If when={statusLabel()} else={<ReplyProgress />}>
                   {(label) => <Label color={muted} size={12}>{label()}</Label>}
@@ -540,7 +538,7 @@ export function Conversation(p: Props) {
             <View
               class="w-full self-center"
               style={{
-                ...conversationColumn(p.height, prefs().wideChat),
+                ...conversationColumn(p.height, prefs().chatWidth),
                 paddingTop: i() ? (compact() ? 14 : 18) : 0,
               }}
             >
@@ -555,7 +553,7 @@ export function Conversation(p: Props) {
                 {(user) => (
                   <View
                     testID={"message-" + turn().start}
-                    class="self-end max-w-[89%] rounded-2xl bg-[#282828]"
+                    class="self-end max-w-[89%] rounded-2xl bg-bubble"
                     style={{
                       paddingHorizontal: compact() ? 16 : 17,
                       paddingVertical: compact() ? 10 : 11,
@@ -565,7 +563,7 @@ export function Conversation(p: Props) {
                   >
                     <Attachments app={p.app} files={user().attachments ?? []} />
                     <UserText
-                      text={user().text}
+                      text={displayText(user().text)}
                       skills={user().skills ?? []}
                       size={textSize()}
                       quotes={quotesForMessage(turn().start)}
@@ -599,9 +597,10 @@ export function Conversation(p: Props) {
                     <>
                       <If when={item().message.kind === "reply"}>
                         <Answer
+                          app={p.app}
                           size={textSize()}
                           index={item().index}
-                          text={item().message.text}
+                          text={displayText(item().message.text)}
                           streaming={p.chat.codex.busy() && item().index === p.chat.messages().length - 1}
                           quotes={quotesForMessage(item().index)}
                           onPin={openComment}
@@ -628,7 +627,7 @@ export function Conversation(p: Props) {
                               item().message.kind === "error" ? tones().error : tones().muted,
                           }}
                         >
-                          {statusText(item().message.text, turn())}
+                          {displayText(statusText(item().message.text, turn()))}
                         </Text>
                       </If>
                     </>
@@ -728,13 +727,13 @@ export function Conversation(p: Props) {
       </If>
       <If when={!following()}>
         <Button
-          class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-[#272727] hover:bg-[#333333] border border-[#444444] shadow-lg " + pressClass}
+          class={"absolute self-center items-center justify-center bottom-2 rounded-full size-8 bg-elevated hover:bg-selected border border-line-strong shadow-lg " + pressClass}
           style={pressTransition}
           accessibilityLabel="回到底部"
           tooltip={<Tooltip>回到底部</Tooltip>}
           onPress={end}
         >
-          <Icon name="bottom" size={17} color="#DDDDDD" />
+          <Icon name="bottom" size={17} color={tc("#DDDDDD")} />
         </Button>
       </If>
     </View>
@@ -754,7 +753,7 @@ function Request(p: Props & { request: Approval }) {
   return (
     <View
       testID="approval-bar"
-      class="bg-[#222222] border border-[#474747] rounded-xl mb-2"
+      class="bg-selected border border-line-strong rounded-xl mb-2"
       style={{ padding: compact() ? 10 : 12, gap: compact() ? 6 : 8 }}
     >
       <View class="flex-row items-center gap-2">
@@ -770,7 +769,7 @@ function Request(p: Props & { request: Approval }) {
         <View selectable class="gap-1">
           <Text testID="approval-target" style={code}>{request.target}</Text>
           <If when={request.reason}>
-            <Text style={{ fontFamily: font.regular, fontSize: 12, lineHeight: 17, color: "#C4C4C4" }}>
+            <Text style={{ fontFamily: font.regular, fontSize: 12, lineHeight: 17, color: foreground("#C4C4C4") }}>
               {request.reason}
             </Text>
           </If>
@@ -778,7 +777,7 @@ function Request(p: Props & { request: Approval }) {
       </Scroll>
       <If when={request.patch}>
         {(patch) => (
-          <View class="rounded-lg bg-[#161616] px-2.5 py-1.5">
+          <View class="rounded-lg bg-canvas px-2.5 py-1.5">
             <Scroll testID="approval-patch" style={{ maxHeight: compact() ? 76 : 114 }}>
               <View selectable>
                 <Text style={code}>{patch()}</Text>
@@ -802,7 +801,7 @@ function Request(p: Props & { request: Approval }) {
         <Each of={request.choices.filter((option) => labels[option])}>
           {(choice) => (
             <Button
-              class={"px-3 py-2 bg-[#333333] hover:bg-[#444444] rounded-lg disabled:opacity-40 " + pressClass}
+              class={"px-3 py-2 bg-selected hover:bg-hover rounded-lg disabled:opacity-40 " + pressClass}
               style={pressTransition}
               testID={"decide-" + choice()}
               disabled={!!chat.codex.answering()}
@@ -829,9 +828,9 @@ export function Decision(p: Props) {
         {(request) => <Request app={p.app} chat={c} height={p.height} request={request()} />}
       </Each>
       <If when={c.codex.needsReview()}>
-        <View class="bg-[#30291E] rounded-xl px-4 py-3 mb-2 gap-2">
+        <View class="bg-hover rounded-xl px-4 py-3 mb-2 gap-2">
           <Text
-            style={{ fontFamily: font.regular, fontSize: 13, lineHeight: 20, color: "#F3CE99" }}
+            style={{ fontFamily: font.regular, fontSize: 13, lineHeight: 20, color: foreground("#F3CE99") }}
           >
             {"结果未知，已暂停发送。先核对原线程及项目文件，避免重复执行。\n" +
               c.project.path +

@@ -3,7 +3,7 @@ import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../../ui";
 import type { Attachment } from "../contracts";
 import type { Daily } from "../daily";
-import { Action, font, Icon, Label, muted } from "../controls";
+import { Action, font, Icon, Label, muted, foreground } from "../controls";
 
 function Preview(p: { file: Attachment; src: string; close: () => void }) {
   keymap.bind("escape", p.close, { when: "always", overFocused: true });
@@ -12,7 +12,7 @@ function Preview(p: { file: Attachment; src: string; close: () => void }) {
       open
       accessibilityLabel="附件预览"
       onOpenChange={(e) => { if (!e.open) p.close(); }}
-      class="m-auto w-[88%] h-[86%] p-3 gap-3 rounded-xl bg-[#1E1E1E] border border-[#373737]"
+      class="m-auto w-[88%] h-[86%] p-3 gap-3 rounded-xl bg-elevated border border-line-strong"
       backdropClass="bg-black/70"
     >
       <View class="flex-row items-center gap-2">
@@ -25,7 +25,7 @@ function Preview(p: { file: Attachment; src: string; close: () => void }) {
       }>
         <Scroll class="flex-1 px-2">
           <View selectable>
-            <Text style={{ fontFamily: font.mono, fontSize: 13, lineHeight: 21, color: "#EEEEEE" }}>
+            <Text style={{ fontFamily: font.mono, fontSize: 13, lineHeight: 21, color: foreground("#EEEEEE") }}>
               {p.src}
             </Text>
           </View>

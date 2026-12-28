@@ -1,6 +1,7 @@
-import { signal, View } from "nsh";
+import { signal, Scroll, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon, Label } from "../controls";
+import { displayText } from "../themeBridge";
 import type { Chat } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { todoProgress, type TodoItem } from "./progress";
@@ -48,18 +49,18 @@ export function ProgressDock(p: { chat: Chat }) {
               <Label size={14} weight={500} color="#D6D6D6">当前进度</Label>
               <Label size={14} color="#8F8F8F">{progress().done + "/" + progress().total}</Label>
             </View>
-            <View class="mt-2">
+            <Scroll class="mt-2 max-h-[180px]">
               <Each of={todos()}>
                 {(item) => (
                   <View class="flex-row items-center gap-2 py-[5px]">
                     <Glyph status={item().status} />
                     <View class="flex-1 min-w-0">
-                      <Label literal size={14} color="#D6D6D6">{item().title}</Label>
+                      <Label literal size={14} color="#D6D6D6">{displayText(item().title)}</Label>
                     </View>
                   </View>
                 )}
               </Each>
-            </View>
+            </Scroll>
           </View>
         </If>
         <View class="flex-row items-center gap-1 px-1">

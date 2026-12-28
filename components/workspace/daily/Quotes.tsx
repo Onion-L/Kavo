@@ -5,6 +5,7 @@ import { font, Icon, Label, muted } from "../controls";
 import { pressClass, pressTransition } from "../motion";
 import { ActionMenu, Item } from "../overlays";
 import type { Chat } from "../daily";
+import { displayText } from "../themeBridge";
 import { commentTooLong, quotePreview, type QuoteRef } from "./quoteState";
 
 export type EditingQuote = {
@@ -33,7 +34,7 @@ export function QuotePin(p: {
       ref={(ref) => (node = ref)}
       testID={"quote-pin-" + p.number}
       accessibilityLabel={"查看引用 " + p.number + (p.comment ? "（含评论）" : "")}
-      tooltip={p.comment ? <Tooltip>{p.comment}</Tooltip> : <Tooltip>添加或编辑评论</Tooltip>}
+      tooltip={p.comment ? <Tooltip>{displayText(p.comment)}</Tooltip> : <Tooltip>添加或编辑评论</Tooltip>}
       onPress={press}
       class={"select-none items-center justify-center rounded-full bg-[#2F7DF6] hover:bg-[#418BF8] shadow " + pressClass}
       style={{
@@ -175,7 +176,7 @@ export function QuoteChips(p: {
           <Each of={p.chat.quotes()} key={(q) => q.id}>
             {(q, i) => {
               let node: ViewRef | undefined;
-              const preview = () => quotePreview(q().text);
+              const preview = () => quotePreview(displayText(q().text));
               const tip = () =>
                 q().comment ? q().text + "\n评论：" + q().comment : q().text;
               return (
@@ -186,7 +187,7 @@ export function QuoteChips(p: {
                   }}
                   testID={"quote-chip-" + (i() + 1)}
                   accessibilityLabel={"引用 " + (i() + 1) + "：" + preview()}
-                  tooltip={<Tooltip>{tip()}</Tooltip>}
+                  tooltip={<Tooltip>{displayText(tip())}</Tooltip>}
                   class={"flex-row items-center gap-1.5 h-7 px-2 rounded-[8px] bg-[#30281F] hover:bg-[#3B3126] border border-[#D8B47C24] max-w-[240px] " + pressClass}
                   style={pressTransition}
                   onPress={() => editNode(q().id, node)}

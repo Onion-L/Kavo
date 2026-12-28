@@ -3,6 +3,9 @@ import { translations } from "./zh-CN";
 import { colorScheme, context, Image, Text, View, type ImageAsset, type JSX } from "nsh";
 import { Button, Menu, MenuItem, Toggle } from "nsh/base";
 import { Tooltip } from "../ui";
+import { fontSlot, fontSmoothing as bridgeFontSmoothing, fontWeights, foregroundColor, hasThemeRuntime, palette, tc } from "./themeBridge";
+
+export { palette as themePalette, tc } from "./themeBridge";
 import "../../assets/fonts/Geist-Medium.ttf";
 import regular from "../../assets/fonts/Geist.ttf";
 import mono from "../../assets/fonts/GeistMono.ttf";
@@ -102,6 +105,11 @@ import cursor from "../../assets/icons/mouse-pointer-2.svg";
 import vscode from "../../assets/icons/code-xml.svg";
 import pycharm from "../../assets/icons/file-code.svg";
 import shell from "../../assets/icons/terminal.svg";
+import sun from "../../assets/icons/sun.svg";
+import moon from "../../assets/icons/moon.svg";
+import monitor from "../../assets/icons/monitor.svg";
+import download from "../../assets/icons/download.svg";
+import upload from "../../assets/icons/upload.svg";
 const providerLogos = { codex, opencode, kimi, claude, antigravity };
 const icons = {
   ...providerLogos,
@@ -150,6 +158,11 @@ const icons = {
   vscode,
   pycharm,
   shell,
+  sun,
+  moon,
+  monitor,
+  download,
+  upload,
   plus,
   down,
   left,
@@ -218,13 +231,28 @@ export function localLabel(value: JSX.Element) {
 }
 export const font = {
   get regular() {
+    if (hasThemeRuntime()) return fontSlot("regular");
     const name = appearance().font();
     return name === "System" ? undefined : name === "Geist Mono" ? mono : regular;
   },
-  mono,
+  get mono() {
+    return hasThemeRuntime() ? fontSlot("mono") : mono;
+  },
+  get code() {
+    return hasThemeRuntime() ? fontSlot("mono") : mono;
+  },
+  get prompt() {
+    return hasThemeRuntime() ? fontSlot("prompt") : font.regular;
+  },
+  get terminal() {
+    return hasThemeRuntime() ? fontSlot("terminal") : mono;
+  },
+  get content() {
+    return hasThemeRuntime() ? fontSlot("content") : font.regular;
+  },
 };
 export function selectionColor(dark: string) {
-  return colorScheme() === "dark" ? dark : "#00000013";
+  return tc(dark);
 }
 const darkTones = {
   ink: "#ededed",
@@ -258,19 +286,33 @@ const lightTones = {
   addedWord: "#bce9cd",
   removedWord: "#ffc8c8",
 };
-export const tones = () => (colorScheme() === "dark" ? darkTones : lightTones);
+export function tones() {
+  if (!hasThemeRuntime()) return colorScheme() === "dark" ? darkTones : lightTones;
+  const p = palette();
+  return {
+    ink: p.ink,
+    muted: p.muted,
+    running: p.running,
+    waiting: p.waiting,
+    error: p.error,
+    code: p.codeInk,
+    codeBg: p.codeBg,
+    inlineBg: p.inlineBg,
+    added: p.added,
+    removed: p.removed,
+    addedBg: p.addedBg,
+    removedBg: p.removedBg,
+    addedWord: p.addedWord,
+    removedWord: p.removedWord,
+  };
+}
 export function foreground(dark: string) {
-  if (colorScheme() === "dark") return dark;
-  if ([ink, "#c9c9c9", "#c7c7c7", "#d6d6d6"].includes(dark)) return lightTones.ink;
-  if (["#c0c0c0", muted].includes(dark)) return lightTones.muted;
-  if (dark === "#5da7ff") return "#166cc0";
-  return dark;
+  return foregroundColor(dark);
 }
 export const ink = darkTones.ink;
 export const muted = darkTones.muted;
 export const subtle = "#717171";
-export const hover =
-  "rounded-[7px] hover:bg-[#0000000e] dark:hover:bg-[#ffffff12] active:bg-[#00000019] dark:active:bg-[#ffffff1e]";
+export const hover = "rounded-[7px] hover:bg-hover active:bg-active";
 export const row = "flex-row items-center " + hover;
 
 export function Icon(p: { name: Glyph; size?: number; color?: string }) {
@@ -315,8 +357,9 @@ export function Label(p: {
       style={{
         fontFamily: font.regular,
         fontSize: p.size ?? 13,
-        fontWeight: p.weight ?? 400,
+        fontWeight: p.weight ?? fontWeights().ui(),
         color: foreground(p.color ?? ink),
+        fontSmoothing: bridgeFontSmoothing() ? "antialiased" : undefined,
         numberOfLines: 1,
         textOverflow: p.middle ? "ellipsis-middle" : "ellipsis",
         flex: p.flex ? 1 : undefined,

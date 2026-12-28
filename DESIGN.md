@@ -61,6 +61,8 @@
 
 尺寸和颜色见[布局](components/workspace/daily/layout.ts)、[工作区控件](components/workspace/controls.tsx)、[输入框](components/workspace/daily/Composer.tsx)和[语义样式](components/ui/styles.ts)。
 
+主题与材质默认以 Graphite 深色为基准，用户可选浅色、跟随系统或自定义色板。正式界面的背景、边框和文字颜色使用 `nsh.json` `theme` 声明的语义 token，或经 `controls.tsx` 的 `themePalette()`、`tc()`、`foreground()` 读取当前色板，不写死 `#161616` 等深色 hex；弹窗与菜单表面保持不透明以保证可读。详见[外观与主题](docs/subsystems/WORKSPACE.md#外观与主题)。
+
 时长和曲线统一取自 [motion.ts](components/workspace/motion.ts)。拖动要跟手，键盘操作和退出确认即时响应，流式文字不重复入场。开启「减少动态效果」时取消位移和缩放，保留颜色或透明度反馈。
 
 界面文案沿用 `t()`、`Label` 或 `localLabel` 并补[中文映射](components/workspace/zh-CN.ts)。路径、模型名和用户内容按原文显示。

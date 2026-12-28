@@ -1,8 +1,9 @@
 import { Clipboard, cleanup, effect, signal, View } from "nsh";
 import { Terminal, type TerminalRef } from "nsh/base";
 import { Tooltip } from "../../ui";
+import { Action, font, Icon, Label, muted, themePalette } from "../controls";
 import symbols from "../../../assets/fonts/SymbolsNerdFontMono-Regular.ttf";
-import { Action, font, Icon, Label, muted } from "../controls";
+import { fontSizes } from "../themeBridge";
 import type { Chat } from "../daily";
 import { Pill } from "../overlays";
 import { Resize } from "./Resize";
@@ -51,10 +52,10 @@ export function TerminalPanel(p: { chat: Chat; max: number; blocked: boolean; hi
         testID="terminal-screen"
         accessibilityLabel="本机终端"
         class="flex-1 mx-3 mb-2"
-        palette={{ foreground: "#E4E4E4", background: "#101010" }}
-        fontFamily={`'${font.mono}', '${symbols}', Menlo, monospace`}
-        fontSize={12.5}
-        lineHeight={18}
+        palette={{ foreground: themePalette().terminalInk, background: themePalette().terminalBg }}
+        fontFamily={`${font.terminal ?? "Menlo"}, '${symbols}', Menlo, monospace`}
+        fontSize={fontSizes().terminal()}
+        lineHeight={fontSizes().terminalLine()}
         scrollback={1000}
         readOnly={!enabled()}
         onFocusIn={() => term.focused.set(true)}
@@ -83,7 +84,7 @@ export function TerminalPanel(p: { chat: Chat; max: number; blocked: boolean; hi
   return (
     <View
       testID="terminal-panel"
-      class="bg-[#101010] border-t border-[#ffffff16] overflow-hidden"
+      class="bg-code-bg border-t border-line-strong overflow-hidden"
       style={{ height: size() }}
     >
       <View class="flex-row items-center gap-1 h-[39px] pl-3 pr-2">

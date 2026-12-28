@@ -1,7 +1,7 @@
 import { Canvas, cleanup, computed, Scroll, signal, View, type CanvasRenderingContext2D } from "nsh";
 import { Button, Dialog, Menu, MenuItem } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Icon, Label, muted, row, type Glyph } from "../controls";
+import { Icon, Label, muted, row, type Glyph, tc } from "../controls";
 import type { Daily } from "../daily";
 import {
   PROVIDER_ORDER,
@@ -52,7 +52,7 @@ function Segments(p: {
   return (
     <View
       accessibilityLabel={p.label}
-      class="flex-row items-center h-[30px] px-[3px] rounded-lg bg-[#FFFFFF0B] gap-0.5"
+      class="flex-row items-center h-[30px] px-[3px] rounded-lg bg-hover gap-0.5"
     >
       <Each of={p.options} key={(o) => o.value}>
         {(opt) => (
@@ -60,7 +60,7 @@ function Segments(p: {
             testID={opt().testID}
             accessibilityLabel={opt().label}
             selected={p.current() === opt().value}
-            selectedStyle={{ backgroundColor: "#FFFFFF24" }}
+            selectedStyle={{ backgroundColor: tc("#FFFFFF24") }}
             class={row + " h-6 px-2.5 justify-center rounded-md"}
             onPress={() => p.choose(opt().value)}
           >
@@ -92,10 +92,10 @@ function IconBtn(p: {
       accessibilityLabel={p.label}
       tooltip={<Tooltip>{p.label}</Tooltip>}
       disabled={p.disabled}
-      class="size-7 items-center justify-center rounded-lg hover:bg-[#FFFFFF12] disabled:opacity-40"
+      class="size-7 items-center justify-center rounded-lg hover:bg-hover disabled:opacity-40"
       onPress={p.onPress}
     >
-      <Icon name={p.icon} size={15} color="#C9C9C9" />
+      <Icon name={p.icon} size={15} color={tc("#C9C9C9")} />
     </Button>
   );
 }
@@ -124,10 +124,10 @@ function CacheMeterRow(p: {
       class="flex-row items-center gap-2 h-5"
       tooltip={<Tooltip>{p.detail}</Tooltip>}
     >
-      <Label size={11.5} color="#A6A6A6" literal>
+      <Label size={11.5} color={tc("#A6A6A6")} literal>
         缓存命中率
       </Label>
-      <View class="flex-1 h-1 rounded-full overflow-hidden bg-[#FFFFFF10]">
+      <View class="flex-1 h-1 rounded-full overflow-hidden bg-hover">
         <View
           class="h-full rounded-full"
           style={{ width: `${pct}%`, backgroundColor: p.color }}
@@ -153,7 +153,7 @@ function MetricCell(p: { label: string; value: string; stacked: boolean; tip?: s
       style={p.stacked ? { width: "44%" } : undefined}
       tooltip={p.tip ? <Tooltip>{p.tip}</Tooltip> : undefined}
     >
-      <Label size={12} color="#A6A6A6" literal>
+      <Label size={12} color={tc("#A6A6A6")} literal>
         {p.label}
       </Label>
       <Label size={16} weight={400} literal>
@@ -199,7 +199,7 @@ function ShareBar(p: { label: string; segments: ShareSegment[]; format: (v: numb
                 class="size-2 rounded-[2px]"
                 style={{ backgroundColor: seg().color }}
               />
-              <Label size={12} color="#A6A6A6" literal>
+              <Label size={12} color={tc("#A6A6A6")} literal>
                 {seg().label}
               </Label>
               <Label size={12} literal>
@@ -322,7 +322,7 @@ function ProviderChart(p: {
                 class="absolute left-0 right-0 h-4 items-end justify-center"
                 style={{ top: tick().top }}
               >
-                <Label size={11} color="#A6A6A6" literal>
+                <Label size={11} color={tc("#A6A6A6")} literal>
                   {tick().value === 0 ? "0" : fmt(tick().value)}
                 </Label>
               </View>
@@ -361,7 +361,7 @@ function ProviderChart(p: {
               return (
                 <View
                   testID="usage-chart-tooltip"
-                  class="absolute p-2.5 gap-1 rounded-xl border border-[#FFFFFF1C] bg-[#1B1B1B] shadow-lg"
+                  class="absolute p-2.5 gap-1 rounded-xl border border-line-strong bg-surface shadow-lg"
                   style={{ width: TIP_WIDTH, left: left(), top: top(), pointerEvents: "none" }}
                 >
                   <Label size={11.5} color={muted} literal>
@@ -374,7 +374,7 @@ function ProviderChart(p: {
                       <View class="flex-row items-center justify-between gap-2 h-5">
                         <View class="flex-row items-center gap-1.5 min-w-0">
                           <Icon name={providerMeta(band().provider).icon} size={13} />
-                          <Label size={12} color="#A6A6A6" literal flex>
+                          <Label size={12} color={tc("#A6A6A6")} literal flex>
                             {providerMeta(band().provider).label}
                           </Label>
                         </View>
@@ -384,8 +384,8 @@ function ProviderChart(p: {
                       </View>
                     )}
                   </Each>
-                  <View class="flex-row items-center justify-between border-t border-[#FFFFFF14] pt-1 mt-0.5">
-                    <Label size={12} color="#A6A6A6" literal>
+                  <View class="flex-row items-center justify-between border-t border-line pt-1 mt-0.5">
+                    <Label size={12} color={tc("#A6A6A6")} literal>
                       合计
                     </Label>
                     <Label size={12} weight={500} literal>
@@ -399,12 +399,12 @@ function ProviderChart(p: {
         </View>
       </View>
       <View class="flex-row justify-between" style={{ paddingLeft: AXIS_WIDTH + 8 }}>
-        <Label size={11} color="#A6A6A6" literal>
+        <Label size={11} color={tc("#A6A6A6")} literal>
           {p.chart().columns[0]
             ? formatPeriodLabel(p.chart().columns[0].key, p.hourly, true)
             : ""}
         </Label>
-        <Label size={11} color="#A6A6A6" literal>
+        <Label size={11} color={tc("#A6A6A6")} literal>
           {p.chart().columns.length
             ? formatPeriodLabel(
                 p.chart().columns[Math.floor(p.chart().columns.length / 2)].key,
@@ -413,7 +413,7 @@ function ProviderChart(p: {
               )
             : ""}
         </Label>
-        <Label size={11} color="#A6A6A6" literal>
+        <Label size={11} color={tc("#A6A6A6")} literal>
           {p.chart().columns.length
             ? formatPeriodLabel(
                 p.chart().columns[p.chart().columns.length - 1].key,
@@ -458,13 +458,13 @@ function LimitWindowRow(p: { window: UsageLimitWindow }) {
           {Number(w.usedPercent.toFixed(1)) + "%"}
         </Label>
       </View>
-      <View class="h-1.5 rounded-full overflow-hidden bg-[#FFFFFF12]">
+      <View class="h-1.5 rounded-full overflow-hidden bg-hover">
         <View
           class="h-full rounded-full"
           style={{ width: `${Math.min(100, Math.max(0, w.usedPercent))}%`, backgroundColor: color }}
         />
       </View>
-      <Label size={11.5} color="#A6A6A6" literal>
+      <Label size={11.5} color={tc("#A6A6A6")} literal>
         {"剩余 " + Number((100 - w.usedPercent).toFixed(1)) + "%" + (resetText ? " · 重置于 " + resetText : "")}
       </Label>
     </View>
@@ -479,14 +479,14 @@ function LimitsView(p: { summary: UsageSummary; hidden: () => string[] }) {
   const showOpenCode = () => !p.hidden().includes("opencode");
   return (
     <View testID="usage-limits" class="gap-4">
-      <Label size={12} color="#A6A6A6" literal>
+      <Label size={12} color={tc("#A6A6A6")} literal>
         限额来自 Codex 本地会话最近一次记录的额度快照，非实时查询。点击右上角刷新可重读最新本地记录。
       </Label>
       <Each of={limits()} key={(l) => l.provider + ":" + l.id}>
         {(l) => (
           <View
             testID={"usage-limit-card-" + l().id}
-            class="p-4 gap-3.5 rounded-xl border border-[#FFFFFF14] bg-[#FFFFFF05]"
+            class="p-4 gap-3.5 rounded-xl border border-line bg-hover"
           >
             <View class="flex-row items-center gap-2">
               <Icon name={providerMeta(l().provider).icon} size={17} />
@@ -500,15 +500,15 @@ function LimitsView(p: { summary: UsageSummary; hidden: () => string[] }) {
               </Label>
               <If when={l().planType}>
                 {(plan) => (
-                  <View class="px-2 h-5 rounded-md bg-[#FFFFFF12] items-center justify-center">
-                    <Label size={11} color="#D6D6D6" literal>
+                  <View class="px-2 h-5 rounded-md bg-hover items-center justify-center">
+                    <Label size={11} color={tc("#D6D6D6")} literal>
                       {plan()}
                     </Label>
                   </View>
                 )}
               </If>
               <View class="flex-1" />
-              <Label size={12} color="#A6A6A6" literal>
+              <Label size={12} color={tc("#A6A6A6")} literal>
                 {"快照时间 " + clockTime(l().updatedAtMs)}
               </Label>
             </View>
@@ -519,7 +519,7 @@ function LimitsView(p: { summary: UsageSummary; hidden: () => string[] }) {
               {(w) => <LimitWindowRow window={w()} />}
             </If>
             <If when={l().credits?.unlimited || (l().credits?.hasCredits && l().credits?.balance)}>
-              <Label size={12} color="#A6A6A6" literal>
+              <Label size={12} color={tc("#A6A6A6")} literal>
                 {l().credits?.unlimited
                   ? "额外额度：不限额"
                   : "额外额度余额：" + (l().credits?.balance ?? "")}
@@ -531,18 +531,18 @@ function LimitsView(p: { summary: UsageSummary; hidden: () => string[] }) {
       <If when={!limits().length}>
         <View
           testID="usage-limits-empty"
-          class="p-5 gap-2 rounded-xl border border-[#FFFFFF12] items-center"
+          class="p-5 gap-2 rounded-xl border border-line items-center"
         >
           <Label size={14} literal>
             暂无本地额度快照
           </Label>
-          <Label size={12} color="#A6A6A6" literal>
+          <Label size={12} color={tc("#A6A6A6")} literal>
             本地会话记录中没有 Codex 的额度信息；在 Codex 中完成一轮对话后，这里会显示最近一次快照。
           </Label>
         </View>
       </If>
       <If when={showClaude() || showOpenCode()}>
-        <Label size={12} color="#8F8F8F" literal>
+        <Label size={12} color={tc("#8F8F8F")} literal>
           {(showClaude() && showOpenCode()
             ? "Claude Code 与 OpenCode"
             : showClaude()
@@ -671,34 +671,34 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
       onOpenChange={(e) => {
         if (!e.open) p.close();
       }}
-      class="m-auto flex-col overflow-hidden rounded-2xl border border-[#FFFFFF18] bg-[#0A0A0A]"
+      class="m-auto flex-col overflow-hidden rounded-2xl border border-line-strong bg-chrome"
       style={{
         width: Math.min(1280, Math.floor(p.width * (p.width < 1000 ? 0.94 : 0.87))),
         height: Math.min(880, Math.max(360, Math.floor(p.height * 0.91))),
       }}
       testID="usage-dialog"
     >
-      <View class="min-h-12 flex-row items-center flex-wrap gap-x-3 gap-y-2 pl-5 pr-3 py-2 border-b border-[#FFFFFF12]">
+      <View class="min-h-12 flex-row items-center flex-wrap gap-x-3 gap-y-2 pl-5 pr-3 py-2 border-b border-line">
         <View class="flex-row items-center gap-2 min-w-0">
-          <Label size={14} color="#A6A6A6" literal>
+          <Label size={14} color={tc("#A6A6A6")} literal>
             用量
           </Label>
-          <Label size={14} color="#5E5E5E" literal>
+          <Label size={14} color={tc("#5E5E5E")} literal>
             /
           </Label>
           <View tooltip={<Tooltip>{"统计本机各 CLI 的本地会话与数据库记录"}</Tooltip>}>
-            <Label size={14} color="#D6D6D6" literal>
+            <Label size={14} color={tc("#D6D6D6")} literal>
               本机
             </Label>
           </View>
-          <Label size={14} color="#5E5E5E" literal>
+          <Label size={14} color={tc("#5E5E5E")} literal>
             /
           </Label>
           <Menu
             placement="bottom"
             align="start"
             offset={5}
-            popupClass="min-w-[180px] rounded-xl border border-[#FFFFFF1A] bg-[#191919] p-1.5 shadow-lg"
+            popupClass="min-w-[180px] rounded-xl border border-line-strong bg-surface p-1.5 shadow-lg"
             trigger={
               <View
                 testID="usage-provider-filter"
@@ -708,7 +708,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                 <Label size={14} weight={500} literal>
                   {providerFilterLabel()}
                 </Label>
-                <Icon name="down" size={12} color="#A6A6A6" />
+                <Icon name="down" size={12} color={tc("#A6A6A6")} />
               </View>
             }
           >
@@ -717,12 +717,12 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                 <MenuItem
                   accessibilityLabel={"筛选 " + providerMeta(pr()).label}
                   closeOnSelect={false}
-                  class={row + " h-8 gap-2 px-2 rounded-lg focus:bg-[#FFFFFF10]"}
+                  class={row + " h-8 gap-2 px-2 rounded-lg focus:bg-hover"}
                   onSelect={() => toggleProvider(pr())}
                 >
                   <View class="w-4 items-center">
                     <If when={!hidden().includes(pr())}>
-                      <Icon name="check" size={14} color="#EDEDED" />
+                      <Icon name="check" size={14} color={tc("#EDEDED")} />
                     </If>
                   </View>
                   <Icon name={providerMeta(pr()).icon} size={15} />
@@ -771,12 +771,12 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
 
       <If when={error() && !summary()}>
         <View class="flex-1 items-center justify-center gap-4" testID="usage-error">
-          <Label size={14} color="#FF928A" literal>
+          <Label size={14} color={tc("#FF928A")} literal>
             {error() || "读取用量失败"}
           </Label>
           <Button
             testID="usage-retry"
-            class={row + " h-8 px-3 rounded-lg bg-[#FFFFFF12]"}
+            class={row + " h-8 px-3 rounded-lg bg-hover"}
             onPress={() => load(windowDays(), true)}
           >
             <Label literal>重试</Label>
@@ -785,10 +785,10 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
       </If>
       <If when={!summary() && loading()}>
         <View class="flex-1 items-center justify-center gap-3" testID="usage-loading">
-          <Label size={14} color="#A6A6A6" literal>
+          <Label size={14} color={tc("#A6A6A6")} literal>
             正在统计本地会话用量…
           </Label>
-          <Label size={12} color="#737373" literal>
+          <Label size={12} color={tc("#737373")} literal>
             只读取本地记录，不启动 CLI
           </Label>
         </View>
@@ -807,7 +807,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                 style={{ paddingHorizontal: stacked() ? 20 : 32 }}
               >
                 <If when={s().sources.some((src) => src.status === "partial")}>
-                  <Label size={12} color="#FFBF70" literal>
+                  <Label size={12} color={tc("#FFBF70")} literal>
                     部分本地会话文件读取失败，统计可能不完整；点刷新可重试。
                   </Label>
                 </If>
@@ -837,11 +837,11 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                             </Label>
                           </View>
                           <View class="flex-row items-center gap-1.5 h-5">
-                            <Label size={12} color="#A6A6A6" literal>
+                            <Label size={12} color={tc("#A6A6A6")} literal>
                               {formatInt(merged()!.sessions) + " 个会话"}
                             </Label>
                             <If when={metric() === "cost"}>
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 · API 估算
                               </Label>
                             </If>
@@ -854,14 +854,14 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                                   </Tooltip>
                                 }
                               >
-                                <Icon name="info" size={13} color="#A6A6A6" />
+                                <Icon name="info" size={13} color={tc("#A6A6A6")} />
                               </View>
                             </If>
                           </View>
                         </View>
 
                         <If when={!merged()!.totalTokens && !merged()!.costUsd}>
-                          <Label size={12} color="#8F8F8F" literal>
+                          <Label size={12} color={tc("#8F8F8F")} literal>
                             此时间范围内没有本地用量记录。切换更长时间范围，或在本机使用 Codex、Claude Code、OpenCode 后再查看。
                           </Label>
                         </If>
@@ -883,7 +883,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                                   <Label size={14} literal>
                                     {meta().label}
                                   </Label>
-                                  <Label size={11.5} color="#A6A6A6" literal>
+                                  <Label size={11.5} color={tc("#A6A6A6")} literal>
                                     {pr().sessions + " 个会话"}
                                   </Label>
                                   <View class="flex-1" />
@@ -893,7 +893,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                                       : formatTokens(pr().totalTokens)}
                                   </Label>
                                 </View>
-                                <Label size={12} color="#A6A6A6" literal>
+                                <Label size={12} color={tc("#A6A6A6")} literal>
                                   {providerSecondary(pr())}
                                 </Label>
                                 <CacheMeterRow
@@ -1008,28 +1008,28 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
 
                       <If when={breakdown() === "model"} else={
                         <View testID="usage-time-table">
-                          <View class="flex-row items-center h-9 border-b border-[#FFFFFF14]">
+                          <View class="flex-row items-center h-9 border-b border-line">
                             <View class="flex-1 min-w-[100px]">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 {s().resolution === "hour" ? "小时" : "天"}
                               </Label>
                             </View>
                             <Each of={merged()!.activeProviders} key={(pr) => pr}>
                               {(pr) => (
                                 <View class="w-[104px] items-end">
-                                  <Label size={12} color="#A6A6A6" literal flex>
+                                  <Label size={12} color={tc("#A6A6A6")} literal flex>
                                     {providerMeta(pr()).label}
                                   </Label>
                                 </View>
                               )}
                             </Each>
                             <View class="w-[96px] items-end">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 总费用
                               </Label>
                             </View>
                             <View class="w-[88px] items-end pr-1">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 token
                               </Label>
                             </View>
@@ -1038,7 +1038,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                             {(row) => (
                               <View
                                 testID={"usage-time-row-" + row().key}
-                                class="flex-row items-center h-10 border-b border-[#FFFFFF0C]"
+                                class="flex-row items-center h-10 border-b border-line"
                               >
                                 <View class="flex-1 min-w-[100px]">
                                   <Label size={12.5} literal>
@@ -1053,7 +1053,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                                 <Each of={merged()!.activeProviders} key={(pr) => pr}>
                                   {(pr) => (
                                     <View class="w-[104px] items-end">
-                                      <Label size={12.5} color="#BDBDBD" literal>
+                                      <Label size={12.5} color={tc("#BDBDBD")} literal>
                                         {formatUsd(row().byProvider[pr()]?.costUsd ?? 0)}
                                       </Label>
                                     </View>
@@ -1065,7 +1065,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                                   </Label>
                                 </View>
                                 <View class="w-[88px] items-end pr-1">
-                                  <Label size={12.5} color="#BDBDBD" literal>
+                                  <Label size={12.5} color={tc("#BDBDBD")} literal>
                                     {formatTokens(row().totalTokens)}
                                   </Label>
                                 </View>
@@ -1074,7 +1074,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                           </Each>
                           <If when={!timeRows().length}>
                             <View class="py-8 items-center">
-                              <Label size={13} color="#A6A6A6" literal>
+                              <Label size={13} color={tc("#A6A6A6")} literal>
                                 此时间范围内没有活动记录
                               </Label>
                             </View>
@@ -1082,29 +1082,29 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                         </View>
                       }>
                         <View testID="usage-model-table">
-                          <View class="flex-row items-center h-9 border-b border-[#FFFFFF14]">
+                          <View class="flex-row items-center h-9 border-b border-line">
                             <View class="w-8 pl-1">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 #
                               </Label>
                             </View>
                             <View class="flex-1">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 模型
                               </Label>
                             </View>
                             <View class="w-[110px] items-end">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 费用
                               </Label>
                             </View>
                             <View class="w-[80px] items-end">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 占比
                               </Label>
                             </View>
                             <View class="w-[92px] items-end pr-1">
-                              <Label size={12} color="#A6A6A6" literal>
+                              <Label size={12} color={tc("#A6A6A6")} literal>
                                 token
                               </Label>
                             </View>
@@ -1127,10 +1127,10 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                               return (
                                 <View
                                   testID={"usage-model-row-" + i()}
-                                  class="flex-row items-center min-h-[50px] py-2.5 border-b border-[#FFFFFF0C] hover:bg-[#FFFFFF05]"
+                                  class="flex-row items-center min-h-[50px] py-2.5 border-b border-line hover:bg-hover"
                                 >
                                   <View class="w-8 pl-1">
-                                    <Label size={12} color="#A6A6A6" literal>
+                                    <Label size={12} color={tc("#A6A6A6")} literal>
                                       {String(i() + 1)}
                                     </Label>
                                   </View>
@@ -1160,13 +1160,13 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                                         </Label>
                                       }
                                     >
-                                      <Label size={12.5} color="#A6A6A6" literal>
+                                      <Label size={12.5} color={tc("#A6A6A6")} literal>
                                         未定价
                                       </Label>
                                     </If>
                                   </View>
                                   <View class="w-[80px] items-end">
-                                    <Label size={13} color="#BDBDBD" literal>
+                                    <Label size={13} color={tc("#BDBDBD")} literal>
                                       {share()}
                                     </Label>
                                   </View>
@@ -1181,7 +1181,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
                           </Each>
                           <If when={!modelRows().length}>
                             <View testID="usage-model-empty" class="py-8 items-center">
-                              <Label size={13} color="#A6A6A6" literal>
+                              <Label size={13} color={tc("#A6A6A6")} literal>
                                 此时间范围内没有活动记录
                               </Label>
                             </View>

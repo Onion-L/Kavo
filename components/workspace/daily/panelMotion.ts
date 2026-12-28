@@ -3,14 +3,15 @@ import { motion } from "../motion";
 
 // Drive the sheet independently of the conversation's one layout change.
 // Keep it mounted on the way out, but stop accepting input at once.
-export function panelMotion(open: () => boolean, edge: "left" | "right") {
+export function panelMotion(open: () => boolean, edge: "left" | "right", durationMs?: () => number) {
+  const duration = () => (durationMs ? durationMs() : motion.panel);
   const progress = new AnimatedValue(open() ? 1 : 0);
   const moving = signal(false);
   let requested = false;
   let active = 0;
   effect(() => {
     const target = open() ? 1 : 0;
-    const animate = !reduceMotion() && requested;
+    const animate = !reduceMotion() && requested && duration() > 0;
     requested = false;
     const token = ++active;
     if (!animate) {
@@ -20,7 +21,7 @@ export function panelMotion(open: () => boolean, edge: "left" | "right") {
       });
       return;
     }
-    void progress.timing(target, { duration: motion.panel, easing: motion.drawerBezier })
+    void progress.timing(target, { duration: duration(), easing: motion.drawerBezier })
       .then(({ finished }) => {
         if (token === active && finished) moving.set(false);
       });
@@ -32,7 +33,7 @@ export function panelMotion(open: () => boolean, edge: "left" | "right") {
   const offset = progress.sub(1);
   return {
     prepare: () => {
-      if (reduceMotion()) return;
+      if (reduceMotion() || duration() <= 0) return;
       requested = true;
       moving.set(true);
     },

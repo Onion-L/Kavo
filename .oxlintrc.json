@@ -34,7 +34,7 @@
     {
       "files": ["components/workspace/daily.ts"],
       "rules": {
-        "no-restricted-imports": ["error", { "name": "kavo-native", "allowImportNames": ["Projects", "LocalStore", "Usage"] }]
+        "no-restricted-imports": ["error", { "name": "kavo-native", "allowImportNames": ["Projects", "LocalStore", "Usage", "Fonts"] }]
       }
     },
     {

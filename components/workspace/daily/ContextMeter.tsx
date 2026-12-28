@@ -1,7 +1,7 @@
 import { Canvas, cleanup, signal, Text, View } from "nsh";
 import { Popover } from "nsh/base";
 import type { Chat } from "../daily";
-import { font, Label, muted } from "../controls";
+import { font, Label, muted, tc } from "../controls";
 import { popupMotion, popupStart, pressClass, pressTransition } from "../motion";
 
 const barTrack = "#3A3A3A";
@@ -38,7 +38,7 @@ export function formatReset(resetsAt: number, now = Date.now()) {
 
 function ThinBar(p: { percent: number; color: string }) {
   return (
-    <View class="h-[3px] w-full rounded-full overflow-hidden" style={{ backgroundColor: barTrack }}>
+    <View class="h-[3px] w-full rounded-full overflow-hidden" style={{ backgroundColor: tc(barTrack) }}>
       <View
         class="h-full rounded-full"
         style={{
@@ -124,7 +124,7 @@ export function ContextMeter(p: {
         pinned.set(open);
         p.change(open);
       }}
-      popupClass="rounded-xl border border-[#383838] bg-[#1E1E1E] shadow-xl"
+      popupClass="rounded-xl border border-line-strong bg-elevated shadow-xl"
       popupStyle={[{ width: 296 }, popup.style()]}
       popupStartingStyle={popupStart()}
       onPosition={popup.position}
@@ -132,8 +132,8 @@ export function ContextMeter(p: {
         <View
           testID="context-meter"
           accessibilityLabel={usage() ? "上下文窗口 " + percent() + "%" : "上下文窗口与套餐用量"}
-          class={"size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF0C] " + pressClass}
-          style={{ ...pressTransition, backgroundColor: p.active ? "#FFFFFF12" : undefined }}
+          class={"size-8 items-center justify-center rounded-lg hover:bg-hover " + pressClass}
+          style={{ ...pressTransition, backgroundColor: p.active ? tc("#FFFFFF12") : undefined }}
           onMouseEnter={enter}
           onMouseLeave={leave}
         >
@@ -161,7 +161,7 @@ export function ContextMeter(p: {
           <View class="gap-2">
             <View class="flex-row items-center justify-between gap-2">
               <Label size={12.5} weight={500}>上下文窗口</Label>
-              <Text style={{ fontFamily: font.mono, fontSize: 12.5, color: usage() ? "#EDEDED" : "#8E8E8E" }}>
+              <Text style={{ fontFamily: font.mono, fontSize: 12.5, color: tc(usage() ? "#EDEDED" : "#8E8E8E") }}>
                 {usage() ? percent() + "%" : "—"}
               </Text>
             </View>
@@ -193,11 +193,11 @@ export function ContextMeter(p: {
                     <View class="flex-row items-center gap-2">
                       <Label flex literal size={12.5} weight={500}>{bucket().label}</Label>
                       <If when={bucket().resetsAt !== undefined}>
-                        <Text style={{ fontFamily: font.regular, fontSize: 11.5, color: "#8E8E8E" }}>
+                        <Text style={{ fontFamily: font.regular, fontSize: 11.5, color: tc("#8E8E8E") }}>
                           {formatReset(bucket().resetsAt!)}
                         </Text>
                       </If>
-                      <Text style={{ fontFamily: font.mono, fontSize: 12.5, color: "#EDEDED", minWidth: 34, textAlign: "right" }}>
+                      <Text style={{ fontFamily: font.mono, fontSize: 12.5, color: tc("#EDEDED"), minWidth: 34, textAlign: "right" }}>
                         {bucket().percent + "%"}
                       </Text>
                     </View>

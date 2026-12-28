@@ -7,5 +7,59 @@
     "kavo-native": {
       "path": "ext/kavo-native"
     }
+  },
+  "theme": {
+    "cssVars": {
+      "light": {
+        "canvas": "#FFFFFF",
+        "chrome": "#F3F3F4",
+        "sidebar": "#F3F3F4",
+        "surface": "#FAFAFA",
+        "elevated": "#FFFFFF",
+        "hover": "#00000010",
+        "active": "#0000001A",
+        "selected": "#F0F0F2",
+        "line": "#00000014",
+        "line-strong": "#00000024",
+        "ink": "#171717",
+        "ink-soft": "#333333",
+        "muted-fg": "#555555",
+        "subtle-fg": "#717171",
+        "brand": "#1F6FEB",
+        "on-brand": "#FFFFFF",
+        "link": "#1664B2",
+        "focus": "#1F6FEB",
+        "bubble": "#F0F0F2",
+        "code-bg": "#F6F6F7",
+        "code-ink": "#323439",
+        "overlay": "#00000014",
+        "brand-soft": "#1F6FEB26"
+      },
+      "dark": {
+        "canvas": "#161616",
+        "chrome": "#0A0A0A",
+        "sidebar": "#0A0A0A",
+        "surface": "#191919",
+        "elevated": "#242424",
+        "hover": "#FFFFFF12",
+        "active": "#FFFFFF18",
+        "selected": "#222222",
+        "line": "#FFFFFF14",
+        "line-strong": "#FFFFFF24",
+        "ink": "#EDEDED",
+        "ink-soft": "#D6D6D6",
+        "muted-fg": "#A1A1A1",
+        "subtle-fg": "#858585",
+        "brand": "#397AF6",
+        "on-brand": "#FFFFFF",
+        "link": "#ACC3FC",
+        "focus": "#91B5FF",
+        "bubble": "#282828",
+        "code-bg": "#101010",
+        "code-ink": "#E9E9E9",
+        "overlay": "#FFFFFF11",
+        "brand-soft": "#397AF633"
+      }
+    }
   }
 }

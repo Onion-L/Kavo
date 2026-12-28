@@ -4,7 +4,7 @@ import {
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, t, tones, type Glyph } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, tones, type Glyph, tc, foreground } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
@@ -12,6 +12,7 @@ import { menuCursor, ranked } from "../menu";
 import { motion, pressClass, pressTransition } from "../motion";
 import { Confirm, Find, Item, NavigationMenu, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
+import { displayText } from "../themeBridge";
 import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { WorkspaceCard } from "./WorkspaceCard";
@@ -184,9 +185,9 @@ function ProjectIcon(p: { project: Project }) {
 }
 
 function sessionTitle(c: Chat) {
-  if (c.title() !== "新建会话" || c.messages().length) return c.title();
+  if (c.title() !== "新建会话" || c.messages().length) return displayText(c.title());
   const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text;
-  return draft ? Array.from(draft).slice(0, 36).join("") : c.title();
+  return draft ? Array.from(displayText(draft)).slice(0, 36).join("") : c.title();
 }
 
 function hasDraft(c: Chat) {
@@ -217,9 +218,9 @@ function status(c: Chat) {
 }
 
 type SidebarPopup = { target: Project | Chat; kind: "info" | "menu" };
-const sidebarSurface = "rounded-xl border border-[#FFFFFF12] bg-[#141414] shadow-lg";
-const sidebarItem = "flex-row items-center gap-2 h-[30px] px-2 rounded-lg hover:bg-[#FFFFFF0F] focus:bg-[#FFFFFF0F]";
-const sidebarAction = "absolute size-6 items-center justify-center rounded-full hover:bg-[#FFFFFF0D] " + pressClass;
+const sidebarSurface = "rounded-xl border border-line bg-surface shadow-lg";
+const sidebarItem = "flex-row items-center gap-2 h-[30px] px-2 rounded-lg hover:bg-hover focus:bg-hover";
+const sidebarAction = "absolute size-6 items-center justify-center rounded-full hover:bg-hover " + pressClass;
 const revealAction = " opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto";
 
 function rowPopup(popup: Signal<SidebarPopup | undefined>, target: Project | Chat) {
@@ -259,28 +260,28 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
       onContextMenu={() => change("menu", true)}
     >
       <Button
-        class="flex-row items-center rounded-[9px] group-hover:bg-[#181818] active:bg-[#222222] h-full pl-[34px] pr-2.5 gap-2"
-        style={{ backgroundColor: active() ? "#181818" : undefined }}
+        class="flex-row items-center rounded-[9px] group-hover:bg-hover active:bg-selected h-full pl-[34px] pr-2.5 gap-2"
+        style={{ backgroundColor: active() ? tc("#181818") : undefined }}
         testID={"session-" + chat.id}
         tooltip={
           <Tooltip
             disabled={!clipped() || popup()?.kind === "menu"}
             placement="right"
             delay={650}
-            class="max-w-[336px] border border-[#FFFFFF12] bg-[#191919] text-[#EDEDED] shadow-lg"
+            class="max-w-[336px] border border-line bg-surface text-ink shadow-lg"
           >
             {title()}
           </Tooltip>
         }
         accessibilityLabel={title()}
         selected={nav.app.chat() === chat}
-        selectedStyle={{ backgroundColor: "#222222" }}
+        selectedStyle={{ backgroundColor: tc("#222222") }}
         onPress={() => nav.select(chat)}
       >
         <Text
           style={{
             flex: 1, fontFamily: font.regular, fontSize: 13, numberOfLines: 1, textOverflow: "ellipsis",
-            color: nav.app.chat() === chat ? "#F5F5F5" : "#AAAAAA",
+            color: nav.app.chat() === chat ? tc("#F5F5F5") : tc("#AAAAAA"),
           }}
           onTextLayout={({ lines }) => clipped.set(lines[0]?.text !== title())}
         >
@@ -295,13 +296,17 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
               when={state()}
               else={
                 <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
-                  <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: "#929292" }}>
+                  <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: foreground("#929292") }}>
                     {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
                   </Text>
                 </If>
               }
             >
-              {(s) => <Label color={s().color} size={12}>{s().label}</Label>}
+              {(s) => (
+                <If when={nav.app.device.values().sidebarStatusText}>
+                  <Label color={s().color} size={12}>{s().label}</Label>
+                </If>
+              )}
             </If>
           </View>
         </View>
@@ -313,7 +318,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
         popupClass={sidebarSurface + " w-[164px] p-1.5"}
         trigger={
           <View
-            class={sidebarAction + " right-1.5 aria-expanded:bg-[#FFFFFF0D]" +
+            class={sidebarAction + " right-1.5 aria-expanded:bg-hover" +
               (active() ? "" : revealAction)}
             style={{ ...pressTransition, top: compact() ? 2 : 5 }}
             testID={"session-menu-" + chat.id}
@@ -327,10 +332,10 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
           {(action) => (
             <>
               <If when={action().icon === "trash"}>
-                <MenuSeparator class="mx-2 my-1 h-px bg-[#FFFFFF12]" />
+                <MenuSeparator class="mx-2 my-1 h-px bg-hover" />
               </If>
               <MenuItem class={sidebarItem} accessibilityLabel={action().title} onSelect={() => action().run()}>
-                <Icon name={action().icon} size={14} color="#D6D6D6" />
+                <Icon name={action().icon} size={14} color={tc("#D6D6D6")} />
                 <Label>{action().title}</Label>
               </MenuItem>
             </>
@@ -350,18 +355,18 @@ function ProjectInfo(p: { nav: Navigation; project: Project; settings: () => voi
   return (
     <View class="p-1" testID={"project-info-" + p.project.path}>
       <View class="flex-row items-center gap-2 px-2 h-7">
-        <Icon name="folder" size={14} color="#EDEDED" />
+        <Icon name="folder" size={14} color={tc("#EDEDED")} />
         <Label flex literal middle size={14} weight={500}>{p.project.name}</Label>
       </View>
       <View class="flex-row items-center gap-2 px-2 h-[26px]">
         <Icon name="chat" size={14} />
-        <Label color="#D6D6D6">{summary()}</Label>
+        <Label color={tc("#D6D6D6")}>{summary()}</Label>
       </View>
-      <View selectable class="mx-1 my-1 px-1 py-2 flex-row items-center gap-2 border-y border-[#FFFFFF12]">
+      <View selectable class="mx-1 my-1 px-1 py-2 flex-row items-center gap-2 border-y border-line">
         <Icon name="folder" size={14} />
         <Text style={{
           flex: 1, fontFamily: font.regular, fontSize: 12.5, lineHeight: 17,
-          color: "#D6D6D6", numberOfLines: 3, textOverflow: "ellipsis-middle",
+          color: foreground("#D6D6D6"), numberOfLines: 3, textOverflow: "ellipsis-middle",
         }}>
           {p.project.path}
         </Text>
@@ -413,8 +418,8 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
           trigger={
             <View>
               <View
-                class="h-8 rounded-[10px] group-hover:bg-[#181818] focus-within:bg-[#181818]"
-                style={{ backgroundColor: active() ? "#181818" : undefined }}
+                class="h-8 rounded-[10px] group-hover:bg-hover focus-within:bg-hover"
+                style={{ backgroundColor: active() ? tc("#181818") : undefined }}
                 testID={"project-row-" + project.path}
               >
                 <Button
@@ -452,7 +457,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
           popupClass={sidebarSurface + " w-[180px] p-1.5"}
           trigger={
             <View
-              class={action() + " right-8 aria-expanded:bg-[#FFFFFF0D]"}
+              class={action() + " right-8 aria-expanded:bg-hover"}
               style={pressTransition}
               testID={"project-menu-" + project.path}
               accessibilityLabel={"项目菜单 " + project.path}
@@ -462,21 +467,21 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
           }
         >
           <MenuItem class={sidebarItem} onSelect={settings}>
-            <Icon name="settings" size={14} color="#D6D6D6" />
+            <Icon name="settings" size={14} color={tc("#D6D6D6")} />
             <Label>项目导航设置</Label>
           </MenuItem>
           <MenuItem class={sidebarItem} onSelect={copyPath}>
-            <Icon name="copy" size={14} color="#D6D6D6" />
+            <Icon name="copy" size={14} color={tc("#D6D6D6")} />
             <Label>复制项目路径</Label>
           </MenuItem>
-          <MenuSeparator class="mx-2 my-1 h-px bg-[#FFFFFF12]" />
+          <MenuSeparator class="mx-2 my-1 h-px bg-hover" />
           <MenuItem
             class={sidebarItem}
             testID={"remove-project-" + project.id}
             accessibilityLabel={"移除项目 " + project.path}
             onSelect={() => nav.manage("remove", project)}
           >
-            <Icon name="close" size={14} color="#D6D6D6" />
+            <Icon name="close" size={14} color={tc("#D6D6D6")} />
             <Label>移除项目</Label>
           </MenuItem>
         </Menu>
@@ -519,7 +524,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
     return undefined;
   });
   return (
-    <View class="flex-1 px-[11px] pb-2 bg-[#0A0A0A]" testID="sidebar">
+    <View class="flex-1 px-[11px] pb-2 bg-chrome" testID="sidebar">
       <View desktop={{ windowDrag: true }} style={{ height: titleBarHeight }} />
       <View class="flex-row items-center h-8" testID="session-toolbar">
         <Button
@@ -565,7 +570,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
       </If>
       <Scroll class="flex-1 my-2" testID="projects">
         <View class="flex-row items-center h-[34px] pl-2.5">
-          <Label flex size={12} color="#929292">
+          <Label flex size={12} color={tc("#929292")}>
             Projects
           </Label>
           <Action
@@ -577,7 +582,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
         </View>
         <If when={nav.filter() === "All" || unassigned().length > 0}>
           <View class="mb-3">
-            <View class="group h-8 mb-0.5 rounded-[10px] hover:bg-[#181818] focus-within:bg-[#181818]">
+            <View class="group h-8 mb-0.5 rounded-[10px] hover:bg-hover focus-within:bg-hover">
               <Button
                 class="flex-1 flex-row items-center px-2.5 gap-2"
                 testID="project-no-project"
@@ -610,7 +615,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
               </Button>
               <Button
                 class={"absolute right-7 top-1 size-6 items-center justify-center rounded-md " +
-                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#FFFFFF14] " + pressClass}
+                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-hover " + pressClass}
                 style={pressTransition}
                 testID="new-standalone"
                 accessibilityLabel={t("New chat in No project")}
@@ -678,7 +683,7 @@ export function SidebarControls(p: {
       >
         <Icon name="tree" />
         <View
-          class="absolute left-[9px] top-[9px] w-[3px] h-[10px] bg-[#A1A1A1]"
+          class="absolute left-[9px] top-[9px] w-[3px] h-[10px] bg-muted-fg"
           style={{ opacity: p.progress }}
         />
       </Button>
@@ -760,13 +765,13 @@ export function Header(p: {
                   <ProjectIcon project={chat().project} />
                   <If when={width() > 580}>
                     <View class="shrink">
-                      <Label literal middle color="#AAAAAA">
+                      <Label literal middle color={tc("#AAAAAA")}>
                         {chat().project.name}
                       </Label>
                     </View>
                   </If>
                 </View>
-                <Label color="#777777">/</Label>
+                <Label color={tc("#777777")}>/</Label>
               </If>
               <View class="shrink" testID="chat-title" tooltip={<Tooltip>{sessionTitle(chat())}</Tooltip>}>
                 <Label literal weight={500} size={13.5}>
@@ -922,7 +927,7 @@ function Projects(p: { nav: Navigation; height: number }) {
           </If>
         </View>
       </Scroll>
-      <View class="p-1.5 border-t border-[#FFFFFF14]">
+      <View class="p-1.5 border-t border-line">
         <Item
           id="browse-project"
           icon="dashed"
@@ -935,7 +940,8 @@ function Projects(p: { nav: Navigation; height: number }) {
 }
 
 function contentMatch(chat: Chat, term: string) {
-  function excerpt(text: string, source: string) {
+  function excerpt(raw: string, source: string) {
+    const text = displayText(raw);
     const at = text.toLowerCase().indexOf(term);
     if (at < 0) return;
     const end = at + term.length;
@@ -976,7 +982,7 @@ function searchSessions(chats: Chat[], query: string) {
   for (const chat of chats) {
     const title = sessionTitle(chat);
     const solo = isStandalone(chat.project);
-    const path = solo ? "No project" : chat.project.path;
+    const path = solo ? "No project" : displayText(chat.project.path);
     const start = title.toLowerCase().indexOf(term);
     const visible = start >= 0 || path.toLowerCase().includes(term) ||
       (!solo && chat.project.name.toLowerCase().includes(term));
@@ -1027,7 +1033,7 @@ function Search(p: { nav: Navigation; height: number }) {
                 accessibilityLabel={result().title}
                 accessibilityDescription={result().path}
                 selected={cursor.active() === i()}
-                selectedStyle={{ backgroundColor: "#FFFFFF16" }}
+                selectedStyle={{ backgroundColor: tc("#FFFFFF16") }}
                 onMouseEnter={() => cursor.active.set(i())}
                 onPress={() => nav.select(result().chat)}
               >
@@ -1044,16 +1050,16 @@ function Search(p: { nav: Navigation; height: number }) {
                   </View>
                   <If when={result().snippet} else={<Label literal middle size={12} color={muted}>{result().path}</Label>}>
                     {(s) => (
-                      <Text style={{ fontFamily: font.regular, fontSize: 12, color: muted, numberOfLines: 1, textOverflow: "ellipsis" }}>
+                      <Text style={{ fontFamily: font.regular, fontSize: 12, color: foreground("#929292"), numberOfLines: 1, textOverflow: "ellipsis" }}>
                         {t(s().source) + " · " + s().before}
-                        <Text style={{ color: "#ACC3FC", fontWeight: 500 }}>{s().hit}</Text>
+                        <Text style={{ color: foreground("#ACC3FC"), fontWeight: 500 }}>{s().hit}</Text>
                         {s().after}
                       </Text>
                     )}
                   </If>
                 </View>
                 <If when={result().chat === nav.app.chat()}>
-                  <Icon name="check" size={14} color="#EDEDED" />
+                  <Icon name="check" size={14} color={tc("#EDEDED")} />
                 </If>
               </Button>
             )}

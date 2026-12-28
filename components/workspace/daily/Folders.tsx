@@ -1,7 +1,7 @@
 import { cleanup, computed, keymap, Scroll, signal, View, type JSX, type ScrollRef } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, Icon, Label, muted, row, selectionColor, t, tones } from "../controls";
+import { Action, Icon, Label, muted, row, selectionColor, t, tones, tc } from "../controls";
 import type { Daily } from "../daily";
 import { menuKeys, menuRows, ranked, step } from "../menu";
 import { Find, Pill } from "../overlays";
@@ -21,7 +21,7 @@ export function PickerDialog(p: {
         if (!e.open) p.close();
       }}
       backdropClass="bg-black/35"
-      class="mx-auto mb-auto w-[540px] max-w-[90%] bg-[#1E1E1E] rounded-[14px] overflow-hidden border border-[#FFFFFF24] shadow-xl"
+      class="mx-auto mb-auto w-[540px] max-w-[90%] bg-elevated rounded-[14px] overflow-hidden border border-line-strong shadow-xl"
       style={{ marginTop: Math.max(12, Math.min(p.height * 0.15, p.height - 462)) }}
     >
       {p.children}
@@ -32,7 +32,7 @@ export function PickerDialog(p: {
 export function KeyHint(p: { keys: string; action: string }) {
   return (
     <View class="flex-row gap-1 items-center">
-      <View class="px-1.5 h-[21px] rounded border border-[#FFFFFF14] justify-center">
+      <View class="px-1.5 h-[21px] rounded border border-line justify-center">
         <Label literal size={12} color={muted}>
           {p.keys}
         </Label>
@@ -45,9 +45,9 @@ export function KeyHint(p: { keys: string; action: string }) {
 }
 
 export const pickerHeader =
-  "h-[50px] flex-row items-center px-2 gap-1 border-b border-[#FFFFFF14]";
+  "h-[50px] flex-row items-center px-2 gap-1 border-b border-line";
 export const pickerFooter =
-  "px-3 flex-row gap-3 items-center bg-[#1B1B1B] border-t border-[#FFFFFF14]";
+  "px-3 flex-row gap-3 items-center bg-surface border-t border-line";
 
 export function FolderBrowser(p: {
   height: number;
@@ -182,10 +182,10 @@ export function FolderBrowser(p: {
             Locations
           </Label>
         </Button>
-        <View class="w-px h-[14px] mx-1.5 bg-[#FFFFFF24]" />
+        <View class="w-px h-[14px] mx-1.5 bg-active" />
         <Action label="Close" icon="close" glyphSize={15} onPress={close} disabled={adding()} />
       </View>
-      <View class="mx-3.5 rounded-[9px] bg-[#151515] border border-[#FFFFFF1A] focus-within:border-[#FFFFFF3B]">
+      <View class="mx-3.5 rounded-[9px] bg-surface border border-line-strong focus-within:border-line-strong">
         <Find
           id="folder-search"
           placeholder="Folder name or path…"
@@ -217,7 +217,7 @@ export function FolderBrowser(p: {
                   ref={(node) => rows.bind(i(), node)}
                   class={row + " px-2.5 h-[34px] gap-2.5"}
                   selected={active() === i()}
-                  selectedStyle={{ backgroundColor: selectionColor("#343434") }}
+                  selectedStyle={{ backgroundColor: selectionColor(tc("#343434")) }}
                   onMouseEnter={() => active.set(i())}
                   onPress={() => {
                     active.set(i());

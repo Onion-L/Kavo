@@ -1,7 +1,7 @@
 import { cleanup, effect, Notifications, reduceMotion, signal, View } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
-import { Action, Icon, Label, muted } from "../controls";
+import { Action, Icon, Label, muted, tc } from "../controls";
 import type { Chat } from "../daily";
 import { motion, pressClass, pressTransition } from "../motion";
 import type { Navigation } from "./Navigation";
@@ -17,7 +17,7 @@ function NoticeCard(p: {
   const reduced = () => reduceMotion();
   return (
     <View
-      class="absolute top-14 right-5 w-[280px] pl-3 pr-1.5 py-2 gap-2 flex-row items-center rounded-xl bg-[#242424] border border-[#FFFFFF18] shadow-lg"
+      class="absolute top-14 right-5 w-[280px] pl-3 pr-1.5 py-2 gap-2 flex-row items-center rounded-xl bg-elevated border border-line-strong shadow-lg"
       style={{
         transitionProperty: reduced() ? "opacity" : "opacity, transform",
         transitionDuration: motion.popup,
@@ -32,7 +32,7 @@ function NoticeCard(p: {
         testID="session-notice"
         onPress={p.open}
       >
-        <Icon name="chat" color="#ACC3FC" />
+        <Icon name="chat" color={tc("#ACC3FC")} />
         <View class="flex-1 gap-1">
           <Label weight={500}>{p.item.text}</Label>
           <Label literal size={12} color={muted}>{p.item.chat.title()}</Label>

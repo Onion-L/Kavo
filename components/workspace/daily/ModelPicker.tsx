@@ -1,7 +1,8 @@
 import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
 import { Button, Input, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, themePalette, tones, tc, foreground } from "../controls";
+import { effortBars } from "../appearanceTheme";
 import { harnesses, type Harness, type ModelOption } from "../contracts";
 import { harnessLabel as title } from "../handoff";
 import type { Chat, Daily } from "../daily";
@@ -47,6 +48,24 @@ function lastEffort(c: Chat, h: Harness, model: ModelOption) {
   return value && levelsOf(model).some((e) => e.id === value) ? value : model.defaultEffort;
 }
 
+export function EffortBars(p: { level: number }) {
+  return (
+    <View class="flex-row items-end gap-[2px] h-3 self-center" testID="effort-bars" accessibilityElementsHidden>
+      <Each of={[0, 1, 2, 3]}>
+        {(bar) => (
+          <View
+            class="rounded-[1px] w-[2.5px]"
+            style={{
+              height: 4 + 2 * bar(),
+              backgroundColor: bar() < p.level ? themePalette().accent : themePalette().lineStrongSolid,
+            }}
+          />
+        )}
+      </Each>
+    </View>
+  );
+}
+
 function Meter(p: { index: number; count: number }) {
   return (
     <View class="flex-row gap-[2px] items-end" accessibilityElementsHidden>
@@ -57,7 +76,7 @@ function Meter(p: { index: number; count: number }) {
             style={{
               height: 4 + 3 * bar(),
               backgroundColor:
-                bar() <= Math.round((p.index * 3) / Math.max(1, p.count - 1)) ? "#C7C7C7" : "#535353",
+                bar() <= Math.round((p.index * 3) / Math.max(1, p.count - 1)) ? tc("#C7C7C7") : tc("#535353"),
             }}
           />
         )}
@@ -241,39 +260,39 @@ function Catalog(p: Props) {
       }}
       testID="model-catalog"
       style={[{ width: Math.min(p.width, 572), height: height() }, popup.style(), popup.start(), !p.animate && room.pending()]}
-      class="flex-row rounded-[14px] border border-[#FFFFFF24] shadow-xl overflow-hidden bg-[#202020]"
+      class="flex-row rounded-[14px] border border-line-strong shadow-xl overflow-hidden bg-elevated"
     >
-      <Scroll class="w-[52px] border-r border-[#FFFFFF14] bg-[#1B1B1B]">
+      <Scroll class="w-[52px] border-r border-line bg-surface">
         <Tabs
           orientation="vertical"
           accessibilityLabel="模型来源"
           class="pb-2 gap-1 items-center"
           style={{ paddingTop: (header() - 36) / 2 }}
-          indicatorClass="inset-x-2 rounded-[9px] bg-[#FFFFFF13]"
+          indicatorClass="inset-x-2 rounded-[9px] bg-hover"
         >
           <Tab
             testID="favorite-filter"
             accessibilityLabel={t("Favorites")}
             tooltip={<Tooltip>{t("Favorites")}</Tooltip>}
-            class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
+            class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-focus"}
             selected={favoritesOnly()}
             onPress={() => group(true)}
           >
             <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
           </Tab>
-          <View class="w-[26px] h-px mb-0.5 bg-[#FFFFFF14]" />
+          <View class="w-[26px] h-px mb-0.5 bg-hover" />
           <Each of={harnesses}>
             {(h) => (
               <Tab
                 testID={h() + "-filter"}
                 accessibilityLabel={title(h())}
                 tooltip={<Tooltip>{title(h()) + "  " + shortcuts[h()]}</Tooltip>}
-                class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-[#FFFFFF40]"}
+                class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-focus"}
                 selected={!favoritesOnly() && source() === h()}
                 onPress={() => browse(h())}
               >
                 <If when={chat.nextHarness() === h()}>
-                  <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-[#DDDDDD]" />
+                  <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-brand" />
                 </If>
                 <Icon name={h()} size={20} />
               </Tab>
@@ -283,7 +302,7 @@ function Catalog(p: Props) {
       </Scroll>
       <View class="flex-1 min-w-0">
         <View
-          class="flex-row items-center border-b border-[#FFFFFF14] gap-2 pl-3 pr-2"
+          class="flex-row items-center border-b border-line gap-2 pl-3 pr-2"
           style={{ height: header() }}
         >
           <Icon name="search" size={16} />
@@ -298,8 +317,8 @@ function Catalog(p: Props) {
             style={{
               fontFamily: font.regular,
               fontSize: 13.5,
-              color: "#EEEEEE",
-              placeholderColor: "#929292",
+              color: foreground("#EEEEEE"),
+              placeholderColor: foreground("#929292"),
             }}
             value={search()}
             onChange={(e) => {
@@ -318,17 +337,17 @@ function Catalog(p: Props) {
             onPress={refresh}
           />
           <If when={!compact()}>
-            <View class="border border-[#FFFFFF14] rounded px-1 py-px">
+            <View class="border border-line rounded px-1 py-px">
               <Label color={muted} size={11}>esc</Label>
             </View>
           </If>
         </View>
         <If when={showList()}>
           <View class="flex-row items-center px-[14px]" style={{ height: subheader(), marginTop: gutter() }}>
-            <Label flex size={11.5} color="#999999">
+            <Label flex size={11.5} color={tc("#999999")}>
               {query() ? "Search results" : favoritesOnly() ? "My favorites" : title(source())}
             </Label>
-            <Label size={11.5} color="#999999">{matches().length}</Label>
+            <Label size={11.5} color={tc("#999999")}>{matches().length}</Label>
           </View>
         </If>
         <Scroll class="flex-1" style={{ marginBottom: gutter() }}>
@@ -360,10 +379,10 @@ function Catalog(p: Props) {
                 {(o, i) => (
                   <View
                     ref={(node) => modelRows.set(o().id, node)}
-                    class="flex-row items-center rounded-[7px] hover:bg-[#FFFFFF0C]"
+                    class="flex-row items-center rounded-[7px] hover:bg-hover"
                     style={{
                       height: rowHeight(),
-                      backgroundColor: o() === candidate() ? "#FFFFFF10" : undefined,
+                      backgroundColor: o() === candidate() ? tc("#FFFFFF10") : undefined,
                     }}
                     onMouseEnter={() => hover.set(o().id)}
                     onMouseLeave={() => hover.set("")}
@@ -385,10 +404,10 @@ function Catalog(p: Props) {
                         <Label size={12} color={muted}>图片</Label>
                       </If>
                       <If when={o().id === models().selected()}>
-                        <Icon name="check" color="#EEEEEE" size={15} />
+                        <Icon name="check" color={tc("#EEEEEE")} size={15} />
                       </If>
                       <If when={i() < 9 && o().id !== models().selected()}>
-                        <Label size={12} color="#929292">{"⌥" + (i() + 1)}</Label>
+                        <Label size={12} color={tc("#929292")}>{"⌥" + (i() + 1)}</Label>
                       </If>
                     </Button>
                     <Button
@@ -419,10 +438,10 @@ function Catalog(p: Props) {
         </Scroll>
       </View>
       <View
-        class="border-l border-[#FFFFFF14] bg-[#1E1E1E]"
+        class="border-l border-line bg-elevated"
         style={{ width: compact() ? 166 : 196 }}
       >
-        <View class="px-[14px] justify-center border-b border-[#FFFFFF14]" style={{ height: header() }}>
+        <View class="px-[14px] justify-center border-b border-line" style={{ height: header() }}>
           <Label weight={500}>Reasoning effort</Label>
         </View>
         <If when={candidate()}>
@@ -432,7 +451,7 @@ function Catalog(p: Props) {
               style={{ height: subheader(), marginTop: gutter() }}
               tooltip={<Tooltip>{model().id}</Tooltip>}
             >
-              <Label size={11.5} color="#999999" literal middle>
+              <Label size={11.5} color={tc("#999999")} literal middle>
                 {modelLabel(model().id, model().name)}
               </Label>
             </View>
@@ -455,19 +474,19 @@ function Catalog(p: Props) {
                   selected={candidate()?.id === models().selected() && e().id === models().effort()}
                   style={{
                     height: rowHeight(),
-                    backgroundColor: effortIndex() === i() ? "#FFFFFF10" : undefined,
+                    backgroundColor: effortIndex() === i() ? tc("#FFFFFF10") : undefined,
                   }}
                   onPress={() => choose(candidate(), true, i())}
                 >
                   <Meter count={levels().length} index={i()} />
-                  <Label flex literal color="#DDDDDD" size={compact() ? 12 : 13}>
+                  <Label flex literal color={tc("#DDDDDD")} size={compact() ? 12 : 13}>
                     {effortLabel(e().id)}
                   </Label>
                   <If when={e().id === candidate()?.defaultEffort}>
-                    <Label size={11.5} color="#999999">Default</Label>
+                    <Label size={11.5} color={tc("#999999")}>Default</Label>
                   </If>
                   <If when={candidate()?.id === models().selected() && e().id === models().effort()}>
-                    <Icon name="check" size={15} color="#EEEEEE" />
+                    <Icon name="check" size={15} color={tc("#EEEEEE")} />
                   </If>
                 </Button>
               )}
@@ -498,7 +517,7 @@ export function ModelPicker(p: Props) {
   return (
     <>
       <Button
-        class={row + " h-8 px-2 gap-[5px] shrink min-w-0 selected:bg-[#FFFFFF11] " + pressClass}
+        class={row + " h-8 px-2 gap-[5px] shrink min-w-0 selected:bg-overlay " + pressClass}
         style={pressTransition}
         testID="model-picker"
         accessibilityLabel={summary()}
@@ -514,13 +533,20 @@ export function ModelPicker(p: Props) {
       >
         <Icon name={p.chat.nextHarness()} size={15} />
         <View class="shrink min-w-0">
-          <Label size={13.5} literal middle color="#FAFAFA">{label()}</Label>
+          <Label size={13.5} literal middle color={tc("#FAFAFA")}>{label()}</Label>
         </View>
         <If when={effortLabel(models().effort())}>
-          <Label size={13.5} color="#6E6E6E">·</Label>
-          <View class="max-w-[40%] shrink">
-            <Label literal size={13.5} color="#A4A4A4">{effortLabel(models().effort())}</Label>
-          </View>
+          <Label size={13.5} color={tc("#6E6E6E")}>·</Label>
+          <If
+            when={p.app.device.values().effortDisplay === "bars" && effortBars(models().effort()) !== null}
+            else={
+              <View class="max-w-[40%] shrink">
+                <Label literal size={13.5} color={tc("#A4A4A4")}>{effortLabel(models().effort())}</Label>
+              </View>
+            }
+          >
+            <EffortBars level={effortBars(models().effort())!} />
+          </If>
         </If>
         <Icon name="down" size={12} color="#808080" />
       </Button>

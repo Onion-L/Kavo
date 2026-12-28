@@ -1,18 +1,9 @@
 import { Clipboard, computed, reduceMotion, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../ui";
-import {
-  Action,
-  appearance,
-  font,
-  tones,
-  Icon,
-  type Glyph,
-  Label,
-  muted,
-  row,
-  t,
-} from "./controls";
+import { fontSizes, fontWeights, streamerMode } from "./themeBridge";
+import { maskSensitiveText } from "./redaction";
+import { Action, appearance, font, tones, Icon, type Glyph, Label, muted, row, t, tc } from "./controls";
 import { motion } from "./motion";
 import type { Approval, ToolGroup, ToolRecord, ToolState } from "./codex";
 
@@ -99,7 +90,7 @@ function notice(calls: ToolState[], states: Phase[], active: boolean) {
 
 export function ToolBlock(p: { text: string; truncated?: boolean; diff?: boolean }) {
   const more = signal(false);
-  const lines = computed(() => p.text.trimEnd().split("\n"));
+  const lines = computed(() => (streamerMode() ? maskSensitiveText(p.text) : p.text).trimEnd().split("\n"));
   const limit = () => (more() ? 400 : 24);
   const visible = computed(() => lines().slice(0, limit()));
   return (
@@ -111,7 +102,7 @@ export function ToolBlock(p: { text: string; truncated?: boolean; diff?: boolean
       <View class="flex-row items-start gap-2">
         <Text
           class="flex-1"
-          style={{ fontFamily: font.mono, fontSize: 12, lineHeight: 18, color: tones().code }}
+          style={{ fontFamily: font.mono, fontWeight: fontWeights().code(), fontSize: fontSizes().code(), lineHeight: Math.round(fontSizes().code() * 1.5), color: tones().code }}
         >
           <Each of={visible()} key="index">
             {(line, i) => (
@@ -214,7 +205,8 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
         </Label>
         <Text
           style={{
-            fontSize: 12,
+            fontSize: fontSizes().code(),
+            fontWeight: fontWeights().code(),
             fontFamily: font.mono,
             flex: 1,
             numberOfLines: 1,
@@ -222,7 +214,7 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
             color: tones().code,
           }}
         >
-          {target()}
+          {streamerMode() ? maskSensitiveText(target()) : target()}
         </Text>
         <Label size={12} color={statusColor(p.state)}>
           {badge()}
@@ -235,8 +227,8 @@ function ToolRow(p: { call: ToolRecord; state: Phase; onExpand: () => void }) {
             <Text
               style={{
                 fontFamily: font.mono,
-                fontSize: 12,
-                lineHeight: 18,
+                fontSize: fontSizes().code(),
+                lineHeight: Math.round(fontSizes().code() * 1.5),
                 color: tones().muted,
               }}
             >
@@ -333,7 +325,7 @@ export function Tools(p: {
         </Text>
       </Button>
       <If when={open()}>
-        <View class="mt-0.5 ml-[5px] border-l border-[#e6e6e6] dark:border-[#464646] pl-2">
+        <View class="mt-0.5 ml-[5px] border-l border-line border-line-strong pl-2">
           <Each of={calls()}>
             {(call, i) => (
               <ToolRow call={call()} state={states()[i()]} onExpand={() => groups()[0].expanded.set(true)} />
@@ -377,27 +369,27 @@ export function ChangedFiles(p: {
   const files = computed(() => changedPaths(p.groups, p.root));
   return (
     <If when={files().length}>
-      <View class="bg-[#1b1b1b] border border-[#ffffff17] rounded-[11px] overflow-hidden">
+      <View class="bg-surface border border-line-strong rounded-[11px] overflow-hidden">
         <Each of={files()}>
           {(path, i) => (
             <Button
-              class="flex-row items-center gap-2 px-[14px] hover:bg-[#ffffff0c] border-[#ffffff0c]"
+              class="flex-row items-center gap-2 px-[14px] hover:bg-hover border-line"
               style={{ height: p.compact ? 35 : 39, borderTopWidth: i() ? 1 : 0 }}
               testID={"patch-" + path()}
               accessibilityLabel={"查看 " + path() + " 的变更"}
               tooltip={<Tooltip>{path()}</Tooltip>}
               onPress={() => p.onFile(path(), true)}
             >
-              <Icon name="pycharm" size={16} color="#98b6ee" />
+              <Icon name="pycharm" size={16} color={tc("#98b6ee")} />
               <View class="max-w-[60%]">
                 <Label literal middle>
                   {path().split("/").at(-1)}
                 </Label>
               </View>
-              <Label literal middle flex size={12} color="#8f8f8f">
+              <Label literal middle flex size={12} color={tc("#8f8f8f")}>
                 {path().split("/").slice(0, -1).join("/")}
               </Label>
-              <Icon name="right" size={14} color="#888888" />
+              <Icon name="right" size={14} color={tc("#888888")} />
             </Button>
           )}
         </Each>

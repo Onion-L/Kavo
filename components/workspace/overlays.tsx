@@ -1,19 +1,4 @@
-import {
-  Action,
-  Icon,
-  Label,
-  font,
-  foreground,
-  ink,
-  localLabel,
-  muted,
-  row,
-  selectionColor,
-  subtle,
-  t,
-  type Choice,
-  type Glyph,
-} from "./controls";
+import { Action, Icon, Label, font, foreground, ink, localLabel, muted, row, selectionColor, subtle, t, type Choice, type Glyph, tc } from "./controls";
 import {
   context,
   effect,
@@ -31,12 +16,13 @@ import {
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
 import { popupMotion, popupStart, pressClass, pressTransition } from "./motion";
+import { fontSmoothing } from "./themeBridge";
 import { menuCursor } from "./menu";
 import type { Prompt } from "./preview";
 
 export const field =
-  "bg-[#0000000c] dark:bg-[#ffffff0e] h-8 rounded-lg px-2.5 text-[13px] text-[#171717] dark:text-[#ededed] placeholder:text-[#747474] focus:border-[#555555]";
-export const divider = "h-px my-1 bg-[#00000014] dark:bg-[#ffffff14]";
+  "bg-hover h-8 rounded-lg px-2.5 text-[13px] text-ink placeholder:text-muted-fg focus:border-focus";
+export const divider = "h-px my-1 bg-hover";
 export function Body(p: { children: JSX.Element; color?: string; size?: number }) {
   return (
     <Text
@@ -44,6 +30,7 @@ export function Body(p: { children: JSX.Element; color?: string; size?: number }
         fontFamily: font.regular,
         fontSize: p.size ?? 12,
         color: foreground(p.color ?? muted),
+        fontSmoothing: fontSmoothing() ? "antialiased" : undefined,
         lineHeight: (p.size ?? 12) + 5,
       }}
     >
@@ -105,7 +92,7 @@ export function Popup(p: {
       placement={p.side ? "right" : p.above ? "top" : "bottom"}
       align={p.end ? "end" : "start"}
       offset={p.point ? 0 : (p.offset ?? (p.side ? 0 : 6))}
-      popupClass="gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
+      popupClass="gap-0.5 rounded-xl border border-line bg-surface p-1 shadow-xl"
       popupStyle={[{ width: p.width ?? 224 }, popup.style()]}
       popupStartingStyle={p.animate && popupStart()}
       onPosition={p.animate ? popup.position : undefined}
@@ -125,7 +112,7 @@ export function Popup(p: {
                   height: 1,
                   opacity: 0,
                 }
-              : { backgroundColor: p.open || p.active ? selectionColor("#ffffff16") : undefined }
+              : { backgroundColor: p.open || p.active ? selectionColor(tc("#ffffff16")) : undefined }
           }
         >
           {p.trigger}
@@ -182,7 +169,7 @@ export function ActionMenu(p: {
           accessibilityLabel={p.hint ?? p.label}
           onPressOutside={dismiss}
           onCancel={dismiss}
-          class="gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
+          class="gap-0.5 rounded-xl border border-line bg-surface p-1 shadow-xl"
           style={{ width: p.width }}
         >
           {p.children}
@@ -249,7 +236,7 @@ export function Item(p: {
         minHeight: p.path ? 48 : 33,
         paddingVertical: p.detail ? 8 : 4,
         alignItems: p.detail ? "flex-start" : "center",
-        backgroundColor: (p.active ?? p.selected) ? selectionColor("#ffffff16") : undefined,
+        backgroundColor: (p.active ?? p.selected) ? selectionColor(tc("#ffffff16")) : undefined,
       }}
       testID={p.id}
       tooltip={
@@ -342,7 +329,7 @@ export function Find(p: {
     <View
       class={
         "flex-row items-center pl-2.5 pr-1 gap-2 h-[35px] " +
-        (p.compact ? "rounded-[8px] bg-[#0000000a] dark:bg-[#ffffff0a] mb-0.5" : "")
+        (p.compact ? "rounded-[8px] bg-hover mb-0.5" : "")
       }
     >
       <Icon name="search" size={15} />
@@ -352,7 +339,7 @@ export function Find(p: {
         submitBehavior="submit"
         testID={p.id}
         accessibilityLabel={p.label ?? p.placeholder}
-        class="flex-1 h-8 text-[13px] text-[#171717] dark:text-[#ededed] placeholder:text-[#666666] dark:placeholder:text-[#a1a1a1]"
+        class="flex-1 h-8 text-[13px] text-ink placeholder:text-muted-fg"
         placeholder={t(p.placeholder)}
         value={p.value}
         onChange={(e) => p.set(e.value)}
@@ -394,10 +381,10 @@ export function Pill(p: {
         " justify-center h-[30px] px-3 gap-1.5 disabled:opacity-40 " +
         pressClass + " " +
         (p.danger
-          ? "bg-[#be3e39] hover:bg-[#db544c]"
+          ? "bg-destructive hover:bg-destructive"
           : p.primary
-            ? "bg-[#333333] dark:bg-[#ededed] hover:opacity-90"
-            : "bg-[#0000000c] dark:bg-[#ffffff0e]")
+            ? "bg-selected hover:opacity-90"
+            : "bg-hover")
       }
       disabled={p.disabled}
       onPress={p.onPress}
@@ -437,7 +424,7 @@ export function Confirm(p: { prompt: Prompt; close: () => void }) {
         if (!e.open) p.close();
       }}
       backdropClass="bg-black/60"
-      class="m-auto w-[420px] p-5 gap-4 rounded-2xl bg-[#ffffff] dark:bg-[#181818] border border-[#dedede] dark:border-[#323232] shadow-xl"
+      class="m-auto w-[420px] p-5 gap-4 rounded-2xl bg-surface border border-line shadow-xl"
     >
       <Label size={16} weight={500}>
         {item.title}
@@ -454,14 +441,14 @@ export function Confirm(p: { prompt: Prompt; close: () => void }) {
           testID="dialog-input"
           accessibilityLabel={item.field}
           placeholder={t(item.field ?? "")}
-          class={field + " bg-[#eeeeee] dark:bg-[#252525] h-9"}
+          class={field + " bg-elevated h-9"}
           value={value()}
           onChange={(e) => value.set(e.value)}
           onSubmit={submit}
         />
       </If>
       <If when={error()}>
-        <Body color="#ff817c">{error()}</Body>
+        <Body color={tc("#ff817c")}>{error()}</Body>
       </If>
       <View class="flex-row gap-2 justify-end mt-1">
         <Pill label="Cancel" onPress={p.close} />

@@ -11,7 +11,7 @@ import {
 } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, Icon, Label, muted, row, t, tones, tc } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { popupMotion } from "../motion";
 import { composerMenuRoom } from "./layout";
@@ -207,7 +207,7 @@ export function ReferencePicker(p: {
       style={[popup.style(), popup.start(), !attached() && room.pending()]}
       onPressOutside={r.close}
       onCancel={r.dismiss}
-      class="w-[368px] rounded-xl border border-[#FFFFFF1A] bg-[#202020] shadow-xl overflow-hidden"
+      class="w-[368px] rounded-xl border border-line-strong bg-elevated shadow-xl overflow-hidden"
     >
       <If when={attached()}>
         <View class="px-1 pt-1">
@@ -231,7 +231,7 @@ export function ReferencePicker(p: {
         <If when={attached()}>
           <Button
             testID="pick-attachment"
-            class="flex-row gap-1 items-center px-2 h-7 rounded-md hover:bg-[#FFFFFF12]"
+            class="flex-row gap-1 items-center px-2 h-7 rounded-md hover:bg-hover"
             tooltip={<Tooltip>图片或 UTF-8 文本，将发送文件内容</Tooltip>}
             onPress={() => { r.close(); p.pick(); }}
           >
@@ -269,7 +269,7 @@ export function ReferencePicker(p: {
                 accessibilityLabel={pathOf(r.dir(), entry())}
                 testID={"reference-" + pathOf(r.dir(), entry())}
                 selected={r.cursor.active() === i()}
-                selectedStyle={{ backgroundColor: "#FFFFFF12" }}
+                selectedStyle={{ backgroundColor: tc("#FFFFFF12") }}
                 disabled={r.checking()}
                 onMouseEnter={() => r.cursor.active.set(i())}
                 onPress={() => r.select(entry())}
@@ -306,7 +306,7 @@ export function References(p: { chat: Chat; focus: () => void }) {
           <Each of={chat.files()}>
             {(file) => (
               <Button
-                class={row + " h-7 pl-2 pr-1.5 gap-1.5 bg-[#FFFFFF0B] max-w-[226px]"}
+                class={row + " h-7 pl-2 pr-1.5 gap-1.5 bg-hover max-w-[226px]"}
                 tooltip={<Tooltip>{file()}</Tooltip>}
                 testID={"remove-reference-" + file()}
                 accessibilityLabel={t("Remove {name}?").replace("{name}", () => file())}
