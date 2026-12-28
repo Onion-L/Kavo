@@ -13,6 +13,7 @@ import { motion, pressClass, pressTransition } from "../motion";
 import { Confirm, Find, Item, NavigationMenu, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { Settings } from "./Settings";
+import { UsageDialog } from "./Usage";
 import { panelHeader, titleBarHeight } from "./layout";
 
 const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
@@ -26,7 +27,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
 }
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | "projectSettings" | Chat | Prompt | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | "projectSettings" | "usage" | Chat | Prompt | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
   function configure(h: Harness) {
@@ -635,6 +636,12 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
           disabled={!app.ready()}
           onPress={() => nav.modal.set("settings")}
         />
+        <Action
+          label="Usage"
+          icon="usage"
+          disabled={!app.ready()}
+          onPress={() => nav.modal.set("usage")}
+        />
       </View>
     </View>
   );
@@ -703,6 +710,12 @@ export function SidebarControls(p: {
               icon="settings"
               disabled={!app.ready()}
               onPress={() => nav.modal.set("settings")}
+            />
+            <Action
+              label="Usage"
+              icon="usage"
+              disabled={!app.ready()}
+              onPress={() => nav.modal.set("usage")}
             />
           </If>
         </View>
@@ -1075,6 +1088,9 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       </If>
       <If when={nav.modal() === "settings" || nav.modal() === "projectSettings"}>
         <Settings nav={nav} width={p.width} height={p.height} />
+      </If>
+      <If when={nav.modal() === "usage"}>
+        <UsageDialog app={nav.app} width={p.width} height={p.height} close={nav.close} />
       </If>
       <If when={rename()}>{(prompt) => <Confirm close={nav.close} prompt={prompt()} />}</If>
     </>

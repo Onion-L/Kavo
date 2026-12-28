@@ -6,6 +6,7 @@ mod projects;
 mod store;
 #[cfg(unix)]
 mod terminal;
+mod usage;
 
 use nsh_core::prelude::*;
 use tokio::sync::mpsc;
@@ -46,7 +47,8 @@ fn native(registry: &mut Registry) {
         .module::<OpenCodeModels>()
         .module::<ClaudeModels>()
         .module::<store::LocalStore>()
-        .module::<projects::Projects>();
+        .module::<projects::Projects>()
+        .module::<usage::Usage>();
 }
 
 #[derive(JsObject)]

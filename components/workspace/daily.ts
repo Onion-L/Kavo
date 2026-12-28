@@ -1,4 +1,4 @@
-import { LocalStore, Projects } from "kavo-native";
+import { LocalStore, Projects, Usage as NativeUsage } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
@@ -9,6 +9,7 @@ import type { Message } from "./preview";
 import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
 import { formatQuotes, type QuoteRef } from "./daily/quoteState";
+import { createUsageLoader } from "./daily/usageData";
 
 function key() {
   return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -1034,6 +1035,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     stopAll,
     answer,
     acknowledge,
+    usage: createUsageLoader({
+      summary: (days, pricing) => NativeUsage.summary(days, pricing),
+      pricingCache: () => NativeUsage.pricingCache(),
+      savePricing: (document) => NativeUsage.savePricing(document),
+    }),
     folders: (path: string) => Projects.folders(path),
     entries: (c: Chat, dir: string) => Projects.entries(c.project.path, c.project.identity, dir),
     references: (c: Chat) => Projects.references(c.project.path, c.project.identity),
