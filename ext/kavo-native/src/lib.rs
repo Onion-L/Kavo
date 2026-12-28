@@ -67,6 +67,16 @@ pub struct ToolInfo {
     output: String,
     state: String,
     exit_code: Option<i32>,
+    background: Option<BackgroundInfo>,
+}
+
+#[derive(JsObject)]
+pub struct BackgroundInfo {
+    task_id: Option<String>,
+    description: Option<String>,
+    started_at: Option<f64>,
+    completed_at: Option<f64>,
+    output_file: Option<String>,
 }
 
 #[derive(JsObject)]
@@ -84,6 +94,18 @@ pub struct TurnOutcome {
     pub restore_draft: bool,
     status: String,
     error: String,
+}
+
+impl From<codex::BackgroundInfo> for BackgroundInfo {
+    fn from(value: codex::BackgroundInfo) -> Self {
+        Self {
+            task_id: value.task_id,
+            description: value.description,
+            started_at: value.started_at,
+            completed_at: value.completed_at,
+            output_file: value.output_file,
+        }
+    }
 }
 
 impl From<codex::CodexEvent> for CodexEvent {
@@ -108,6 +130,7 @@ impl From<codex::ToolInfo> for ToolInfo {
             output: value.output,
             state: value.state,
             exit_code: value.exit_code,
+            background: value.background.map(Into::into),
         }
     }
 }

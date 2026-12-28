@@ -85,6 +85,7 @@ impl Tool {
                 },
                 output: output[..end].to_string(),
                 exit_code: None,
+                background: None,
             }),
             None,
         )?;

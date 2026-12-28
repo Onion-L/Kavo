@@ -7,6 +7,7 @@ pub(crate) use turn::spawn;
 
 // Claude Code 2.1.358 print mode. Each process owns at most one user message.
 use crate::Mode;
+use crate::codex::ToolInfo;
 use serde_json::{Value, json};
 use std::{env, path::PathBuf, process::Stdio, time::Duration};
 use tokio::{
@@ -53,9 +54,11 @@ fn permission(mode: Mode) -> &'static str {
 struct Connection {
     mode: Mode,
     child: Child,
-    input: ChildStdin,
+    input: Option<ChildStdin>,
     out: BufReader<ChildStdout>,
     frame: Vec<u8>,
+    /// Background commands the CLI keeps running past their turn, by tool use id.
+    background: Vec<(String, ToolInfo)>,
 }
 
 impl Connection {
@@ -135,10 +138,11 @@ impl Connection {
             .map_err(|_| MISSING)?;
         Ok(Self {
             mode,
-            input: child.stdin.take().ok_or(CLOSED)?,
+            input: Some(child.stdin.take().ok_or(CLOSED)?),
             out: BufReader::new(child.stdout.take().ok_or(CLOSED)?),
             child,
             frame: Vec::new(),
+            background: Vec::new(),
         })
     }
 
@@ -153,7 +157,8 @@ impl Connection {
     }
 
     async fn write(&mut self, bytes: &[u8]) -> Result<()> {
-        timeout(Duration::from_secs(2), self.input.write_all(bytes))
+        let input = self.input.as_mut().ok_or(CLOSED)?;
+        timeout(Duration::from_secs(2), input.write_all(bytes))
             .await
             .map_err(|_| "Claude Code 写入超时。")?
             .map_err(|_| CLOSED.into())

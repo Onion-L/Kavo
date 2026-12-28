@@ -1,12 +1,18 @@
 use super::approvals::{Actions, Call};
 use super::{Connection, FRAME, INVALID, Result};
-use crate::codex::{Delivery, Request};
+use crate::codex::{Delivery, Request, ToolInfo};
 use serde_json::{Value, json};
 use std::{collections::HashSet, time::Duration};
 use tokio::time::{Instant, sleep_until};
 
 const UNKNOWN: &str = "Claude Code 未确认本轮结果，请核对原线程。";
 const IDLE: Duration = Duration::from_secs(180);
+
+fn matches_turn(msg: &Value, id: &str, turn: &str) -> bool {
+    msg.get("session_id").is_none_or(|v| v == id)
+        && msg.get("user_message_uuid").is_none_or(|v| v == turn)
+        && msg.get("user_message_uuids").is_none_or(|v| v == &json!([turn]))
+}
 
 impl Connection {
     pub(super) async fn stream(
@@ -40,12 +46,7 @@ impl Connection {
                 deadline = Instant::now() + IDLE;
             }
             // Control frames are scoped to this process and may have no session_id.
-            if msg.get("session_id").is_some_and(|v| v != id)
-                || msg.get("user_message_uuid").is_some_and(|v| v != turn)
-                || msg
-                    .get("user_message_uuids")
-                    .is_some_and(|v| v != &json!([turn]))
-            {
+            if !matches_turn(&msg, id, turn) {
                 return Err(INVALID.into());
             }
             match msg["type"].as_str() {
@@ -91,7 +92,7 @@ impl Connection {
                 Some("rate_limit_event") => {
                     forward_rate_limit(req, &msg["rate_limit_info"])?;
                 }
-                Some("system" | "command_lifecycle") => {}
+                Some("system" | "command_lifecycle") => self.background(req, &msg)?,
                 _ if !state.started => return Err(INVALID.into()),
                 Some("stream_event") => {
                     let e = &msg["event"];
@@ -102,13 +103,170 @@ impl Connection {
                     }
                 }
                 Some("assistant") => state.answer(req, cwd, &msg)?,
-                Some("user") => state.tools(req, &msg)?,
+                Some("user") => state.tools(self, req, &msg)?,
                 Some("result") if msg["user_message_uuid"] == turn => {
-                    return state.finish(req, &msg, stopping);
+                    let status = state.finish(req, &msg, stopping)?;
+                    if !self.background.is_empty() {
+                        self.drain_background(req, id, turn).await;
+                    }
+                    return Ok(status);
                 }
                 _ => return Err(INVALID.into()),
             }
         }
+    }
+}
+
+const OUTPUT_LIMIT: usize = 64 * 1024;
+
+fn now_ms() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_millis() as f64)
+}
+
+/// The end of the CLI's output file, within the frame budget.
+fn output_tail(path: &str) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return String::new();
+    };
+    if !meta.is_file() {
+        return String::new();
+    }
+    #[cfg(unix)]
+    if std::os::unix::fs::MetadataExt::nlink(&meta) != 1 {
+        return String::new();
+    }
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = size.saturating_sub(OUTPUT_LIMIT as u64);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut bytes = Vec::new();
+    if file.take(OUTPUT_LIMIT as u64).read_to_end(&mut bytes).is_err() {
+        return String::new();
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    // Reading from the middle of the file starts inside a line; drop that line.
+    let text = if start > 0 {
+        text.split_once('\n').map_or_else(String::new, |(_, rest)| rest.to_owned())
+    } else {
+        text.into_owned()
+    };
+    let mut text = text;
+    let end = text.floor_char_boundary(OUTPUT_LIMIT);
+    text.truncate(end);
+    text
+}
+
+impl Connection {
+    // A result confirms this turn, but the CLI can still flush task events
+    // on EOF. Never answer new requests or start another turn during shutdown.
+    async fn drain_background(&mut self, req: &Request, id: &str, turn: &str) {
+        drop(self.input.take());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && !self.background.is_empty() {
+            let Ok(Ok(msg)) = tokio::time::timeout_at(deadline, self.read()).await else {
+                break;
+            };
+            if msg["session_id"] == id
+                && matches_turn(&msg, id, turn)
+                && matches!(msg["type"].as_str(), Some("system" | "command_lifecycle"))
+                && self.background(req, &msg).is_err()
+            {
+                break;
+            }
+        }
+    }
+
+    /// Claude reports a background task's start, changes and end as system messages
+    /// (`task_started`, `task_updated`, `task_notification`), each by task id.
+    fn background(&mut self, req: &Request, msg: &Value) -> Result<()> {
+        if !matches!(msg["subtype"].as_str(), Some("task_started" | "task_updated" | "task_notification")) {
+            return Ok(());
+        }
+        let Some(task) = msg["task_id"].as_str() else {
+            return Ok(());
+        };
+        let Some(index) = self.background.iter().position(|(_, info)| {
+            info.background.as_ref().and_then(|b| b.task_id.as_deref()) == Some(task)
+        }) else {
+            return Ok(());
+        };
+        let (key, mut tool) = self.background[index].clone();
+        if !background_update(&mut tool, msg) {
+            return Ok(());
+        }
+        if msg["subtype"] == "task_notification" && tool.state != "running" {
+            self.background.swap_remove(index);
+        } else {
+            self.background[index].1 = tool.clone();
+        }
+        req.send("tool", &key, "", Some(tool), None)
+    }
+}
+
+/// Applies one task event to its tool record; false when the message changes nothing.
+fn background_update(tool: &mut ToolInfo, msg: &Value) -> bool {
+    let started = now_ms();
+    let Some(info) = tool.background.as_mut() else {
+        return false;
+    };
+    match msg["subtype"].as_str() {
+        Some("task_started") => {
+            if info.started_at.is_some() {
+                return false;
+            }
+            info.started_at = Some(started);
+        }
+        Some("task_updated") => {
+            let patch = &msg["patch"];
+            let state = background_state(patch["status"].as_str());
+            let end = patch["end_time"].as_f64().filter(|n| n.is_finite());
+            if state.is_none() && end.is_none() {
+                return false;
+            }
+            tool.state = state.unwrap_or(tool.state.as_str()).into();
+            info.completed_at = end.or(info.completed_at);
+        }
+        Some("task_notification") => {
+            if let Some(state) = background_state(msg["status"].as_str()) {
+                tool.state = state.into();
+            }
+            info.completed_at = info.completed_at.or(Some(started));
+            if let Some(file) = msg["output_file"].as_str() {
+                info.output_file = Some(file.to_owned());
+                tool.output = output_tail(file);
+            }
+            let summary = msg["summary"].as_str().unwrap_or("");
+            if tool.output.is_empty() && !summary.is_empty() {
+                tool.output = summary.to_owned();
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// The CLI task a launch confirmation names, as Claude's background Bash reports it.
+fn launched_task(output: &str) -> Option<&str> {
+    output
+        .split("Command running in background with ID: ")
+        .nth(1)
+        .and_then(|rest| rest.split(['.', ' ']).next())
+        .filter(|id| !id.is_empty() && id.len() <= 128)
+}
+
+fn background_state(status: Option<&str>) -> Option<&'static str> {
+    match status {
+        Some("completed") => Some("done"),
+        Some("failed") => Some("failed"),
+        Some("stopped") | Some("killed") => Some("stopped"),
+        _ => None,
     }
 }
 
@@ -204,7 +362,7 @@ impl Stream {
         Ok(())
     }
 
-    fn tools(&mut self, req: &Request, msg: &Value) -> Result<()> {
+    fn tools(&mut self, conn: &mut Connection, req: &Request, msg: &Value) -> Result<()> {
         // Ignore replayed user text. Only settle tool calls observed on this pipe.
         for block in msg["message"]["content"]
             .as_array()
@@ -218,10 +376,12 @@ impl Stream {
                 call.verify_result()?;
             }
             let mut tool = call.info;
+            let launched = tool.background.is_some()
+                && block.get("is_error") != Some(&Value::Bool(true));
             tool.state = match block.get("is_error") {
                 Some(Value::Bool(true)) => "failed",
                 None | Some(Value::Bool(false))
-                    if tool.action != "Tool" && block.get("content").is_some() =>
+                    if launched || (tool.action != "Tool" && block.get("content").is_some()) =>
                 {
                     "done"
                 }
@@ -229,6 +389,24 @@ impl Stream {
             }
             .into();
             let output = block["content"].as_str().unwrap_or("");
+            if launched {
+                // "Command running in background with ID: <id>. ..." confirms the launch;
+                // the tool result itself is the agent's, not the command's, output.
+                let Some(id) = launched_task(output).map(str::to_owned) else {
+                    return Err(INVALID.into());
+                };
+                tool.state = "running".into();
+                if let Some(info) = tool.background.as_mut() {
+                    info.task_id = Some(id);
+                    if info.started_at.is_none() {
+                        info.started_at = Some(now_ms());
+                    }
+                }
+                req.send("tool", key, "", Some(tool.clone()), None)?;
+                conn.background.retain(|(known, _)| known != key);
+                conn.background.push((key.into(), tool));
+                continue;
+            }
             let end = output.floor_char_boundary(64 * 1024);
             tool.output = output[..end].into();
             req.send("tool", key, "", Some(tool), None)?;
@@ -291,6 +469,7 @@ async fn claude_turn_requires_matching_result_even_on_stop_and_disconnection() {
     let cwd = cwd.to_str().unwrap();
     let id = "63f9b048-edf8-4a3b-98af-20ed75ff12c0";
     for (case, expected) in [
+        ("ui-invalidate", "completed"),
         ("read", "completed"),
         ("reuse-id", "unknown"),
         ("stop-at-approval", "interrupted"),
@@ -420,4 +599,104 @@ fn claude_rate_limit_event_forwards_valid_buckets_only() {
     assert_eq!(payload["buckets"][0]["label"], "5-hour limit");
     assert_eq!(payload["buckets"][0]["percent"], 42.0);
     assert_eq!(payload["buckets"][0]["resetsAt"], 1800000000);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::codex::BackgroundInfo;
+
+    fn launched() -> ToolInfo {
+        ToolInfo {
+            action: "Run".into(),
+            target: "sleep 8".into(),
+            invocation: "sleep 8".into(),
+            cwd: "/tmp".into(),
+            output: String::new(),
+            state: "running".into(),
+            exit_code: None,
+            background: Some(BackgroundInfo {
+                task_id: Some("bdqirlcyw".into()),
+                description: Some("Background sleep test".into()),
+                started_at: Some(1000.0),
+                ..Default::default()
+            }),
+        }
+    }
+
+    #[test]
+    fn claude_reads_the_background_task_from_the_launch_confirmation() {
+        assert_eq!(
+            launched_task("Command running in background with ID: bdqirlcyw. Output is being written to: /tmp/x.output. You will be notified when it completes."),
+            Some("bdqirlcyw")
+        );
+        assert_eq!(launched_task("Command running in background with ID: . x"), None);
+        assert_eq!(launched_task("done"), None);
+    }
+
+    #[test]
+    fn claude_background_events_update_state_times_and_output() {
+        let mut tool = launched();
+        assert!(!background_update(&mut tool, &json!({"subtype":"task_started","task_id":"bdqirlcyw"})));
+        assert!(background_update(
+            &mut tool,
+            &json!({"subtype":"task_updated","task_id":"bdqirlcyw","patch":{"status":"completed","end_time":1790285131896u64}})
+        ));
+        assert_eq!(tool.state, "done");
+        assert_eq!(tool.background.as_ref().unwrap().completed_at, Some(1790285131896.0));
+        assert!(!background_update(&mut tool, &json!({"subtype":"task_updated","task_id":"bdqirlcyw","patch":{}})));
+
+        let dir = std::env::temp_dir().join(format!("kavo-bg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("task.output");
+        std::fs::write(&file, "first\nsecond\nBG_DONE\n").unwrap();
+        let mut failed = launched();
+        assert!(background_update(
+            &mut failed,
+            &json!({"subtype":"task_notification","task_id":"bdqirlcyw","tool_use_id":"toolu_1","status":"failed",
+                "output_file":file,"summary":"Background command \"Background sleep test\" failed (exit code 1)"})
+        ));
+        assert_eq!(failed.state, "failed");
+        assert_eq!(failed.output, "first\nsecond\nBG_DONE\n");
+        assert_eq!(failed.background.as_ref().unwrap().output_file.as_deref(), file.to_str());
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let mut stopped = launched();
+        assert!(background_update(
+            &mut stopped,
+            &json!({"subtype":"task_notification","task_id":"bdqirlcyw","status":"stopped","summary":"stopped"})
+        ));
+        assert_eq!(stopped.state, "stopped");
+        assert_eq!(stopped.output, "stopped");
+        assert!(stopped.background.as_ref().unwrap().completed_at.is_some());
+        let mut plain = launched();
+        plain.background = None;
+        assert!(!background_update(&mut plain, &json!({"subtype":"task_notification","status":"completed"})));
+    }
+
+    #[test]
+    fn claude_output_tail_keeps_the_end_within_the_frame_budget() {
+        let dir = std::env::temp_dir().join(format!("kavo-tail-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("out");
+        assert_eq!(output_tail(file.to_str().unwrap()), "");
+        std::fs::write(&file, "short").unwrap();
+        assert_eq!(output_tail(file.to_str().unwrap()), "short");
+        std::fs::write(&file, "a\nb").unwrap();
+        assert_eq!(output_tail(dir.to_str().unwrap()), "");
+        let long = "line\n".repeat(OUTPUT_LIMIT / 5 + 10);
+        std::fs::write(&file, &long).unwrap();
+        let tail = output_tail(file.to_str().unwrap());
+        assert!(tail.len() <= OUTPUT_LIMIT);
+        assert!(tail.starts_with("line\n") && tail.ends_with("line\n") && !tail.contains("\nline\nline\n\n"));
+        let dir2 = dir.join("d");
+        std::fs::create_dir_all(&dir2).unwrap();
+        std::fs::write(dir2.join("h"), "x").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&file, dir.join("link")).unwrap();
+            assert_eq!(output_tail(dir.join("link").to_str().unwrap()), "");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

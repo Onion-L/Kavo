@@ -228,6 +228,24 @@ struct StoredTool {
     verdict: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     truncated: Option<bool>,
+    /// Present for a command the CLI keeps running past its turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    background: Option<StoredBackground>,
+}
+
+#[derive(Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+struct StoredBackground {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    task_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    started_at: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    completed_at: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_file: Option<String>,
 }
 
 impl Draft {
@@ -280,6 +298,19 @@ impl Snapshot {
     pub(super) fn has_skills(&self) -> bool {
         self.sessions.iter().any(|s| {
             !s.draft.skills.is_empty() || s.turns.iter().any(|t| !t.consumed.skills.is_empty())
+        })
+    }
+
+    pub(super) fn has_background(&self) -> bool {
+        self.sessions.iter().any(|s| {
+            s.turns.iter().any(|t| {
+                t.items.iter().any(|item| {
+                    matches!(
+                        &item.body,
+                        Body::Tools { calls } if calls.iter().any(|call| call.background.is_some())
+                    )
+                })
+            })
         })
     }
 

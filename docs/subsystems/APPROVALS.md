@@ -23,13 +23,13 @@
 | --- | --- |
 | [Codex](../../ext/kavo-native/src/codex/approvals.rs) | [实际沙箱和策略](../../ext/kavo-native/src/codex.rs)要与会话选择一致。逐次确认和自动编辑不能改为自动审批，自动编辑不能多出额外可写目录 |
 | [OpenCode](../../ext/kavo-native/src/acp/tools.rs) | 命令按原文和工作目录确认，不能凭标题授权。编辑只接受项目内单文件，确认时复查原文。新建时父目录必须存在且目标仍不存在 |
-| [Claude Code](../../ext/kavo-native/src/claude/approvals.rs) | 只预览项目内普通 UTF-8 文件，修改前后合计不超过 64 KiB。链接、歧义替换和显式后台命令均拒绝 |
+| [Claude Code](../../ext/kavo-native/src/claude/approvals.rs) | 只预览项目内普通 UTF-8 文件，修改前后合计不超过 64 KiB；链接和歧义替换拒绝。`run_in_background` 的 Bash 和其他命令一样按原文审批，标题写「后台执行命令」并说明本轮结束后仍会继续、停止对话不会结束它；`run_in_background` 不是布尔值或 `description` 不是字符串时拒绝 |
 
 ## 停止
 
 停止不会撤销已执行的命令。派发前取消应保留草稿，派发后必须等原请求的最终结果。取消回执、按钮复位或子进程退出都不能单独证明已停止。无法确认时按[结果未知](APP-SERVER.md#结果未知)处理。
 
-Codex 的中断期限包括等待轮次编号、写出中断和等待终态。OpenCode 取消后仍可能返回末尾消息，需等原请求的取消结果。Claude Code 见[停止与恢复](APP-SERVER.md#claude-code-发送和停止)。
+Codex 的中断期限包括等待轮次编号、写出中断和等待终态。Codex [目标](APP-SERVER.md#目标)的后续轮次只在同一请求内跟随；停止后目标按回暂停，Codex 不会自行续跑。OpenCode 取消后仍可能返回末尾消息，需等原请求的取消结果。Claude Code 见[停止与恢复](APP-SERVER.md#claude-code-发送和停止)。
 
 ## 验证
 

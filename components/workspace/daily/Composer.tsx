@@ -14,6 +14,9 @@ import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
 import { QuoteChips } from "./Quotes";
+import { TaskChips } from "./BackgroundTasks";
+import { GoalCard } from "./GoalCard";
+import { backgroundRecords, taskState } from "./tasks";
 import { ReferencePicker, References, references } from "./References";
 
 const fileLimit = 12 * 1024 * 1024;
@@ -209,6 +212,31 @@ export function Composer(p: {
 }) {
   const { app, chat } = p;
   const { codex } = chat;
+  // Only Codex runs goals; another provider of this chat shows none.
+  const goal = () => (codex.harness() === "codex" ? codex.goal() : undefined);
+  // As T3 Code: a goal command stops the work it changes, then goes once that stop is confirmed.
+  function goalCommand(text: string) {
+    if (!chat.busy()) {
+      void app.sendControl(chat, text);
+      return;
+    }
+    app.cancel(chat);
+    let done = false;
+    effect(() => {
+      if (done || chat.busy()) return;
+      done = true;
+      // Only a confirmed stop lets the command go; an unknown outcome leaves it to the user.
+      if (chat.log.turns.at(-1)?.status === "interrupted") {
+        void app.sendControl(chat, text);
+      }
+    });
+  }
+  function editGoal() {
+    const current = goal();
+    if (!current) return;
+    void app.sendControl(chat, "/goal " + current.objective, true);
+    focus();
+  }
   const solo = isStandalone(chat.project);
   const projectLabel = () => {
     if (solo) return "No project";
@@ -422,6 +450,11 @@ export function Composer(p: {
           <HandoffEditor chat={chat} close={() => { setMenu("handoff", false); focus(); }} />
         </If>
       </If>
+      <GoalCard goal={goal} busy={chat.busy} onCommand={goalCommand} onEdit={editGoal} />
+      <TaskChips
+        goal={goal}
+        running={() => backgroundRecords(chat.messages()).filter((record) => taskState(record.value()) === "running").length}
+      />
       <View
         class="bg-[#242424] border rounded-2xl px-[7px]"
         testID="composer"

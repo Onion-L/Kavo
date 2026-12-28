@@ -320,6 +320,7 @@ function Flow() {
         <Text>{c().codex.model() + " requested " + c().codex.appliedEffort()}</Text>
         <Text>{"draft=" + c().draft()}</Text>
         <Text>{c().codex.stopping() ? "stopping" : c().busy() ? "running" : c().codex.needsReview() ? "unknown" : "idle"}</Text>
+        <Text>{"goal=" + (c().codex.goal() ? c().codex.goal()!.status + "/" + c().codex.goal()!.objective : "none")}</Text>
         <Text>
           {"messages=" +
             c()
@@ -408,6 +409,24 @@ function Flow() {
           })}
           {command("slow", () => send("slow-reply"))}
           {command("stop", () => app.cancel(c()))}
+        </View>
+        {/* A row of their own: the long row above already reaches the narrow test windows' edge. */}
+        <View class="flex-row gap-2">
+          {command("goal", () => send("/goal ship it"))}
+          {command("goal-show", () => send("/goal"))}
+          {command("goal-draft", async () => {
+            const chat = c();
+            chat.draft.set("保留原文");
+            await app.attach(chat, "app-server.sh");
+            await app.sendControl(chat, "/goal");
+            const { snapshot }: Recovery = JSON.parse(await LocalStore.load());
+            const row = snapshot!.sessions.find((s) => s.id === chat.id)!;
+            const turn = row.turns.at(-1)!;
+            const item = turn.items[0];
+            disk.set([row.draft.text, row.draft.files.join(","), turn.consumed.files.length, item.kind === "user" && item.text].join("|"));
+          })}
+          {command("goal-pause", () => send("/goal pause"))}
+          {command("goal-clear", () => send("/goal clear"))}
         </View>
         <Text>{c().messages().at(-1)?.text ?? "empty"}</Text>
         <Text>{"pending=" + app.sessions().filter((x) => x.codex.approvals().length).length}</Text>

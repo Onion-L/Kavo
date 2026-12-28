@@ -95,6 +95,11 @@ import cursor from "../../assets/icons/mouse-pointer-2.svg";
 import vscode from "../../assets/icons/code-xml.svg";
 import pycharm from "../../assets/icons/file-code.svg";
 import shell from "../../assets/icons/terminal.svg";
+import circleCheck from "../../assets/icons/circle-check.svg";
+import listChecks from "../../assets/icons/list-checks.svg";
+import bot from "../../assets/icons/bot.svg";
+import goal from "../../assets/icons/goal.svg";
+import power from "../../assets/icons/power.svg";
 const providerLogos = { codex, opencode, kimi, claude, antigravity };
 const icons = {
   ...providerLogos,
@@ -141,6 +146,11 @@ const icons = {
   vscode,
   pycharm,
   shell,
+  circleCheck,
+  listChecks,
+  bot,
+  goal,
+  power,
   plus,
   down,
   left,
@@ -322,6 +332,8 @@ export function Action(p: {
   selected?: boolean;
   pressed?: boolean;
   disabled?: boolean;
+  /** Whether a disabled control dims; a row of icons that never dim stays even, as T3 Code's do. */
+  dim?: boolean;
   onPress: () => void;
 }) {
   const body = () => (
@@ -329,7 +341,7 @@ export function Action(p: {
       {(name) => <Icon name={name()} size={p.glyphSize} />}
     </If>
   );
-  const className = "items-center justify-center disabled:opacity-40 " + hover + " " + pressClass;
+  const className = "items-center justify-center " + (p.dim === false ? "" : "disabled:opacity-40 ") + hover + " " + pressClass;
   const style = { ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 };
   if (p.pressed !== undefined) {
     return (

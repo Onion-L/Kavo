@@ -1,7 +1,7 @@
 use super::{Connection, INVALID, Result};
 use crate::{
     Mode,
-    codex::{Answer, ApprovalInfo, Request, ToolInfo},
+    codex::{Answer, ApprovalInfo, BackgroundInfo, Request, ToolInfo},
     projects::edits::{absent, preview, unchanged},
 };
 use serde_json::{Value, json};
@@ -110,6 +110,14 @@ impl Call {
             "Glob" | "Grep" => ("Search", input["pattern"].as_str()),
             _ => ("Tool", None),
         };
+        // The launch of a background command is confirmed by its tool result,
+        // which names the CLI task; the task's own events then report its end.
+        let background = (name == "Bash" && input["run_in_background"] == true).then(|| {
+            BackgroundInfo {
+                description: input["description"].as_str().map(str::to_owned),
+                ..Default::default()
+            }
+        });
         let info = ToolInfo {
             action: action.into(),
             target: target.unwrap_or(name).into(),
@@ -118,6 +126,7 @@ impl Call {
             output: String::new(),
             state: "running".into(),
             exit_code: None,
+            background,
         };
         Self {
             info,
@@ -143,18 +152,23 @@ impl Call {
                 let command = self.input["command"].as_str()?;
                 if command.trim().is_empty()
                     || command.len() > LIMIT
-                    || command
-                        .chars()
-                        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+                    || command.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+                    || self.input.get("description").is_some_and(|d| !d.is_string())
                     || self
                         .input
                         .get("run_in_background")
-                        .is_some_and(|b| b != false)
+                        .is_some_and(|b| !b.is_boolean())
+                    || (self.input["run_in_background"] == true
+                        && self.info.background.is_none())
                 {
                     return None;
                 }
                 self.info.invocation = command.to_owned();
-                Some("执行命令")
+                Some(if self.info.background.is_some() {
+                    "后台执行命令"
+                } else {
+                    "执行命令"
+                })
             }
             "Edit" | "Write" => {
                 let keys: &[&str] = if name == "Write" {
@@ -255,6 +269,8 @@ impl Actions {
                 cwd: call.info.cwd.clone(),
                 reason: if title == "执行命令" {
                     "命令以当前用户身份运行，可访问项目外文件和网络。".into()
+                } else if title == "后台执行命令" {
+                    "命令在后台运行，本轮结束后仍会继续；对话的停止不会结束它。".into()
                 } else {
                     String::new()
                 },
@@ -392,7 +408,8 @@ mod tests {
     #[test]
     fn claude_rejects_substituted_commands_and_unsupported_options() {
         for input in [
-            json!({"command":"pwd","run_in_background":true}),
+            json!({"command":"pwd","run_in_background":"yes"}),
+            json!({"command":"pwd","description":7}),
             json!({"command":"pwd","dangerouslyDisableSandbox":true}),
             json!({"command":"pwd\rhidden"}),
         ] {
@@ -416,5 +433,29 @@ mod tests {
             Some("执行命令")
         );
         assert!(call.verify_result().is_err());
+    }
+
+    #[test]
+    fn claude_permits_background_bash_and_names_it_in_the_approval() {
+        let input = json!({"command":"sleep 8","description":"Background sleep test","run_in_background":true});
+        let mut call = Call::new("/tmp", "Bash", input.clone());
+        assert_eq!(
+            call.info.background.as_ref().map(|b| b.description.as_deref()),
+            Some(Some("Background sleep test"))
+        );
+        assert_eq!(call.info.state, "running");
+        assert_eq!(
+            call.prepare(&json!({"tool_name":"Bash","input":input})),
+            Some("后台执行命令")
+        );
+        assert_eq!(call.info.invocation, "sleep 8");
+        let mut plain = Call::new("/tmp", "Bash", json!({"command":"sleep 8","run_in_background":false}));
+        assert!(plain.info.background.is_none());
+        assert_eq!(
+            plain.prepare(&json!({"tool_name":"Bash","input":{"command":"sleep 8","run_in_background":false}})),
+            Some("执行命令")
+        );
+        let read = Call::new("/tmp", "Read", json!({"file_path":"README.md","run_in_background":true}));
+        assert!(read.info.background.is_none());
     }
 }

@@ -13,6 +13,12 @@ export function conversationColumn(height = 900, wide = false) {
   return { maxWidth: (wide ? 960 : 736) + inset * 2, paddingHorizontal: inset };
 }
 
+/** The room between the conversation's edge and the start of its messages. */
+export function conversationGutter(width: number, height = 900, wide = false) {
+  const column = conversationColumn(height, wide);
+  return Math.max(0, (width - column.maxWidth) / 2) + column.paddingHorizontal;
+}
+
 // macOS overlays can use the whole display. Reserve the title controls and
 // the 8pt gap above the editor before revealing the first frame.
 export function composerMenuRoom(anchor: ViewRef) {

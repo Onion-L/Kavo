@@ -1,10 +1,13 @@
 import { cleanup, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, t, tones } from "../controls";
+import { Action, font, Icon, Label, muted, row, selectionColor, t, tones } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { Body, Pill } from "../overlays";
+import type { ToolRecord } from "../codex";
+import { taskTitle } from "./tasks";
+import { TaskPanel } from "./TaskPanel";
 import { DiffReview } from "./DiffReview";
 import { FilePreview, isMarkdown } from "./FilePreview";
 import { fileTree } from "./FileTree";
@@ -40,6 +43,14 @@ export function Inspector(p: {
   close: () => void;
   requested?: { path: string; changes: boolean };
   onBranch: (name: string) => void;
+  /** Background commands opened from the conversation, shown as tabs in place of the files. */
+  tasks?: {
+    open: () => string[];
+    active: () => string | undefined;
+    record: (id: string) => ToolRecord | undefined;
+    select: (id: string) => void;
+    close: (id: string) => void;
+  };
 }) {
   const { app, chat } = p;
   const standalone = isStandalone(chat.project);
@@ -125,8 +136,75 @@ export function Inspector(p: {
       void load();
     });
   });
+  const taskMode = () => !!p.tasks?.open().length;
   return (
-    <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">
+    <View
+      class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden"
+      style={taskMode() ? { backgroundColor: tones().codeBg, borderColor: selectionColor("#ffffff1c") } : {}}
+    >
+      <If when={taskMode()}>
+        {() => {
+          const tasks = p.tasks!;
+          return (
+            <>
+              <View class="flex-row items-center pl-1 pr-[14px]" style={panelHeader()} desktop={{ windowDrag: true }}>
+                <Each of={tasks.open()} key="index">
+                  {(id) => {
+                    const selected = () => tasks.active() === id();
+                    const record = () => tasks.record(id());
+                    const color = () => (selected() ? tones().ink : tones().muted);
+                    return (
+                      <View
+                        testID={"task-tab-" + id()}
+                        class="flex-row items-center"
+                        style={{
+                          // As T3's right-panel tabs: one fixed width, a hair of a gap between them.
+                          height: 28,
+                          width: 167.5,
+                          borderRadius: 8,
+                          paddingLeft: 10.5,
+                          paddingRight: 2.5,
+                          gap: 2.5,
+                          marginRight: 2.5,
+                          backgroundColor: selected() ? selectionColor("#414141") : tones().inlineBg,
+                        }}
+                      >
+                        <Button
+                          testID={"task-open-" + id()}
+                          class="flex-row items-center"
+                          style={{ gap: 7, minHeight: 28, paddingRight: 2, flexShrink: 1 }}
+                          accessibilityLabel={record() ? taskTitle(record()!.value()) : id()}
+                          tooltip={record() ? <Tooltip>{taskTitle(record()!.value())}</Tooltip> : undefined}
+                          onPress={() => tasks.select(id())}
+                        >
+                          <Icon name="bot" size={14} color={color()} />
+                          <View style={{ maxWidth: 110 }}>
+                            <Label literal size={14} color={color()}>
+                              {record() ? taskTitle(record()!.value()) : id()}
+                            </Label>
+                          </View>
+                        </Button>
+                        <Action
+                          label={t("Close task")}
+                          icon="close"
+                          glyphSize={14}
+                          size={20}
+                          onPress={() => tasks.close(id())}
+                        />
+                      </View>
+                    );
+                  }}
+                </Each>
+                <View class="flex-1" />
+                <Action label="Close panel" icon="close" onPress={p.close} />
+              </View>
+              <View class="h-px" style={{ backgroundColor: selectionColor("#ffffff1c") }} />
+              <TaskPanel record={() => p.tasks?.record(p.tasks.active() ?? "")} />
+            </>
+          );
+        }}
+      </If>
+      <If when={!taskMode()}>
       <View class="flex-row items-center gap-1 pl-3 pr-[14px]" style={panelHeader()} desktop={{ windowDrag: true }}>
         <Tabs
           orientation="horizontal"
@@ -265,6 +343,7 @@ export function Inspector(p: {
           </If>
         </View>
       </Scroll>
+      </If>
     </View>
   );
 }

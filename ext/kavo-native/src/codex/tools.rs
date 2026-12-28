@@ -49,6 +49,7 @@ pub(super) fn describe(item: &Value, done: bool) -> Option<ToolInfo> {
         output: String::new(),
         state: state(kind, item, done).into(),
         exit_code: None,
+        background: None,
     };
     match kind {
         "commandExecution" => {

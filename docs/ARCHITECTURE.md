@@ -47,7 +47,7 @@ flowchart LR
 
 ### 从单绑定升级
 
-旧库没有足够信息证明来源时，禁止推测绑定。尤其是 v1 的 Gemini 枚举没有可核实的执行路径，不能转成 Codex。旧草稿中的 `$` 文字也不代表用户选过技能。v7 在 `Draft` 上保存可选的划词引用（摘录、评论及 `prefix`/`suffix`/`start`/`end` 定位锚点），不改写 `draft.text`，也不从未发送的旧文本中反推引用。见[逐版迁移](../ext/kavo-native/src/store/migration.rs)和[旧库用例](../ext/kavo-native/src/store/tests/migration.rs)。
+旧库没有足够信息证明来源时，禁止推测绑定。尤其是 v1 的 Gemini 枚举没有可核实的执行路径，不能转成 Codex。旧草稿中的 `$` 文字也不代表用户选过技能。v7 在 `Draft` 上保存可选的划词引用（摘录、评论及 `prefix`/`suffix`/`start`/`end` 定位锚点），不改写 `draft.text`，也不从未发送的旧文本中反推引用。v8 在 `StoredTool` 上保存可选的 `background`（Claude 后台命令的任务 ID、描述、起止时间和输出文件），旧库不含该字段。见[逐版迁移](../ext/kavo-native/src/store/migration.rs)和[旧库用例](../ext/kavo-native/src/store/tests/migration.rs)。
 
 ### 当前会话与快照
 
