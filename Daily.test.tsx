@@ -2473,6 +2473,44 @@ async function addQueued(app: Awaited<ReturnType<typeof queueWindow>>, ...messag
   }
 }
 
+test("queue list: stays inside the composer tray with collapsed controls reachable", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "第一条队列消息", "第二条消息", "第三条消息", "第四条消息");
+  const card = app.layout("composer")!;
+  const queue = app.layout("queue-list")!;
+  expect(queue.x).toBeGreaterThan(card.x);
+  expect(queue.x + queue.width).toBeLessThan(card.x + card.width);
+  expect(queue.y).toBeGreaterThan(card.y);
+  expect(queue.y + queue.height).toBeLessThan(card.y + card.height);
+  expect(app.shows("queue-edit-2")).toBe(false);
+  expect(app.layout("queue-toggle")?.clipped).toBe(false);
+  expect(app.texts()).toContain("第一条队列消息");
+  await app.type("message", "当前草稿");
+  const stop = app.layout("stop")!;
+  const sendNext = app.layout("queue-send")!;
+  expect(Math.abs(sendNext.y - stop.y)).toBeLessThan(4);
+  expect(sendNext.x + sendNext.width).toBeLessThan(stop.x);
+});
+
+test("queue list: steer and next-turn actions fit the narrow toolbar without overlap", async () => {
+  const app = await queueWindow("steer-check");
+  await addQueued(app, "still queued");
+  await app.type("message", "draft steer");
+  await app.waitFor("steer-send");
+  await app.setViewport(540, 700);
+  await app.waitUntil(() => (app.layout("composer")?.width ?? 999) < 560);
+  for (const id of ["model-picker", "steer-send", "queue-send", "stop"]) {
+    expect(app.layout(id)?.clipped).toBe(false);
+  }
+  const right = (id: string) => {
+    const box = app.layout(id)!;
+    return box.x + box.width;
+  };
+  expect(right("model-picker")).toBeLessThanOrEqual(app.layout("steer-send")!.x);
+  expect(right("steer-send")).toBeLessThanOrEqual(app.layout("queue-send")!.x);
+  expect(right("queue-send")).toBeLessThanOrEqual(app.layout("stop")!.x);
+});
+
 test("queue list: collapse, reorder, cancel and save edits without losing an unrelated draft", async () => {
   const app = await queueWindow();
   await addQueued(app, "alpha", "beta", "gamma", "to discard");

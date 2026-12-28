@@ -1,17 +1,55 @@
 import { Scroll, signal, View } from "nsh";
-import { Action, Label, muted } from "../controls";
+import { Button } from "nsh/base";
+import { Tooltip } from "../../ui";
+import { Icon, Label, tones, type Glyph } from "../controls";
 import type { Draft } from "../contracts";
 import type { Chat, Daily } from "../daily";
 import { harnessLabel } from "../handoff";
-import { Pill } from "../overlays";
 import { displayText } from "../themeBridge";
 import { canPromote, sameSettings, type QueueAction } from "./followUp";
 
-function preview(d: Draft) {
+function filesIn(d: Draft) {
+  return [...d.files, ...(d.attachments ?? []).map((a) => a.name)];
+}
+
+function titleOf(d: Draft) {
   const text = d.text.trim().replace(/\s+/g, " ");
-  const files = [...d.files, ...(d.attachments ?? []).map((a) => a.name)];
-  const parts = [text, files.length ? files.join("、") : "", d.quotes?.length ? d.quotes.length + " 条引用" : ""];
-  return displayText(parts.filter(Boolean).join(" · "));
+  if (text) return displayText(text);
+  const files = filesIn(d);
+  if (files.length) return displayText(files.join("、"));
+  if (d.quotes?.length) return d.quotes.length + " 条引用";
+  return "待发消息";
+}
+
+function IconButton(p: {
+  id: string;
+  label: string;
+  icon: Glyph;
+  glyphSize?: number;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Button
+      testID={p.id}
+      accessibilityLabel={p.label}
+      tooltip={<Tooltip>{p.label}</Tooltip>}
+      disabled={p.disabled}
+      class="size-7 items-center justify-center rounded-md hover:bg-hover active:bg-active disabled:opacity-35"
+      onPress={p.onPress}
+    >
+      <Icon name={p.icon} size={p.glyphSize ?? 13.5} color={tones().muted} />
+    </Button>
+  );
+}
+
+function MetaBadge(p: { icon: Glyph; count: number; hint: string }) {
+  return (
+    <View class="flex-row items-center gap-0.5 shrink-0" tooltip={<Tooltip>{p.hint}</Tooltip>}>
+      <Icon name={p.icon} size={12} color={tones().muted} />
+      <Label size={10.5} color={tones().muted}>{String(p.count)}</Label>
+    </View>
+  );
 }
 
 export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus: () => void }) {
@@ -25,33 +63,64 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
   const compact = () => chat.codex.waiting() && p.height < 680;
   const limit = () => compact() ? 1 : 2;
   const collapsible = () => count() > (compact() ? 1 : 3);
+  const statusId = () => editing() ? "queue-editing" : active() ? "queue-active" : "queue-paused";
+  const statusText = () => editing() ? "正在编辑" : chat.dequeueing() ? "正在发送" : active() ? "按顺序发送" : "已暂停";
+  const statusColor = () => editing() ? tones().waiting : active() ? tones().running : tones().muted;
   const visible = () => {
     const list = chat.queued();
     if (editing()) return list.filter((q) => q.key === editing());
     return collapsible() && !expanded() ? list.slice(0, limit()) : list;
   };
   return (
-    <View class="mb-1 px-2">
-      <View class="flex-row items-center gap-2 h-8">
-        <View testID={editing() ? "queue-editing" : active() ? "queue-active" : "queue-paused"} class="flex-1">
-          <Label size={12} color={muted}>{editing() ? "正在编辑待发消息" :
-            count() + " 条待发 · " + (chat.dequeueing() ? "准备发送" : active() ? "按顺序发送" : "已暂停")}</Label>
+    <View testID="queue-list" class="select-none px-2">
+      <View class="flex-row items-center gap-1.5 h-8 pl-1 pr-0.5">
+        <Icon name="list" size={14} color={tones().muted} />
+        <Label size={12.5} weight={500}>队列</Label>
+        <View class="min-w-[18px] h-[18px] px-1 rounded-full bg-hover items-center justify-center">
+          <Label size={10.5} color={tones().muted}>{String(count())}</Label>
         </View>
+        <View testID={statusId()} class="flex-row items-center gap-1.5 ml-1 min-w-0">
+          <View class="size-1.5 rounded-full shrink-0" style={{ backgroundColor: statusColor() }} />
+          <Label size={11.5} color={tones().muted}>{statusText()}</Label>
+        </View>
+        <View class="flex-1" />
         <If when={!editing()}>
           <If when={collapsible()}>
-            <Pill id="queue-toggle" label={expanded() ? "收起" : "展开其余 " + (count() - limit()) + " 条"}
-              onPress={() => expanded.set(!expanded())} />
+            <Button
+              testID="queue-toggle"
+              accessibilityLabel={expanded() ? "收起队列" : "展开其余 " + (count() - limit()) + " 条"}
+              class="h-7 px-2 rounded-md flex-row items-center justify-center hover:bg-hover"
+              onPress={() => expanded.set(!expanded())}
+            >
+              <Label size={11.5} color={tones().muted}>{expanded() ? "收起" : "展开 " + (count() - limit()) + " 条"}</Label>
+            </Button>
           </If>
           <If when={active()} else={
-            <Pill id="queue-resume" icon="play" label="继续队列" disabled={blocked() || (chat.busy() && chat.codex.steerUnconfirmed())}
-              onPress={() => void app.resumeQueue(chat)} />
+            <Button
+              testID="queue-resume"
+              accessibilityLabel="继续队列"
+              disabled={blocked() || (chat.busy() && chat.codex.steerUnconfirmed())}
+              class="h-7 px-2 rounded-md flex-row items-center gap-1 hover:bg-hover disabled:opacity-40"
+              onPress={() => void app.resumeQueue(chat)}
+            >
+              <Icon name="play" size={11.5} color={tones().ink} />
+              <Label size={12} color={tones().ink}>继续队列</Label>
+            </Button>
           }>
-            <Pill id="queue-pause" icon="pause" label="暂停队列" disabled={chat.dequeueing()}
-              onPress={() => chat.queueAfter.set(undefined)} />
+            <Button
+              testID="queue-pause"
+              accessibilityLabel="暂停队列"
+              disabled={chat.dequeueing()}
+              class="h-7 px-2 rounded-md flex-row items-center gap-1 hover:bg-hover disabled:opacity-40"
+              onPress={() => chat.queueAfter.set(undefined)}
+            >
+              <Icon name="pause" size={11.5} color={tones().muted} />
+              <Label size={12} color={tones().muted}>暂停队列</Label>
+            </Button>
           </If>
         </If>
       </View>
-      <Scroll style={{ maxHeight: compact() ? 32 : Math.min(160, Math.floor(p.height * 0.18)) }}>
+      <Scroll style={{ maxHeight: compact() ? 34 : Math.min(164, Math.floor(p.height * 0.2)) }}>
         <View>
           <Each of={visible()} key={(q) => q.key}>
             {(entry, i) => {
@@ -61,28 +130,76 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
                 if (action === "edit" || action === "cancel") p.focus();
               };
               const draft = () => entry().draft;
+              const position = () => chat.queued().indexOf(entry());
+              const title = () => titleOf(draft());
+              const attachments = () => draft().attachments?.length ?? 0;
+              const quotes = () => draft().quotes?.length ?? 0;
+              const skills = () => draft().skills?.length ?? 0;
+              const editingThis = () => !!editing();
               return (
-                <View class="flex-row items-center gap-1 h-8">
-                  <Label color={muted} size={12}>{(editing() ? chat.queued().indexOf(entry()) : i()) + 1 + "."}</Label>
-                  <Label literal flex>{(sameSettings(chat, draft()) ? "" :
-                    harnessLabel(draft().harness ?? "codex") + " · 设置已变化 · ") + preview(draft())}</Label>
-                  <If when={editing()} else={
-                    <>
+                <View
+                  class={"flex-row items-center gap-1.5 px-1.5 rounded-lg " + (editingThis() ? "bg-hover" : "hover:bg-hover")}
+                  style={{ height: compact() ? 32 : 34 }}
+                >
+                  <View class="w-[18px] items-center shrink-0">
+                    <Label size={11} color={tones().muted}>{String(position() + 1)}</Label>
+                  </View>
+                  <View
+                    class="flex-1 min-w-0"
+                    tooltip={title().length > 48 ? <Tooltip>{title()}</Tooltip> : undefined}
+                  >
+                    <Label literal flex size={13} color={tones().ink}>{title()}</Label>
+                  </View>
+                  <If when={!sameSettings(chat, draft())}>
+                    <View
+                      class="flex-row items-center gap-1 px-1.5 py-0.5 rounded-md bg-hover shrink-0"
+                      tooltip={<Tooltip>{harnessLabel(draft().harness ?? "codex") + " · 模型、强度或权限与当前不同"}</Tooltip>}
+                    >
+                      <Icon name="info" size={11} color={tones().waiting} />
+                      <Label size={10.5} color={tones().waiting}>设置已变化</Label>
+                    </View>
+                  </If>
+                  <View class="flex-row items-center gap-2 shrink-0 pr-0.5">
+                    <If when={draft().files.length > 0}>
+                      <MetaBadge icon="document" count={draft().files.length} hint={displayText(draft().files.join("\n"))} />
+                    </If>
+                    <If when={attachments() > 0}>
+                      <MetaBadge icon="clip" count={attachments()} hint={attachments() + " 个附件"} />
+                    </If>
+                    <If when={quotes() > 0}>
+                      <MetaBadge icon="reply" count={quotes()} hint={quotes() + " 条引用"} />
+                    </If>
+                    <If when={skills() > 0}>
+                      <MetaBadge icon="skill" count={skills()} hint={skills() + " 个技能"} />
+                    </If>
+                  </View>
+                  <If when={editingThis()} else={
+                    <View class="flex-row items-center gap-0 shrink-0">
                       <If when={count() > 1}>
-                        <Action id={id("up")} icon="up" label="上移" disabled={locked() || i() === 0}
+                        <IconButton id={id("up")} icon="up" glyphSize={13} label="上移" disabled={locked() || position() === 0}
                           onPress={() => change("up")} />
-                        <Action id={id("down")} icon="bottom" label="下移" disabled={locked() || i() + 1 === count()}
+                        <IconButton id={id("down")} icon="bottom" glyphSize={13} label="下移" disabled={locked() || position() + 1 === count()}
                           onPress={() => change("down")} />
+                        <View class="w-px h-3 bg-line mx-0.5" />
                       </If>
                       <If when={!chat.busy() || canPromote(chat, entry())}>
-                        <Action id={id("now")} icon="forward" label={chat.busy() ? "立即补充到当前轮" : "只发送这一条"}
+                        <IconButton id={id("now")} icon="forward" label={chat.busy() ? "立即补充到当前轮" : "只发送这一条"}
                           disabled={blocked()} onPress={() => void app.resumeQueue(chat, entry())} />
                       </If>
-                      <Action id={id("edit")} icon="pen" label="编辑待发消息" disabled={locked()} onPress={() => change("edit")} />
-                      <Action id={id("remove")} icon="close" label="移除待发消息" disabled={chat.dequeueing()} onPress={() => change("remove")} />
-                    </>
+                      <IconButton id={id("edit")} icon="pen" glyphSize={13} label="编辑待发消息" disabled={locked()} onPress={() => change("edit")} />
+                      <IconButton id={id("remove")} icon="close" glyphSize={14} label="移除待发消息" disabled={chat.dequeueing()} onPress={() => change("remove")} />
+                    </View>
                   }>
-                    <Pill id="queue-cancel" label="取消编辑" disabled={chat.importing()} onPress={() => change("cancel")} />
+                    <Button
+                      testID="queue-cancel"
+                      accessibilityLabel="取消编辑"
+                      tooltip={<Tooltip>取消编辑（Esc）</Tooltip>}
+                      disabled={chat.importing()}
+                      class="h-7 px-2 rounded-md flex-row items-center hover:bg-hover disabled:opacity-40"
+                      onPress={() => change("cancel")}
+                    >
+                      <Label size={12} color={tones().muted}>取消编辑</Label>
+                    </Button>
                   </If>
                 </View>
               );

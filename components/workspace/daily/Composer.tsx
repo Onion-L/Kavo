@@ -373,6 +373,12 @@ export function Composer(p: {
     !chat.importing() &&
     !!(chat.draft().trim() || chat.files().length || chat.quotes().some((q) => !q.reply) || chat.attachments().length);
   const canFollow = () => readyInput() && !app.unsaved() && canQueue(chat);
+  const narrowBar = () => width() < 560;
+  const queueActionLabel = () => !chat.busy() && !chat.queueEdit() ? (narrowBar() ? "加入" : "加入队列") :
+    chat.queueEdit() ? (narrowBar() ? "保存" : "保存修改") : (narrowBar() ? "下一轮" : "下一轮发送");
+  const queueActionFullLabel = () => !chat.busy() && !chat.queueEdit() ? "加入队列" :
+    chat.queueEdit() ? "保存修改" : "下一轮发送";
+  const queueActionHint = () => narrowBar() ? "" : (app.device.values().commandEnter ? keymap.label("mod+enter") : "↵");
   const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() : readyInput());
   const canSteer = () => !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
     !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
@@ -487,21 +493,6 @@ export function Composer(p: {
           <HandoffEditor chat={chat} close={() => { setMenu("handoff", false); focus(); }} />
         </If>
       </If>
-      <If when={chat.queued().length > 0}>
-        <MessageQueue app={app} chat={chat} height={p.height} focus={focus} />
-      </If>
-      <If when={canFollow() || canSteer() || codex.steering()}>
-        <View class="flex-row items-center justify-end gap-2 mb-1">
-          <If when={codex.steering()}><Label size={12} color={muted}>正在确认补充…</Label></If>
-          <If when={canSteer()}>
-            <Pill id="steer-send" label="立即补充" disabled={!!app.unsaved()} onPress={steer} />
-          </If>
-          <If when={canFollow()}>
-            <Pill id="queue-send" label={!chat.busy() && !chat.queueEdit() ? "加入队列" :
-              (chat.queueEdit() ? "保存修改 " : "下一轮发送 ") + (app.device.values().commandEnter ? keymap.label("mod+enter") : "↵")} onPress={queue} />
-          </If>
-        </View>
-      </If>
       <GoalCard goal={goal} busy={chat.busy} onCommand={goalCommand} onEdit={editGoal} />
       <TaskChips
         goal={goal}
@@ -516,11 +507,23 @@ export function Composer(p: {
           borderTopColor: focused() || menu() || files.active() ? tc("#464646") : tc("#373737"),
           borderBottomColor: tc("#343434"),
           boxShadow: "0 2px 4px #00000055, 0 1px 2px #00000040",
-          paddingTop: compact() ? 8 : 15,
+          paddingTop: chat.queued().length > 0 ? (compact() ? 5 : 7) : (compact() ? 8 : 15),
           paddingBottom: 8,
         }}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
+        <If when={chat.queued().length > 0}>
+          <View
+            class="border-b border-line mb-2"
+            style={{
+              marginHorizontal: -7,
+              paddingBottom: compact() ? 3 : 5,
+              marginBottom: compact() ? 6 : 10,
+            }}
+          >
+            <MessageQueue app={app} chat={chat} height={p.height} focus={focus} />
+          </View>
+        </If>
         <If when={chat.importing()}>
           <View class="px-2 mb-2"><Label color={muted} size={12}>正在处理附件…</Label></View>
         </If>
@@ -637,6 +640,35 @@ export function Composer(p: {
             focus={focus}
             configure={p.configure}
           />
+          <If when={codex.steering()}>
+            <Label size={11.5} color={tones().muted}>确认补充…</Label>
+          </If>
+          <If when={canSteer()}>
+            <Button
+              testID="steer-send"
+              accessibilityLabel="立即补充"
+              tooltip={<Tooltip>立即补充到当前轮</Tooltip>}
+              disabled={!!app.unsaved()}
+              class="h-7 px-2 rounded-md flex-row items-center justify-center shrink-0 hover:bg-hover disabled:opacity-40"
+              onPress={steer}
+            >
+              <Label size={12} color={tones().ink}>{narrowBar() ? "补充" : "立即补充"}</Label>
+            </Button>
+          </If>
+          <If when={canFollow()}>
+            <Button
+              testID="queue-send"
+              accessibilityLabel={queueActionFullLabel()}
+              tooltip={<Tooltip>{queueActionFullLabel() + (app.device.values().commandEnter ? "  " + keymap.label("mod+enter") : "")}</Tooltip>}
+              class="h-7 px-2.5 rounded-lg flex-row items-center justify-center gap-1.5 shrink-0 bg-hover hover:bg-active"
+              onPress={queue}
+            >
+              <Label size={12} weight={500} color={tones().ink}>{queueActionLabel()}</Label>
+              <If when={queueActionHint()}>
+                <Label size={11} color={tones().muted}>{queueActionHint()}</Label>
+              </If>
+            </Button>
+          </If>
           <If
             when={chat.busy()}
             else={
