@@ -15,6 +15,7 @@ import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
 import { displayText } from "../themeBridge";
 import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
+import { RewindDialog, type RewindTarget } from "./Rewind";
 import { WorkspaceCard } from "./WorkspaceCard";
 import { panelHeader, titleBarHeight } from "./layout";
 
@@ -29,7 +30,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
 }
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | "projectSettings" | "usage" | Chat | Prompt | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | "projectSettings" | "usage" | Chat | Prompt | RewindTarget | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
   function configure(h: Harness) {
@@ -1075,8 +1076,13 @@ function Search(p: { nav: Navigation; height: number }) {
 
 export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
   const { nav } = p;
+  const rewind = () => {
+    const current = nav.modal();
+    return typeof current === "object" && "rewind" in current ? current : undefined;
+  };
   const rename = () => {
     const current = nav.modal();
+    if (typeof current === "object" && "rewind" in current) return;
     if (typeof current === "object" && "accept" in current) return current;
     return typeof current === "object"
       ? {
@@ -1112,6 +1118,7 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       <If when={nav.modal() === "usage"}>
         <UsageDialog app={nav.app} width={p.width} height={p.height} close={nav.close} />
       </If>
+      <If when={rewind()}>{(target) => <RewindDialog app={nav.app} target={target()} close={nav.close} />}</If>
       <If when={rename()}>{(prompt) => <Confirm close={nav.close} prompt={prompt()} />}</If>
     </>
   );

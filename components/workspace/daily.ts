@@ -5,6 +5,8 @@ import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
 import { harnesses, type Attachment, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
 import { skillMentions } from "./daily/mention";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
+import { withMessage } from "./turns";
+import { rewindRow } from "./daily/timeline";
 import type { Message } from "./preview";
 import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
@@ -42,6 +44,8 @@ function conversation(project: Project, initial: Harness = "codex") {
         settings: { model: "", effort: "", mode: "confirm" },
       } as Draft,
       turns: [] as Turn[],
+      retained: 0,
+      retainedSummaries: undefined as [string, string][] | undefined,
       hiddenReplies: new Set<Item>(),
       bindings: [] as Binding[],
       offset: 0,
@@ -73,6 +77,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     nextHarness,
     get modelError() { return codex.models(nextHarness()).error; },
     preparing,
+    runningSince: signal<number>(),
     busy: () => preparing() || codex.busy(),
     lookup: { codex: 0, opencode: 0, claude: 0 },
     cancelled: false,
@@ -202,6 +207,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   let disposed = false;
   function failure(e: unknown) {
     const message = reason(e);
+    if (message.includes("store.checkpoint")) return "文件状态已变化或无法恢复。请核对文件，或选择保留更改。";
     if (message.includes("unsupportedGemini")) return "旧库含未支持的 Gemini 绑定，无法安全升级，已保留原库。";
     if (message.includes("incompatible")) return "历史库格式或绑定不兼容，已保留原库。";
     if (message.includes("newerVersion")) return "此历史库来自更新版本，请用新版 Kavo 打开。";
@@ -696,6 +702,46 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       managing.set(false);
     }
   }
+  function rewindBlocked(c: Chat) {
+    return disposed || !ready() || c !== chat() || c.archived() || c.busy() || c.importing() ||
+      !!c.handoff() || c.codex.needsReview() || !!c.codex.approvals().length;
+  }
+  function filesBusy(c: Chat) {
+    const root = c.project.path + "/";
+    return sessions().some((other) => {
+      const path = other.project.path + "/";
+      return (root.startsWith(path) || path.startsWith(root)) &&
+        (other.busy() || other.codex.needsReview() || other.terminal.running());
+    });
+  }
+  async function rewind(c: Chat, target: Turn, restoreFiles: boolean) {
+    if (managing() || rewindBlocked(c) || !c.log.turns.includes(target)) return false;
+    if (restoreFiles && filesBusy(c)) return false;
+    managing.set(true);
+    let applied = false;
+    try {
+      if ((unsaved() || timer !== undefined) && !await flush()) return false;
+      const ok = await flush((snapshot) => {
+        if (rewindBlocked(c) || (restoreFiles && filesBusy(c))) return;
+        const row = snapshot.sessions.find((s) => s.id === c.id)!;
+        rewindRow(row, target, concurrent(c) || c.codex.mode() === "readOnly", c.log.hiddenReplies);
+        snapshot.rewind = { sessionId: c.id, turnKey: target.key, restoreFiles };
+        return () => batch(() => {
+          c.codex.detach();
+          const next = conversation(c.project, row.draft.harness);
+          next.terminal = c.terminal;
+          hydrate(next, row, new Map());
+          sessions.update((list) => list.map((saved) => saved === c ? next : saved));
+          chat.set(next);
+          applied = true;
+          void restoreModels(next);
+        });
+      });
+      return ok && applied;
+    } finally {
+      managing.set(false);
+    }
+  }
   // Switching rewrites files, so it follows the same rule as writing tasks. No
   // chat can start or change while Git runs.
   async function switchBranch(c: Chat, repository: string, branch: string) {
@@ -915,7 +961,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             thread.turnId.set("");
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
-            c.messages.update((list) => [...list, { kind: "user", text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
+            c.messages.update((list) => [...list, { kind: "user", turn, text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
             if (!keepDraft && !changed()) {
               c.editDraft("");
               c.files.set([]);
@@ -927,6 +973,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }, c);
       if (!saved || !accepted) return;
       const turn = c.log.turns.at(-1)!;
+      const started = performance.now();
+      c.runningSince.set(started);
       const { status: result, restoreDraft } =
         c.cancelled || staleSource
           ? { status: "notSent" as const, restoreDraft: false }
@@ -941,16 +989,18 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
               attachments,
               threadId: thread.threadId(),
             });
+      c.runningSince.set(undefined);
       turn.status = result;
+      if (result === "completed" || result === "failed" || result === "interrupted") {
+        turn.durationMs = Math.max(0, Math.floor(performance.now() - started));
+      }
       turn.turnId = thread.turnId();
       turn.confirmedModel = turn.turnId ? thread.model() : "";
       turn.items = itemsOf(c, turn);
-      if (thread.turnId() && thread.model() === settings.model) {
-        c.messages.update((list) =>
-          list.map((m, index) =>
-            index === offset && m.kind === "user" ? { ...m, confirmed: thread.model() } : m,
-          ),
-        );
+      const user = c.messages()[offset];
+      if (user?.kind === "user" && user.turn === turn) {
+        const confirmed = thread.turnId() && thread.model() === settings.model ? thread.model() : undefined;
+        c.messages.update((list) => withMessage(list, offset, { ...user, confirmed }));
       }
       // A login rejection reached the original thread. Keep its failure in history
       // and only restore editable input when the user has not started another draft.
@@ -986,6 +1036,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     } catch (e) {
       c.error.set(reason(e));
     } finally {
+      c.runningSince.set(undefined);
       c.preparing.set(false);
     }
   }
@@ -1067,6 +1118,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     archives,
     manage,
     managing,
+    rewind,
+    rewindBlocked,
+    filesBusy,
+    canRestore: (c: Chat, target: Turn) => LocalStore.canRestore(c.id, target.key),
     chat,
     active,
     command,

@@ -76,6 +76,8 @@ export function rowOf(c: Chat): RecordRow {
     updated: c.updated(),
     draft: draftOf(c),
     needsReview: c.codex.needsReview(),
+    retained: c.log.retained || undefined,
+    retainedSummaries: c.log.retainedSummaries,
     turns,
     activeBindingId: bound ? c.bindingId : null,
     bindings: bound
@@ -108,6 +110,7 @@ export function prepare(
     : row.draft;
   const turn: Turn = {
     key,
+    sentAt: Date.now(),
     bindingId,
     turnId: "",
     request: settings,
@@ -194,6 +197,8 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.updated.set(row.updated);
   c.log.draft = row.draft;
   c.log.turns = row.turns;
+  c.log.retained = row.retained ?? 0;
+  c.log.retainedSummaries = row.retainedSummaries;
   c.log.bindings = row.bindings;
   c.files.set(row.draft.files);
   c.skills.set(row.draft.skills ?? []);
@@ -235,7 +240,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       ? { ...staged, settings: { ...settings, mode: "confirm" } } : staged);
   }
   const messages: Message[] = [];
-  for (const turn of row.turns) {
+  for (const [index, turn] of row.turns.entries()) {
     if (turn.status === "notSent") {
       c.error.set("上次请求未发送，已保留原稿。");
       if (
@@ -253,7 +258,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       continue;
     }
     c.error.set("");
-    if (turn.bindingId === binding?.id) {
+    if (index >= c.log.retained && turn.bindingId === binding?.id) {
       t.turnId.set(turn.turnId);
       t.applied.set(turn.confirmedModel);
       t.appliedEffort.set(turn.request.effort);
@@ -264,13 +269,15 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     const manual = first?.kind === "user" && first.text === "/compact";
     for (const item of turn.items) {
       if (item.kind === "reply" && source?.harness === "opencode" &&
-          (manual || (source.threadId && summaries.get(item.nativeId) === source.threadId))) {
+          (manual || (index < c.log.retained
+            ? row.retainedSummaries?.some(([key, id]) => key === turn.key && id === item.id)
+            : source.threadId && summaries.get(item.nativeId) === source.threadId))) {
         c.log.hiddenReplies.add(item);
         continue;
       }
       if (item.kind === "tools") {
         if (item.calls.length) messages.push(restoreTools(item.calls));
-        if (turn === row.turns.at(-1) && turn.status === "completed" &&
+        if (index >= c.log.retained && turn === row.turns.at(-1) && turn.status === "completed" &&
             binding?.harness === "claude" && turn.bindingId === binding.id) {
           for (const call of item.calls) {
             if (call.invocation === "TodoWrite" && call.state === "done") t.todos.set(parsePlanText(call.output));
@@ -279,6 +286,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       } else if (item.kind === "user")
         messages.push({
           kind: "user",
+          turn,
           text: item.text,
           skills: turn.consumed.skills,
           handoff: handoffLabel(turn.consumed),
@@ -290,7 +298,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
         messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId });
       else {
         const time = item.kind === "status" ? compactionTime(item.text) : undefined;
-        if (time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
+        if (index >= c.log.retained && time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
         messages.push({ kind: item.kind, text: item.text });
       }
     }

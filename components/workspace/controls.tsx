@@ -40,6 +40,7 @@ import listChecks from "../../assets/icons/list-checks.svg";
 import close from "../../assets/icons/x.svg";
 import document from "../../assets/icons/file-text.svg";
 import copy from "../../assets/icons/copy.svg";
+import link from "../../assets/kavo/link.svg";
 import compose from "../../assets/icons/square-pen.svg";
 import codex from "../../assets/providers/codex-dark.svg";
 import codexLight from "../../assets/providers/codex-light.svg";
@@ -200,6 +201,7 @@ const icons = {
   close,
   document,
   copy,
+  link,
   compose,
   star,
   starred,

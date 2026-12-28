@@ -71,6 +71,9 @@ if text.endswith("claude-ask"):
     assert "only for Codex" not in text
     assert ("final3" if resume else "echo:你好") in text
     assert "Current user request:" in text
+if text.endswith("edited prompt"):
+    assert not resume and "first prompt" in text and "Claude first" in text
+    assert "removed prompt" not in text and "Claude resumed" not in text
 if text == "follow-up":
     assert resume
 def frame(kind, **kw):

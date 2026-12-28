@@ -49,6 +49,10 @@ flowchart LR
 
 旧库没有足够信息证明来源时，禁止推测绑定。尤其是 v1 的 Gemini 枚举没有可核实的执行路径，不能转成 Codex。旧草稿中的 `$` 文字也不代表用户选过技能。v7 在 `Draft` 上保存可选的划词引用（摘录、评论及 `prefix`/`suffix`/`start`/`end` 定位锚点），不改写 `draft.text`，也不从未发送的旧文本中反推引用。v8 在 `StoredTool` 上保存可选的 `background`（Claude 后台命令的任务 ID、描述、起止时间和输出文件），旧库不含该字段。见[逐版迁移](../ext/kavo-native/src/store/migration.rs)和[旧库用例](../ext/kavo-native/src/store/tests/migration.rs)。
 
+v9 为每轮增加可选的 `sentAt`（提交待发记录时的本地 Unix 毫秒时间戳）和 `durationMs`（从开始派发至收到终态的单调计时，含等待审批）。未发出或结果未知时不写耗时，旧记录不补估算值。
+
+[显式回退](../ext/kavo-native/src/store/records/rewind.rs)是截短已完成对话的唯一入口。`rewind` 只用于本次提交，核对目标轮次、保留前缀和原草稿后清空原生线程绑定。保留下来的 `retained` 轮供阅读，`retainedSummaries` 记录需要继续隐藏的 OpenCode 摘要。新线程首轮可附带同一执行端此前已完成的用户消息和最终答复摘录，最多 16,000 个字符。工具输出和附件内容不参与摘录。旧线程的回执、原生轮次 ID 与回放记录不得混入新线程。文件范围见[从这里编辑](subsystems/PROJECTS.md#从这里编辑)。
+
 ### 当前会话与快照
 
 为避免切一次会话就重写整份历史，当前选择与[完整快照](../ext/kavo-native/src/store.rs)分开保存，共用版本号。直接读 `workspace.snapshot` 只能看到上次完整保存时的选择。排查恢复问题要看 `LocalStore.load` 合并后的结果。见[切换实测](perf/SESSION-SELECTION.md)。

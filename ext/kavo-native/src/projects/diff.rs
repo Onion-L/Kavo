@@ -7,7 +7,7 @@ use std::{
 
 const LIMIT: u64 = 4 * 1024 * 1024;
 
-pub(super) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut child = Command::new("git")
         .current_dir(root)
         .env_remove("GIT_DIR")

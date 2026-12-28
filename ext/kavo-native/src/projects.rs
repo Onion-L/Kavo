@@ -349,6 +349,7 @@ mod diff;
 pub(crate) mod edits;
 mod prompts;
 mod workspace;
+pub(crate) use diff::git;
 use diff::changes;
 use prompts::Prompt;
 pub(crate) use prompts::{SkillRef, append_skills};

@@ -1,6 +1,7 @@
 {
   "name": "Kavo",
   "id": "app.kavo.desktop",
+  "schemes": ["kavo"],
   "version": "1.0.0",
   "build": 1,
   "dependencies": {

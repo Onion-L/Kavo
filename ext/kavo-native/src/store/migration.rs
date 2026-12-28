@@ -90,6 +90,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     if version < 8 && data.as_ref().is_some_and(Snapshot::has_background) {
         return Err(StoreError::Incompatible);
     }
+    if version < 9 && data.as_ref().is_some_and(Snapshot::has_timeline) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -166,6 +169,13 @@ fn convert(
         }
     }
     // v8 records background commands on their tool records.
+    if version < 8 {
+        tx.pragma_update(None, "user_version", 8)?;
+        if &contents(tx, 8)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    // v9 adds optional turn timing and separates retained history from live CLI turns.
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

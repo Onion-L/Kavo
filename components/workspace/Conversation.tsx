@@ -4,14 +4,15 @@ import {
 } from "nsh";
 import { Button, TextView } from "nsh/base";
 import { Tooltip } from "../ui";
-import { Action, font, Icon, Label, muted, t, themePalette, tones, tc, foreground } from "./controls";
+import { Action, appearance, font, Icon, Label, muted, t, themePalette, tones, tc, foreground } from "./controls";
 import { projectTurns, type Turn } from "./turns";
 import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
 import { Attachments } from "./daily/Attachments";
 import { skillParts } from "./daily/mention";
 import { conversationColumn, conversationGutter } from "./daily/layout";
-import type { SkillRef } from "./contracts";
+import { clockTime, elapsed, promptLink, workLabel } from "./daily/timeline";
+import type { SkillRef, Turn as SavedTurn } from "./contracts";
 import {
   annotateDocument, locateQuoteRange, quoteContext, quoteError, selectionQuote, type MatchedQuote,
   type QuoteRef, type SelectionQuote,
@@ -37,6 +38,7 @@ type Props = {
   onEditQuote?: (editing: EditingQuote | undefined) => void;
   editingQuote?: EditingQuote;
   blocked?: boolean;
+  onRewind?: (turn: SavedTurn) => void;
   onTask?: (record: ToolRecord) => void;
   onStopTask?: (record: ToolRecord) => void;
 };
@@ -232,6 +234,13 @@ function UserText(p: {
   );
 }
 
+function Elapsed(p: { since: number }) {
+  const now = signal(performance.now());
+  const timer = setInterval(() => now.set(performance.now()), 1000);
+  cleanup(() => clearInterval(timer));
+  return <Label color={muted} size={12}>{elapsed(now() - p.since, appearance().chinese())}</Label>;
+}
+
 function ReplyProgress() {
   return (
     <View
@@ -287,6 +296,24 @@ export function Conversation(p: Props) {
   }
   // A recycled cell can stay under the pointer while its turn changes.
   const hovered = signal<() => Turn>();
+  const userHover = signal<() => Turn>();
+  const textExpansion = new WeakMap<Turn, Turn["tools"][number]["expanded"]>();
+  function fold(turn: Turn) {
+    const label = workLabel(turn.user?.turn, appearance().chinese());
+    if (!label || (!turn.intermediate && !turn.tools.some((g) => g.calls().some((c) => !c.value().background)))) return;
+    let expanded = turn.tools[0]?.expanded ?? textExpansion.get(turn);
+    if (!expanded) {
+      expanded = signal<boolean>();
+      textExpansion.set(turn, expanded);
+    }
+    return { start: turn.start, label, expanded };
+  }
+  function visibleBody(turn: Turn) {
+    if (!turn.intermediate) return turn.body;
+    const details = fold(turn);
+    if (!details || (details.expanded() ?? prefs().expandTools)) return turn.body;
+    return turn.body.filter(({ index, message }) => message.kind !== "reply" || index === turn.answerIndex);
+  }
   // Only the reply the pointer just left needs inert icons during its fade.
   const fading = signal<number>();
   effect(() => {
@@ -294,21 +321,27 @@ export function Conversation(p: Props) {
     const timer = setTimeout(() => fading.set(undefined), motion.hover);
     return () => clearTimeout(timer);
   });
-  const copied = signal<{ start: number; text: string }>();
+  const copied = signal<{ start: number; action: "reply" | "message" | "link"; text: string }>();
   effect(() => {
     if (!copied()) return;
     const timer = setTimeout(() => copied.set(undefined), 1600);
     return () => clearTimeout(timer);
   });
-  async function copy(turn: Turn) {
+  let copying = 0;
+  async function copy(turn: Turn, action: "reply" | "message" | "link" = "reply") {
     const owner = p.chat;
-    const result = await Clipboard.writeText(displayText(turn.answer)).catch(() => "failed");
-    if (owner !== p.chat) return;
+    if (p.blocked || p.app.chat() !== owner) return;
+    const text = displayText(action === "reply" ? turn.answer : turn.user?.text ?? "");
+    const value = action === "link" ? promptLink(text) : text;
+    if (!value) return;
+    const ticket = ++copying;
+    const result = await Clipboard.writeText(value).catch(() => "failed");
+    if (ticket !== copying || owner !== p.chat || p.app.chat() !== owner) return;
     copied.set({
-      start: turn.start,
+      start: turn.start, action,
       text:
         result === "written"
-          ? "回复已复制"
+          ? action === "reply" ? "回复已复制" : action === "link" ? "链接已复制" : "消息已复制"
           : result === "requested"
             ? "已请求复制"
             : "请选中正文复制",
@@ -335,6 +368,8 @@ export function Conversation(p: Props) {
   effect(() => {
     if (displayed === p.chat) return;
     displayed = p.chat;
+    userHover.set(undefined);
+    copying++;
     reading++;
     returning = false;
     following.set(true);
@@ -560,9 +595,14 @@ export function Conversation(p: Props) {
           footer={
             <View class="select-none w-full self-center" style={conversationColumn(p.height, prefs().chatWidth)}>
               <If when={p.chat.busy()}>
-                <If when={statusLabel()} else={<ReplyProgress />}>
-                  {(label) => <Label color={muted} size={12}>{label()}</Label>}
-                </If>
+                <View class="flex-row items-center gap-2">
+                  <If when={statusLabel()} else={<ReplyProgress />}>
+                    {(label) => <Label color={muted} size={12}>{label()}</Label>}
+                  </If>
+                  <If when={p.chat.runningSince() !== undefined}>
+                    <Elapsed since={p.chat.runningSince()!} />
+                  </If>
+                </View>
               </If>
             </View>
           }
@@ -585,23 +625,52 @@ export function Conversation(p: Props) {
               <If when={turn().user?.text === "/compact" ? undefined : turn().user}>
                 {(user) => (
                   <View
-                    testID={"message-" + turn().start}
-                    class="self-end max-w-[89%] rounded-2xl bg-bubble"
-                    style={{
-                      paddingHorizontal: compact() ? 16 : 17,
-                      paddingVertical: compact() ? 10 : 11,
-                      marginBottom: compact() ? 12 : 18,
-                    }}
-                    selectable
+                    class="items-end"
+                    onMouseEnter={() => userHover.set(turn)}
+                    onMouseLeave={() => { if (userHover() === turn) userHover.set(undefined); }}
                   >
-                    <Attachments app={p.app} files={user().attachments ?? []} />
-                    <UserText
-                      text={displayText(user().text)}
-                      skills={user().skills ?? []}
-                      size={textSize()}
-                      quotes={quotesForMessage(turn().start)}
-                      onPin={openComment}
-                    />
+                    <View
+                      testID={"message-" + turn().start}
+                      class="max-w-[89%] rounded-2xl bg-bubble"
+                      style={{
+                        paddingHorizontal: compact() ? 16 : 17,
+                        paddingVertical: compact() ? 10 : 11,
+                      }}
+                      selectable
+                    >
+                      <Attachments app={p.app} files={user().attachments ?? []} />
+                      <UserText
+                        text={displayText(user().text)}
+                        skills={user().skills ?? []}
+                        size={textSize()}
+                        quotes={quotesForMessage(turn().start)}
+                        onPin={openComment}
+                      />
+                    </View>
+                    <View class="select-none h-6 flex-row items-center gap-0.5 mr-1">
+                      <If when={userHover() === turn && !p.blocked}>
+                        <If when={copied()?.start === turn().start && copied()?.action !== "reply"}>
+                          <Label size={11.5} color={muted}>{copied()?.text}</Label>
+                        </If>
+                        <If when={user().turn?.sentAt !== undefined}>
+                          <View class="mr-1.5" tooltip={<Tooltip>{new Date(user().turn!.sentAt!).toLocaleString()}</Tooltip>}>
+                            <Label literal size={12} color={muted}>{clockTime(user().turn!.sentAt!)}</Label>
+                          </View>
+                        </If>
+                        <If when={user().turn && p.onRewind}>
+                          <Action label="从这里编辑" icon="pen" size={24} glyphSize={13}
+                            disabled={p.app.rewindBlocked(p.chat)}
+                            onPress={() => {
+                              const target = user().turn;
+                              if (target && !p.blocked && !p.app.rewindBlocked(p.chat)) p.onRewind?.(target);
+                            }} />
+                        </If>
+                        <Action label="复制消息" icon="copy" size={24} glyphSize={13} onPress={() => void copy(turn(), "message")} />
+                        <If when={promptLink(displayText(user().text))}>
+                          <Action label="复制提示词链接" icon="link" size={24} glyphSize={14} onPress={() => void copy(turn(), "link")} />
+                        </If>
+                      </If>
+                    </View>
                   </View>
                 )}
               </If>
@@ -617,15 +686,23 @@ export function Conversation(p: Props) {
                   hovered.set(undefined);
                 }}
               >
-                <If when={turn().tools.length}>
+                <If when={fold(turn()) || turn().tools.some((g) => g.calls().some((c) => !c.value().background))} else={
+                  <If when={workLabel(turn().user?.turn, appearance().chinese())}>
+                    {(label) => <View class="select-none h-6 justify-center"><Label size={13} color={muted}>{label()}</Label></View>}
+                  </If>
+                }>
                   <Tools
                     group={turn().tools}
+                    fold={fold(turn())}
                     defaultOpen={prefs().expandTools}
                     approvals={p.chat.codex.approvals()}
                     turnActive={i() === turns().length - 1 && p.chat.codex.busy()}
                   />
                 </If>
-                <Each of={turn().body} key="index">
+                <If when={workLabel(turn().user?.turn, appearance().chinese()) && turn().answer}>
+                  <View class="h-px bg-line" />
+                </If>
+                <Each of={visibleBody(turn())} key={(item) => item.index}>
                   {(item) => (
                     <>
                       <If when={item().message.kind === "reply"}>
@@ -725,7 +802,7 @@ export function Conversation(p: Props) {
                         icon="copy"
                         onPress={() => void copy(turn())}
                       />
-                      <If when={copied()?.start === turn().start}>
+                      <If when={copied()?.start === turn().start && copied()?.action === "reply"}>
                         <Label size={11.5} color="#929292">
                           {copied()?.text}
                         </Label>

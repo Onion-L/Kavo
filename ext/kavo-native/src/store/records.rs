@@ -1,6 +1,8 @@
 // Mirrors components/workspace/contracts.ts. Reject extra fields at every
 // level so live approval data and protocol frames never enter the snapshot.
+pub(super) mod checkpoints;
 pub(super) mod receipts;
+mod rewind;
 mod v1;
 
 use super::{
@@ -23,6 +25,8 @@ pub(super) struct Snapshot {
     // Only the explicit delete action may drop a record. Never persist this instruction.
     #[serde(default, skip_serializing)]
     pub(super) delete_session: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(super) rewind: Option<rewind::Rewind>,
     projects: Vec<Project>,
     sessions: Vec<Session>,
     pub(super) current: String,
@@ -75,6 +79,10 @@ struct Session {
     bindings: Vec<Binding>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     active_binding_id: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    retained: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retained_summaries: Vec<(String, String)>,
     turns: Vec<Turn>,
     needs_review: bool,
 }
@@ -173,6 +181,10 @@ struct Settings {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Turn {
     key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sent_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<u64>,
     binding_id: String,
     turn_id: String,
     request: Settings,
@@ -294,7 +306,21 @@ impl Session {
     }
 }
 
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
+
 impl Snapshot {
+    pub(super) fn has_timeline(&self) -> bool {
+        self.rewind.is_some()
+            || self.sessions.iter().any(|s| {
+                s.retained != 0
+                    || s.turns
+                        .iter()
+                        .any(|t| t.sent_at.is_some() || t.duration_ms.is_some())
+            })
+    }
+
     pub(super) fn has_skills(&self) -> bool {
         self.sessions.iter().any(|s| {
             !s.draft.skills.is_empty() || s.turns.iter().any(|t| !t.consumed.skills.is_empty())
@@ -449,7 +475,21 @@ impl Snapshot {
                 return false;
             }
             let binding = s.active();
-            if s.bindings.len() > 3
+            if s.retained > s.turns.len()
+                || s.retained_summaries.iter().any(|(key, id)| {
+                    !s.turns[..s.retained].iter().any(|t| {
+                        t.key == *key
+                            && s.binding(&t.binding_id)
+                                .is_some_and(|b| b.harness == Harness::Opencode)
+                            && t.items
+                                .iter()
+                                .any(|i| i.id == *id && matches!(i.body, Body::Reply { .. }))
+                    })
+                })
+                || s.turns[..s.retained]
+                    .iter()
+                    .any(|turn| turn.status == Status::Pending)
+                || s.bindings.len() > 3
                 || s.bindings.iter().enumerate().any(|(i, b)| {
                     s.bindings[..i]
                         .iter()
@@ -481,7 +521,16 @@ impl Snapshot {
                     return false;
                 }
                 let mut items = HashSet::new();
-                if turn.key.is_empty()
+                if turn.sent_at.is_some_and(|at| at > 8_640_000_000_000_000)
+                    || turn.duration_ms.is_some_and(|ms| {
+                        ms > MAX_REVISION
+                            || turn.sent_at.is_none()
+                            || !matches!(
+                                turn.status,
+                                Status::Completed | Status::Interrupted | Status::Failed
+                            )
+                    })
+                    || turn.key.is_empty()
                     || !turns.insert(&turn.key)
                     || s.binding(&turn.binding_id).is_none_or(|b| {
                         if let Some(h) = &turn.consumed.handoff {
@@ -544,15 +593,7 @@ impl Snapshot {
             {
                 continue;
             }
-            let owner = self
-                .projects
-                .iter()
-                .find(|p| p.id == session.project_id)
-                .ok_or(StoreError::Invalid)?;
-            let a = Path::new(&owner.path);
-            let b = Path::new(&project.path);
-            let identity = |p: &Project| p.identity.trim_start_matches("solo:").to_owned();
-            if identity(owner) == identity(project) || a.starts_with(b) || b.starts_with(a) {
+            if self.overlaps(project, session) {
                 return Err(StoreError::WriterBusy(session.id.clone()));
             }
         }
@@ -568,6 +609,9 @@ impl Snapshot {
                 || self.sessions.iter().any(|row| row.id == *id))
         {
             return Err(StoreError::Invalid);
+        }
+        if let Some(action) = &self.rewind {
+            self.check_rewind(previous.ok_or(StoreError::Invalid)?, action)?;
         }
         let Some(previous) = previous else {
             return Ok(());
@@ -608,12 +652,18 @@ impl Snapshot {
             {
                 return Err(StoreError::StaleDraft);
             }
-            if new.turns.len() < old.turns.len()
+            if self.rewind.as_ref().is_some_and(|r| r.session_id == old.id) {
+                continue;
+            }
+            if new.retained != old.retained
+                || new.retained_summaries != old.retained_summaries
+                || new.turns.len() < old.turns.len()
                 || old.turns.iter().zip(&new.turns).any(|(before, after)| {
                     if before.status != Status::Pending {
                         return before != after;
                     }
                     before.key != after.key
+                        || before.sent_at != after.sent_at
                         || before.binding_id != after.binding_id
                         || before.items.first() != after.items.first()
                         || before.consumed != after.consumed

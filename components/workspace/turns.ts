@@ -7,6 +7,8 @@ export type Turn = {
   tools: ToolGroup[];
   body: { index: number; message: Message }[];
   answer: string;
+  answerIndex?: number;
+  intermediate?: boolean;
 };
 
 // A predecessor token lets a mounted reader skip comparing the entire history
@@ -53,7 +55,11 @@ export function projectTurns() {
       else if (message.kind === "tools") turn.tools.push(message);
       else {
         turn.body.push({ index, message });
-        if (message.kind === "reply" && message.text.trim()) turn.answer = message.text;
+        if (message.kind === "reply" && message.text.trim()) {
+          if (turn.answerIndex !== undefined) turn.intermediate = true;
+          turn.answerIndex = index;
+          turn.answer = message.text;
+        }
       }
     }
     return turns;

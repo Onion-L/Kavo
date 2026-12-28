@@ -93,6 +93,8 @@ export type Item = { id: string; nativeId: string } & (
 );
 export type Turn = {
   key: string;
+  sentAt?: number;
+  durationMs?: number;
   bindingId: string;
   turnId: string;
   request: Settings;
@@ -111,11 +113,14 @@ export type RecordRow = {
   draft: Draft;
   bindings: Binding[];
   activeBindingId: string | null;
+  retained?: number;
+  retainedSummaries?: [string, string][];
   turns: Turn[];
   needsReview: boolean;
 };
 export type Snapshot = {
   deleteSession?: string;
+  rewind?: { sessionId: string; turnKey: string; restoreFiles: boolean };
   revision: number;
   projects: Project[];
   sessions: RecordRow[];

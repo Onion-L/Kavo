@@ -9,6 +9,7 @@ import {
   reduceMotion,
   setColorScheme,
   signal,
+  UrlScheme,
   View,
   type JSX,
   type ViewRef,
@@ -17,7 +18,9 @@ import { Button } from "nsh/base";
 import { currentWindow, Window } from "nsh/desktop";
 import { Tooltip } from "./components/ui";
 import { appearance, Icon, Label, row, t, tones, tc } from "./components/workspace/controls";
-import { createDaily, isStandalone, type Chat, type Daily } from "./components/workspace/daily";
+import { createDaily, isBlankSession, isStandalone, type Chat, type Daily } from "./components/workspace/daily";
+import { linkedPrompt } from "./components/workspace/daily/timeline";
+import { displayText } from "./components/workspace/themeBridge";
 import { Conversation, Decision } from "./components/workspace/Conversation";
 import type { ToolRecord } from "./components/workspace/codex";
 import { backgroundRecords, taskCommand, taskTitle } from "./components/workspace/daily/tasks";
@@ -293,6 +296,7 @@ function Session(
           blocked={p.blocked}
           onTask={showTask}
           onStopTask={stopTask}
+          onRewind={(rewind) => nav.modal.set({ chat: p.session.chat, rewind })}
         />
       </If>
       <If when={editingQuote()}>
@@ -410,6 +414,29 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     drawer.set(false);
   }
   const quoteOpen = () => !!current()[0]?.editingQuote();
+  // NSH queues launch links until the first listener. Never replace a draft,
+  // interpret commands, or attach external text to a project without consent.
+  effect(() => {
+    if (!app.ready() || !app.chat() || app.managing() || nav.creating() || quit.pending() ||
+        nav.modal() || captured() || quoteOpen() || overlay()) return;
+    return UrlScheme.on("open", ({ url }) => {
+      const text = linkedPrompt(url);
+      if (!text || nav.modal() || quit.pending()) return;
+      nav.modal.set({
+        title: "在独立对话中打开提示词？",
+        body: "请核对链接中的内容。确认后只填入草稿。\n\n" + displayText(text),
+        action: "填入草稿",
+        accept: async () => {
+          const current = app.chat();
+          if (!current || !isStandalone(current.project) || !isBlankSession(current)) {
+            if (!await nav.standalone()) return;
+          }
+          const chat = app.chat();
+          if (chat && isStandalone(chat.project) && isBlankSession(chat)) chat.editDraft(text, []);
+        },
+      });
+    });
+  });
   effect(() => {
     if (!compact()) drawer.set(false);
     if (!app.ready() || quit.pending() || nav.modal() || captured() || quoteOpen()) return;

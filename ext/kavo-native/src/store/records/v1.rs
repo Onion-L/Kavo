@@ -54,12 +54,15 @@ impl Snapshot {
                 draft: session.draft,
                 active_binding_id: session.binding.as_ref().map(|b| b.id.clone()),
                 bindings: session.binding.into_iter().collect(),
+                retained: 0,
+                retained_summaries: vec![],
                 turns: session.turns,
                 needs_review: session.needs_review,
             });
         }
         let value = Snapshot {
             delete_session: None,
+            rewind: None,
             revision: old.revision,
             projects: old.projects,
             sessions,

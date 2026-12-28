@@ -255,6 +255,7 @@ export function Tools(p: {
   approvals: Approval[];
   turnActive?: boolean;
   defaultOpen?: boolean;
+  fold?: { start: number; label: string; expanded: ToolGroup["expanded"] };
 }) {
   // The conversation presents one summary, even if text separates the calls.
   // Keep the original records and their expansion state across stream updates.
@@ -276,20 +277,24 @@ export function Tools(p: {
   const pulse = computed(() => active() && !states().includes("waiting") && !reduceMotion());
   const warningColor = computed(() => states().includes("failed") ? tones().error : tones().waiting);
   const title = () => [label(), warning()].filter(Boolean).join(" · ");
+  const expansion = () => p.fold?.expanded ?? groups()[0]?.expanded;
   const open = () =>
-    groups()[0].expanded() ?? p.defaultOpen ??
+    expansion()?.() ?? p.defaultOpen ??
     (!Array.isArray(p.group) &&
       states().some((s, i) => s !== "done" && (s !== "running" || !!calls()[i].value().verdict)));
   return (
     <View>
       <Button
-        class="flex-row items-center min-h-[25px] gap-1.5 self-start max-w-full hover:opacity-80"
-        tooltip={<Tooltip>{title()}</Tooltip>}
+        testID={p.fold && "turn-fold-" + p.fold.start}
+        style={{ flexDirection: p.fold ? "row-reverse" : "row" }}
+        class="select-none flex-row items-center min-h-[25px] gap-1.5 self-start max-w-full hover:opacity-80"
+        tooltip={<Tooltip>{title() || p.fold?.label}</Tooltip>}
         expanded={open()}
-        onPress={() => groups()[0].expanded.set(!open())}
+        onPress={() => expansion()?.set(!open())}
       >
         <View
           style={{
+
             animationName: pulse() ? "pulse" : "none",
             animationDuration: 2000,
             animationTimingFunction: "ease-in-out",
@@ -319,12 +324,12 @@ export function Tools(p: {
             color: tones().muted,
           }}
         >
-          {label()}
-          {label() && warning() ? " · " : ""}
+          {p.fold?.label ?? label()}
+          {(p.fold || label()) && warning() ? " · " : ""}
           <Text style={{ color: warningColor() }}>{warning()}</Text>
         </Text>
       </Button>
-      <If when={open()}>
+      <If when={open() && calls().length}>
         <View class="mt-0.5 ml-[5px] border-l border-line border-line-strong pl-2">
           <Each of={calls()}>
             {(call, i) => (

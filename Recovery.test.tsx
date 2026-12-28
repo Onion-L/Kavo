@@ -93,7 +93,7 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", h
   };
 }
 
-async function boot(history: Recovery, fault?: "write" | "directory" | "writer") {
+async function boot(history: Recovery, fault?: "write" | "directory" | "writer", urlScheme?: string) {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
   const selections: { current: string; revision: number }[] = [];
@@ -102,10 +102,12 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer")
     platform: "macos",
     width: 1060,
     height: 720,
+    urlScheme,
     clock: {},
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify(history),
+        "Projects.standalone": () => ({ path: "/example", identity: "solo:3:7" }),
         "LocalStore.select": (current: string, revision: number) => {
           if (fail) throw new Error("store.readOnly");
           selections.push({ current, revision });
@@ -958,7 +960,7 @@ test("attachments: handoff never adds past file names or contents to the excerpt
     { name: "unshared.txt", id: "one", size: 8, mime: "text/plain", data: "unshared-payload" },
   ];
   const text = contextFor({ turns: session.turns, draft: session.draft, hiddenReplies: new Set(),
-    bindings: session.bindings, lastCommand: "", offset: 0 }, "opencode");
+    bindings: session.bindings, lastCommand: "", retained: 0, retainedSummaries: undefined, offset: 0 }, "opencode");
   expect(text.includes("first message")).toBe(true);
   expect(text.includes("unshared")).toBe(false);
 });
@@ -976,4 +978,144 @@ test("attachments: failed draft saves retry the bytes and successful saves relea
   await commit();
   await commit();
   expect(writes.map((s) => s.sessions[0].draft.attachments?.[0].data)).toEqual(["YWJj", "YWJj", undefined]);
+});
+
+test("timeline: hover reveals the sent time and copy actions without moving the answer", async () => {
+  const history = fixture("finished", "保留草稿");
+  const turn = history.snapshot!.sessions[0].turns[0];
+  Object.assign(turn, { sentAt: new Date(2026, 11, 28, 11, 31).getTime(), durationMs: 277999 });
+  const { app, lookups } = await boot(history);
+  const y = app.layout("message-1")!.y;
+  expect(app.shows("复制消息")).toBe(false);
+  await app.hover("message-0");
+  expect(app.shows("11:31 AM")).toBe(true);
+  await app.press("复制消息");
+  expect(app.clipboard()).toBe("first message");
+  await app.press("复制提示词链接");
+  expect(app.clipboard()).toBe("kavo://prompt?text=first%20message");
+  expect(app.value("message")).toBe("保留草稿");
+  expect(app.layout("message-1")!.y).toBe(y);
+  await app.hover("message-1");
+  expect(app.shows("复制消息")).toBe(false);
+  expect(app.shows("工作了 4 分 37 秒")).toBe(true);
+  expect(app.shows("turn-fold-0")).toBe(false);
+  expect(lookups).toEqual([]);
+});
+
+test("timeline: a folded turn keeps its final answer, warnings and file changes visible", async () => {
+  const history = fixture("finished");
+  const turn = history.snapshot!.sessions[0].turns[0];
+  Object.assign(turn, { sentAt: 1790285131896, durationMs: 277000 });
+  turn.items.splice(1, 0,
+    { id: "info", nativeId: "info", kind: "reply", text: "intermediate" },
+    { id: "tools", nativeId: "", kind: "tools", calls: [
+      { id: "one", action: "Run", state: "failed", target: "test", cwd: "", invocation: "", output: "" },
+      { id: "two", action: "Patch", state: "done", target: "file.ts", cwd: "", invocation: "", output: "" },
+    ] },
+  );
+  const { app } = await boot(history);
+  expect(app.shows("recorded answer")).toBe(true);
+  expect(app.shows("intermediate")).toBe(false);
+  expect(app.shows("patch-file.ts")).toBe(true);
+  expect(app.shows("tool-one")).toBe(false);
+  expect(app.texts("turn-fold-0").join("")).toContain("工作了 4 分 37 秒");
+  expect(app.texts("turn-fold-0").join("")).toContain("1 次失败");
+  await app.press("turn-fold-0");
+  expect(app.shows("tool-one")).toBe(true);
+  expect(app.shows("intermediate")).toBe(true);
+  await app.press("turn-fold-0");
+  expect(app.shows("intermediate")).toBe(false);
+  expect(app.shows("recorded answer")).toBe(true);
+});
+
+test("timeline: editing rewinds only on confirmation and restores original input without sending", async () => {
+  const history = fixture("finished");
+  const session = history.snapshot!.sessions[0];
+  const first = session.turns[0];
+  session.turns.push({ ...first, key: "later", turnId: "second",
+    items: [{ id: "later/0", nativeId: "", kind: "user", text: "later" }] });
+  const { app, saves, lookups } = await boot(history);
+  await app.hover("message-0");
+  await app.press("从这里编辑");
+  expect(app.accessibility("rewind-files")?.disabled).toBe(true);
+  await app.press("rewind-cancel");
+  expect(app.shows("later")).toBe(true);
+  expect(saves).toEqual([]);
+  await app.hover("message-0");
+  await app.press("从这里编辑");
+  await app.press("rewind-keep");
+  await app.waitFor("remove-reference-draft.md");
+  expect(app.value("message")).toBe("first message");
+  expect(app.shows("later")).toBe(false);
+  expect(app.shows("recorded answer")).toBe(false);
+  expect(saves[0].sessions[0].turns.length).toBe(0);
+  expect(saves[0].sessions[0].bindings.some((b) => b.threadId === "orig")).toBe(false);
+  expect(lookups).toEqual([]);
+});
+
+test("timeline: pasting a prompt link into an empty composer only restores visible text", async () => {
+  const { app, lookups } = await boot(fixture("finished"));
+  await app.paste("message", { text: "kavo://prompt?text=%E4%B8%AD%20%26%20%2B%0Aline" });
+  expect(app.value("message")).toBe("中 & +\nline");
+  await app.paste("message", { text: "kavo://prompt?text=extra" });
+  expect(app.value("message")).toContain("kavo://prompt?text=extra");
+  expect(lookups).toEqual([]);
+});
+
+test("timeline: text-only steps fold and a failed rewind leaves history and draft unchanged", async () => {
+  const history = fixture("finished", "new draft");
+  const turn = history.snapshot!.sessions[0].turns[0];
+  Object.assign(turn, { sentAt: 1800000000000, durationMs: 45000 });
+  turn.items.splice(1, 0, { id: "one", nativeId: "one", kind: "reply", text: "intermediate" });
+  const { app, saves } = await boot(history, "write");
+  expect(app.shows("intermediate")).toBe(false);
+  await app.press("turn-fold-0");
+  expect(app.shows("intermediate")).toBe(true);
+  await app.hover("message-0");
+  await app.press("从这里编辑");
+  await app.press("rewind-keep");
+  await app.press("rewind-cancel");
+  expect(app.shows("recorded answer")).toBe(true);
+  expect(app.value("message")).toBe("new draft");
+  expect(saves).toEqual([]);
+});
+
+test("timeline: an unconfirmed outcome cannot be rewound", async () => {
+  const { app } = await boot(fixture("possible"));
+  await app.hover("message-0");
+  expect(app.accessibility("从这里编辑")?.disabled).toBe(true);
+  expect(app.shows("工作了 0 秒")).toBe(false);
+});
+
+test("timeline: opening an external prompt link needs consent and preserves the current draft", async () => {
+  const { app, lookups } = await boot(fixture("finished", "keep this"), undefined, "kavo://prompt?text=%2Ftest%20link");
+  await app.waitFor("填入草稿");
+  expect(app.value("message")).toBe("keep this");
+  await app.press("confirm");
+  await app.waitUntil(() => app.value("message") === "/test link");
+  expect(app.shows("recorded answer")).toBe(false);
+  expect(lookups).toEqual([]);
+  await app.press("Offline");
+  await app.waitFor("recorded answer");
+  expect(app.value("message")).toBe("keep this");
+});
+
+test("timeline: rewinding an OpenCode thread keeps legacy summaries hidden", async () => {
+  const history = fixture("finished", "", "opencode");
+  history.openCodeSummaries = [["auto", "orig"]];
+  const row = history.snapshot!.sessions[0];
+  const first = row.turns[0];
+  first.items.push({ id: "k/2", nativeId: "auto", kind: "reply", text: "internal auto" });
+  row.turns.push({ ...first, key: "later", turnId: "later",
+    items: [{ id: "l/0", nativeId: "", kind: "user", text: "later" }] });
+  const { app, saves } = await boot(history);
+  await app.hover("later");
+  await app.press("从这里编辑");
+  await app.press("rewind-keep");
+  await app.waitFor("remove-reference-draft.md");
+  expect(app.shows("internal auto")).toBe(false);
+  const { rewind: _, ...snapshot } = saves.at(-1)!;
+  const reopened = await boot({ snapshot, receipts: [] });
+  expect(reopened.app.shows("recorded answer")).toBe(true);
+  expect(reopened.app.shows("internal auto")).toBe(false);
 });

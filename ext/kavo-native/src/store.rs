@@ -21,12 +21,13 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 8;
+const VERSION: i32 = 9;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
 enum StoreError {
     Unavailable,
+    Checkpoint,
     Incompatible,
     UnsupportedGemini,
     NewerVersion,
@@ -40,6 +41,7 @@ enum StoreError {
 impl StoreError {
     fn code(self) -> String {
         match self {
+            Self::Checkpoint => "store.checkpoint",
             Self::Unavailable => "store.unavailable",
             Self::Incompatible => "store.incompatible",
             Self::UnsupportedGemini => "store.unsupportedGemini",
@@ -333,7 +335,10 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     incoming.check_update(old.as_ref())?;
     incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
-    if let Some(id) = &incoming.delete_session
+    if let Some(id) = incoming
+        .delete_session
+        .as_ref()
+        .or_else(|| incoming.rewind.as_ref().map(|r| &r.session_id))
         && tx.table_exists(None, "cli_sources")?
     {
         tx.execute("DELETE FROM cli_sources WHERE session_id=?1", [id])?;
@@ -341,7 +346,9 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
     write_snapshot(&tx, &updated)?;
     write_selection(&tx, &incoming, old.as_ref())?;
+    let restore = incoming.checkpoints(&tx, old.as_ref())?;
     tx.commit()?;
+    restore.finish();
     Ok(())
 }
 
@@ -518,6 +525,16 @@ impl LocalStore {
         run(move |db| file.preview(db))
             .await
             .map_err(|_| "附件不可用。".into())
+    }
+
+    /// Availability is advisory. The save rechecks the project and exact turn.
+    pub async fn can_restore(session: String, key: String) -> Result<bool, String> {
+        run(move |db| {
+            let tx = db.transaction()?;
+            Ok(previous(&tx)?.is_some_and(|s| s.can_restore(&tx, &session, &key)))
+        })
+        .await
+        .map_err(StoreError::code)
     }
 
     /// Resolves only after the new revision has committed.

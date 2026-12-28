@@ -724,3 +724,162 @@ fn lifecycle_delete_atomically_cleans_the_target_blob_and_source_pin() {
             .unwrap()
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
+    use std::os::unix::fs::{MetadataExt, symlink};
+    let root = Temp::new();
+    let dir = &root.0;
+    let repo = dir.join("project");
+    fs::create_dir(&repo).unwrap();
+    let repo = repo.canonicalize().unwrap();
+    let git = |args: &[&str]| {
+        assert!(
+            std::process::Command::new("git")
+                .current_dir(&repo)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    git(&["init", "--quiet", "--template=", "-b", "main"]);
+    fs::write(repo.join(".gitignore"), "ignored\n").unwrap();
+    fs::write(repo.join("tracked"), "index").unwrap();
+    git(&["add", "tracked", ".gitignore"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "base",
+    ]);
+    fs::write(repo.join("tracked"), "unstaged").unwrap();
+    fs::write(repo.join("draft"), "untracked").unwrap();
+    let meta = repo.metadata().unwrap();
+    let mut data = workspace(dir);
+    data["projects"][0]["path"] = json!(repo);
+    data["projects"][0]["identity"] = json!(format!("{}:{}", meta.dev(), meta.ino()));
+    data["sessions"][0]["identity"] = data["projects"][0]["identity"].clone();
+    commit(dir, &data).unwrap();
+    data["revision"] = json!(2);
+    let session = &mut data["sessions"][0];
+    session["turns"] = history(dir)["sessions"][0]["turns"].clone();
+    session["draft"]["revision"] = json!(2);
+    session["draft"]["text"] = json!("");
+    let target = &mut session["turns"][0];
+    target["turnId"] = json!("");
+    target["status"] = json!("pending");
+    target["sentAt"] = json!(42);
+    target["items"].as_array_mut().unwrap().truncate(1);
+    commit(dir, &data).unwrap();
+    data["revision"] = json!(3);
+    data["sessions"][0]["turns"][0]["status"] = json!("failed");
+    commit(dir, &data).unwrap();
+    fs::write(repo.join("tracked"), "later").unwrap();
+    fs::write(repo.join("added"), "new").unwrap();
+    fs::write(repo.join("ignored"), "keep").unwrap();
+    fs::remove_file(repo.join("draft")).unwrap();
+
+    let mut next = data.clone();
+    next["revision"] = json!(4);
+    let row = &mut next["sessions"][0];
+    row["turns"] = json!([]);
+    row["draft"]["revision"] = json!(3);
+    row["draft"]["text"] = json!("你好");
+    row["bindings"] = json!([]);
+    row["activeBindingId"] = Value::Null;
+    assert_eq!(commit(dir, &next), Err(StoreError::Invalid));
+    next["rewind"] = json!({"sessionId":"s1", "turnKey":"other","restoreFiles":true});
+    assert!(commit(dir, &next).is_err());
+    next["rewind"]["turnKey"] = json!("t1");
+    let mut busy = next.clone();
+    busy["sessions"][0]["needsReview"] = json!(true);
+    assert!(commit(dir, &busy).is_err());
+    symlink(repo.join("ignored"), repo.join("draft")).unwrap();
+    assert!(commit(dir, &next).is_err());
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert_eq!(fs::read(repo.join("tracked")).unwrap(), b"later");
+    fs::remove_file(repo.join("draft")).unwrap();
+    // Even a failure after files have been applied rolls back the local changes.
+    let mut db = open(dir).unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER refuse_rewind BEFORE DELETE ON checkpoints
+        BEGIN SELECT RAISE(ABORT, 'test'); END;",
+    )
+    .unwrap();
+    assert!(save(&mut db, &next.to_string()).is_err());
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert_eq!(fs::read(repo.join("tracked")).unwrap(), b"later");
+    assert_eq!(fs::read(repo.join("added")).unwrap(), b"new");
+    assert!(!repo.join("draft").exists());
+    fs::write(repo.join(".gitignore"), "").unwrap();
+    assert!(commit(dir, &next).is_err());
+    assert_eq!(fs::read(repo.join("ignored")).unwrap(), b"keep");
+    fs::write(repo.join(".gitignore"), "ignored\n").unwrap();
+    git(&["add", "tracked"]);
+    assert!(commit(dir, &next).is_err());
+    git(&["restore", "--staged", "tracked"]);
+    commit(dir, &next).unwrap();
+    next.as_object_mut().unwrap().remove("rewind");
+    assert_eq!(persisted(dir)["snapshot"], next);
+    assert_eq!(fs::read(repo.join("tracked")).unwrap(), b"unstaged");
+    assert_eq!(fs::read(repo.join("draft")).unwrap(), b"untracked");
+    assert_eq!(fs::read(repo.join("ignored")).unwrap(), b"keep");
+    assert!(!repo.join("added").exists());
+    git(&["diff", "--cached", "--quiet"]);
+    assert_eq!(
+        db.query_one("SELECT COUNT(*) FROM file_bytes", [], |r| r
+            .get::<_, u32>(0))
+            .unwrap(),
+        0
+    );
+
+    // Capture another turn, then let a different writer take this directory.
+    let mut more = data.clone();
+    more["revision"] = json!(5);
+    let mut sender = more["sessions"][0].clone();
+    sender["turns"][0]["status"] = json!("pending");
+    sender["turns"][0]["consumed"] = next["sessions"][0]["draft"].clone();
+    sender["draft"]["revision"] = json!(4);
+    more["sessions"][0] = sender.clone();
+    commit(dir, &more).unwrap();
+    more["revision"] = json!(6);
+    more["sessions"][0]["turns"][0]["status"] = json!("failed");
+    commit(dir, &more).unwrap();
+    assert!(
+        Snapshot::parse(&more.to_string())
+            .unwrap()
+            .can_restore(&db, "s1", "t1")
+    );
+    more["revision"] = json!(7);
+    sender["id"] = json!("other");
+    sender["activeBindingId"] = json!("other-id");
+    sender["bindings"][0]["id"] = json!("other-id");
+    sender["draft"]["id"] = json!("other-draft");
+    sender["turns"] = json!([]);
+    more["sessions"]
+        .as_array_mut()
+        .unwrap()
+        .push(sender.clone());
+    commit(dir, &more).unwrap();
+    more["revision"] = json!(8);
+    let mut pending = more["sessions"][0]["turns"][0].clone();
+    pending["consumed"] = sender["draft"].clone();
+    pending["bindingId"] = json!("other-id");
+    pending["request"]["mode"] = json!("confirm");
+    pending["status"] = json!("pending");
+    more["sessions"][2]["turns"] = json!([pending]);
+    more["sessions"][2]["draft"]["revision"] = json!(5);
+    commit(dir, &more).unwrap();
+    assert!(
+        !Snapshot::parse(&more.to_string())
+            .unwrap()
+            .can_restore(&db, "s1", "t1")
+    );
+}

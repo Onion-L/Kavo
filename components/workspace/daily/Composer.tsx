@@ -18,6 +18,7 @@ import { QuoteChips } from "./Quotes";
 import { TaskChips } from "./BackgroundTasks";
 import { GoalCard } from "./GoalCard";
 import { backgroundRecords, taskState } from "./tasks";
+import { linkedPrompt } from "./timeline";
 import { ReferencePicker, References, references } from "./References";
 
 const fileLimit = 12 * 1024 * 1024;
@@ -299,6 +300,15 @@ export function Composer(p: {
   }
   function edit(value: string) {
     const before = chat.draft();
+    const linked = !before && !composing() ? linkedPrompt(value) : undefined;
+    if (linked) {
+      files.close();
+      slash.close();
+      selection = undefined;
+      chat.editDraft(linked, []);
+      focus(linked.length);
+      return;
+    }
     const wasRich = slash.rich();
     files.edit(value, selection);
     if (files.trigger()) slash.close();

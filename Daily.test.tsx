@@ -2212,3 +2212,36 @@ test("daily progress: dock shows completed todos and a running background comman
   expect(app.shows("progress-card")).toBe(false);
   expect(app.shows("progress-pill")).toBe(true);
 });
+
+test("daily timeline: rewind the second message, resend on a fresh thread and reopen", async () => {
+  const app = await claudeTaskWindow();
+  for (const [text, reply] of [["first prompt", "Claude first"], ["removed prompt", "Claude resumed"]]) {
+    await app.type("message", text);
+    await app.press("send");
+    await app.waitFor(reply);
+    await app.waitFor("send");
+  }
+  const timing = () => app.texts().filter((text) => /^(工作了|Worked for) /.test(text));
+  expect(timing().length).toBe(2);
+  const firstTime = timing()[0];
+  await app.hover("removed prompt");
+  await app.press("从这里编辑");
+  await app.press("rewind-keep");
+  await app.waitUntil(() => app.value("message") === "removed prompt");
+  expect(app.shows("Claude first")).toBe(true);
+  expect(app.shows("Claude resumed")).toBe(false);
+  expect(timing()).toEqual([firstTime]);
+  await app.clear("message");
+  await app.type("message", "edited prompt");
+  await app.press("send");
+  await app.waitUntil(() => app.texts().filter((text) => text === "Claude first").length === 2);
+  await app.waitFor("send");
+  const final = timing();
+  expect(final.length).toBe(2);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await restored.waitFor("edited prompt");
+  expect(restored.shows("removed prompt")).toBe(false);
+  expect(restored.texts().filter((text) => /^(工作了|Worked for) /.test(text))).toEqual(final);
+});

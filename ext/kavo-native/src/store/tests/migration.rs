@@ -470,3 +470,35 @@ fn v4_upgrade_keeps_open_code_sources_and_pending_receipts() {
     assert_eq!(load(&mut open(dir).unwrap()), Err(StoreError::Incompatible));
     assert!(!dir.join("daily-v4-1").exists());
 }
+
+#[test]
+fn v8_upgrade_keeps_untimed_history_and_freezes_timing() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    commit(&dir.0, &data).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 8)
+        .unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v8").join(DATABASE).is_file());
+    let mut turn = data["sessions"][0]["turns"][0].clone();
+    turn["key"] = json!("timed");
+    turn["sentAt"] = json!(1790285131896_u64);
+    turn["durationMs"] = json!(277000);
+    data["revision"] = json!(2);
+    data["sessions"][0]["turns"]
+        .as_array_mut()
+        .unwrap()
+        .push(turn);
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    data["revision"] = json!(3);
+    data["sessions"][0]["turns"][1]["durationMs"] = json!(1);
+    assert_eq!(commit(&dir.0, &data), Err(StoreError::Invalid));
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 8)
+        .unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+}
