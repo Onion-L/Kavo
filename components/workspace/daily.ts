@@ -659,6 +659,21 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       managing.set(false);
     }
   }
+  // Switching rewrites files, so it follows the same rule as writing tasks. No
+  // chat can start or change while Git runs.
+  async function switchBranch(c: Chat, repository: string, branch: string) {
+    if (!ready() || disposed || managing() || c !== chat()) throw new Error("请等待当前操作完成。");
+    const within = (path: string, root: string) => (path + "/").startsWith(root.replace(/\/$/, "") + "/");
+    const holder = sessions().find((s) => (s.busy() || s.codex.needsReview()) &&
+      (within(s.project.path, repository) || within(repository, s.project.path)));
+    if (holder) throw new Error("工作区正在被「" + holder.title() + "」使用，请等待完成或核对结果。");
+    managing.set(true);
+    try {
+      await Projects.switchBranch(c.project.path, c.project.identity, branch);
+    } finally {
+      managing.set(false);
+    }
+  }
   async function attach(c: Chat, path: string, current: () => boolean = () => true) {
     try {
       await Projects.validate(c.project.path, c.project.identity, [path]);
@@ -1027,5 +1042,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     patch: (c: Chat, file: string, staged: boolean, full: boolean) =>
       Projects.patch(c.project.path, c.project.identity, file, staged, full),
     changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),
+    workspace: (c: Chat) => Projects.workspace(c.project.path, c.project.identity),
+    openIn: (c: Chat, editor: string) => Projects.openIn(c.project.path, c.project.identity, editor),
+    switchBranch,
   };
 }

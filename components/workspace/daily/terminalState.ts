@@ -87,6 +87,16 @@ export function createTerminal(project: Project) {
     open.update((show) => !show);
   }
 
+  // Type a saved command into this chat's shell. The PTY queues it until the
+  // shell is ready, and its output and lifetime follow the terminal.
+  function execute(command: string) {
+    if (stopping()) return;
+    if (!running()) start();
+    focusRequested = !open();
+    open.set(true);
+    input(command + "\r");
+  }
+
   function stop() {
     if (client && !stopping()) {
       stopping.set(true);
@@ -95,5 +105,5 @@ export function createTerminal(project: Project) {
     return completion;
   }
 
-  return { open, running, focused, stopping, status, height, attach, resize, input, start, toggle, stop };
+  return { open, running, focused, stopping, status, height, attach, resize, input, start, toggle, execute, stop };
 }

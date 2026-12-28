@@ -348,9 +348,11 @@ fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
 mod diff;
 pub(crate) mod edits;
 mod prompts;
+mod workspace;
 use diff::changes;
 use prompts::Prompt;
 pub(crate) use prompts::{SkillRef, append_skills};
+use workspace::Workspace;
 
 /// Directory navigation for the project picker.
 #[module]
@@ -413,6 +415,25 @@ impl Projects {
     /// Read Git status, without refreshing the index or running a filesystem monitor.
     pub async fn changes(path: String, identity: String) -> Result<Changes, String> {
         background(move || changes(&verify(&path, &identity)?)).await
+    }
+
+    /// Describe the machine, installed editors and Git state for the workspace card.
+    pub async fn workspace(path: String, identity: String) -> Result<Workspace, String> {
+        background(move || workspace::describe(&path, &identity)).await
+    }
+
+    /// Open the original project in one of the listed editors.
+    pub async fn open_in(path: String, identity: String, editor: String) -> Result<(), String> {
+        background(move || workspace::open(&path, &identity, &editor)).await
+    }
+
+    /// Switch the working tree to an existing local branch.
+    pub async fn switch_branch(
+        path: String,
+        identity: String,
+        branch: String,
+    ) -> Result<(), String> {
+        background(move || workspace::switch(&path, &identity, &branch)).await
     }
 
     /// Read only the local Markdown catalogs for the current provider.

@@ -1,0 +1,348 @@
+use super::{diff::git, verify};
+use crate::isolation;
+use nsh_core::prelude::*;
+use std::{
+    env,
+    fs::File,
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+};
+
+#[derive(JsObject)]
+pub struct Workspace {
+    computer: String,
+    editors: Vec<String>,
+    /// Top level of the working tree. Absent when the project is not in a repository.
+    repository: Option<String>,
+    linked: bool,
+    /// Empty when HEAD is detached.
+    branch: String,
+    branches: Vec<String>,
+    /// Remote branch the totals compare against. Empty means HEAD.
+    base: String,
+    added: Option<i32>,
+    removed: Option<i32>,
+}
+
+const EDITORS: [(&str, &str); 4] = [
+    ("zed", "Zed.app"),
+    ("cursor", "Cursor.app"),
+    ("vscode", "Visual Studio Code.app"),
+    ("finder", "Finder.app"),
+];
+
+fn bundle(name: &str) -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let mut folders = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Library/CoreServices"),
+    ];
+    folders.extend(env::home_dir().map(|home| home.join("Applications")));
+    folders
+        .into_iter()
+        .map(|folder| folder.join(name))
+        .find(|app| app.is_dir())
+}
+
+fn computer() -> String {
+    let command = if cfg!(target_os = "macos") {
+        ("/usr/sbin/scutil", ["--get", "ComputerName"].as_slice())
+    } else {
+        ("uname", ["-n"].as_slice())
+    };
+    Command::new(command.0)
+        .args(command.1)
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|name| name.trim().to_owned())
+        .unwrap_or_default()
+}
+
+fn line(root: &Path, args: &[&str]) -> Option<String> {
+    let text = git(root, args).ok()?;
+    let text = text.trim_end_matches('\n');
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn branches(root: &Path) -> Result<Vec<String>, String> {
+    let list = git(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:lstrip=2)",
+            "refs/heads",
+        ],
+    )?;
+    Ok(list.lines().map(str::to_owned).collect())
+}
+
+// Prefer the remote's default branch, so a pushed feature branch still shows
+// everything it changes. Fall back to the branch being tracked.
+fn base(root: &Path) -> Option<String> {
+    let default = line(
+        root,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    );
+    let upstream = line(root, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
+    [
+        default,
+        Some("refs/remotes/origin/main".into()),
+        Some("refs/remotes/origin/master".into()),
+        upstream,
+    ]
+    .into_iter()
+    .flatten()
+    .find(|name| {
+        name.starts_with("refs/remotes/")
+            && git(root, &["show-ref", "--verify", "--quiet", name]).is_ok()
+    })
+}
+
+// "3 files changed, 10 insertions(+), 2 deletions(-)". Either count may be absent.
+fn count(stat: &str, unit: &str) -> usize {
+    stat.split(", ")
+        .find(|part| part.contains(unit))
+        .and_then(|part| part.trim().split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0)
+}
+
+// Git leaves untracked files out of a diff. Count their lines the way it would
+// after `git add`, except for binary and unusually large files.
+fn untracked(root: &Path) -> Result<usize, String> {
+    const LIMIT: u64 = 1024 * 1024;
+    let list = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let mut total = 0;
+    for name in list.split_terminator('\0') {
+        let path = root.join(name);
+        if !path
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
+        {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        if File::open(path)
+            .and_then(|f| f.take(LIMIT).read_to_end(&mut bytes))
+            .is_err()
+            || bytes.contains(&0)
+        {
+            continue;
+        }
+        total += bytes.iter().filter(|b| **b == b'\n').count();
+        total += usize::from(bytes.last().is_some_and(|b| *b != b'\n'));
+    }
+    Ok(total)
+}
+
+fn totals(root: &Path, from: Option<&str>) -> Result<(i32, i32), String> {
+    let mut args = vec![
+        "diff",
+        "--shortstat",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=all",
+        "--find-renames",
+        "--relative",
+    ];
+    // An unborn branch has no HEAD, only an index.
+    args.push(from.unwrap_or("--cached"));
+    args.push("--");
+    let stat = git(root, &args)?;
+    let added = count(&stat, "insertion") + untracked(root)?;
+    let fit = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
+    Ok((fit(added), fit(count(&stat, "deletion"))))
+}
+
+pub(super) fn describe(path: &str, identity: &str) -> Result<Workspace, String> {
+    let root = verify(path, identity)?;
+    let mut result = Workspace {
+        computer: computer(),
+        editors: EDITORS
+            .iter()
+            .filter(|(_, app)| bundle(app).is_some())
+            .map(|(id, _)| (*id).to_owned())
+            .collect(),
+        repository: line(&root, &["rev-parse", "--show-toplevel"]),
+        linked: false,
+        branch: String::new(),
+        branches: Vec::new(),
+        base: String::new(),
+        added: None,
+        removed: None,
+    };
+    if result.repository.is_none() {
+        return Ok(result);
+    }
+    let dir = |name| line(&root, &["rev-parse", "--path-format=absolute", name]);
+    result.linked = dir("--git-dir") != dir("--git-common-dir");
+    result.branch =
+        line(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default();
+    result.branches = branches(&root)?;
+    let compared = base(&root).and_then(|name| {
+        let commit = line(&root, &["merge-base", "HEAD", &name])?;
+        Some((name, commit))
+    });
+    let from = match &compared {
+        Some((name, commit)) => {
+            result.base = name.trim_start_matches("refs/remotes/").to_owned();
+            Some(commit.clone())
+        }
+        None => line(&root, &["rev-parse", "--verify", "--quiet", "HEAD"]),
+    };
+    if let Ok((added, removed)) = totals(&root, from.as_deref()) {
+        result.added = Some(added);
+        result.removed = Some(removed);
+    }
+    Ok(result)
+}
+
+pub(super) fn open(path: &str, identity: &str, editor: &str) -> Result<(), String> {
+    let root = verify(path, identity)?;
+    let app = EDITORS
+        .iter()
+        .find(|(id, _)| *id == editor)
+        .and_then(|(_, name)| bundle(name))
+        .ok_or("找不到该应用，请刷新后重新选择。")?;
+    if isolation::active() {
+        return Err("测试中不会打开外部应用。".into());
+    }
+    let status = Command::new("/usr/bin/open")
+        .arg("-a")
+        .args([app, root])
+        .status()
+        .map_err(|e| format!("无法打开应用：{e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("应用未能打开此目录。".into())
+    }
+}
+
+// Runs like the same command in a terminal, including the repository's hooks.
+// Git itself refuses when local edits would be overwritten.
+pub(super) fn switch(path: &str, identity: &str, branch: &str) -> Result<(), String> {
+    let root = verify(path, identity)?;
+    if branch.starts_with('-') || !branches(&root)?.iter().any(|name| name == branch) {
+        return Err("分支已不存在，请重新打开卡片。".into());
+    }
+    let out = Command::new("git")
+        .current_dir(&root)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_INDEX_FILE")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .args(["switch", "--no-guess", branch])
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|_| "未找到 Git")?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let reason: String = String::from_utf8_lossy(&out.stderr)
+        .trim()
+        .chars()
+        .take(400)
+        .collect();
+    Err(format!("未切换分支。{reason}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{diff::tests::Repo, inspect};
+    use super::*;
+    use std::fs;
+
+    fn read(repo: &Repo) -> Workspace {
+        let info = inspect(repo.0.to_str().unwrap()).unwrap();
+        describe(&info.path, &info.identity).unwrap()
+    }
+
+    #[test]
+    fn totals_cover_commits_edits_and_new_files_since_the_remote_branch() {
+        let repo = Repo::new("totals");
+        fs::write(repo.0.join("a"), "1\n2\n").unwrap();
+        repo.cmd(&["add", "."]);
+        let unborn = read(&repo);
+        assert_eq!((unborn.branch.as_str(), unborn.base.as_str()), ("main", ""));
+        assert_eq!((unborn.added, unborn.removed), (Some(2), Some(0)));
+        repo.cmd(&["commit", "-qm", "base"]);
+        repo.cmd(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        fs::write(repo.0.join("a"), "1\nchanged\n").unwrap();
+        repo.cmd(&["commit", "-qam", "local"]);
+        fs::write(repo.0.join("a"), "1\nchanged\nmore\n").unwrap();
+        fs::write(repo.0.join("new"), "x\ny").unwrap();
+        fs::write(repo.0.join("binary"), [0, b'\n']).unwrap();
+        let info = read(&repo);
+        assert_eq!(info.base, "origin/main");
+        assert_eq!((info.added, info.removed), (Some(4), Some(1)));
+        assert!(!info.linked);
+        assert_eq!(info.repository.as_deref(), repo.0.to_str());
+        repo.cmd(&["update-ref", "-d", "refs/remotes/origin/main"]);
+        let info = read(&repo);
+        assert_eq!(info.base, "");
+        assert_eq!((info.added, info.removed), (Some(3), Some(0)));
+    }
+
+    #[test]
+    fn switching_accepts_only_local_branches_and_keeps_conflicting_edits() {
+        let repo = Repo::new("switch");
+        fs::write(repo.0.join("a"), "main\n").unwrap();
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "base"]);
+        repo.cmd(&["switch", "-qc", "topic/一"]);
+        fs::write(repo.0.join("a"), "topic\n").unwrap();
+        repo.cmd(&["commit", "-qam", "topic"]);
+        let info = inspect(repo.0.to_str().unwrap()).unwrap();
+        let go = |name: &str| switch(&info.path, &info.identity, name);
+        for name in ["missing", "-f", "HEAD~1", ""] {
+            assert!(go(name).is_err());
+        }
+        go("main").unwrap();
+        let state = read(&repo);
+        assert_eq!(state.branch, "main");
+        assert!(state.branches.contains(&"topic/一".to_owned()));
+        fs::write(repo.0.join("a"), "unsaved\n").unwrap();
+        assert!(go("topic/一").unwrap_err().contains("overwritten"));
+        assert_eq!(fs::read_to_string(repo.0.join("a")).unwrap(), "unsaved\n");
+        assert_eq!(read(&repo).branch, "main");
+        repo.cmd(&["checkout", "-q", "--detach"]);
+        assert_eq!(read(&repo).branch, "");
+        assert!(switch(&info.path, "0:0", "main").is_err());
+    }
+
+    #[test]
+    fn linked_worktrees_and_plain_folders_are_told_apart() {
+        let repo = Repo::new("linked");
+        repo.cmd(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        let tree = repo.0.join("tree");
+        repo.cmd(&["worktree", "add", "-q", "tree", "-b", "other"]);
+        let info = inspect(tree.to_str().unwrap()).unwrap();
+        let state = describe(&info.path, &info.identity).unwrap();
+        assert!(state.linked);
+        assert_eq!(state.branch, "other");
+        let plain = env::temp_dir().join(format!("kavo-plain-{}", std::process::id()));
+        fs::create_dir(&plain).unwrap();
+        let info = inspect(plain.to_str().unwrap()).unwrap();
+        let state = describe(&info.path, &info.identity).unwrap();
+        fs::remove_dir(&plain).unwrap();
+        assert!(state.repository.is_none());
+        assert_eq!(state.added, None);
+    }
+
+    #[test]
+    fn external_apps_are_never_opened_from_tests() {
+        let dir = env::temp_dir().canonicalize().unwrap();
+        let info = inspect(dir.to_str().unwrap()).unwrap();
+        assert!(open(&info.path, &info.identity, "finder").is_err());
+        assert!(open(&info.path, &info.identity, "/bin/sh").is_err());
+    }
+}

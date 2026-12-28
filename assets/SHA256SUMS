@@ -15,6 +15,7 @@ c16885f16bfbfe1b6c0e6d3a8edeee2695fc303f6f3c932238ed4b0c1e71fbaf  ./icons/arrow-
 f100a7ec596ba81b4035e5e6dc4c57c6278082b05c7e2a58f5cc68e6f924703e  ./icons/arrow-up.svg
 4966bbae740b5eeb036961814cc53d1e37b86fdb89536556615d5ba73ce30131  ./icons/box.svg
 9b094cfa276020de579009aabb8b557f5f5d7219f3ea343f701b25fe82bf268d  ./icons/calendar.svg
+8aaefc71b0b0f80fe9a4c51361bfe0d3f481d7823b51f8eaf461408133588e24  ./icons/bot.svg
 c6711f5cda2dc0f85a3b5f49e91ac37bbaeeb469c5113b2ccd6310b252972689  ./icons/chart-column.svg
 173fed9d3f53ee23c3563c14fea582f4ba08895ee9f6ed54deb38557d2d7b78d  ./icons/chart-pie.svg
 46699fbdc4ee5207f37a5699a1e504b22779c8470ffbad6d13bb995fe258db49  ./icons/check.svg
@@ -31,6 +32,7 @@ b218b203cd5a53c9814167cf97c1efeaf373795c5ec62d1f4d315b6af3bd7ae5  ./icons/eye.sv
 a9b6bc14a20f48d12f521ec2f5714ad7f97ab234f75fa8c1742a20ef38963b4b  ./icons/file-code.svg
 665b2b6e4992e9c21da1c5bd403d702db53241b5a6dff0525691f9bbc6e12d31  ./icons/file-plus.svg
 d27339f42d55f0480d099b692bb2c4a6e94b6aaef7479b85eda0dd0520b38d31  ./icons/file-text.svg
+fe6cd967953e03e20109c7405ce2e1ada012a6446fc4b8e2d129b23850db7681  ./icons/file-diff.svg
 b6c1887648fc71a1cffb01b25164b628c377b528d5f063da25a8e89b08e78e63  ./icons/folder-open.svg
 05581deb56900fef71b7701175395aff9b3f9ceefba40c858f245462825023cd  ./icons/folder-plus.svg
 44af66f7f03ea62bc2cafa0527c8b6ab18de78959991dabbad1609f18c4d2c7e  ./icons/folder.svg
@@ -45,6 +47,7 @@ d1f44de31cef8d182890882e756bc7f68d471cb97559c19a55b307dd202d8157  ./icons/info.s
 291cd059b046df55f8ce74b30eb01ea200b8ac48e7d12b9d4a416a27ca04dd64  ./icons/keyboard.svg
 42bc554c659f5ef7a29ee5ec025db2f80b842ae06ac800945fdd3be748a12219  ./icons/layout-grid.svg
 e4bba4115cda15b3dbc6384829f0412fb5b9ba8e0588892b19613b7bdbe75382  ./icons/list-filter.svg
+f6b090bfbb5eb9e3afdb944a951c37d07ac3951170e57c8edcdd0fa1fccea625  ./icons/laptop.svg
 a5bc46e5209b4d3aeb210e8e5329dd9ff60088fc0c72999977e18aa9b080ae61  ./icons/list.svg
 6b326879c746ab446ad734921b17d63819b1b1c602131256c7ab84050a54037a  ./icons/lock-open.svg
 6824dac282dc7b298b8d02d0c8d8cf2a34c959e33a2c3041cdef13d7f2878b96  ./icons/maximize-2.svg

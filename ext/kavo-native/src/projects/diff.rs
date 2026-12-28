@@ -7,7 +7,7 @@ use std::{
 
 const LIMIT: u64 = 4 * 1024 * 1024;
 
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+pub(super) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut child = Command::new("git")
         .current_dir(root)
         .env_remove("GIT_DIR")
@@ -188,14 +188,14 @@ pub(super) fn patch(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::{fs, path::PathBuf};
 
-    struct Repo(PathBuf);
+    pub(crate) struct Repo(pub(crate) PathBuf);
 
     impl Repo {
-        fn new(name: &str) -> Self {
+        pub(crate) fn new(name: &str) -> Self {
             let root = std::env::temp_dir()
                 .canonicalize()
                 .unwrap()
@@ -206,7 +206,7 @@ mod tests {
             repo
         }
 
-        fn cmd(&self, args: &[&str]) {
+        pub(crate) fn cmd(&self, args: &[&str]) {
             self.expect_exit(args, 0);
         }
 

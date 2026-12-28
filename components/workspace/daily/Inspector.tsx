@@ -39,6 +39,7 @@ export function Inspector(p: {
   chat: Chat;
   close: () => void;
   requested?: { path: string; changes: boolean };
+  revision?: number;
   onBranch: (name: string) => void;
 }) {
   const { app, chat } = p;
@@ -124,6 +125,10 @@ export function Inspector(p: {
       }
       void load();
     });
+  });
+  // Another view changed the working tree. Keep the current tab and file.
+  effect(() => {
+    if (p.revision) untracked(() => void load());
   });
   return (
     <View class="flex-1 min-h-0 bg-[#161616] border border-[#FFFFFF14] rounded-[13px] overflow-hidden">

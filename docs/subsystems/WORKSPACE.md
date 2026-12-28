@@ -56,6 +56,16 @@
 
 在[对话](../../components/workspace/Conversation.tsx)正文选中文字（支持 Markdown、代码块、用户气泡及跨轮次拖选），松手后选区上方浮出「添加到对话」。点它会在原处保留蓝色高亮与编号角标（`1`、`2`…），在上方弹出「添加可选评论...」胶囊输入框（`Enter`／`↑` 或点外部保存，`Esc` 关闭且保留引用），并在[输入框](../../components/workspace/daily/Composer.tsx)上方显示引用标签与 `⋯` 菜单（见 [Quotes.tsx](../../components/workspace/daily/Quotes.tsx) 与 [quoteState.ts](../../components/workspace/daily/quoteState.ts)），不改写草稿正文。点击角标或标签可再次编辑评论；未发送引用随草稿保存在 SQLite v7（含可选评论及 `prefix`/`suffix`/`start`/`end` 上下文锚点），重开或崩溃未发送恢复后继续还原高亮和角标；发送时把引用和可选评论一并格式化为 `> …` 随消息发出并清空标签。`selectable` 放在 `<List>` 外的 `<View>` 上（NSH 0.11.1 的 `<List>` 不接收该属性），复制操作栏、交接分割线、「上下文已压缩」与运行进度等非正文用 `select-none` 排除在选择外。用例见 [Daily.test.tsx](../../Daily.test.tsx) 的 `daily quote`、[Recovery.test.tsx](../../Recovery.test.tsx) 的恢复引用用例与 [migration.rs](../../ext/kavo-native/src/store/tests/migration.rs) 的 v6→v7 迁移用例。
 
+### 工作区卡片
+
+顶栏右侧的列表图标打开[工作区卡片](../../components/workspace/daily/WorkspaceCard.tsx)。每次打开重新读取本机与 [Git 状态](../../ext/kavo-native/src/projects/workspace.rs)。独立对话不显示脚本和 Git。
+
+- **打开方式**　列出已安装的 Zed、Cursor、VS Code 和访达，记住上次选择。
+- **项目脚本**　名称和命令存在[本机偏好](../../components/workspace/daily/preferences.ts)，不写入项目。点击后送入当前会话的[终端](#本机终端)。终端里有前台程序时，命令会成为它的输入，先按 Ctrl+C。
+- **分支**　只切换到已有的本地分支，会执行仓库的 Git hook。同一仓库有任务运行或结果待核对时拒绝切换，其他情况由 Git 决定是否保留未提交的改动。
+- **更改**　合计从与远端默认分支的共同祖先算起，含已提交、未提交和未跟踪的文本文件（单个不超过 1 MiB）。没有远端分支时只算未提交的改动。点击打开右栏，右栏只列未提交的文件。
+- **会话关系**　来自 Codex 的[子智能体工具记录](../../components/workspace/daily/agents.ts)，OpenCode 和 Claude Code 暂无此数据。本轮结束后仍未报告终态的显示「状态未知」。
+
 ## 右栏与文件
 
 在「文件」里点目录行就地展开或收起[文件树](../../components/workspace/daily/FileTree.tsx)。方向键上下选行、左右展开或收起，Enter 预览文件。文件名显示不全时悬停可看完整相对路径。预览返回后仍选中原文件。刷新会重读根目录和已展开的目录，子目录读取失败时可收起再展开重试。
@@ -92,6 +102,7 @@
 | --- | --- |
 | 布局与交互 | [Layout.test.tsx](../../Layout.test.tsx)、[DailyUI.test.tsx](../../DailyUI.test.tsx)、[UiPreview.test.tsx](../../UiPreview.test.tsx) |
 | 对话、附件、恢复与退出 | [Daily.test.tsx](../../Daily.test.tsx)、[Attachments.test.tsx](../../Attachments.test.tsx)、[Recovery.test.tsx](../../Recovery.test.tsx)、[Quit.test.tsx](../../Quit.test.tsx) |
+| 工作区卡片 | [WorkspaceCard.test.tsx](../../WorkspaceCard.test.tsx)，Git 部分另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml projects::workspace` |
 | Git 审查 | [DiffReview.test.tsx](../../DiffReview.test.tsx) 与[临时仓库](../../tests/diff-fixture.sh) |
 | 终端 | [Terminal.test.tsx](../../Terminal.test.tsx) 用固定回显脚本。真实 PTY 另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml terminal::`，见[原生测试](../../ext/kavo-native/src/terminal.rs) |
 
