@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { contextFor } from "./components/workspace/handoff";
+import { contextFor, handoffOptions } from "./components/workspace/handoff";
 import { writer } from "./components/workspace/history";
 import type {
   Draft,
@@ -202,6 +202,12 @@ test("handoff: edit, restore and cancel an offline handoff without changing the 
   await app.press("handoff-preview");
   await app.waitFor("handoff-context");
   expect(app.value("handoff-context")).toBe("用户\nfirst message\n\n助手\nrecorded answer");
+  await app.press("excerpt-k-1");
+  expect(app.value("handoff-context")?.includes("@draft.md")).toBe(true);
+  await app.press("pin-k-0");
+  expect(app.value("handoff-context")?.startsWith("固定要求 · 用户\nfirst message")).toBe(true);
+  await app.press("excerpt-k-1");
+  expect(app.value("handoff-context")?.includes("@draft.md")).toBe(false);
   await app.press("清空");
   await app.type("handoff-context", "edited");
   await app.press("handoff-save");
@@ -1225,4 +1231,57 @@ test("timeline: rewinding an OpenCode thread keeps legacy summaries hidden", asy
   const reopened = await boot({ snapshot, receipts: [] });
   expect(reopened.app.shows("recorded answer")).toBe(true);
   expect(reopened.app.shows("internal auto")).toBe(false);
+});
+
+test("handoff selection: retain user corrections ahead of long replies, require opt-in for sources", () => {
+  const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+  const turns = Array.from({ length: 10 }, (_, i) => ({
+    ...turn,
+    key: "turn-" + i,
+    consumed: {
+      ...turn.consumed, text: "任务-" + i,
+      quotes: i === 4 ? [{ id: "q", turnStart: 0, messageIndex: 1, text: "选中原文", comment: "保留旧版接口，不改数据库" }] : [],
+    },
+    items: [{ id: "reply", nativeId: "", kind: "reply" as const, text: "长回复".repeat(1600) }],
+  }));
+  const text = contextFor({ turns, hiddenReplies: new Set() }, "opencode");
+  expect(text.includes("保留旧版接口，不改数据库")).toBe(true);
+  expect(text.includes("任务-0")).toBe(true);
+  expect(text.includes("任务-9")).toBe(true);
+  expect(text.includes("选中原文")).toBe(false);
+  expect(text.includes("draft.md")).toBe(false);
+  expect(text.length <= 16000).toBe(true);
+});
+
+test("queue restore: reopening keeps the queued message paused and the editor independent", async () => {
+  const history = fixture("finished", "另一份草稿");
+  const session = history.snapshot!.sessions[0];
+  session.queued = { ...session.draft, text: "待发内容", files: ["one.ts"] };
+  const { app, lookups } = await boot(history);
+  await app.waitFor("queue-paused");
+  expect(app.value("message")).toBe("另一份草稿");
+  await app.clear("message");
+  await app.press("queue-edit");
+  expect(app.value("message")).toBe("待发内容");
+  expect(app.shows("queue-paused")).toBe(false);
+  expect(lookups).toEqual([]);
+});
+
+test("handoff selection: picker may recover clipped tails but never hidden summaries or earlier exclusions", () => {
+  const [turn] = fixture("finished").snapshot!.sessions[0].turns;
+  const boundary = {
+    ...turn, key: "boundary",
+    consumed: { ...turn.consumed, handoff: { target: "opencode" as const, context: "approved subset", settings } },
+  };
+  const current = {
+    ...turn, key: "current",
+    consumed: { ...turn.consumed, text: "x".repeat(1998) + "😀只允许手动加入", files: [] },
+  };
+  const log = { turns: [turn, boundary, current], hiddenReplies: new Set(current.items) };
+  expect(contextFor(log, "opencode").includes("只允许手动加入")).toBe(false);
+  const choices = handoffOptions(log, "opencode").map((entry) => entry.text).join("\n");
+  expect(choices.includes("😀只允许手动加入")).toBe(true);
+  expect(choices.includes("first message")).toBe(false);
+  expect(choices.includes("recorded answer")).toBe(false);
+  expect(choices.includes("@draft.md")).toBe(false);
 });

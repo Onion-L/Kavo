@@ -2339,3 +2339,97 @@ test("daily timeline: rewind the second message, resend on a fresh thread and re
   expect(restored.shows("removed prompt")).toBe(false);
   expect(restored.texts().filter((text) => /^(工作了|Worked for) /.test(text))).toEqual(final);
 });
+
+test("queue live: consume once after completion and leave a newer draft in the editor", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  await startCommandChat(app);
+  await app.type("message", "ask-before-completing");
+  await app.press("send");
+  await app.waitFor("decide-allow");
+  await app.type("message", "expect-low");
+  await app.waitFor("queue-send");
+  await app.press("queue-send");
+  await app.waitFor("queue-active");
+  expect(app.value("message")).toBe("");
+  await app.type("message", "这是新草稿");
+  expect(app.shows("queue-send")).toBe(false);
+  await app.press("decide-allow");
+  await app.waitFor("final4");
+  await app.waitFor("send");
+  expect(app.shows("queue-active")).toBe(false);
+  expect(app.shows("queue-paused")).toBe(false);
+  expect(app.value("message")).toBe("这是新草稿");
+});
+
+test("queue live: edit, remove and pause on stop without submitting a queued message", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  await startCommandChat(app);
+  await app.type("message", "wait-for-stop");
+  await app.press("send");
+  await app.waitFor("waiting-for-stop");
+  await app.type("message", "旧版");
+  await app.keyboard.press("enter");
+  await app.waitFor("queue-active");
+  await app.press("queue-edit");
+  expect(app.value("message")).toBe("旧版");
+  await app.press("queue-send");
+  await app.press("queue-remove");
+  expect(app.shows("queue-active")).toBe(false);
+  await app.type("message", "不能自动发送");
+  await app.press("queue-send");
+  await app.press("stop");
+  await app.waitFor("queue-paused");
+  await app.waitFor("send");
+  await app.press("queue-edit");
+  expect(app.value("message")).toBe("不能自动发送");
+  expect(app.shows("final4")).toBe(false);
+});
+
+for (const confirmed of [true, false]) {
+  test("queue live: immediate addition " + (confirmed ? "is acknowledged" : "without delivery pauses the queue"), async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+    await startCommandChat(app);
+    await app.type("message", confirmed ? "steer-check" : "steer-check-unconfirmed");
+    await app.press("send");
+    await app.waitFor("stop");
+    if (!confirmed) {
+      await app.type("message", "later");
+      await app.waitFor("queue-send");
+      await app.press("queue-send");
+    }
+    await app.type("message", "more");
+    await app.waitFor("steer-send");
+    await app.press("steer-send");
+    await app.waitFor("final4");
+    await app.waitFor("send");
+    expect(app.value("message")).toBe("");
+    if (!confirmed) await app.waitFor("queue-paused");
+    expect(app.shows("final5")).toBe(false);
+    expect(app.texts().join("").includes(confirmed ? "已补充到本轮" : "这条补充未获确认")).toBe(true);
+  });
+}
+
+for (const scenario of ["drop", "fail", "permissions"]) {
+  test("queue live: pause on " + scenario + " even when the draft is ready", async () => {
+    const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+    await startCommandChat(app);
+    await app.type("message", "ask-before-completing queue-" + scenario);
+    await app.press("send");
+    await app.waitFor("decide-allow");
+    await app.type("message", "保留我");
+    await app.press("queue-send");
+    await app.waitFor("queue-active");
+    if (scenario === "permissions") {
+      await app.press("permissions");
+      await app.press("mode-autoEdit");
+      await app.press("allow-permission");
+      await app.waitFor("queue-paused");
+    }
+    await app.press("decide-allow");
+    await app.waitFor("queue-paused");
+    await app.waitFor("stop", { state: "gone" });
+    await app.press("queue-edit");
+    expect(app.value("message")).toBe("保留我");
+    expect(app.shows("final4")).toBe(false);
+  });
+}

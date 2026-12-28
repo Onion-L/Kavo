@@ -53,6 +53,7 @@ impl Snapshot {
                 title: session.title,
                 updated: session.updated,
                 draft: session.draft,
+                queued: None,
                 active_binding_id: session.binding.as_ref().map(|b| b.id.clone()),
                 bindings: session.binding.into_iter().collect(),
                 retained: 0,

@@ -78,6 +78,7 @@ export function rowOf(c: Chat): RecordRow {
     title: c.title(),
     updated: c.updated(),
     draft: draftOf(c),
+    queued: c.queued(),
     needsReview: c.codex.needsReview(),
     retained: c.log.retained || undefined,
     retainedSummaries: c.log.retainedSummaries,
@@ -106,11 +107,15 @@ export function prepare(
   text: string,
   settings: Settings,
   keepDraft = false,
+  queued?: Draft,
 ) {
   // A menu command consumes neither the editor text nor its attachments.
   const consumed = keepDraft
     ? { ...row.draft, revision: row.draft.revision + 1, text: "", files: [], skills: undefined, quotes: undefined, attachments: undefined }
-    : row.draft;
+    : queued ? { ...queued, revision: row.draft.revision + 1 } : row.draft;
+  // Consume the queue and append its pending turn in the same transaction.
+  // The editor may already hold unrelated input, with its own attachments.
+  if (queued) row.queued = undefined;
   const turn: Turn = {
     key,
     sentAt: Date.now(),
@@ -136,7 +141,7 @@ export function prepare(
     ...row.draft,
     revision: consumed.revision + 1,
     ...(consumed.handoff && { harness, settings, handoff: undefined }),
-    ...(!keepDraft && { text: "", files: [], skills: undefined, quotes: undefined, attachments: undefined }),
+    ...(!keepDraft && !queued && { text: "", files: [], skills: undefined, quotes: undefined, attachments: undefined }),
   };
   return turn;
 }
@@ -199,6 +204,8 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.title.set(row.title);
   c.updated.set(row.updated);
   c.log.draft = row.draft;
+  c.queued.set(row.queued);
+  c.queueAfter.set(undefined);
   c.log.fork = row.fork;
   c.log.turns = row.turns;
   c.log.retained = row.retained ?? 0;
@@ -336,6 +343,7 @@ export function writer(
       // Upload bytes belong only to this commit. Do not clear an attachment
       // that the user added while the write was in flight.
       for (const row of data.sessions) {
+        for (const file of row.queued?.attachments ?? []) delete file.data;
         for (const file of row.draft.attachments ?? []) delete file.data;
         for (const file of row.turns.at(-1)?.consumed.attachments ?? []) delete file.data;
       }

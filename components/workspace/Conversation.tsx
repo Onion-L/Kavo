@@ -23,6 +23,7 @@ import { displayText, fontSizes, fontWeights, fontSmoothing } from "./themeBridg
 import { TimelineMinimap, minimapTargetOffset } from "./daily/Minimap";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
+import { Questions } from "./daily/Questions";
 import { BackgroundTasks } from "./daily/BackgroundTasks";
 import type { ToolRecord } from "./codex";
 import { harnessLabel } from "./handoff";
@@ -34,7 +35,7 @@ type Props = {
   app: Daily;
   chat: Chat;
   height?: number;
-  onFile?: (path: string, changes?: boolean) => void;
+  onFile?: (path: string, changes?: boolean, turnKey?: string) => void;
   onEditQuote?: (editing: EditingQuote | undefined) => void;
   onReply?: () => void;
   jumpRef?: (jump: (start: number) => void) => void;
@@ -304,6 +305,8 @@ export function Conversation(p: Props) {
     const { codex } = p.chat;
     if (codex.stopping()) return "正在停止…";
     if (codex.approvals().length) return "等待你确认";
+    if (codex.questions().length) return "等待你回答";
+    if (codex.steering()) return "正在确认补充消息…";
     if (codex.compacting()) return "正在压缩上下文…";
     if (codex.status() === "working") return "";
     return "正在连接 " + harnessLabel(codex.harness()) + "…";
@@ -697,6 +700,11 @@ export function Conversation(p: Props) {
                             <Label literal size={12} color={muted}>{clockTime(user().turn!.sentAt!)}</Label>
                           </View>
                         </If>
+                        <If when={p.onFile && user().turn?.sentAt !== undefined && !p.chat.project.id.startsWith("solo:") &&
+                          user().turn?.request.mode !== "readOnly" && ["completed", "interrupted", "failed"].includes(user().turn?.status ?? "")}>
+                          <Action label="查看本轮差异" icon="diff" size={24} glyphSize={13}
+                            onPress={() => p.onFile?.("", true, user().turn?.key)} />
+                        </If>
                         <If when={user().turn && p.onRewind}>
                           <Action label="从这里编辑" icon="pen" size={24} glyphSize={13}
                             disabled={p.app.rewindBlocked(p.chat)}
@@ -1008,6 +1016,9 @@ export function Decision(p: Props) {
     <View>
       <Each of={c.codex.approvals().slice(0, 1)}>
         {(request) => <Request app={p.app} chat={c} height={p.height} request={request()} />}
+      </Each>
+      <Each of={c.codex.approvals().length ? [] : c.codex.questions().slice(0, 1)}>
+        {(form) => <Questions app={p.app} chat={c} height={p.height} form={form()} />}
       </Each>
       <If when={c.codex.needsReview()}>
         <View class="bg-hover rounded-xl px-4 py-3 mb-2 gap-2">

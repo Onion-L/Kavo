@@ -65,7 +65,7 @@ export function navigation(app: Daily, resume: () => void) {
     if (selected === "Blank sessions") return app.sessions().filter((c) => matchesFilter(c, selected));
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
-  const waiting = computed(() => app.sessions().filter((c) => c.codex.approvals().length));
+  const waiting = computed(() => app.sessions().filter((c) => c.codex.waiting()));
   const pending = () => waiting().filter((c) => c !== app.chat());
   function close() {
     modal.set(undefined);
@@ -192,7 +192,7 @@ function sessionTitle(c: Chat) {
 }
 
 function hasDraft(c: Chat) {
-  return !!(c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length);
+  return !!(c.queued() || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length);
 }
 
 function hasContent(c: Chat) {
@@ -210,6 +210,8 @@ function timestamp(ms: number) {
 function status(c: Chat) {
   if (c.codex.approvals().length)
     return { icon: "shield", color: tones().waiting, label: "Pending" } as const;
+  if (c.codex.questions().length)
+    return { icon: "chat", color: tones().waiting, label: "Pending" } as const;
   if (c.codex.needsReview())
     return { icon: "eye", color: tones().waiting, label: "Needs review" } as const;
   if (c.busy()) return { icon: "refresh", color: "#ACC3FC", label: "Running" } as const;
@@ -388,7 +390,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   const action = () => sidebarAction + " top-1" + (active() ? "" : revealAction);
   const collapsed = () => nav.collapsed().includes(project.id);
   const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
-  const pending = () => chats().filter((c) => c.codex.approvals().length).length;
+  const pending = () => chats().filter((c) => c.codex.waiting()).length;
   const duplicate = () =>
     nav.app.projects().some((other) => other.id !== project.id && other.name === project.name);
   function toggle() {
@@ -511,7 +513,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
   const app = nav.app;
   const unassigned = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
   const expanded = () => !nav.collapsed().includes(null) && unassigned().length > 0;
-  const pending = () => unassigned().filter((c) => c.codex.approvals().length).length;
+  const pending = () => unassigned().filter((c) => c.codex.waiting()).length;
   const projects = computed(() => {
     if (nav.filter() === "All") return app.projects();
     const ids = new Set(nav.visible().map((c) => c.project.id));
@@ -805,7 +807,7 @@ export function Header(p: {
                 testID="Pending approvals"
                 onPress={() => nav.select(nav.pending()[0])}
               >
-                <Icon name="shield" color={tones().waiting} />
+                <Icon name={nav.pending()[0]?.codex.approvals().length ? "shield" : "chat"} color={tones().waiting} />
                 <Label color={tones().waiting} size={12}>
                   {t("{n} pending").replace("{n}", String(nav.pending().length))}
                 </Label>
@@ -954,7 +956,7 @@ function contentMatch(chat: Chat, term: string) {
       after: text.slice(end, end + 96).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+/g, " "),
     };
   }
-  const draft = excerpt(chat.draft(), "Draft");
+  const draft = excerpt(chat.draft(), "Draft") ?? excerpt(chat.queued()?.text ?? "", "Draft");
   if (draft) return draft;
   for (const quote of chat.quotes()) {
     const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft");

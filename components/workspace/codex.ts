@@ -1,5 +1,6 @@
 import { ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
+import { steerPrefix } from "./contracts";
 import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import { parsePlanText, type TodoItem } from "./daily/progress";
 import { harnessLabel } from "./handoff";
@@ -136,11 +137,14 @@ function modelCatalog(harness: Harness) {
   const loading = signal(false);
   const error = signal("");
   const stale = signal(false);
+  type Discovery = { cli: string; version: string | null };
+  const discovery = signal<Discovery>();
   // Keep the last good catalog for inspection, but never offer stale choices.
   const choices = () => stale() ? [] : options();
   let lookup: { cwd: string; command: string } | undefined;
   function reset(keepChoice = false) {
     lookup = undefined;
+    discovery.set(undefined);
     if (!keepChoice) {
       selected.set("");
       effort.set("");
@@ -151,7 +155,8 @@ function modelCatalog(harness: Harness) {
     error.set("");
     stale.set(false);
   }
-  function setModels(available: ModelOption[]) {
+  function setModels(available: ModelOption[], live?: Discovery) {
+    discovery.set(live);
     options.set(available);
     catalog.set(available.map((option) => option.id));
     stale.set(false);
@@ -164,6 +169,7 @@ function modelCatalog(harness: Harness) {
     if (loading() && lookup?.cwd === cwd && lookup.command === command) return;
     const source = { cwd, command };
     lookup = source;
+    discovery.set(undefined);
     loading.set(true);
     try {
       if (harness !== "codex" && pinned && !binding) throw new Error("无法核对原 " + harnessLabel(harness) + " 绑定。");
@@ -171,9 +177,15 @@ function modelCatalog(harness: Harness) {
         ? await local.list(cwd, command, identity, binding, refresh)
         : await CodexModels.list(cwd, command, identity, pinned, refresh);
       if (lookup !== source) return;
-      const available: ModelOption[] = JSON.parse(raw);
-      if (available.length) setModels(available);
-      else stale.set(true);
+      // A cache hit is just options. Only a fresh handshake carries launch evidence.
+      const result: ModelOption[] | (Discovery & { options: ModelOption[] }) = JSON.parse(raw);
+      const available = Array.isArray(result) ? result : result.options;
+      const live = Array.isArray(result) ? undefined : { cli: result.cli, version: result.version };
+      if (available.length) setModels(available, live);
+      else {
+        discovery.set(live);
+        stale.set(true);
+      }
       return available.length;
     } catch (e) {
       if (lookup === source) {
@@ -185,10 +197,30 @@ function modelCatalog(harness: Harness) {
     }
   }
   return {
-    options, choices, catalog, selected, effort, loading, error, stale, reset, setModels, cached, load,
+    options, choices, catalog, selected, effort, loading, error, stale, discovery, reset, setModels, cached, load,
     source: (command: string) => api.source(command),
   };
 }
+
+// Only validated native prompts reach this boundary. Keep each form and its
+// partial answers with its owning request across tab switches, outside Draft.
+type Prompt = {
+  header?: string;
+  question: string;
+  isOther?: boolean;
+  options?: { label: string; description?: string }[] | null;
+};
+function questionRequest(id: string, raw: string) {
+  const prompts = JSON.parse(raw) as Prompt[];
+  const fields = prompts.map((prompt) => {
+    const value = signal("");
+    const choice = signal(false);
+    const valid = () => !!value().trim() && value().length <= 4096;
+    return { prompt, choice, value, valid };
+  });
+  return { id, fields, index: signal(0), pending: signal(false), error: signal("") };
+}
+export type QuestionRequest = ReturnType<typeof questionRequest>;
 
 type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | "succeeded";
 let connectionOrder = 0;
@@ -232,6 +264,30 @@ export function createHarnessChat(initial: Harness = "codex") {
   const turnId = signal("");
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
+  const questions = signal<QuestionRequest[]>([]);
+  const waiting = () => !!(approvals().length || questions().length);
+  const activeTurn = signal("");
+  const supplemental = signal("");
+  const steering = () => !!supplemental();
+  const steerUnconfirmed = signal(false);
+  function canSteer() {
+    return harness() === "codex" && status() === "working" && !!activeTurn() &&
+      !compacting() && !waiting() && !steering() && !steerUnconfirmed();
+  }
+  function steer(text: string) {
+    if (!canSteer() || !text.trim() || text.trim().startsWith("/") || !client?.steer(activeTurn(), text))
+      return false;
+    supplemental.set(text);
+    return true;
+  }
+  function answerQuestion(form: QuestionRequest) {
+    if (status() !== "working" || approvals().length || questions()[0] !== form ||
+        form.pending() || !form.fields.every((f) => f.valid())) return;
+    if (client?.submitAnswers(form.id, form.fields.map((f) => f.value()))) {
+      form.error.set("");
+      form.pending.set(true);
+    } else form.error.set("未能提交，请核对当前问题。");
+  }
   const todos = signal<TodoItem[]>([]);
   // The thread's goal as the native side last reported it; undefined when none.
   const goal = signal<Goal | undefined>();
@@ -254,6 +310,27 @@ export function createHarnessChat(initial: Harness = "codex") {
     const tools = trackTools(target);
     const append = (message: Message) =>
       target.messages.update((list) => withMessage(list, list.length, message));
+    function finishSteer(result: "steered" | "steerRejected" | "unknown") {
+      const extra = supplemental();
+      if (!extra) return;
+      if (result === "steered") append({ kind: "status", text: steerPrefix + extra });
+      else {
+        const rejected = result === "steerRejected";
+        if (!rejected) steerUnconfirmed.set(true);
+        append({ kind: "error", text: (rejected
+          ? "Codex 未接受这条补充。\n"
+          : "这条补充未获确认，请核对原线程，避免重复发送。\n") + extra });
+      }
+      supplemental.set("");
+    }
+    function endInteractions() {
+      activeTurn.set("");
+      finishSteer("unknown");
+      approvals.set([]);
+      answering.set("");
+      questions.set([]);
+    }
+    steerUnconfirmed.set(false);
     const manual = text === "/compact";
     // As T3 Code's provider commands, a goal control runs without a model reply.
     const goalWord = parseGoalCommand(text);
@@ -292,8 +369,21 @@ export function createHarnessChat(initial: Harness = "codex") {
             appliedEffort.set(sent.effort);
             appliedMode.set(sent.mode);
             turnId.set(event.id);
+            activeTurn.set(event.id);
             todos.set([]);
             if (!stopping()) status.set("working");
+          } else if (event.kind === "goalTurn") {
+            // Keep the first turn id for the stored Kavo turn.
+            endInteractions();
+            activeTurn.set(event.id);
+          } else if (event.kind === "steered" || event.kind === "steerRejected") {
+            if (event.id === activeTurn()) finishSteer(event.kind);
+          } else if (event.kind === "question" && !stopping()) {
+            questions.update((list) => [...list, questionRequest(event.id, event.text)]);
+          } else if (event.kind === "answerRejected") {
+            const form = questions().find((q) => q.id === event.id);
+            form?.pending.set(false);
+            form?.error.set("回答无效，请核对选项和内容。");
           } else if (event.kind === "context") {
             usage.set({ used: Number(event.id), size: Number(event.text), model: model() });
           } else if (event.kind === "quota") {
@@ -357,6 +447,7 @@ export function createHarnessChat(initial: Harness = "codex") {
             if (approval) tools.verdict(approval.itemId, event.text);
             approvals.update((list) => list.filter((a) => a.id !== event.id));
             if (answering() === event.id) answering.set("");
+            questions.update((list) => list.filter((q) => q.id !== event.id));
           } else if (event.kind === "delta" || event.kind === "message") {
             const index = items.get(event.id) ?? target.messages().length;
             items.set(event.id, index);
@@ -408,8 +499,7 @@ export function createHarnessChat(initial: Harness = "codex") {
       // An idle worker can disconnect without a UI event. Only claim a past handshake.
       if (connection()?.state === "connected") report("succeeded");
       if (connection()?.state === "connecting") connection.set(null);
-      approvals.set([]);
-      answering.set("");
+      endInteractions();
       compacting.set(false);
       if (!threadId() && !needsReview() && !settings) disconnect();
       status.set("idle");
@@ -435,6 +525,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     if (!client || !busy() || stopping()) return;
     status.set("stopping");
     approvals.set([]);
+    questions.set([]);
     client.cancel();
   }
   function detach(clearConnection = true) {
@@ -484,6 +575,13 @@ export function createHarnessChat(initial: Harness = "codex") {
     get loading() { return models().loading; },
     mode,
     approvals,
+    waiting,
+    questions,
+    answerQuestion,
+    canSteer,
+    steering,
+    steer,
+    steerUnconfirmed,
     answering,
     answer,
     needsReview,

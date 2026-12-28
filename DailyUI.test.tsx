@@ -792,6 +792,132 @@ test("daily: setting a CLI is explicit and never launches it on apply or cancel"
   expect(app.value("message")).toBe("draftx");
 });
 
+test("daily providers: first run guides one explicit refresh and preserves drafts across login recovery", async () => {
+  let attempt = 0;
+  const setup = workspace(false, (_path, refresh) => {
+    expect(refresh).toBe(true);
+    if (!attempt++) throw new Error("model/list: authentication required");
+    if (attempt === 2) return JSON.stringify({ cli: "/my tools/codex", version: null, options: [] });
+    return JSON.stringify({ cli: "/my tools/codex", version: "0.181.0", options: [pro] });
+  });
+  const app = await setup.app;
+  await app.waitFor("message");
+  await app.type("message", "保留输入");
+  expect(app.shows("setup-provider")).toBe(true);
+  await app.press("setup-provider");
+  expect(app.shows("provider-refresh")).toBe(true);
+  expect(app.shows("未检测 · 已验证 0.180.0 · 登录未核实")).toBe(true);
+  expect(setup.commands).toEqual([]);
+  await app.press("provider-refresh");
+  await app.waitFor("认证失败。请在终端运行 codex login，完成登录后重新检测。");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("保留输入");
+  expect(app.shows("认证失败。请在终端运行 codex login，完成登录后重新检测。")).toBe(true);
+  await app.press("setup-provider");
+  await app.press("provider-refresh");
+  await app.waitFor("未识别版本 · 已验证 0.180.0 · 登录未核实");
+  expect(app.shows("Codex 暂无可用模型")).toBe(true);
+  expect(app.accessibility("codex-catalog")?.disabled).toBe(true);
+  await app.press("provider-refresh");
+  await app.waitFor("检测到 0.181.0，已验证 0.180.0 · 登录未核实");
+  expect(app.shows("本次检测 · /my tools/codex")).toBe(true);
+  await app.press("codex-details");
+  expect(app.shows("支持只读、逐次确认、自动编辑和完全访问。")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("setup-provider")).toBe(false);
+  expect(app.value("message")).toBe("保留输入");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · Low");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  expect(app.shows("本次检测 · /my tools/codex")).toBe(true);
+  await app.clear("codex-command");
+  await app.type("codex-command", "/new/codex");
+  expect(app.shows("本次检测 · /my tools/codex")).toBe(false);
+  await app.press("confirm");
+  await app.waitFor("setup-provider");
+  await app.press("setup-provider");
+  expect(app.shows("本次检测 · /my tools/codex")).toBe(false);
+  expect(setup.commands).toEqual(["codex", "codex", "codex"]);
+});
+
+test("daily providers: cached models are not a live version or login check", async () => {
+  const setup = workspace(false, catalog, false, catalog());
+  const app = await setup.app;
+  await app.waitFor("Pro");
+  expect(app.shows("setup-provider")).toBe(false);
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  expect(app.shows("缓存列表 · 已验证 0.180.0 · 登录未核实")).toBe(true);
+  await app.press("claude-details");
+  expect(app.shows("仅支持只读和逐次确认。")).toBe(true);
+  expect(setup.commands).toEqual([]);
+});
+
+test("daily providers: choose OpenCode directly from setup without probing the default CLI", async () => {
+  const queries: string[] = [];
+  const app = await open("./App.tsx", {
+    platform: "macos", width: 1080, height: 790, clock: {},
+    modules: {
+      "kavo-native": {
+        "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
+        "LocalStore.save": () => {},
+        "Projects.standalone": () => ({ path: "/example", identity: "solo:1:2" }),
+        "Projects.validate": () => {},
+        "CodexModels.cached": () => "",
+        "CodexModels.list": () => { queries.push("codex"); return "[]"; },
+        "OpenCodeModels.list": () => {
+          queries.push("opencode");
+          return JSON.stringify({ cli: "/tools/opencode", version: "1.19.6", options: [basic] });
+        },
+      },
+    },
+  });
+  await app.waitFor("message");
+  await app.type("message", "保留草稿");
+  await app.press("setup-provider");
+  await app.press("opencode-refresh");
+  await app.waitFor("检测到已验证版本 1.19.6 · 登录未核实");
+  await app.press("opencode-catalog");
+  await app.clear("codex-command");
+  await app.type("codex-command", "/tools/codex");
+  expect(app.shows("settings-select-opencode-basic")).toBe(false);
+  await app.clear("codex-command");
+  await app.type("codex-command", "codex");
+  await app.press("settings-select-opencode-basic");
+  expect(app.shows("settings-dialog")).toBe(false);
+  expect(app.value("message")).toBe("保留草稿");
+  expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Basic");
+  expect(queries).toEqual(["opencode"]);
+});
+
+test("daily providers: an explicitly refreshed CLI reports its version and only its bound replies", async () => {
+  const folder = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 790 });
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.clear("codex-command");
+  await app.paste("codex-command", { text: folder + "/app-server.sh" });
+  await app.press("confirm");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("provider-refresh");
+  await app.waitFor("检测到已验证版本 0.180.0 · 登录未核实");
+  await app.keyboard.press("escape");
+  await app.type("message", "expect-low");
+  await app.press("send");
+  await app.waitFor("final3");
+  await app.waitFor("send");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("opencode-details");
+  expect(app.shows("此会话上次收到回复 · other-folder")).toBe(false);
+  await app.press("codex-details");
+  expect(app.shows("此会话上次收到回复 · other-folder")).toBe(true);
+});
+
 test("daily providers: settings keep CLI paths and refresh failures separate in a narrow window", async () => {
   const calls: string[] = [];
   let attempt = 0;

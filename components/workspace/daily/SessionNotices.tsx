@@ -48,7 +48,7 @@ export function SessionNotices(p: { nav: Navigation }) {
   const { app } = nav;
   const window = currentWindow();
   const notice = signal<{ chat: Chat; text: string }>();
-  const previous = new WeakMap<Chat, { approval?: string; turn?: string }>();
+  const previous = new WeakMap<Chat, { approval?: string; question?: string; turn?: string }>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   cleanup(() => clearTimeout(timer));
 
@@ -88,10 +88,12 @@ export function SessionNotices(p: { nav: Navigation }) {
       const last = chat.log.turns.at(-1);
       const before = previous.get(chat);
       const approval = chat.codex.approvals()[0]?.id;
+      const question = approval ? undefined : chat.codex.questions()[0]?.id;
       const turn = chat.busy() ? before?.turn : last?.key;
-      previous.set(chat, { approval, turn });
+      previous.set(chat, { approval, question, turn });
       if (!before) continue;
       if (approval && approval !== before.approval) show(chat, "有会话等待审批");
+      if (question && question !== before.question) show(chat, "有会话等待回答");
       if (!last || !turn || turn === before.turn) continue;
       if (last.status === "completed") show(chat, "会话已完成");
       if (last.status === "failed" || last.status === "unknown") show(chat, "会话出错，请查看详情");

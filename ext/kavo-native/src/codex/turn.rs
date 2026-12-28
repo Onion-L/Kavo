@@ -17,6 +17,8 @@ pub(super) struct Turn<'a> {
     id: &'a str,
     cwd: &'a str,
     pub approvals: Approvals,
+    pub steer: Option<super::interaction::Steer>,
+    pub compacting: bool,
     output: HashMap<String, usize>,
     started: HashSet<String>,
     compacted: bool,
@@ -29,6 +31,8 @@ impl<'a> Turn<'a> {
             id,
             cwd,
             approvals: Approvals::default(),
+            steer: None,
+            compacting: false,
             output: HashMap::new(),
             started: HashSet::new(),
             compacted: false,
@@ -58,6 +62,21 @@ impl<'a> Turn<'a> {
                 return Ok(Step::Unsupported);
             }
             return Ok(Step::Ignore);
+        }
+        // turn/steer acknowledges queueing only. A delivered message must
+        // reappear as a user item with this exact client id in this turn.
+        if self
+            .steer
+            .as_ref()
+            .is_some_and(|steer| msg["id"] == steer.rpc)
+        {
+            if msg.get("result").is_none()
+                && matches!(msg["error"]["code"].as_i64(), Some(-32602..=-32600))
+            {
+                self.steer = None;
+                request.emit("steerRejected", self.id, "")?;
+            }
+            return Ok(Step::Progress);
         }
         if interrupt.is_some_and(|id| msg["id"] == id)
             && let Some(e) = msg["error"]["message"].as_str()
@@ -125,7 +144,16 @@ impl<'a> Turn<'a> {
                 if done {
                     self.approvals.finish_item(request, id)?;
                 }
-                if item["type"] == "contextCompaction" {
+                if item["type"] == "userMessage"
+                    && self
+                        .steer
+                        .as_ref()
+                        .is_some_and(|steer| item["clientId"] == steer.client)
+                {
+                    self.steer = None;
+                    request.emit("steered", self.id, "")?;
+                } else if item["type"] == "contextCompaction" {
+                    self.compacting = !done;
                     self.compacted = done;
                     request.emit(if done { "compacted" } else { "compacting" }, id, "")?;
                 } else if done && item["type"] == "agentMessage" {

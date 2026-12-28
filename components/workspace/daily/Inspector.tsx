@@ -9,6 +9,7 @@ import { Body, Pill } from "../overlays";
 import type { ToolRecord } from "../codex";
 import { taskTitle } from "./tasks";
 import { TaskPanel } from "./TaskPanel";
+import { TurnReview } from "./TurnReview";
 import { DiffReview } from "./DiffReview";
 import { FilePreview, isMarkdown } from "./FilePreview";
 import { fileTree } from "./FileTree";
@@ -42,7 +43,7 @@ export function Inspector(p: {
   app: Daily;
   chat: Chat;
   close: () => void;
-  requested?: { path: string; changes: boolean };
+  requested?: { path: string; changes: boolean; turnKey?: string };
   revision?: number;
   onBranch: (name: string) => void;
   /** Background commands opened from the conversation, shown as tabs in place of the files. */
@@ -56,7 +57,8 @@ export function Inspector(p: {
 }) {
   const { app, chat } = p;
   const standalone = isStandalone(chat.project);
-  const tab = signal<"Files" | "Changes">(!standalone && app.device.values().changesFirst ? "Changes" : "Files");
+  const turnKey = signal<string>();
+  const tab = signal<"Files" | "Changes" | "逐轮">(!standalone && app.device.values().changesFirst ? "Changes" : "Files");
   const file = signal(""),
     content = signal("");
   const tree = fileTree(app, chat, (path) => {
@@ -94,6 +96,10 @@ export function Inspector(p: {
 
   async function load() {
     const id = ++generation;
+    if (tab() === "逐轮") {
+      loading.set(false);
+      return;
+    }
     const key = target();
     if (displayed() !== key) displayed.set("");
     loading.set(true);
@@ -131,7 +137,8 @@ export function Inspector(p: {
     const request = p.requested;
     untracked(() => {
       if (request) {
-        tab.set(request.changes && !standalone ? "Changes" : "Files");
+        turnKey.set(request.turnKey);
+        tab.set(request.turnKey && !standalone ? "逐轮" : request.changes && !standalone ? "Changes" : "Files");
         if (tab() === "Files") tree.select(request.path);
         file.set(request.path);
       }
@@ -215,14 +222,15 @@ export function Inspector(p: {
           class="flex-row items-center gap-1"
           indicatorClass="inset-y-0 rounded-[7px] bg-elevated"
         >
-          <Each of={standalone ? (["Files"] as const) : (["Files", "Changes"] as const)}>
+          <Each of={standalone ? (["Files"] as const) : (["Files", "Changes", "逐轮"] as const)}>
             {(name) => (
               <Tab
-                class={row + " h-7 px-2 focus-visible:ring-1 focus-visible:ring-focus"}
+                class={row + " h-7 px-1.5 focus-visible:ring-1 focus-visible:ring-focus"}
                 accessibilityLabel={name()}
                 selected={name() === tab()}
                 onPress={() => {
                   if (name() === tab() && !file()) return;
+                  turnKey.set(undefined);
                   tab.set(name());
                   file.set("");
                   void load();
@@ -237,10 +245,14 @@ export function Inspector(p: {
         <If when={loading() && ready()}>
           <Label size={12} color={muted}>刷新中</Label>
         </If>
-        <Action label="Refresh" icon="refresh" onPress={load} />
+        <If when={tab() !== "逐轮"}><Action label="Refresh" icon="refresh" onPress={load} /></If>
         <Action label="Close panel" icon="close" onPress={p.close} />
       </View>
       <View class="h-px bg-hover" />
+      <If when={tab() === "逐轮"}>
+        <TurnReview app={app} chat={chat} initial={turnKey()} />
+      </If>
+      <If when={tab() !== "逐轮"}>
       <If when={file()}>
         <View class="flex-row items-center gap-1 px-3 h-[38px]">
           <Action label="Back" icon="back" onPress={back} />
@@ -346,6 +358,7 @@ export function Inspector(p: {
           </If>
         </View>
       </Scroll>
+      </If>
       </If>
     </View>
   );

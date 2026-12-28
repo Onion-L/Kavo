@@ -575,3 +575,32 @@ fn v8_upgrade_keeps_untimed_history_and_freezes_timing() {
         .unwrap();
     assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
 }
+
+#[test]
+fn v10_upgrade_preserves_drafts_and_rejects_queued_data_in_older_formats() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    commit(&dir.0, &data).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 10)
+        .unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v10").join(DATABASE).is_file());
+    data["revision"] = json!(2);
+    let row = &mut data["sessions"][0];
+    row["queued"] = row["draft"].clone();
+    row["queued"]["text"] = json!("next");
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    data["sessions"][0]["queued"]["id"] = json!("unrelated");
+    assert_eq!(
+        Snapshot::parse(&data.to_string()).err(),
+        Some(StoreError::Invalid)
+    );
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 10)
+        .unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+}

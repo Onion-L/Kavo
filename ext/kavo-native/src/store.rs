@@ -21,7 +21,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 10;
+const VERSION: i32 = 11;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -525,6 +525,13 @@ impl LocalStore {
         run(move |db| file.preview(db))
             .await
             .map_err(|_| "附件不可用。".into())
+    }
+
+    /// Read only the saved versions. A missing record cannot be reconstructed from disk.
+    pub async fn turn_diff(session: String, key: String) -> Result<String, String> {
+        run(move |db| records::checkpoints::turn_diff(db, &session, &key))
+            .await
+            .map_err(StoreError::code)
     }
 
     /// Availability is advisory. The save rechecks the project and exact turn.

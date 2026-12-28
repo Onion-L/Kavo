@@ -726,39 +726,41 @@ fn lifecycle_delete_atomically_cleans_the_target_blob_and_source_pin() {
 }
 
 #[cfg(unix)]
-#[test]
-fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
-    use std::os::unix::fs::{MetadataExt, symlink};
-    let root = Temp::new();
-    let dir = &root.0;
+fn repo_git(repo: &Path, args: &[&str]) {
+    assert!(
+        std::process::Command::new("git")
+            .current_dir(repo)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(args)
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[cfg(unix)]
+fn worktree_turn(dir: &Path, mode: &str) -> (PathBuf, Value) {
+    use std::os::unix::fs::MetadataExt;
     let repo = dir.join("project");
     fs::create_dir(&repo).unwrap();
     let repo = repo.canonicalize().unwrap();
-    let git = |args: &[&str]| {
-        assert!(
-            std::process::Command::new("git")
-                .current_dir(&repo)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .args(args)
-                .status()
-                .unwrap()
-                .success()
-        );
-    };
-    git(&["init", "--quiet", "--template=", "-b", "main"]);
+    repo_git(&repo, &["init", "--quiet", "--template=", "-b", "main"]);
     fs::write(repo.join(".gitignore"), "ignored\n").unwrap();
     fs::write(repo.join("tracked"), "index").unwrap();
-    git(&["add", "tracked", ".gitignore"]);
-    git(&[
-        "-c",
-        "user.name=Test",
-        "-c",
-        "user.email=test@example.invalid",
-        "commit",
-        "-qm",
-        "base",
-    ]);
+    repo_git(&repo, &["add", "tracked", ".gitignore"]);
+    repo_git(
+        &repo,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-qm",
+            "base",
+        ],
+    );
     fs::write(repo.join("tracked"), "unstaged").unwrap();
     fs::write(repo.join("draft"), "untracked").unwrap();
     let meta = repo.metadata().unwrap();
@@ -766,6 +768,7 @@ fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
     data["projects"][0]["path"] = json!(repo);
     data["projects"][0]["identity"] = json!(format!("{}:{}", meta.dev(), meta.ino()));
     data["sessions"][0]["identity"] = data["projects"][0]["identity"].clone();
+    data["sessions"][0]["draft"]["settings"]["mode"] = json!(mode);
     commit(dir, &data).unwrap();
     data["revision"] = json!(2);
     let session = &mut data["sessions"][0];
@@ -773,11 +776,148 @@ fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
     session["draft"]["revision"] = json!(2);
     session["draft"]["text"] = json!("");
     let target = &mut session["turns"][0];
+    target["request"]["mode"] = json!(mode);
+    target["consumed"]["settings"]["mode"] = json!(mode);
     target["turnId"] = json!("");
     target["status"] = json!("pending");
     target["sentAt"] = json!(42);
     target["items"].as_array_mut().unwrap().truncate(1);
     commit(dir, &data).unwrap();
+    (repo, data)
+}
+
+#[cfg(unix)]
+fn finish_worktree_turn(dir: &Path, data: &mut Value) {
+    let session = &data["sessions"][0];
+    let mut dispatch: Dispatch = serde_json::from_value(json!({
+        "harness":"codex", "sessionId":"s1", "bindingId":"binding-s1", "turnKey":"t1",
+        "identity":session["identity"], "files":[], "threadId":"same-native-id"
+    }))
+    .unwrap();
+    let mut db = open(dir).unwrap();
+    dispatch.mode = serde_json::from_value(session["turns"][0]["request"]["mode"].clone()).unwrap();
+    for phase in [Phase::Bound, Phase::Possible] {
+        records::receipts::change(
+            &mut db,
+            &dispatch,
+            "codex",
+            "same-native-id",
+            Change::Record(phase),
+        )
+        .unwrap();
+    }
+    data["revision"] = json!(3);
+    data["sessions"][0]["turns"][0]["status"] = json!("completed");
+    data["sessions"][0]["turns"][0]["turnId"] = json!("turn");
+    commit(dir, data).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn turn_diff_is_frozen_at_settlement_and_independent_of_rewind_availability() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let (repo, mut data) = worktree_turn(dir, "confirm");
+    let lookup = || records::checkpoints::turn_diff(&open(dir).unwrap(), "s1", "t1").unwrap();
+    assert_eq!(lookup(), "null");
+    fs::write(repo.join("tracked"), "settled").unwrap();
+    fs::write(repo.join("added"), "new").unwrap();
+    fs::write(repo.join("ignored"), "private").unwrap();
+    fs::write(repo.join("binary"), b"\0binary").unwrap();
+    fs::write(repo.join("large"), vec![b'x'; (256 << 10) + 1]).unwrap();
+    fs::remove_file(repo.join("draft")).unwrap();
+    repo_git(&repo, &["add", "tracked"]);
+    finish_worktree_turn(dir, &mut data);
+    fs::write(repo.join("tracked"), "later").unwrap();
+    open(dir)
+        .unwrap()
+        .execute("DELETE FROM checkpoints", [])
+        .unwrap();
+    let frozen = lookup();
+    let review: Value = serde_json::from_str(&frozen).unwrap();
+    let files = review["files"].as_array().unwrap();
+    assert_eq!(files.len(), 5);
+    let file = |name: &str| files.iter().find(|f| f["path"] == name).unwrap();
+    assert_eq!(file("tracked")["before"], "unstaged");
+    assert_eq!(file("tracked")["after"], "settled");
+    assert_eq!(file("added")["oldMode"], Value::Null);
+    assert_eq!(file("added")["after"], "new");
+    assert_eq!(file("draft")["before"], "untracked");
+    assert_eq!(file("draft")["newMode"], Value::Null);
+    assert_eq!(file("binary")["reason"], "binary");
+    assert_eq!(file("large")["reason"], "large");
+    assert!(!frozen.contains("private"));
+    assert_eq!(fs::read(repo.join("tracked")).unwrap(), b"later");
+    assert_eq!(
+        records::checkpoints::turn_diff(&open(dir).unwrap(), "s2", "t1").unwrap(),
+        "null"
+    );
+    data["revision"] = json!(4);
+    data["deleteSession"] = json!("s1");
+    data["current"] = json!("s2");
+    data["sessions"].as_array_mut().unwrap().remove(0);
+    commit(dir, &data).unwrap();
+    assert_eq!(lookup(), "null");
+}
+
+#[cfg(unix)]
+#[test]
+fn turn_diff_skips_unsafe_trees_and_read_only_turns_without_blocking_save() {
+    for mode in ["readOnly", "confirm"] {
+        let root = Temp::new();
+        let dir = &root.0;
+        let (repo, mut data) = worktree_turn(dir, mode);
+        fs::write(repo.join("tracked"), "edit").unwrap();
+        if mode == "confirm" {
+            std::os::unix::fs::symlink(repo.join("ignored"), repo.join("unsafe")).unwrap();
+        }
+        finish_worktree_turn(dir, &mut data);
+        assert_eq!(
+            records::checkpoints::turn_diff(&open(dir).unwrap(), "s1", "t1").unwrap(),
+            "null"
+        );
+        assert_eq!(persisted(dir)["snapshot"], data);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn turn_diff_bounds_text_and_file_count_and_rewind_discards_it() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let (repo, mut data) = worktree_turn(dir, "confirm");
+    for i in 0..130 {
+        let size = if i < 4 { 256 << 10 } else { 1 };
+        fs::write(repo.join(format!("add-{i:03}")), vec![b'x'; size]).unwrap();
+    }
+    finish_worktree_turn(dir, &mut data);
+    let lookup = || records::checkpoints::turn_diff(&open(dir).unwrap(), "s1", "t1").unwrap();
+    let diff: Value = serde_json::from_str(&lookup()).unwrap();
+    assert_eq!(diff["omitted"], 2);
+    assert_eq!(diff["files"].as_array().unwrap().len(), 128);
+    assert_eq!(diff["files"][4]["reason"], "limit");
+    assert!(diff["files"][4].get("after").is_none());
+    data["revision"] = json!(4);
+    data["rewind"] = json!({"sessionId":"s1", "turnKey":"t1","restoreFiles":false});
+    let row = &mut data["sessions"][0];
+    row["turns"] = json!([]);
+    row["draft"]["revision"] = json!(3);
+    row["draft"]["text"] = json!("你好");
+    row["bindings"] = json!([]);
+    row["activeBindingId"] = Value::Null;
+    commit(dir, &data).unwrap();
+    assert_eq!(lookup(), "null");
+    assert!(repo.join("add-000").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
+    use std::os::unix::fs::symlink;
+    let root = Temp::new();
+    let dir = &root.0;
+    let (repo, mut data) = worktree_turn(dir, "readOnly");
+    let git = |args: &[&str]| repo_git(&repo, args);
     data["revision"] = json!(3);
     data["sessions"][0]["turns"][0]["status"] = json!("failed");
     commit(dir, &data).unwrap();

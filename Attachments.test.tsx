@@ -147,3 +147,27 @@ test("daily attachments: Claude sends only verified image blocks and never repea
   await app.press("send");
   await app.waitFor("Claude resumed");
 });
+
+test("queue attachments: deliver only the queued files and preserve an independent follow-up", async () => {
+  const app = await editor("codex", "other-folder");
+  await app.setViewport(1120, 900);
+  await app.type("message", "ask-before-completing");
+  await app.press("send");
+  await app.waitFor("decide-allow");
+  app.onPick(() => [{ name: "sample.txt", type: "text/plain", data: new TextEncoder().encode("quoted-example") }]);
+  await app.keyboard.press("mod+shift+o");
+  await app.waitFor("attachment-draft-0");
+  await app.paste("message", { text: "attachment-probe", files: [png] });
+  await app.waitFor("attachment-draft-1");
+  expect(app.shows("steer-send")).toBe(false);
+  await app.press("queue-send");
+  await app.waitFor("queue-active");
+  expect(app.shows("attachment-draft-0")).toBe(false);
+  await app.type("message", "attachment-followup");
+  await app.press("decide-allow");
+  await app.waitFor("final4");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("attachment-followup");
+  await app.press("send");
+  await app.waitFor("final5");
+});

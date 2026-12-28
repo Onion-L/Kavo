@@ -78,6 +78,9 @@ struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fork: Option<Fork>,
     draft: Draft,
+    // Only the draft survives restart. Auto-dispatch permission lives in the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queued: Option<Draft>,
     bindings: Vec<Binding>,
     #[serde(deserialize_with = "Deserialize::deserialize")]
     active_binding_id: Option<String>,
@@ -340,6 +343,10 @@ fn is_zero(value: &usize) -> bool {
 }
 
 impl Snapshot {
+    pub(super) fn has_queue(&self) -> bool {
+        self.sessions.iter().any(|s| s.queued.is_some())
+    }
+
     pub(super) fn has_timeline(&self) -> bool {
         self.rewind.is_some()
             || self.sessions.iter().any(|s| {
@@ -407,6 +414,7 @@ impl Snapshot {
             s.draft
                 .attachments
                 .iter()
+                .chain(s.queued.iter().flat_map(|q| &q.attachments))
                 .chain(s.turns.iter().flat_map(|t| &t.consumed.attachments))
         })
     }
@@ -427,6 +435,7 @@ impl Snapshot {
             s.draft
                 .attachments
                 .iter_mut()
+                .chain(s.queued.iter_mut().flat_map(|q| &mut q.attachments))
                 .chain(s.turns.iter_mut().flat_map(|t| &mut t.consumed.attachments))
         }) {
             if file.data.is_some() {
@@ -517,6 +526,9 @@ impl Snapshot {
                     .get(&s.project_id)
                     .is_none_or(|p| p.identity != s.identity)
                 || !s.draft.valid()
+                || s.queued.as_ref().is_some_and(|q| {
+                    !q.valid() || q.id != s.draft.id || q.handoff.is_some()
+                })
                 || !drafts.insert(&s.draft.id)
             {
                 return false;

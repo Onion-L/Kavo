@@ -4,7 +4,7 @@ set -eu
 if [ -n "${KAVO_LAUNCH_LOG:-}" ]; then echo peer >> "$KAVO_LAUNCH_LOG"; fi
 IFS= read -r init
 case "$init" in *'"method":"initialize"'*) ;; *) exit 1 ;; esac
-echo '{"id":1,"result":{"userAgent":"local-test"}}'
+echo '{"id":1,"result":{"userAgent":"kavo/0.180.0 (fixture) local-test"}}'
 IFS= read -r ready
 case "$ready" in *'"method":"initialized"'*) ;; *) exit 1 ;; esac
 id=2
@@ -266,6 +266,28 @@ while IFS= read -r msg; do
       printf '{"method":"account/rateLimits/updated","params":{"rateLimits":{"planType":"pro","primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":%d},"secondary":{"usedPercent":8,"windowDurationMins":10080,"resetsAt":%d}}}}\n' "$reset_short" "$reset_long" ;;
   esac
   case "$msg" in
+    *structured-input*)
+      printf '{"id":"42","method":"item/tool/requestUserInput","params":{"threadId":"a","turnId":"t%s","itemId":"user-input","questions":[{"id":"target","header":"平台","question":"支持哪个平台？","options":[{"label":"Linux","description":"桌面版"},{"label":"macOS","description":"笔记本"}]},{"id":"notes","header":"细节","question":"还有什么要求？","isOther":true}]}}\n' "$turn"
+      IFS= read -r answer
+      case "$answer" in
+        '{"id":"42","result":{"answers":{"notes":{"answers":["中文"]},"target":{"answers":["Linux"]}}}}') ;;
+        *) interrupt "$answer"; continue ;;
+      esac ;;
+    *steer-check*)
+      IFS= read -r answer
+      case "$answer" in
+        *'"method":"turn/steer"'*'"expectedTurnId":"t'"$turn"'"'*'"text":"more"'*'"threadId":"a"'*) ;;
+        *) interrupt "$answer"; continue ;;
+      esac
+      id=$((id+1))
+      case "$msg" in
+        *reject*) printf '{"id":%d,"error":{"code":-32602,"message":"Not accepted"}}\n' "$id" ;;
+        *unconfirmed*) printf '{"id":%d,"result":{"turnId":"t%s"}}\n' "$id" "$turn" ;;
+        *)
+          client=$(printf '%s' "$answer" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
+          printf '{"method":"item/started","params":{"threadId":"a","turnId":"t%s","item":{"id":"s","type":"userMessage","clientId":"%s"}}}\n' "$turn" "$client"
+          printf '{"id":%d,"result":{"turnId":"t%s"}}\n' "$id" "$turn" ;;
+      esac ;;
     *ask-before-completing*)
       printf '{"id":42,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"t%s","itemId":"c","command":"example"}}\n' "$turn"
       IFS= read -r answer
@@ -273,6 +295,12 @@ while IFS= read -r msg; do
         '{"id":42,"result":{"decision":"decline"}}') result=declined ;;
         '{"id":42,"result":{"decision":"accept"}}') result=completed ;;
         *) interrupt "$answer"; continue ;;
+      esac
+      case "$msg" in
+        *queue-drop*) exit 0 ;;
+        *queue-fail*)
+          printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"
+          continue ;;
       esac
       printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"commandExecution","id":"c","command":"example","status":"%s"}}}\n' "$turn" "$result" ;;
     *wait-for-stop*)

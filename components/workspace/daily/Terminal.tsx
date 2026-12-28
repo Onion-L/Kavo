@@ -10,9 +10,9 @@ import { Resize } from "./Resize";
 
 const minimum = 138;
 
-// Keep a compact approval and the composer reachable on the smallest window.
+// Keep a compact request and the composer reachable on the smallest window.
 export function terminalRoom(chat: Chat, height: number) {
-  const available = height - (chat.codex.approvals().length ? 510 : 380);
+  const available = height - (chat.codex.waiting() ? 510 : 380);
   return available < minimum ? 40 : available;
 }
 

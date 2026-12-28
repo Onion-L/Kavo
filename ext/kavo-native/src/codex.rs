@@ -2,6 +2,7 @@ mod approvals;
 mod catalog;
 mod events;
 mod goal;
+mod interaction;
 mod models;
 mod plan;
 mod tools;
@@ -12,6 +13,7 @@ use crate::{
     store::{ForkPoint, PriorTurns},
 };
 pub use approvals::Answer;
+pub use interaction::Interaction;
 pub(super) use catalog::Catalog;
 pub(crate) use plan::emit as emit_plan;
 pub use events::{ApprovalInfo, BackgroundInfo, CodexEvent, ToolInfo, TurnOutcome};
@@ -69,6 +71,7 @@ pub struct Request {
     pub model: String,
     pub effort: String,
     pub answers: mpsc::Receiver<Answer>,
+    pub interactions: mpsc::Receiver<Interaction>,
     pub events: mpsc::Sender<Update>,
     pub cancelled: mpsc::Receiver<()>,
 }
@@ -567,6 +570,7 @@ struct Server {
     stdout: BufReader<ChildStdout>,
     frame: Vec<u8>,
     sequence: u64,
+    version: Option<String>,
     thread: String,
     model: String,
     selected: String,
@@ -718,6 +722,7 @@ impl Server {
             frame: Vec::new(),
             child,
             sequence: 0,
+            version: None,
             thread: String::new(),
             model: String::new(),
             selected: String::new(),
@@ -736,7 +741,7 @@ impl Server {
                 }),
             )
             .await?;
-        field(&hello, "/userAgent")?;
+        server.version = crate::cli_version::codex(field(&hello, "/userAgent")?);
         server.write(json!({"method":"initialized"})).await?;
         Ok(server)
     }
@@ -974,6 +979,9 @@ impl Server {
         request: &mut Request,
         early: &mut VecDeque<Value>,
     ) -> Result<Option<String>> {
+        // The previous turn no longer accepts steer or question replies while
+        // we wait to see if the server starts its successor.
+        request.emit("goalTurn", "", "")?;
         let limit = Instant::now() + self.goal_grace;
         loop {
             // Messages that arrived while an answer was pending come first.
@@ -1381,7 +1389,7 @@ impl Server {
                         deadline=Instant::now()+IDLE;
                         continue;
                     }
-                    _=tokio::time::sleep_until(deadline),if interrupt.is_some() || !state.approvals.waiting()=>{
+                    _=tokio::time::sleep_until(deadline),if interrupt.is_some() || !state.approvals.blocking()=>{
                         let message = if interrupt.is_some() {
                             "Codex did not confirm cancellation. Connection closed."
                         } else {
@@ -1390,6 +1398,32 @@ impl Server {
                         return Err(message.into());
                     }
                     next=self.read()=> next?,
+                    // Consume already available item completions and invalidations first.
+                    Some(input)=request.interactions.recv(),if interrupt.is_none()=>{
+                        request.flush_text()?;
+                        match input {
+                            Interaction::Respond { id, answers } => {
+                                if let Some(reply) = state.approvals.reply_questions(&id, &answers) {
+                                    self.write(reply).await?;
+                                    request.emit("resolved", &id, "")?;
+                                } else {
+                                    request.emit("answerRejected", &id, "")?;
+                                }
+                            }
+                            Interaction::Steer { turn: expected, text } => {
+                                if turn != expected || state.approvals.waiting() || state.steer.is_some()
+                                    || request.compact() || state.compacting {
+                                    request.emit("steerRejected", &expected, "")?;
+                                } else {
+                                    let (client, params) = interaction::steer_params(&thread, &turn, text);
+                                    let rpc = self.send_request(self.prepare("turn/steer", params)?).await?;
+                                    state.steer = Some(interaction::Steer { rpc, client });
+                                }
+                            }
+                        }
+                        deadline = Instant::now()+IDLE;
+                        continue;
+                    }
                 }
             };
             if matches!(msg["method"].as_str(), Some("thread/goal/updated" | "thread/goal/cleared"))
@@ -1428,6 +1462,7 @@ impl Server {
                         && let Some(next) = self.next_goal_turn(request, &mut early).await?
                     {
                         turn = next;
+                        request.emit("goalTurn", &turn, "")?;
                         state = Turn::new(&thread, &turn, &cwd);
                         interrupt = None;
                         deadline = Instant::now() + IDLE;

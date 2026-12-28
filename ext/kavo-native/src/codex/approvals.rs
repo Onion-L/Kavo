@@ -1,4 +1,4 @@
-use super::{ApprovalInfo, Request, Result, tools::string};
+use super::{ApprovalInfo, Request, Result, interaction, tools::string};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
@@ -16,8 +16,16 @@ struct Pending {
     id: Value,
     token: String,
     item: String,
-    choices: Vec<String>,
-    permissions: Option<Value>,
+    blocking: bool,
+    kind: PendingKind,
+}
+
+enum PendingKind {
+    Permission {
+        choices: Vec<String>,
+        permissions: Option<Value>,
+    },
+    Questions(Vec<interaction::Question>),
 }
 
 #[derive(Default)]
@@ -36,6 +44,10 @@ impl Approvals {
         !self.pending.is_empty()
     }
 
+    pub fn blocking(&self) -> bool {
+        self.pending.iter().any(|entry| entry.blocking)
+    }
+
     pub fn pending_id(&self, id: &Value) -> bool {
         self.pending.iter().any(|entry| entry.id == *id)
     }
@@ -46,11 +58,26 @@ impl Approvals {
         let id = &msg["id"];
         let p = &msg["params"];
         let item = string(&p["itemId"]);
-        if !request.mode.asks()
-            || item.is_empty()
-            || self.finished(item)
-            || !(id.is_string() || id.is_i64())
-        {
+        if item.trim().is_empty() || self.finished(item) || !(id.is_string() || id.is_i64()) {
+            return Ok(false);
+        }
+        if msg["method"] == "item/tool/requestUserInput" {
+            let Some(questions) = interaction::parse_questions(&p["questions"]) else {
+                return Ok(false);
+            };
+            let payload = serde_json::to_string(&questions).map_err(|e| e.to_string())?;
+            let token = NEXT_APPROVAL.fetch_add(1, Ordering::Relaxed).to_string();
+            self.pending.push(Pending {
+                id: id.clone(),
+                token: token.clone(),
+                item: item.into(),
+                blocking: p["isBlocking"].as_bool().unwrap_or(true),
+                kind: PendingKind::Questions(questions),
+            });
+            request.emit("question", &token, &payload)?;
+            return Ok(true);
+        }
+        if !request.mode.asks() {
             return Ok(false);
         }
         let mut permissions = None;
@@ -136,8 +163,11 @@ impl Approvals {
             id: id.clone(),
             token: token.clone(),
             item: item.into(),
-            choices: info.choices.clone(),
-            permissions,
+            blocking: true,
+            kind: PendingKind::Permission {
+                choices: info.choices.clone(),
+                permissions,
+            },
         });
         request.send("approval", &token, "", None, Some(info))?;
         Ok(true)
@@ -159,15 +189,31 @@ impl Approvals {
         Ok(())
     }
 
-    pub fn reply(&mut self, answer: &Answer) -> Option<Value> {
-        let index = self
-            .pending
-            .iter()
-            .position(|p| p.token == answer.id && p.choices.contains(&answer.choice))?;
+    pub fn reply_questions(&mut self, token: &str, answers: &[String]) -> Option<Value> {
+        let index = self.pending.iter().position(|p| p.token == token)?;
+        let PendingKind::Questions(questions) = &self.pending[index].kind else {
+            return None;
+        };
+        let result = interaction::response(questions, answers)?;
         let pending = self.pending.remove(index);
-        let result = if let Some(profile) = pending.permissions {
+        Some(json!({"id":pending.id,"result":result}))
+    }
+
+    pub fn reply(&mut self, answer: &Answer) -> Option<Value> {
+        let index = self.pending.iter().position(|p| p.token == answer.id)?;
+        let PendingKind::Permission {
+            choices,
+            permissions,
+        } = &self.pending[index].kind
+        else {
+            return None;
+        };
+        if !choices.contains(&answer.choice) {
+            return None;
+        }
+        let result = if let Some(profile) = permissions {
             let granted = if answer.choice == "turn" {
-                profile
+                profile.clone()
             } else {
                 json!({})
             };
@@ -181,6 +227,7 @@ impl Approvals {
             };
             json!({"decision":decision})
         };
+        let pending = self.pending.remove(index);
         Some(json!({"id":pending.id,"result":result}))
     }
 }

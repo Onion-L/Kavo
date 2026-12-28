@@ -61,13 +61,13 @@ pub fn validate_effort(options: &[Value], model: &str, effort: &str) -> Result<(
     Ok(())
 }
 
-pub async fn list_models(folder: &str, command: &str) -> Result<Vec<Value>> {
+pub async fn list_models(folder: &str, command: &str) -> Result<(Vec<Value>, Option<String>)> {
     let directory = SessionDirectory::bind(folder)?;
     timeout(STARTUP, async {
         let mut server = Server::initialize(cli(command)?, &directory.path).await?;
         let options = server.model_options().await?;
         directory.verify()?;
-        Ok(options)
+        Ok((options, server.version))
     })
     .await
     .map_err(|_| TIMED_OUT)?

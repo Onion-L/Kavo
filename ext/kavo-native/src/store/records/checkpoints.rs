@@ -1,7 +1,10 @@
 // Keep file bytes in Kavo's private database, never in the project's Git
 // index, object store or refs. Only a confirmed rewind can write them back.
+mod review;
 use super::*;
 use crate::projects::{git, verify};
+pub(super) use review::capture_review;
+pub(in crate::store) use review::turn_diff;
 use rusqlite::{Connection, Transaction, params};
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
@@ -395,6 +398,17 @@ impl Snapshot {
             }
         }
         if self.delete_session.is_some() || !remove.is_empty() {
+            if tx.table_exists(None, "turn_diffs")? {
+                if let Some(id) = &self.delete_session {
+                    tx.execute("DELETE FROM turn_diffs WHERE session=?1", [id])?;
+                }
+                for (id, key) in &remove {
+                    tx.execute(
+                        "DELETE FROM turn_diffs WHERE session=?1 AND turn=?2",
+                        [id, key],
+                    )?;
+                }
+            }
             if !tx.table_exists(None, "checkpoints")? {
                 return Ok(restore);
             }

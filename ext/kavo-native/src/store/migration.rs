@@ -97,6 +97,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     {
         return Err(StoreError::Incompatible);
     }
+    if version < 11 && data.as_ref().is_some_and(Snapshot::has_queue) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -187,6 +190,13 @@ fn convert(
         }
     }
     // v10 can preserve both sets of fields. Neither v9 reader can do that.
+    if version < 10 {
+        tx.pragma_update(None, "user_version", 10)?;
+        if &contents(tx, 10)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    // v11 adds a per-session draft, independent of the editor.
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
         return Err(StoreError::Incompatible);

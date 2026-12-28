@@ -12,6 +12,7 @@ pub(super) fn request(model: &str) -> (Request, mpsc::Sender<()>, mpsc::Receiver
         mode: crate::Mode::ReadOnly,
         model: model.into(),
         answers: mpsc::channel(8).1,
+        interactions: tokio::sync::mpsc::channel(1).1,
         cancelled,
         events,
     };
@@ -391,5 +392,119 @@ fn a_late_resolution_with_a_different_turn_cannot_clear_the_live_request() {
     other["params"]["threadId"] = json!("b");
     assert!(
         matches!(state.receive(&mut req,&other,None),Err(e) if e.contains("pending request id"))
+    );
+}
+
+fn question_request() -> Value {
+    json!({"id":"42","method":"item/tool/requestUserInput","params":{
+        "threadId":"a","turnId":"t","itemId":"q",
+        "questions":[
+            {"id":"os","header":"Platform","question":"Which OS?","isSecret":false,
+                "options":[{"label":"Linux","description":"x86"}]},
+            {"id":"notes","header":"Notes","question":"Anything else?"}
+        ]
+    }})
+}
+
+#[test]
+fn questions_are_separate_from_permissions_and_expire_with_the_request() {
+    let (mut req, _cancel, mut rx) = request("");
+    let mut state = Turn::new("a", "t", "/");
+    let ask = question_request();
+    for (pointer, invalid) in [
+        ("/params/threadId", json!("b")),
+        ("/params/turnId", json!("other")),
+        ("/params/questions/1/id", json!("os")),
+        ("/params/questions/0/isSecret", json!(true)),
+        ("/params/questions/0/options/0/label", json!(" ")),
+    ] {
+        let mut invalid_ask = ask.clone();
+        *invalid_ask.pointer_mut(pointer).unwrap() = invalid;
+        assert!(matches!(
+            state.receive(&mut req, &invalid_ask, None),
+            Ok(Step::Unsupported)
+        ));
+    }
+    assert!(matches!(
+        state.receive(&mut req, &ask, Some(2)),
+        Ok(Step::Unsupported)
+    ));
+    assert!(rx.try_recv().is_err());
+    assert!(matches!(
+        state.receive(&mut req, &ask, None),
+        Ok(Step::Ignore)
+    ));
+    let Update::Event(event) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(event.kind, "question");
+    assert!(event.approval.is_none());
+    assert!(
+        state
+            .approvals
+            .reply(&Answer {
+                id: event.id.clone(),
+                choice: "allow".into()
+            })
+            .is_none()
+    );
+    assert!(state.receive(&mut req, &ask, None).is_err());
+    let mut resolved =
+        json!({"method":"serverRequest/resolved","params":{"threadId":"a","requestId":42}});
+    state.receive(&mut req, &resolved, None).unwrap();
+    assert!(state.approvals.waiting());
+    resolved["params"]["requestId"] = json!("42");
+    state.receive(&mut req, &resolved, None).unwrap();
+    let Update::Event(done) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_eq!(done.id, event.id);
+    assert_eq!(done.kind, "resolved");
+    assert!(!state.approvals.waiting());
+}
+
+#[test]
+fn only_a_complete_valid_response_can_answer_a_question_once() {
+    let (mut req, _cancel, mut rx) = request("");
+    let mut state = Turn::new("a", "t", "/");
+    let mut ask = question_request();
+    let answers = ["Linux".into(), "自填".into()];
+    state.receive(&mut req, &ask, None).unwrap();
+    let Update::Event(event) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    let pending = &mut state.approvals;
+    assert!(pending.reply_questions(&event.id, &answers[..1]).is_none());
+    assert!(
+        pending
+            .reply_questions(&event.id, &["allow".into(), "text".into()])
+            .is_none()
+    );
+    assert_eq!(
+        pending.reply_questions(&event.id, &answers),
+        Some(json!({
+            "id":"42", "result":{"answers":{"os":{"answers":["Linux"]},"notes":{"answers":["自填"]}}}
+        }))
+    );
+    ask["params"]["questions"][0]["isOther"] = json!(true);
+    ask["params"]["isBlocking"] = json!(false);
+    state.receive(&mut req, &ask, None).unwrap();
+    assert!(state.approvals.waiting());
+    assert!(!state.approvals.blocking());
+    let Update::Event(next) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    assert_ne!(next.id, event.id);
+    assert!(
+        state
+            .approvals
+            .reply_questions(&event.id, &answers)
+            .is_none()
+    );
+    assert!(
+        state
+            .approvals
+            .reply_questions(&next.id, &["other".into(), "notes".into()])
+            .is_some()
     );
 }

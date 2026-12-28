@@ -359,16 +359,19 @@ async fn a_goal_turn_is_held_until_it_starts_then_follows_codex_until_the_goal_e
                 let parsed: Value = serde_json::from_str(&event.text).unwrap();
                 (String::from("goal"), format!("{} {}", parsed["status"].as_str().unwrap_or(""), parsed["tokensUsed"]))
             }
+            "goalTurn" => (event.kind.clone(), event.id.clone()),
             kind => (kind.to_owned(), event.text.clone()),
         });
     }
     // Held paused until the turn has begun, then reported as Codex goes.
-    let expected: [(&str, &str); 7] = [
+    let expected: [(&str, &str); 9] = [
         ("goal", "paused 0"),
         ("started", ""),
         ("goal", "active 0"),
         ("goal", "active 2400"),
         ("message", "first"),
+        ("goalTurn", ""),
+        ("goalTurn", "t2"),
         ("message", "second"),
         ("goal", "complete 2500"),
     ];
@@ -502,6 +505,7 @@ async fn with_approvals(
         mode: crate::Mode::Confirm,
         events,
         answers,
+        interactions: tokio::sync::mpsc::channel(1).1,
         cancelled,
     };
     timeout(Duration::from_secs(3),async {
@@ -1037,7 +1041,8 @@ fn catalog_peer() -> (String, String) {
 #[tokio::test]
 async fn catalog_paginates_preserves_descriptions_and_excludes_hidden_models() {
     let (folder, command) = catalog_peer();
-    let options = list_models(&folder, &command).await.unwrap();
+    let (options, version) = list_models(&folder, &command).await.unwrap();
+    assert_eq!(version.as_deref(), Some("0.180.0"));
     assert_eq!(
         options,
         [
@@ -1066,7 +1071,7 @@ async fn catalog_distinguishes_empty_login_and_malformed_or_repeated_pages() {
         if folder == "no-login" {
             assert_eq!(result.unwrap_err(), "model/list: authentication required");
         } else {
-            assert!(result.unwrap().is_empty());
+            assert!(result.unwrap().0.is_empty());
         }
     }
     fs::remove_dir(base).unwrap();
@@ -1348,4 +1353,51 @@ async fn restored_model_catalog_refuses_a_redirected_cli_before_launch() {
     std::fs::remove_file(alias).unwrap();
     std::fs::remove_dir(dir).unwrap();
     assert_eq!(result.unwrap_err(), "原 Codex 路径不可用或已变更。");
+}
+
+#[tokio::test]
+async fn steer_needs_a_matching_user_item_not_only_an_rpc_ack() {
+    for (receipt, expected) in [
+        (
+            r#"echo '{"method":"item/completed","params":{"threadId":"a","turnId":"t","item":{"id":"r","type":"userMessage","clientId":"'"$client"'"}}}'"#,
+            true,
+        ),
+        ("", false),
+    ] {
+        let script = format!(
+            r#"{READY}{STARTED}
+            expect '"method":"turn/steer"'
+            case "$line" in *'"expectedTurnId":"t"'*'"text":"more"'*'"threadId":"a"'*) ;; *) exit 19 ;; esac
+            client=$(printf '%s' "$line" | sed 's/.*"clientUserMessageId":"\([^"]*\)".*/\1/')
+            test -n "$client"
+            echo '{{"id":4,"result":{{"turnId":"t"}}}}'
+            echo '{{"method":"item/started","params":{{"threadId":"a","turnId":"t","item":{{"id":"x","type":"userMessage","clientId":"another"}}}}}}'
+            echo '{{"method":"item/started","params":{{"threadId":"a","turnId":"other","item":{{"id":"z","type":"userMessage","clientId":"'"$client"'"}}}}}}'
+            {receipt}
+            echo '{{"method":"turn/completed","params":{{"threadId":"a","turn":{{"id":"t","status":"completed"}}}}}}'
+        "#
+        );
+        let mut server = peer(&script, Mode::ReadOnly).await.unwrap();
+        let (mut req, _cancel, mut rx) = request("");
+        let (tx, interactions) = mpsc::channel(2);
+        req.interactions = interactions;
+        for turn in ["wrong", "t"] {
+            tx.try_send(Interaction::Steer {
+                turn: turn.into(),
+                text: "more".into(),
+            })
+            .unwrap();
+        }
+        let result = timeout(Duration::from_secs(3), server.turn(&mut req))
+            .await
+            .unwrap();
+        assert_eq!(result.unwrap(), "completed");
+        let mut confirmed = 0;
+        while let Ok(Update::Event(event)) = rx.try_recv() {
+            if event.kind == "steered" {
+                confirmed += 1;
+            }
+        }
+        assert_eq!(confirmed, usize::from(expected));
+    }
 }

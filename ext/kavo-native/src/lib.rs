@@ -1,5 +1,6 @@
 mod acp;
 mod claude;
+mod cli_version;
 mod codex;
 mod fonts;
 mod isolation;
@@ -221,7 +222,7 @@ impl CodexModels {
                         .load(&cwd, &identity, refresh)
                         .await;
                 }
-                let options = codex::list_models(&cwd, &command).await?;
+                let (options, _) = codex::list_models(&cwd, &command).await?;
                 serde_json::to_string(&options).map_err(|e| e.to_string())
             }
             .await;
@@ -416,6 +417,7 @@ pub struct CodexSession {
     harness: Option<Harness>,
     cancel: Option<mpsc::Sender<()>>,
     answers: Option<mpsc::Sender<codex::Answer>>,
+    interactions: Option<mpsc::Sender<codex::Interaction>>,
 }
 
 impl CodexSession {
@@ -471,6 +473,7 @@ impl CodexSession {
         let (events, rx) = mpsc::channel(codex::EVENTS);
         let (cancel, cancelled) = mpsc::channel(1);
         let (tx, answers) = mpsc::channel(8);
+        let (input, interactions) = mpsc::channel(2);
         let request = codex::Request {
             dispatch,
             pending_text: None,
@@ -479,6 +482,7 @@ impl CodexSession {
             model,
             effort,
             answers,
+            interactions,
             text,
             events,
             cancelled,
@@ -488,6 +492,7 @@ impl CodexSession {
             .map_err(|_| "Local worker stopped. Start a new chat.")?;
         self.cancel = Some(cancel);
         self.answers = Some(tx);
+        self.interactions = (source == Harness::Codex).then_some(input);
         Ok(rx)
     }
 }
@@ -504,6 +509,7 @@ impl CodexSession {
             harness: None,
             cancel: None,
             answers: None,
+            interactions: None,
         }
     }
 
@@ -550,6 +556,7 @@ impl CodexSession {
             s.needs_review = result.status == "unknown";
             s.cancel = None;
             s.answers = None;
+            s.interactions = None;
         });
         Ok(result)
     }
@@ -559,6 +566,26 @@ impl CodexSession {
         self.answers
             .as_ref()
             .is_some_and(|answers| answers.try_send(codex::Answer { id, choice }).is_ok())
+    }
+
+    /// Returns user input without offering any permission decision.
+    pub fn submit_answers(&self, id: String, answers: Vec<String>) -> bool {
+        self.interactions.as_ref().is_some_and(|tx| {
+            tx.try_send(codex::Interaction::Respond { id, answers })
+                .is_ok()
+        })
+    }
+
+    /// Local enqueue only. Delivery is confirmed by a matching user item.
+    pub fn steer(&self, turn: String, text: String) -> bool {
+        !turn.is_empty()
+            && !text.trim().is_empty()
+            && !text.trim().starts_with('/')
+            && text.len() <= 65536
+            && self.interactions.as_ref().is_some_and(|tx| {
+                tx.try_send(codex::Interaction::Steer { turn, text })
+                    .is_ok()
+            })
     }
 
     /// Asks Codex to interrupt the active turn. Repeated calls are harmless.

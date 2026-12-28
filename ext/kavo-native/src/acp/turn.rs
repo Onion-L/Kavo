@@ -263,6 +263,7 @@ async fn acp_slow_consumer_preserves_tail_and_cancel_timeout_stays_unknown() {
             model: String::new(),
             effort: String::new(),
             answers,
+            interactions: tokio::sync::mpsc::channel(1).1,
             events,
             cancelled,
         };

@@ -20,6 +20,12 @@
 
 从开始向 CLI 写出请求起，即使还没收到轮次编号，命令也可能执行过。明确的格式或参数拒绝属于失败，断线且没有确定回执则按[结果未知](../../README.md#权限与中断)处理。核对原线程、工作目录和磁盘后由用户解除限制，不自动重发、补交审批或换线程。见[结果类型](../../ext/kavo-native/src/codex/events.rs)。
 
+## 在 Codex 当前轮补充
+
+Codex 已报告轮次编号且正在生成时，可用 `turn/steer` 补充纯文本。压缩、等待[审批或答题](APPROVALS.md#回答-codex-的问题)、正在停止或上条补充尚未确认时不可补充。请求带当前线程编号、`expectedTurnId` 和独立的 `clientUserMessageId`。目标由 Codex 接续到下一轮时，旧轮的补充和问题不会转交。
+
+只有同一线程、同一轮次的 `item/started` 或 `item/completed` 返回匹配 `clientId` 的 `userMessage`，才在历史标记「已补充到本轮」。RPC 成功只表示请求被接收。明确拒绝时显示原文，结束或断线仍未确认时保留原文并提示核对原线程。两种情况都不会自动重发。见[替身测试](../../ext/kavo-native/src/codex/tests.rs)中的 `steer_needs_a_matching_user_item_not_only_an_rpc_ack`。
+
 ## 续聊与回放
 
 打开历史不启动 CLI。原线程被其他客户端占用时，先关闭占用方再手动尝试。缺少历史、摘要或中断的回复都不能覆盖本地记录。
@@ -57,6 +63,14 @@ Codex 的[模型列表](../../ext/kavo-native/src/codex/catalog.rs)按真实 CLI
 
 模型不会定时刷新。改过 CLI、登录或配置后，在「设置 → 提供商」刷新。查询失败时保留旧选择供核对，等新列表确认后才能发送。独立对话缺少默认模型时需要手动选择。
 
+[提供商设置](../../components/workspace/daily/Settings.tsx)区分缓存与实际查询。命中缓存时只返回模型数组，实际查询将模型、规范化的可执行文件路径和版本一同返回。路径与版本只在内存中展示，模型缓存和会话格式保持原样。打开设置不启动 CLI。刷新不发送对话或额外调用登录命令。
+
+- Codex 从初始化返回的 `userAgent` 提取版本。0.180.0 是验证基线，其他版本显示差异，继续按原有协议核对实际权限。无法识别版本时不推测。
+- OpenCode 与 Claude Code 继续分别通过已有的 `--version` 和会话初始化核对准确版本。不匹配时仍拒绝启动后续操作。[版本诊断](../../ext/kavo-native/src/cli_version.rs)只回显长度受限、由三段数字组成的版本号。
+- 列出模型只证明 CLI 返回了目录。明确拒绝认证时提示重新登录，其余情况标为「登录未核实」。会话收到过的回复只在原绑定下展示，不能证明当前登录、额度或新路径可用。
+
+用 `sh tests/test.sh DailyUI.test.tsx --filter "daily providers:"` 核对初次设置、认证失败、恢复、路径切换和草稿。用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml --lib -- catalog cli_version claude_models_use_concrete_ids errors_are_bounded` 核对版本门槛、错误脱敏和缓存隔离。
+
 排查强度不符时，区分[目录中的默认值](../../ext/kavo-native/src/codex/models.rs)、本轮请求值和实际回执。Extra High 对应 `xhigh`。执行端没有返回逐轮强度时，只能确认请求值。
 
 ## 流量限制
@@ -77,7 +91,7 @@ Codex 的[模型列表](../../ext/kavo-native/src/codex/catalog.rs)按真实 CLI
 
 ## 跨端交接
 
-只有空闲时才能[交接](WORKSPACE.md#选择模型与交接)。[摘录](../../components/workspace/handoff.ts)只取本会话已完成的用户正文与回答，长文本会截断。工具记录、附件和原生线程数据不随摘录发送。清空摘录也不会清除目标端已有的记忆。
+只有空闲时才能[交接](WORKSPACE.md#选择模型与交接)。[摘录](../../components/workspace/handoff.ts)只取本会话已完成的轮次。自动摘录优先保留最早与最近的用户要求、划词批注、已确认的本轮补充，剩余额度用于其他请求和可见回答。文件引用与划词原文要手动加入，不读取文件。长段落截短并标省略号，未自动纳入的轮次仍可手动选择。工具记录、附件、隐藏摘要和原生线程数据不随摘录发送。已写入用户正文的内容（包括手动加入草稿的代码批注）按普通文本处理。清空摘录也不会清除目标端已有的记忆。
 
 切回时排除目标端自己的轮次和上次已交接的范围。排查[交接中断](../../components/workspace/history.ts)要区分已确认未派发和可能已发。前者可保留原端和草稿，后者须按目标绑定核对。ACP 回放以实际发送的摘录为准。见[交接实测](../archive/HANDOFF-RESULTS.md)。
 

@@ -11,12 +11,23 @@
 | [项目与会话](subsystems/PROJECTS.md) | 本地目录和独立对话，搜索、草稿、归档、恢复、删除及移除项目。目录被替换后禁止续聊 |
 | [工作区](subsystems/WORKSPACE.md) | [阅读](subsystems/WORKSPACE.md#对话阅读)、[输入与附件](subsystems/WORKSPACE.md#输入与附件)、[技能和指令](subsystems/WORKSPACE.md#技能和斜杠指令)、[Git 审查](subsystems/WORKSPACE.md#git-审查)、[本机终端](subsystems/WORKSPACE.md#本机终端) |
 | [模型与工具](subsystems/APP-SERVER.md) | 可在同一会话[切换执行端](subsystems/WORKSPACE.md#选择模型与交接)，各端独立保存模型列表和原线程 |
+| [运行中交互](subsystems/WORKSPACE.md#下一轮发送与立即补充) | 每个会话一条待发消息，可取回编辑或移除。Codex 支持即时补充纯文字、逐题作答。提问与授权分开 |
 | [权限](subsystems/APPROVALS.md) | 三端均默认逐次确认。Codex、OpenCode 另支持自动编辑和完全访问。同项目并发时可选只读，重启保持原有只读权限 |
 | [本地存储](../README.md#本地记录) | SQLite，支持离线浏览和备份 |
 
 实测记录见 [Codex](archive/DAILY-RESULTS.md)、[OpenCode](archive/OPENCODE-RESULTS.md)、[Claude Code](archive/CLAUDE-RESULTS.md)、[跨端交接](archive/HANDOFF-RESULTS.md)和[技能调用](archive/SKILL-RESULTS.md)。
 
 目前 `@` 只引用项目文件。引用已有会话、临时委托、群聊、远程连接和画布均未开放。下列检查包含后续目标，实测结果以各端记录为准。
+
+## 运行中交互与审查验收
+
+以下场景需要分别记录本地替身和真实 CLI 的结果。新功能的自动化覆盖不代表已完成真实账号验收。
+
+- 从空白页查看三端检测信息，确认仅列出模型不会显示登录成功。版本不匹配时核对 OpenCode 和 Claude Code 的限制。
+- 在审批和答题期间分别切换会话，确认只有原会话能回答。补充当前轮时区分已接收和已投递。
+- 排队后继续打字，确认原任务完成时只发一次，输入框不变。停止、失败、断线、变更权限和重启均检查暂停状态。
+- 将带批注的长对话交接给另一端，核对文件引用和原文只按选择加入，返回原端时不自动恢复先前删除的片段。
+- 用两个文件的多行差异合并批注。改动工作树后重开历史，核对原版本与行号未变，加入草稿不自动发送。
 
 ## Codex 回归
 

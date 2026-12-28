@@ -7,6 +7,7 @@ import type { Daily } from "../daily";
 import { motion, popupMotion, popupStart } from "../motion";
 import { Body, field, Pill } from "../overlays";
 import type { Navigation } from "./Navigation";
+import { loginHint, previousRun, providerStatus } from "./providerStatus";
 import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
 import { AppearanceSettings, appearanceHasMatches } from "./AppearanceSettings";
 import { ThemeStudio, type StudioMode } from "./ThemeStudio";
@@ -16,6 +17,7 @@ function Provider(p: {
   harness: Harness;
   command: Signal<string>;
   focus: boolean;
+  clean: boolean;
   apply: () => void;
 }) {
   const { app, harness, command } = p;
@@ -33,11 +35,27 @@ function Provider(p: {
   const updating = signal(false);
   const updated = signal(false);
   const expanded = signal(false);
+  const details = signal(false);
   const favorites = app.providerFavorites(harness);
   const catalog = () => models()?.choices() ?? [];
   const changed = () => command().trim() !== app.providerCommand(harness)();
   const loading = () => updating() || models()?.loading();
   const disabled = () => !target() || loading() || changed() || target()?.busy();
+  const custom = () => !!pinned() || command().trim() !== harness;
+  const live = () => changed() || loading() ? undefined : models()?.discovery();
+  const error = () => changed() || loading() ? "" : models()?.error() ?? "";
+  const summary = () => providerStatus(harness, live()?.version, !changed() && !loading() && !!catalog().length, error());
+  const history = () => {
+    const chat = target();
+    return chat && pinned() && previousRun(chat, harness);
+  };
+  // On a new draft the user can choose an installed provider directly, without
+  // opening the picker on (and querying) a different default provider first.
+  const canChoose = () => {
+    const chat = target();
+    return p.clean && chat && !chat.busy() && !chat.command && !chat.log.turns.length &&
+      !chat.log.fork && !chat.handoff() && !chat.log.bindings.length && !chat.codex.needsReview() && !chat.codex.approvals().length;
+  };
   const status = () => {
     if (changed()) return "先应用 CLI 路径";
     if (loading()) return "正在更新…";
@@ -109,34 +127,66 @@ function Provider(p: {
           <Action label={"恢复默认 " + name + " 命令"} icon="undo" onPress={() => command.set(harness)} />
         </If>
       </View>
-      <If when={harness === "claude"}>
-        <Label color={muted} size={12}>仅支持 Claude Code 2.1.358 · 逐次确认</Label>
-      </If>
+      <Button
+        testID={harness + "-details"}
+        accessibilityLabel={name + " 版本、登录和权限"}
+        class={row + " gap-1.5 h-5"}
+        expanded={details()}
+        onPress={() => details.update((open) => !open)}
+      >
+        <Label flex color={muted} size={12}>{summary()}</Label>
+        <Label color={tc("#BDBDBD")} size={12}>登录与权限</Label>
+        <Icon name={details() ? "down" : "right"} size={12} />
+      </Button>
       <If when={pinned()}>
         {(path) => <Label literal middle color={muted} size={12}>{"刷新当前会话绑定的 CLI · " + path()}</Label>}
       </If>
-      <If when={!changed() && models()?.error()}>
-        {(error) => (
-          <Body color={tones().error}>{error()}</Body>
-        )}
+      <If when={!pinned() && live()?.cli}>
+        {(path) => <Label literal middle color={muted} size={12}>{"本次检测 · " + path()}</Label>}
+      </If>
+      <If when={error()}>
+        {(message) => <Body color={tones().error}>{message()}</Body>}
+      </If>
+      <If when={details()}>
+        <View class={line + " pt-2 gap-1"}>
+          <If when={history()}>
+            {(text) => <Label literal middle size={12}>{text()}</Label>}
+          </If>
+          <Body>{loginHint(harness, custom())}</Body>
+          <Body>{harness === "claude" ? "仅支持只读和逐次确认。" : "支持只读、逐次确认、自动编辑和完全访问。"}</Body>
+          <Body>刷新只读取模型列表。发送消息才会验证模型能否回复，可能消耗额度。</Body>
+        </View>
       </If>
       <If when={expanded() && !changed() && catalog().length}>
         <View class={line + " pt-2"}>
           <Each of={catalog()}>
             {(model) => (
-              <Button
-                testID={"settings-favorite-" + harness + "-" + model().id}
-                class={row + " h-8 px-2 gap-2"}
-                accessibilityLabel={(favorites().includes(model().id) ? "取消收藏 " : "收藏 ") + model().name}
-                selected={favorites().includes(model().id)}
-                onPress={() => app.toggleFavorite(harness, model().id)}
-              >
-                <Icon name={favorites().includes(model().id) ? "starred" : "star"} size={14} />
-                <Label literal flex>{model().name}</Label>
-                <View class="max-w-[48%]">
-                  <Label literal middle color={muted} size={12}>{model().id}</Label>
-                </View>
-              </Button>
+              <View class="flex-row items-center gap-1">
+                <Button
+                  testID={"settings-favorite-" + harness + "-" + model().id}
+                  class={row + " flex-1 h-8 px-2 gap-2"}
+                  accessibilityLabel={(favorites().includes(model().id) ? "取消收藏 " : "收藏 ") + model().name}
+                  selected={favorites().includes(model().id)}
+                  onPress={() => app.toggleFavorite(harness, model().id)}
+                >
+                  <Icon name={favorites().includes(model().id) ? "starred" : "star"} size={14} />
+                  <Label literal flex>{model().name}</Label>
+                  <View class="max-w-[48%]">
+                    <Label literal middle color={muted} size={12}>{model().id}</Label>
+                  </View>
+                </Button>
+                <If when={canChoose()}>
+                  <Pill
+                    id={"settings-select-" + harness + "-" + model().id}
+                    label="选用"
+                    disabled={disabled()}
+                    onPress={() => {
+                      const chat = target();
+                      if (chat && canChoose() && app.apply(chat, model().id, model().defaultEffort, harness)) p.apply();
+                    }}
+                  />
+                </If>
+              </View>
             )}
           </Each>
         </View>
@@ -317,7 +367,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const keys = computed(() => shortcuts.map(([title, entries]) => ({
     title, rows: entries.filter(([label, combo]) => matches("Shortcuts", title, label, combo)),
   })).filter((g) => g.rows.length));
-  const sources = computed(() => app.device.values().streamerMode ? [] : harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录", harnessLabel(h))));
+  const sources = computed(() => app.device.values().streamerMode ? [] : harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录 认证 版本 权限", harnessLabel(h))));
   const dirty = () => !app.device.values().streamerMode && harnesses.some((h) => commands[h]().trim() !== app.providerCommand(h)());
   const keyboardLabel = (combo: string) => {
     if (combo === "@") return combo;
@@ -470,15 +520,18 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
             </If>
             <If when={sources().length}>
               <View class="gap-3">
-                <View class="pl-4"><Label size={15} weight={600}>模型提供商</Label></View>
+                <View class="px-4 gap-1">
+                  <Label size={15} weight={600}>模型提供商</Label>
+                  <Body>任选一个已安装的 CLI，在终端登录后刷新模型。点模型数量展开列表，新对话可直接选用。</Body>
+                </View>
                 <Each of={sources()}>
                   {(h) => (
                     <Provider app={app} harness={h()} command={commands[h()]}
-                      focus={!search() && nav.configuring() === h()} apply={apply} />
+                      focus={!search() && nav.configuring() === h()} clean={!dirty()} apply={apply} />
                   )}
                 </Each>
                 <View class="px-3">
-                  <Body>在对应的 CLI 中登录后刷新模型。点模型数量可查看列表，点击模型可切换收藏。新路径仅用于尚未绑定的会话。</Body>
+                  <Body>点模型数量可查看和收藏模型。CLI 路径请填绝对路径，不带参数。应用后只影响尚未绑定的会话。</Body>
                 </View>
               </View>
             </If>

@@ -29,7 +29,7 @@ const WRITE: Duration = Duration::from_secs(2);
 const MISSING: &str = "找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。";
 const CLOSED: &str = "OpenCode 连接已断开。";
 const INVALID: &str = "OpenCode 返回了无效的 ACP 消息。";
-const INCOMPATIBLE: &str = "尚未验证此 OpenCode 版本的权限，请使用 1.19.6。";
+pub(crate) const VERSION: &str = "1.19.6";
 
 pub(crate) fn executable(name: &str) -> Result<PathBuf> {
     crate::find_cli(name, "opencode", MISSING)
@@ -124,9 +124,12 @@ async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>> {
 async fn checked(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
     let mut version = command(exe, home, Mode::ReadOnly)?;
     version.arg("--version");
-    if output(version, 256).await?.trim_ascii() != b"1.19.6" {
-        return Err(INCOMPATIBLE.into());
-    }
+    let raw = output(version, 256).await?;
+    crate::cli_version::require(
+        "OpenCode",
+        std::str::from_utf8(raw.trim_ascii()).ok(),
+        VERSION,
+    )?;
     command(exe, home, mode)
 }
 
@@ -429,7 +432,7 @@ mod tests {
             .await
             .err()
             .unwrap();
-        assert_eq!(error, INCOMPATIBLE);
+        assert!(error.contains("1.19.7") && error.contains("1.19.6"));
         std::fs::remove_file(home.join("bad-version")).unwrap();
         std::fs::write(home.join("slow-init"), "").unwrap();
         let err = Connection::connect(

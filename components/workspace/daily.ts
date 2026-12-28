@@ -3,7 +3,9 @@ import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
 import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import { enqueue, matches, withdraw, type FollowUp } from "./daily/followUp";
 import { skillMentions } from "./daily/mention";
+import { providerError } from "./daily/providerStatus";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import { withMessage } from "./turns";
 import { rewindRow } from "./daily/timeline";
@@ -76,6 +78,9 @@ function conversation(project: Project, initial: Harness = "codex") {
     error: signal(""),
     writerId: signal(""),
     handoff,
+    queued: signal<Draft>(),
+    queueAfter: signal<FollowUp>(),
+    dequeueing: signal(false),
     nextHarness,
     get modelError() { return codex.models(nextHarness()).error; },
     preparing,
@@ -95,7 +100,7 @@ export type Daily = ReturnType<typeof createDaily>;
 // A restored chat can already own a CLI thread before it has a visible message.
 export function isBlankSession(c: Chat) {
   return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
-    !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() &&
+    !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued() &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
     (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
@@ -233,6 +238,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         await flush();
         return false;
       }
+      for (const c of sessions()) c.queueAfter.set(undefined);
       unsaved.set("未保存 · " + failure(e));
       return false;
     }
@@ -325,6 +331,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.files();
       c.attachments();
       c.handoff();
+      c.queued();
       c.codex.harness();
       c.codex.mode();
       c.codex.selected();
@@ -462,7 +469,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     } catch (e) {
       if (!disposed && generation === c.lookup[h]) {
         models.stale.set(true);
-        models.error.set(reason(e));
+        models.discovery.set(undefined);
+        models.error.set(providerError(reason(e), source !== h));
       }
     }
   }
@@ -519,6 +527,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         if (!switchHarness(c, h)) return;
         c.handoff.set(undefined);
       }
+      if (models.selected() !== model || models.effort() !== effort) c.queueAfter.set(undefined);
       models.selected.set(model);
       models.effort.set(effort);
       models.error.set("");
@@ -756,7 +765,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function rewindBlocked(c: Chat) {
     return disposed || !ready() || c !== chat() || c.archived() || c.busy() || c.importing() ||
-      !!c.handoff() || c.codex.needsReview() || !!c.codex.approvals().length;
+      !!c.queued() || !!c.handoff() || c.codex.needsReview() || !!c.codex.approvals().length;
   }
   function filesBusy(c: Chat) {
     const root = c.project.path + "/";
@@ -873,7 +882,19 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return LocalStore.previewAttachment(JSON.stringify(file));
   }
   const tasks = new Set<Promise<void>>();
-  async function run(c: Chat, command?: string) {
+  function queue(c: Chat) {
+    if (disposed || managing() || !ready() || c !== chat() || unsaved()) return;
+    if (enqueue(c)) void flush();
+  }
+  function unqueue(c: Chat, edit: boolean) {
+    if (disposed || managing() || !ready() || c !== chat() || c.dequeueing()) return;
+    withdraw(c, edit);
+    void flush();
+  }
+  async function run(c: Chat, command?: string, follow?: FollowUp) {
+    const queued = follow?.draft;
+    if (follow && (disposed || unsaved() || !matches(c, follow))) return;
+    let next: FollowUp | undefined;
     const keepDraft = command !== undefined;
     const { path, identity } = c.project;
     const thread = c.codex;
@@ -886,21 +907,27 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const settings = transfer ? { ...transfer.settings }
       : { model: thread.selected(), effort: thread.effort(), mode: thread.mode() };
     const sourceChanged = () => {
-      if (transfer === c.handoff() && harness === c.nextHarness() && source === sourceOf(c, harness)) return false;
+      if (transfer === c.handoff() && harness === c.nextHarness() && source === sourceOf(c, harness) &&
+          (!follow || (matches(c, follow) && !unsaved() && !disposed))) return false;
       c.error.set("执行端已变化，请核对后重新发送。");
       return true;
     };
-    const original = command ?? c.draft();
-    const skills = keepDraft ? [] : c.skills();
-    const files = keepDraft ? [] : [...c.files()];
-    const quotes = keepDraft ? [] : [...c.quotes()];
-    const attachments = keepDraft ? [] : c.attachments();
-    const changed = () => !keepDraft && (
+    const original = command ?? queued?.text ?? c.draft();
+    const skills = keepDraft ? [] : queued ? queued.skills ?? [] : c.skills();
+    const files = keepDraft ? [] : [...(queued?.files ?? c.files())];
+    const quotes = keepDraft ? [] : queued ? queued.quotes ?? [] : [...c.quotes()];
+    const attachments = keepDraft ? [] : queued ? queued.attachments ?? [] : c.attachments();
+    const changed = () => !keepDraft && !queued && (
       original !== c.draft() || skills !== c.skills() || attachments !== c.attachments() ||
       c.importing() || JSON.stringify(files) !== JSON.stringify(c.files()) ||
       quotes.length !== c.quotes().length || quotes.some((q, i) => q !== c.quotes()[i])
     );
     function restoreInput() {
+      if (queued) {
+        if (c.queued()) return false;
+        c.queued.set(queued);
+        return true;
+      }
       if (c.draft() || c.files().length || c.quotes().length || c.attachments().length || c.importing()) return false;
       c.editDraft(original, skills);
       c.files.set(files);
@@ -943,6 +970,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     c.error.set("");
     c.preparing.set(true);
+    c.dequeueing.set(!!follow);
     c.cancelled = false;
     try {
       if (unsaved() && !(await flush())) return;
@@ -993,16 +1021,20 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
-        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft);
+        const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, queued);
         if (!keepDraft && row.title === "新建会话")
           row.title = Array.from(text.replace(/\s+/g, " ")).slice(0, 48).join("");
         row.updated = Date.now();
         return () =>
           batch(() => {
+            staleSource = sourceChanged();
+            if (queued) {
+              c.queued.set(undefined);
+              c.dequeueing.set(false);
+            }
             c.log.offset = offset;
             c.log.turns.push(turn);
             c.log.draft = row.draft;
-            staleSource = sourceChanged();
             c.log.bindings = row.bindings;
             if (transfer) {
               activate(c, row.bindings.find((b) => b.id === bindingId)!, settings);
@@ -1014,7 +1046,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
             c.messages.update((list) => [...list, { kind: "user", turn, text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
-            if (!keepDraft && !changed()) {
+            if (!keepDraft && !queued && !changed()) {
               c.editDraft("");
               c.files.set([]);
               c.quotes.set([]);
@@ -1084,13 +1116,20 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           if (harness === "opencode") rememberOpenCode(c);
         }
       }
-      await flush();
+      const persisted = await flush();
+      const arm = c.queueAfter();
+      if (arm && arm.turn === turn && result === "completed" && persisted &&
+          !disposed && !unsaved() && matches(c, arm)) next = arm;
     } catch (e) {
       c.error.set(reason(e));
     } finally {
+      c.queueAfter.set(undefined);
       c.runningSince.set(undefined);
+      c.dequeueing.set(false);
       c.preparing.set(false);
     }
+    // Remain part of the original task so stopAll waits for this dispatch too.
+    if (next) await run(c, undefined, next);
   }
   function send(c: Chat, compact = false) {
     return dispatch(c, compact ? "/compact" : undefined);
@@ -1118,6 +1157,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function cancel(c: Chat) {
     c.cancelled = true;
+    c.queueAfter.set(undefined);
     c.codex.cancel();
   }
   function answer(c: Chat, id: string, choice: string) {
@@ -1204,6 +1244,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     previewAttachment,
     apply,
     send,
+    queue,
+    unqueue,
     sendControl,
     cancel,
     stopAll,
@@ -1220,6 +1262,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     read: (c: Chat, path: string) => Projects.read(c.project.path, c.project.identity, path),
     prompts: (c: Chat) => Projects.prompts(c.project.path, c.project.identity, c.nextHarness()),
     expand: (c: Chat, key: string) => Projects.expand(c.project.path, c.project.identity, c.nextHarness(), key),
+    turnDiff: (c: Chat, key: string) => LocalStore.turnDiff(c.id, key),
     patch: (c: Chat, file: string, staged: boolean, full: boolean) =>
       Projects.patch(c.project.path, c.project.identity, file, staged, full),
     changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),

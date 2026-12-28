@@ -62,6 +62,8 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
   const { nav, chat } = p;
   const solo = isStandalone(chat.project);
   const size = () => p.short ? 22 : 28;
+  const setup = () => !nav.app.device.values().streamerMode && !chat.codex.models(chat.nextHarness()).choices().length &&
+    !nav.app.sessions().some((c) => c.log.turns.length);
   return (
     <View
       class="items-center"
@@ -99,6 +101,17 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
         </Button>
         <Button testID="start-without-project" class={row + " h-7 px-2"} onPress={nav.standalone}>
           <Label size={14} color={tc("#A1A1A1")}>或不使用项目开始</Label>
+        </Button>
+      </If>
+      <If when={setup()}>
+        <Button
+          testID="setup-provider"
+          class={row + " h-7 px-2 gap-1.5"}
+          onPress={() => nav.configure(chat.nextHarness())}
+        >
+          <Icon name="cube" size={14} />
+          <Label size={13} color={tc("#BDBDBD")}>配置本机 CLI</Label>
+          <Icon name="right" size={12} />
         </Button>
       </If>
     </View>
@@ -159,7 +172,7 @@ function sessionView(chat: Chat, reader: object) {
     chat,
     tasks: computed(() => backgroundRecords(chat.messages())),
     branch: signal(""),
-    requested: signal<{ path: string; changes: boolean }>(),
+    requested: signal<{ path: string; changes: boolean; turnKey?: string }>(),
     inspected: signal(false),
     revision: signal(0),
     rightPreview: signal<number>(),
@@ -193,8 +206,8 @@ function Session(
     const item = p.session.chat.quotes().find((q) => q.id === active.id);
     return item ? { item, anchor: active.anchor } : undefined;
   };
-  function showFile(path: string, changes = false) {
-    p.session.requested.set({ path, changes });
+  function showFile(path: string, changes = false, turnKey?: string) {
+    p.session.requested.set({ path, changes, turnKey });
     if (!app.right()) p.toggleRight();
   }
   function showTask(record: ToolRecord) {

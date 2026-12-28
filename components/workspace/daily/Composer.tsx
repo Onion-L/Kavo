@@ -2,13 +2,14 @@ import { cleanup, effect, keymap, Picker, Scroll, signal, View, type Bounds, typ
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tc, tones, foreground, themePalette } from "../controls";
-import { fontSizes } from "../themeBridge";
+import { displayText, fontSizes } from "../themeBridge";
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
 import { ActionMenu, Body, Item, Pill, returnToComposer } from "../overlays";
 import type { Harness, Settings } from "../contracts";
-import { contextLimit, harnessLabel } from "../handoff";
+import { HandoffEditor } from "./HandoffEditor";
+import { harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
 import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
@@ -16,6 +17,7 @@ import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
 import { QuoteChips, ReplyBanner } from "./Quotes";
 import { TaskChips } from "./BackgroundTasks";
+import { canQueue } from "./followUp";
 import { GoalCard } from "./GoalCard";
 import { backgroundRecords, taskState } from "./tasks";
 import { linkedPrompt } from "./timeline";
@@ -42,46 +44,6 @@ function permissionHint(mode: SelectableMode, source: Harness) {
     case "fullAccess":
       return "可修改项目外文件、执行命令，无需确认";
   }
-}
-
-function HandoffEditor(p: { chat: Chat; close: () => void }) {
-  const staged = p.chat.handoff()!;
-  const value = signal(staged.context);
-  keymap.bind("escape", p.close, { when: "always", overFocused: true });
-  return (
-    <Dialog
-      open
-      accessibilityLabel="交接内容"
-      onOpenChange={(e) => { if (!e.open) p.close(); }}
-      backdropClass="bg-black/60"
-      class="m-auto w-[500px] max-w-[92%] p-4 gap-3 rounded-2xl bg-elevated border border-line-strong"
-    >
-      <Label size={15} weight={500}>{"随下条消息发给 " + harnessLabel(staged.target)}</Label>
-      <Input
-        multiline
-        autoFocus
-        testID="handoff-context"
-        accessibilityLabel="交接内容"
-        placeholder="留空则不附带历史摘录"
-        class="rounded-lg bg-surface p-3 h-[200px]"
-        style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: foreground("#EEEEEE") }}
-        value={value()}
-        onChange={(e) => value.set(e.value)}
-      />
-      <View class="flex-row gap-2 items-center">
-        <Pill label="清空" onPress={() => value.set("")} />
-        <View class="flex-1" />
-        <If when={value().length > contextLimit}>
-          <Label size={12} color={tones().error}>请缩短至 16000 字以内</Label>
-        </If>
-        <Pill label="Cancel" onPress={p.close} />
-        <Pill label="完成" primary id="handoff-save" disabled={value().length > contextLimit} onPress={() => {
-          if (p.chat.handoff() === staged && !p.chat.busy()) p.chat.handoff.set({ ...staged, context: value() });
-          p.close();
-        }} />
-      </View>
-    </Dialog>
-  );
 }
 
 type ElevatedMode = "autoEdit" | "fullAccess";
@@ -156,7 +118,10 @@ function Permissions(p: {
     if (!p.active || app.chat() !== chat) return;
     const staged = chat.handoff();
     if (staged) chat.handoff.set({ ...staged, settings: { ...staged.settings, mode } });
-    else chat.codex.mode.set(mode);
+    else {
+      if (mode !== chat.codex.mode()) chat.queueAfter.set(undefined);
+      chat.codex.mode.set(mode);
+    }
     if (mode === "readOnly") chat.writerId.set("");
     close();
   }
@@ -380,9 +345,8 @@ export function Composer(p: {
     if (p.blocked || menu() || composing() || files.active() || slash.active() || app.right() || !chat.busy()) return;
     return keymap.bind("escape", () => app.cancel(chat), { when: "always" });
   });
-  const canSend = () =>
+  const readyInput = () =>
     !p.blocked &&
-    !chat.busy() &&
     !codex.needsReview() &&
     !loading() &&
     !chat.modelError() &&
@@ -391,6 +355,23 @@ export function Composer(p: {
     !files.active() && !slash.active() &&
     !chat.importing() &&
     !!(chat.draft().trim() || chat.files().length || chat.quotes().some((q) => !q.reply) || chat.attachments().length);
+  const canSend = () => !chat.busy() && readyInput();
+  const canFollow = () => readyInput() && !app.unsaved() && canQueue(chat);
+  const canSteer = () => readyInput() && codex.canSteer() && !!chat.draft().trim() &&
+    !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
+    !chat.attachments().length && !chat.skills().length && !chat.quotes().length;
+  function steer() {
+    if (!canSteer() || app.chat() !== chat || app.unsaved()) return;
+    if (codex.steer(chat.draft().trim())) {
+      chat.editDraft("", []);
+      focus();
+    } else chat.error.set("当前轮次无法接受补充，文字已留在输入框。");
+  }
+  function queue() {
+    if (!canFollow() || app.chat() !== chat) return;
+    app.queue(chat);
+    focus();
+  }
   function send() {
     if (!canSend() || app.chat() !== chat) return;
     void app.send(chat);
@@ -404,7 +385,8 @@ export function Composer(p: {
       if (chat.draft() !== "/compact") return slash.cursor.submit();
       slash.close();
     }
-    send();
+    if (chat.busy()) queue();
+    else send();
   }
   effect(() => {
     if (!app.device.values().commandEnter || !focused() || p.blocked || menu() || composing() || files.active()) return;
@@ -422,7 +404,7 @@ export function Composer(p: {
       if (source === refreshing()) refreshing.set(undefined);
     }
   }
-  const compact = () => !!codex.approvals().length && p.height < 680;
+  const compact = () => codex.waiting() && p.height < 680;
   const textHeight = () =>
     Math.min(Math.max(content(), compact() ? 26 : 42), compact() ? 48 : Math.floor(p.height / 4));
   const conflict = () => chat.error() || chat.modelError() ? undefined : app.writerConflict(chat);
@@ -486,6 +468,33 @@ export function Composer(p: {
         <If when={menu() === "handoff"}>
           <HandoffEditor chat={chat} close={() => { setMenu("handoff", false); focus(); }} />
         </If>
+      </If>
+      <If when={chat.queued()}>
+        {(draft) => (
+          <View class="flex-row gap-2 items-center px-2 mb-1">
+            <If when={chat.queueAfter() || chat.dequeueing()} else={
+              <View testID="queue-paused"><Label color={muted} size={12}>已暂停</Label></View>
+            }>
+              <View testID="queue-active"><Label size={12}>{chat.dequeueing() ? "准备发送" : "下一轮"}</Label></View>
+            </If>
+            <Label literal flex size={13}>{harnessLabel(draft().harness ?? "codex") + " · " +
+              displayText(draft().text.trim().replace(/\s+/g, " ") || draft().files[0] || draft().attachments?.[0]?.name || "引用")}</Label>
+            <Pill id="queue-edit" label="取回编辑" disabled={chat.dequeueing()}
+              onPress={() => { app.unqueue(chat, true); focus(); }} />
+            <Pill id="queue-remove" label="移除" disabled={chat.dequeueing()} onPress={() => app.unqueue(chat, false)} />
+          </View>
+        )}
+      </If>
+      <If when={canFollow() || canSteer() || codex.steering()}>
+        <View class="flex-row items-center justify-end gap-2 mb-1">
+          <If when={codex.steering()}><Label size={12} color={muted}>正在确认补充…</Label></If>
+          <If when={canSteer()}>
+            <Pill id="steer-send" label="立即补充" disabled={!!app.unsaved()} onPress={steer} />
+          </If>
+          <If when={canFollow()}>
+            <Pill id="queue-send" label={"下一轮发送 " + (app.device.values().commandEnter ? keymap.label("mod+enter") : "↵")} onPress={queue} />
+          </If>
+        </View>
       </If>
       <GoalCard goal={goal} busy={chat.busy} onCommand={goalCommand} onEdit={editGoal} />
       <TaskChips

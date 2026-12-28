@@ -20,7 +20,7 @@ type Result<T> = std::result::Result<T, String>;
 const MISSING: &str = "找不到 Claude Code，请在设置的提供商中指定 CLI 绝对路径。";
 const CLOSED: &str = "Claude Code 连接已断开，请检查原线程、版本和登录。";
 const INVALID: &str = "Claude Code 返回的会话或消息不匹配。";
-const VERSION: &str = "2.1.358";
+pub(crate) const VERSION: &str = "2.1.358";
 const FRAME: usize = 1 << 20;
 // 2.1.358 has no modality field. Match the concrete models verified in
 // docs/archive/CLAUDE-RESULTS.md, never an alias from the user's settings.
@@ -218,11 +218,7 @@ fn catalog(response: &Value, mode: Mode) -> Result<Vec<Value>> {
     {
         return Err("Claude Code 未确认当前权限或空闲状态。".into());
     }
-    if data["claude_code_version"] != VERSION {
-        return Err(format!(
-            "尚未验证此 Claude Code 版本的权限，请使用 {VERSION}。"
-        ));
-    }
+    crate::cli_version::require("Claude Code", data["claude_code_version"].as_str(), VERSION)?;
     let mut options = Vec::<Value>::new();
     for model in data["models"].as_array().ok_or(INVALID)? {
         let Some(id) = model["resolvedModel"].as_str().filter(|id| {
@@ -318,6 +314,13 @@ mod tests {
             bad["response"][key] = json!(value);
             assert!(catalog(&bad, Mode::ReadOnly).is_err());
         }
+        hello["response"]["claude_code_version"] = json!("2.1.359");
+        let error = catalog(&hello, Mode::ReadOnly).unwrap_err();
+        assert!(error.contains("2.1.359") && error.contains(VERSION));
+        hello["response"]["claude_code_version"] = json!("2.1.359 private-token");
+        let error = catalog(&hello, Mode::ReadOnly).unwrap_err();
+        assert!(!error.contains("private-token"));
+        hello["response"]["claude_code_version"] = json!(VERSION);
         hello["pending_permission_requests"] = json!([{}]);
         assert!(catalog(&hello, Mode::ReadOnly).is_err());
     }

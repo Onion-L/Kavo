@@ -548,6 +548,9 @@ pub(in crate::store) fn settle(
             continue;
         }
         binding.thread_id.clone_from(&receipt.thread_id);
+        if receipt.phase == Phase::Possible {
+            super::checkpoints::capture_review(tx, previous, old, turn)?;
+        }
         let removed = tx.execute(
             "DELETE FROM receipts WHERE session_id = ?1 AND binding_id = ?2 AND turn_key = ?3",
             params![session.id, binding.id, turn.key],

@@ -57,13 +57,21 @@
 - `/model`、`/permissions` 打开菜单，`/plan`、`/review`、`/test` 插入提示。单独发送 `/compact` 会[压缩上下文](APP-SERVER.md#上下文与压缩)。
 - `/goal 目标` 给 Codex 设置[目标](APP-SERVER.md#目标)，`/goal resume` 让它继续，这两个会开一轮；`/goal`、`/goal edit` 查看和 `/goal pause`、`/goal clear` 只调 RPC，不经过模型。其他执行端发送 `/goal` 直接提示「只有 Codex 支持目标命令。」，不启动 CLI。
 
+### 下一轮发送与立即补充
+
+任务进行中，已有线程且输入有效时，点「下一轮发送」或使用配置的发送键。每个会话可排一条消息，保留文件引用、批注、附件和技能。斜杠指令不排队。排队后可以继续写其他内容。点「移除」取消这条待发消息，输入框为空时可点「取回编辑」，修改后需重新排队或手动发送。
+
+原任务完成并保存后，只有原目录、线程和执行设置都仍然匹配时才会发送。停止、失败、结果未知、补充未确认、保存失败或重启后，待发消息暂停，手动取回后再决定是否发送。切换会话不会转移待发消息。见 [排队与恢复测试](../../Daily.test.tsx) 中的 `queue live` 和 [queue restore](../../Recovery.test.tsx)。
+
+Codex 正在生成时可点「立即补充」，把纯文字发给[当前轮](APP-SERVER.md#在-codex-当前轮补充)。答题卡只用于[回答原问题](APPROVALS.md#回答-codex-的问题)，不占用草稿。
+
 ### 选择模型与交接
 
 ⌥M 打开[模型选择器](../../components/workspace/daily/ModelPicker.tsx)。⌥←、⌥→、⌥C 分别浏览 Codex、OpenCode 和 Claude Code。⌥1–9 选当前结果，Enter 进入档位。Esc 返回草稿，已确认的选择仍用于下一轮。图标见[资源说明](../../assets/NOTICE.md#提供商标志)。
 
-「设置 → 提供商」中改 CLI 路径后点「应用」。新路径不接管已有绑定。遇到空列表、登录或刷新失败时先查[模型来源](APP-SERVER.md#模型来源)。
+首次使用还没有模型时，可从空白页点「配置本机 CLI」或直接输入。主播模式会隐藏此入口。「设置 → 提供商」可展开「登录与权限」，查看登录命令、可选权限和当前绑定最近一次回复的模型。尚未绑定的新对话可以点模型数量展开列表，点「选用」按模型默认强度返回原草稿，不发送消息。切换执行端仍按原规则保留只读或回到逐次确认。改 CLI 路径后点「应用」，新路径不接管已有绑定。遇到空列表、登录或刷新失败时先查[模型来源](APP-SERVER.md#模型来源)。
 
-切换到另一端前点「查看交接内容」，核对摘录和权限。新目标默认逐次确认，并发或原本只读时保持只读，换目标会重新生成摘录。点 × 取消交接并恢复原权限。见[交接规则](APP-SERVER.md#跨端交接)。
+切换到另一端前点「查看交接内容」，核对摘录和权限。上框可以直接编辑，下方按轮次补回或移除摘录。「固定」把要求置于这次交接开头。选择「完成」后只保留编辑框中的文字，最多 16,000 个 UTF-16 单元。新目标默认逐次确认，并发或原本只读时保持只读，换目标会重新生成摘录。点 × 取消交接并恢复原权限。见[交接规则](APP-SERVER.md#跨端交接)。
 
 ### 菜单与审批
 
@@ -127,7 +135,11 @@ Codex 线程有[目标](APP-SERVER.md#目标)时，输入框上方先显示[目�
 
 ### Git 审查
 
-同一文件可同时有暂存和未暂存改动，先核对[比较的两个版本](PROJECTS.md#git-补丁来源)。在 [DiffReview](../../components/workspace/daily/DiffReview.tsx) 中用前后箭头切文件、上下箭头跳变更。点行号把路径、版本和行号加到草稿。审查不写工作区或索引。
+同一文件可同时有暂存和未暂存改动，先核对[比较的两个版本](PROJECTS.md#git-补丁来源)。在 [DiffReview](../../components/workspace/daily/DiffReview.tsx) 中用前后箭头切文件、上下箭头跳变更。审查不写工作区或索引。
+
+右栏的 Changes 显示当前变更。「逐轮」按时间倒序选择[历史快照](PROJECTS.md#逐轮差异)，也可悬停在已结束的用户消息上，点「查看本轮差异」。历史记录只显示发送前到结果落库时的版本差异，可能包含手动编辑。缺少快照时不会改用当前文件。文件列表注明新增、删除、修改和未收录原因。
+
+点行号、拖动行号或按住 Shift 选择同侧连续多行。链条图标只引用位置，铅笔图标可写批注。每次最多选 80 行，摘录限 4096 字，跨过补丁省略行时先展开完整上下文。点「加入草稿」追加路径、版本、行号、摘录和反馈，切换文件后可以继续追加。发送前可直接修改草稿或删除批注，只有发送消息才会把摘录交给执行端。
 
 ## 本机终端
 
@@ -154,7 +166,7 @@ Codex 线程有[目标](APP-SERVER.md#目标)时，输入框上方先显示[目�
 | 布局与交互 | [Layout.test.tsx](../../Layout.test.tsx)、[DailyUI.test.tsx](../../DailyUI.test.tsx)、[UiPreview.test.tsx](../../UiPreview.test.tsx) |
 | 对话、附件、恢复与退出 | [Daily.test.tsx](../../Daily.test.tsx)、[Attachments.test.tsx](../../Attachments.test.tsx)、[Recovery.test.tsx](../../Recovery.test.tsx)、[Quit.test.tsx](../../Quit.test.tsx) |
 | 工作区卡片 | [WorkspaceCard.test.tsx](../../WorkspaceCard.test.tsx)，Git 部分另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml projects::workspace` |
-| Git 审查 | [DiffReview.test.tsx](../../DiffReview.test.tsx) 与[临时仓库](../../tests/diff-fixture.sh) |
+| Git 审查 | [DiffReview.test.tsx](../../DiffReview.test.tsx) 与[临时仓库](../../tests/diff-fixture.sh)，历史版本另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml turn_diff` |
 | 终端 | [Terminal.test.tsx](../../Terminal.test.tsx) 用固定回显脚本。真实 PTY 另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml terminal::`，见[原生测试](../../ext/kavo-native/src/terminal.rs) |
 | 用量统计 | [Usage.test.tsx](../../Usage.test.tsx) 与 [原生解析单测](../../ext/kavo-native/src/usage/tests.rs) |
 | 外观与主题 | [Appearance.test.tsx](../../Appearance.test.tsx)、[DailyUI.test.tsx](../../DailyUI.test.tsx) 设置用例与[字体解析单测](../../ext/kavo-native/src/fonts.rs)。原生窗口可用隔离环境加 `nsh test --target macos` 跑临时截图用例核对浅色、毛玻璃和取色弹层 |

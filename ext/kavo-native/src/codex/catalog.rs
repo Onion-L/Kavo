@@ -192,14 +192,17 @@ impl Catalog {
         if !refresh && let Some(raw) = self.read() {
             return Ok(raw);
         }
-        let options = match self.harness {
+        // OpenCode and Claude check the exact version before accepting any models.
+        let (options, version) = match self.harness {
             Harness::Codex => list_models(cwd, &self.cli).await?,
-            Harness::Opencode => {
-                crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?
-            }
-            Harness::Claude => {
-                crate::claude::list_models(cwd, &self.cli, self.claude_settings()?).await?
-            }
+            Harness::Opencode => (
+                crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?,
+                Some(crate::acp::VERSION.to_owned()),
+            ),
+            Harness::Claude => (
+                crate::claude::list_models(cwd, &self.cli, self.claude_settings()?).await?,
+                Some(crate::claude::VERSION.to_owned()),
+            ),
             Harness::Gemini => return Err("Unsupported harness".into()),
         };
         crate::projects::verify(cwd, identity)?;
@@ -215,7 +218,19 @@ impl Catalog {
                 }
             })?;
         }
-        Ok(raw)
+        // Keep the cache format unchanged. Only live reads carry launch evidence.
+        #[derive(serde::Serialize)]
+        struct Discovery<'a> {
+            cli: &'a str,
+            version: Option<String>,
+            options: Vec<Value>,
+        }
+        serde_json::to_string(&Discovery {
+            cli: &self.cli,
+            version,
+            options,
+        })
+        .map_err(|e| e.to_string())
     }
 }
 
@@ -310,6 +325,10 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
     let (loaded, reused) =
         tokio::join!(biased; first.load(&one,&id,false), reopened.load(&other,&other_id,false));
     let saved = loaded.unwrap();
+    let live: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(live["version"], "0.180.0");
+    assert_eq!(live["cli"], executable.to_str().unwrap());
+    assert!(!saved.contains("local-test"));
     assert!(saved.contains("only-here"));
     assert_eq!(reused.unwrap(), saved);
     assert!(reopened.check("only-here", "high", true).is_ok());
@@ -320,12 +339,13 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
     assert!(updated.contains("other-folder"));
     assert!(first.check("only-here", "high", false).is_err());
     let (empty, empty_id) = folder("no-models");
+    let result = provider(&empty, &empty_id)
+        .load(&empty, &empty_id, true)
+        .await
+        .unwrap();
     assert_eq!(
-        provider(&empty, &empty_id)
-            .load(&empty, &empty_id, true)
-            .await
-            .unwrap(),
-        "[]"
+        serde_json::from_str::<Value>(&result).unwrap()["options"],
+        serde_json::json!([])
     );
     let (offline, offline_id) = folder("no-login");
     assert!(
@@ -334,7 +354,16 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
             .await
             .is_err()
     );
-    assert_eq!(provider(&one, &id).read().unwrap(), updated);
+    // Only the model list survives on disk. A cache hit proves no current CLI version.
+    let cached = provider(&one, &id).read().unwrap();
+    assert_eq!(
+        cached,
+        provider(&one, &id).load(&one, &id, false).await.unwrap()
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&cached).unwrap(),
+        serde_json::from_str::<Value>(&updated).unwrap()["options"]
+    );
     let config = Path::new(&one).join(".codex");
     fs::create_dir(&config).unwrap();
     fs::write(config.join("config.toml"), "").unwrap();
@@ -371,7 +400,10 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
     assert_eq!(raw, b.unwrap());
     assert_eq!(catalog.source(), "isolated");
     assert_ne!(catalog.cache_key(), catalog.source());
-    let models: Vec<Value> = serde_json::from_str(&raw).unwrap();
+    let live: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(live["version"], "1.19.6");
+    assert_eq!(live["cli"], cli.to_str().unwrap());
+    let models = live["options"].as_array().unwrap();
     let smart = models.iter().find(|m| m["id"] == "local/smart").unwrap();
     assert_eq!(smart["defaultEffort"], "high");
     assert_eq!(smart["efforts"][0]["id"], "low");
@@ -381,7 +413,10 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
     fs::write(dir.join("opencode/empty"), "").unwrap();
     let (a, b) = tokio::join!(catalog.load(cwd, &id, true), catalog.load(cwd, &id, true));
     assert!(a.is_err() && b.is_err());
-    assert_eq!(catalog.read().unwrap(), raw);
+    assert_eq!(
+        serde_json::from_str::<Value>(&catalog.read().unwrap()).unwrap(),
+        live["options"]
+    );
     assert_eq!(
         fs::read_to_string(dir.join("opencode/lists")).unwrap(),
         "first\nrefresh\nrefresh\n"

@@ -1,5 +1,6 @@
 // Wire format for the local workspace. Empty strings mean "not confirmed" for
 // native ids and options. Live callbacks and approval tokens never cross it.
+export const steerPrefix = "已补充到本轮\n";
 export const harnesses = ["codex", "opencode", "claude"] as const;
 export type Harness = (typeof harnesses)[number];
 export type ModelOption = {
@@ -119,6 +120,7 @@ export type RecordRow = {
   title: string;
   updated: number;
   draft: Draft;
+  queued?: Draft;
   bindings: Binding[];
   activeBindingId: string | null;
   retained?: number;
