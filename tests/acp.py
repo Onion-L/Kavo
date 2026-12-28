@@ -287,7 +287,8 @@ for line in sys.stdin:
             assert permission['bash'] == 'ask' and permission['external_directory'] == 'deny'
             text = edit_flag(text == 'forged-option', text == 'quit-edit')
         else:
-            assert permission['edit'] == permission['bash'] == permission['external_directory'] == 'deny'
+            assert permission['edit'] == 'ask'
+            assert permission['bash'] == 'ask' and permission['external_directory'] == 'deny'
         if text == '第二轮':
             assert resumed and model == 'local/smart' and effort == 'high'
         if text == '你好':

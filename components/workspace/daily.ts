@@ -34,7 +34,7 @@ function conversation(project: Project, initial: Harness = "codex") {
         revision: 0,
         text: "",
         files: [],
-        settings: { model: "", effort: "", mode: "readOnly" },
+        settings: { model: "", effort: "", mode: "confirm" },
       } as Draft,
       turns: [] as Turn[],
       hiddenReplies: new Set<Item>(),
@@ -86,7 +86,7 @@ export function isBlankSession(c: Chat) {
     !c.quotes().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
-    c.codex.mode() === "readOnly" && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
+    (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
 }
 
 function reason(error: unknown) {
@@ -449,7 +449,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         return false;
       }
       c.error.set("");
-      c.codex.mode.set("readOnly");
+      c.codex.mode.set("confirm");
       c.codex.harness.set(h);
     }
     lastHarness.set(h);
@@ -479,7 +479,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         const previous = staged?.target === h ? staged : undefined;
         c.handoff.set({
           target: h,
-          settings: { model, effort, mode: previous?.settings.mode ?? "readOnly" },
+          settings: { model, effort, mode: previous?.settings.mode ?? "confirm" },
           context: previous?.context ?? (device.values().includeHistory ? contextFor(c.log, h) : ""),
         });
       } else {
@@ -764,7 +764,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       || (attachments.length ? "请查看附件。" : "");
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
     if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || text === "/compact")) {
-      c.error.set("Claude Code 仅支持只读和逐次确认，无法手动压缩上下文。");
+      c.error.set("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
       return;
     }
     if (attachments.length && text === "/compact") {

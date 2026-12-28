@@ -3,6 +3,7 @@ import { projectTurns, withMessage } from "./components/workspace/turns";
 import {
   formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
 } from "./components/workspace/daily/quoteState";
+import { parsePlanText, parseTodos, todoProgress } from "./components/workspace/daily/progress";
 import type { Message } from "./components/workspace/preview";
 import type { Snapshot } from "./components/workspace/contracts";
 const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
@@ -170,7 +171,7 @@ test("daily providers: a new chat shows the last explicit OpenCode model and eff
   expect(app.shows("id:model-picker >> text:Shared")).toBe(true);
   expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
   const [fresh, original] = saved().sessions;
-  expect(fresh.draft.settings).toEqual({ model: "shared", effort: "high", mode: "readOnly" });
+  expect(fresh.draft.settings).toEqual({ model: "shared", effort: "high", mode: "confirm" });
   expect(fresh.bindings).toEqual([]);
   expect(original.draft.text).toBe("未发草稿");
   expect(queries).toEqual(["/tools with space/opencode"]);
@@ -226,13 +227,13 @@ test("daily standalone: direct sends start from separate workspaces and preserve
   await app.waitFor("messages=expect-low|final3");
   await app.waitFor("idle");
   expect(app.shows("other-folder requested low")).toBe(true);
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
   await app.press("save-draft");
   await app.press("B");
   await app.waitFor("unbound");
   expect(app.shows("messages=")).toBe(true);
   expect(app.shows("draft=")).toBe(true);
-  expect(app.shows("next=readOnly")).toBe(true);
+  expect(app.shows("next=confirm")).toBe(true);
   await app.press("direct");
   await app.waitFor("messages=expect-low|final3");
   await app.waitFor("idle");
@@ -252,7 +253,7 @@ test("daily standalone: the first dispatch cannot inherit later model or permiss
   await app.waitFor("messages=expect-low|final3");
   await app.waitFor("idle");
   expect(app.shows("other-folder requested low")).toBe(true);
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
   expect(app.shows("next=confirm")).toBe(true);
   expect(app.shows("no-effort/")).toBe(true);
 });
@@ -394,7 +395,7 @@ test("daily bridge: model and effort follow each send, not the latest selection"
   await app.press("change-during-send");
   await app.waitFor("messages=expect-high|final3");
   expect(app.shows("only-here requested high")).toBe(true);
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
   expect(app.shows("no-effort/")).toBe(true);
   await app.press("again");
   await app.waitFor("messages=expect-high|final3|expect-default|final4");
@@ -459,23 +460,20 @@ test("daily bridge: a second writer keeps the draft and never queues behind a pe
 
 test("daily bridge: a pending approval and an interrupt stay in the sending chat", async () => {
   const app = await setup();
+  await app.setViewport(1100, 900);
   await app.press("ask");
   await app.waitFor("decide-deny");
-  await app.press("B");
-  await app.waitFor("only-here/low");
+  await app.press("standalone");
+  await app.waitFor("independent");
   expect(app.shows("approval-bar")).toBe(false);
   expect(app.shows("pending=1")).toBe(true);
   await app.press("slow");
-  await app.waitFor("messages=slow-reply|final3");
-  expect(app.shows("pending=1")).toBe(true);
-  await app.press("A");
+  await app.waitFor("B-start");
+  await app.press("first");
+  await app.waitFor("decide-deny");
   await app.press("decide-deny");
   await app.waitFor("pending=0");
-  await app.waitFor("idle");
-  await app.press("B");
-  await app.press("slow");
-  await app.waitFor("B-start");
-  await app.press("A");
+  await app.press("first");
   await app.press("long");
   await app.waitFor("running");
   await app.waitFor("waiting-for-stop");
@@ -483,9 +481,9 @@ test("daily bridge: a pending approval and an interrupt stay in the sending chat
   await app.press("stop");
   await app.waitFor("idle");
   expect(app.shows("Stopped")).toBe(true);
-  await app.press("B");
-  expect(app.shows("running")).toBe(true);
-  await app.waitFor("messages=slow-reply|final3|slow-reply|final4");
+  await app.press("last");
+  await app.waitFor("independent");
+  await app.waitFor("messages=slow-reply|final3");
   expect(app.shows("pending=0")).toBe(true);
 });
 
@@ -1168,7 +1166,7 @@ test("daily handoff: a project can start OpenCode from Codex with only the edite
   await app.press("project-switch");
   await app.waitFor("messages=expect-high|final3|new-opencode|echo:new-acp");
   await app.waitFor("idle");
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
 });
 
 test("daily handoff: rejected target restores the source and draft without replay", async () => {
@@ -1188,12 +1186,12 @@ test("daily handoff: rejected target restores the source and draft without repla
   await app.waitFor("text:echo:第二轮");
 });
 
-test("daily OpenCode: two read-only turns keep the original binding and apply a new effort", async () => {
+test("daily OpenCode: two confirm turns keep the original binding and apply a new effort", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-first");
   await app.waitFor("messages=你好|echo:你好");
   await app.waitFor("idle");
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
   await app.press("acp-next");
   await app.waitFor("messages=你好|echo:你好|第二轮|echo:第二轮");
   await app.waitFor("idle");
@@ -1353,7 +1351,7 @@ test("daily OpenCode approval: create, approve a command, grant full access then
   await app.press("acp-next");
   await app.waitFor("text:echo:第二轮");
   await app.waitFor("idle");
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
 });
 
 test("daily OpenCode approval: reused wire IDs need a new decision and only allow once edits the file", async () => {
@@ -1524,7 +1522,7 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
   await app.press("to-claude");
   await app.waitFor("messages=你好|echo:你好|claude-ask|Claude first high");
   await app.waitFor("idle");
-  expect(app.shows("policy=readOnly")).toBe(true);
+  expect(app.shows("policy=confirm")).toBe(true);
   await app.press("same-peer");
   await app.waitFor("target=codex");
   await app.press("to-codex");
@@ -1610,13 +1608,13 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
   expect(save?.sessions[0].draft.harness).toBe("claude");
   expect(app.accessibility("model-picker")?.name).toBe("Claude Code · Sonnet");
   await app.press("permissions");
-  await app.waitFor("mode-readOnly");
-  expect(app.shows("mode-confirm")).toBe(true);
+  await app.waitFor("mode-confirm");
+  expect(app.shows("mode-readOnly")).toBe(false);
   expect(app.shows("mode-autoEdit")).toBe(false);
   expect(app.shows("mode-fullAccess")).toBe(false);
-  await app.press("mode-readOnly");
+  await app.press("mode-confirm");
   await app.submit("message");
-  await app.waitFor("Claude Code 仅支持只读和逐次确认，无法手动压缩上下文。");
+  await app.waitFor("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
   expect(app.value("message")).toBe("/compact");
   expect(save?.sessions[0].turns).toEqual([]);
 });
@@ -1736,3 +1734,31 @@ for (const harness of ["opencode", "claude"]) {
     await again.waitUntil(() => again.quit());
   });
 }
+
+test("daily progress: plan snapshots parse into todo rows", () => {
+  expect(parseTodos({ plan: [{ step: "one", status: "inProgress" }, { content: "two", status: "completed" }] })).toEqual([
+    { title: "one", status: "in_progress" },
+    { title: "two", status: "done" },
+  ]);
+  expect(parsePlanText('{"todos":[{"title":"a","status":"pending"}]}')).toEqual([{ title: "a", status: "pending" }]);
+  expect(todoProgress([{ title: "a", status: "done" }, { title: "b", status: "pending" }])).toEqual({ done: 1, total: 2 });
+});
+
+test("daily progress: dock shows completed todos and a running background command", async () => {
+  const app = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 920, height: 820 });
+  await app.waitFor("ready");
+  await app.type("root", project);
+  await app.press("add");
+  await app.waitFor("progress-demo");
+  expect(app.shows("progress-dock")).toBe(false);
+  await app.press("progress-demo");
+  await app.waitFor("progress-card");
+  expect(app.shows("当前进度")).toBe(true);
+  expect(app.shows("6/6")).toBe(true);
+  expect(app.shows("Baseline tests + research t3code/Kavo data sources")).toBe(true);
+  expect(app.shows("progress-bash")).toBe(true);
+  expect(app.shows("后台 Bash")).toBe(true);
+  await app.press("progress-pill");
+  expect(app.shows("progress-card")).toBe(false);
+  expect(app.shows("progress-pill")).toBe(true);
+});

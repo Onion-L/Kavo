@@ -83,6 +83,23 @@ async fn context_usage_and_compaction_are_bound_to_one_turn() {
 }
 
 #[tokio::test]
+async fn plan_updates_replace_the_current_todo_snapshot() {
+    let (_, events) = run(r#"
+        echo '{"method":"turn/plan/updated","params":{"threadId":"a","turnId":"t","plan":[{"step":"one","status":"inProgress"},{"step":"two","status":"pending"}]}}'
+        echo '{"method":"turn/plan/updated","params":{"threadId":"other","turnId":"t","plan":[{"step":"ignored","status":"completed"}]}}'
+        echo '{"method":"turn/plan/updated","params":{"threadId":"a","turnId":"t","plan":[{"step":"one","status":"completed"},{"step":"two","status":"completed"}]}}'
+        echo '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t","status":"completed"}}}'
+    "#).await.unwrap();
+    let plans: Vec<_> = events.iter().filter(|e| e.kind == "plan").collect();
+    assert_eq!(plans.len(), 2);
+    let first: Value = serde_json::from_str(&plans[0].text).unwrap();
+    let last: Value = serde_json::from_str(&plans[1].text).unwrap();
+    assert_eq!(first["todos"][0]["status"], "in_progress");
+    assert_eq!(last["todos"][1]["title"], "two");
+    assert_eq!(last["todos"][1]["status"], "done");
+}
+
+#[tokio::test]
 async fn compact_ack_is_not_completion_and_notifications_can_arrive_first() {
     for (item, ok) in [("contextCompaction", true), ("unknown", false)] {
         let script = format!(

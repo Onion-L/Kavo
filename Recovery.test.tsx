@@ -10,7 +10,7 @@ import type {
   Snapshot,
 } from "./components/workspace/contracts";
 
-const settings: Settings = { model: "saved", effort: "high", mode: "readOnly" };
+const settings: Settings = { model: "saved", effort: "high", mode: "confirm" };
 function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", harness: Harness = "codex"): Recovery {
   const command = "/missing/" + harness;
   const draft: Draft = { id: "d", revision: 2, text: next, files: [], settings };
@@ -176,7 +176,7 @@ test("handoff: edit, restore and cancel an offline handoff without changing the 
   await app.keyboard.press("escape");
   await app.wait(250);
   expect(app.shows("OpenCode → Codex")).toBe(true);
-  expect(app.shows("只读")).toBe(true);
+  expect(app.shows("逐次确认")).toBe(true);
   expect(app.value("message")).toBe("my draft");
   await app.press("handoff-preview");
   await app.waitFor("handoff-context");
@@ -352,7 +352,7 @@ test("recovery: full access is never silently restored from a draft", async () =
   const history = fixture("finished", "draft");
   history.snapshot!.sessions[0].draft.settings = { ...settings, mode: "fullAccess" };
   const { app, lookups } = await boot(history);
-  expect(app.shows("只读")).toBe(true);
+  expect(app.shows("逐次确认")).toBe(true);
   expect(app.shows("完全访问")).toBe(false);
   expect(app.value("message")).toBe("draft");
   expect(lookups).toEqual([]);

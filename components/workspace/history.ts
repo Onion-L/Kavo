@@ -3,6 +3,7 @@ import type { Chat } from "./daily";
 import type { Draft, Harness, Item, Receipt, RecordRow, Settings, Snapshot, Turn } from "./contracts";
 import type { Message } from "./preview";
 import { compactionTime, restoreTools } from "./codex";
+import { parsePlanText } from "./daily/progress";
 
 export function draftOf(c: Chat): Draft {
   const prev = c.log.draft;
@@ -200,11 +201,13 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.attachments.set(row.draft.attachments ?? []);
   c.draft.set(row.draft.text);
   const t = c.codex;
+  t.todos.set([]);
   t.selected.set(row.draft.settings.model);
   t.effort.set(row.draft.settings.effort);
   // Full access requires a fresh decision after reopening the app.
+  // Legacy readOnly drafts map to confirm now that the UI has no read-only option.
   const mode = row.draft.settings.mode;
-  t.mode.set(mode === "fullAccess" ? "readOnly" : mode);
+  t.mode.set(mode === "fullAccess" || mode === "readOnly" ? "confirm" : mode);
   t.needsReview.set(row.needsReview);
   const binding = activeBinding(row);
   if (binding) {
@@ -229,8 +232,8 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     const { settings, target } = staged;
     t.models(target).selected.set(settings.model);
     t.models(target).effort.set(settings.effort);
-    c.handoff.set(settings.mode === "fullAccess"
-      ? { ...staged, settings: { ...settings, mode: "readOnly" } } : staged);
+    c.handoff.set(settings.mode === "fullAccess" || settings.mode === "readOnly"
+      ? { ...staged, settings: { ...settings, mode: "confirm" } } : staged);
   }
   const messages: Message[] = [];
   for (const turn of row.turns) {
@@ -268,6 +271,12 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       }
       if (item.kind === "tools") {
         if (item.calls.length) messages.push(restoreTools(item.calls));
+        for (const call of item.calls) {
+          if (call.target === "TodoWrite" || call.invocation === "TodoWrite") {
+            const todos = parsePlanText(call.output || call.invocation);
+            if (todos.length) t.todos.set(todos);
+          }
+        }
       } else if (item.kind === "user")
         messages.push({
           kind: "user",

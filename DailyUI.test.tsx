@@ -564,7 +564,8 @@ test("daily: new session picks a new project chat or no project without touching
   await app.press("New session");
   await app.type("project-search", "first");
   await app.submit("project-search");
-  expect(app.accessibility("composer-project")?.name).toBe("/first/work");
+  expect(app.shows("id:choose-project >> text:要在 work 中构建什么？")).toBe(true);
+  expect(app.shows("composer-project")).toBe(false);
   expect(app.value("message")).toBe("");
   await app.keyboard.press("mod+b");
   await app.press("New session");
@@ -641,8 +642,9 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   await app.type("project-search", "first");
   await app.submit("project-search");
   expect(app.value("message")).toBe("甲的草稿");
-  expect(app.accessibility("composer-project")?.name).toBe("/first/work");
-  await app.press("composer-project");
+  expect(app.shows("id:choose-project >> text:要在 work 中构建什么？")).toBe(true);
+  expect(app.shows("composer-project")).toBe(false);
+  await app.press("choose-project");
   await app.press("jump-project-/other/work");
   expect(app.value("message")).toBe("乙的草稿");
   await app.keyboard.press("mod+k");
@@ -653,7 +655,7 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   await app.press("New session");
   await app.submit("project-search");
   expect(app.value("message")).toBe("");
-  expect(app.accessibility("composer-project")?.name).toBe("/first/work");
+  expect(app.shows("id:choose-project >> text:要在 work 中构建什么？")).toBe(true);
   await app.press("乙的草稿");
   expect(app.value("message")).toBe("乙的草稿");
 });
@@ -1463,7 +1465,7 @@ test("daily models: browsing and favorites only move the preview, choices commit
   expect(setup.commands.length).toBe(1);
 });
 
-test("daily permissions: four compact rows, cancel by default and explicit access per chat", async () => {
+test("daily permissions: three rows without readOnly, outside press closes and popup clears composer", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
   await add(app, "/work");
@@ -1471,15 +1473,22 @@ test("daily permissions: four compact rows, cancel by default and explicit acces
   await app.type("message", "草稿");
   const before = setup.calls.length;
   await app.press("permissions");
-  for (const id of ["readOnly", "confirm", "autoEdit", "fullAccess"]) {
+  expect(app.shows("mode-readOnly")).toBe(false);
+  const editor = app.layout("composer")!;
+  for (const id of ["confirm", "autoEdit", "fullAccess"]) {
     const row = app.layout("mode-" + id)!;
-    expect(app.accessibility("mode-" + id)?.selected).toBe(id === "readOnly");
+    expect(app.accessibility("mode-" + id)?.selected).toBe(id === "confirm");
     expect(row.clipped).toBe(false);
     expect(row.height).toBeGreaterThanOrEqual(48);
+    expect(row.y + row.height).toBeLessThanOrEqual(editor.y);
   }
-  expect(app.shows("只读沙箱，禁止提权")).toBe(true);
+  expect(app.shows("修改文件和执行非可信命令前询问")).toBe(true);
   expect(app.shows("可修改项目外文件、执行命令，无需确认")).toBe(true);
   expect(app.shows("仅限当前会话，从下一轮开始生效")).toBe(false);
+  await app.press("conversation");
+  expect(app.shows("mode-confirm")).toBe(false);
+  expect(app.accessibility("permissions")?.expanded).toBe(false);
+  await app.press("permissions");
   await app.press("mode-autoEdit");
   await app.press("allow-permission");
   expect(app.shows("自动编辑")).toBe(true);
@@ -1501,8 +1510,8 @@ test("daily permissions: four compact rows, cancel by default and explicit acces
   expect(app.value("message")).toBe("草稿");
   expect(setup.calls.length).toBe(before);
   await app.press("permissions");
-  await app.press("mode-readOnly");
-  expect(app.shows("只读")).toBe(true);
+  await app.press("mode-confirm");
+  expect(app.shows("逐次确认")).toBe(true);
 });
 
 test("daily models: keyboard selection and Escape in a compact split never send", async () => {
@@ -1604,7 +1613,7 @@ test("daily motion: pointer and keyboard popups preserve focus with either motio
     await app.keyboard.press("down");
     await app.keyboard.press("escape");
     await app.press("permissions");
-    await app.press("mode-readOnly");
+    await app.press("mode-confirm");
     await app.press("attachment");
     await app.waitFor("reference-docs");
     expect(app.viewStyle("file-suggestions")?.opacity).toBe(1);
@@ -2121,9 +2130,9 @@ test("daily controls: tabs, selects and popup triggers expose semantics and keyb
   await add(app, "/work");
   expect(app.accessibility("permissions")?.expanded).toBe(false);
   await app.press("permissions");
-  await app.waitFor("mode-readOnly");
+  await app.waitFor("mode-confirm");
   expect(app.accessibility("permissions")?.expanded).toBe(true);
-  expect(app.layout("mode-readOnly")!.y).toBeGreaterThan(200);
+  expect(app.layout("mode-confirm")!.y).toBeGreaterThan(200);
   await app.keyboard.press("escape");
   expect(app.accessibility("permissions")?.expanded).toBe(false);
 

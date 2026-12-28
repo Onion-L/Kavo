@@ -11,7 +11,7 @@
 | [项目与会话](subsystems/PROJECTS.md) | 本地目录和独立对话，搜索、草稿、归档、恢复、删除及移除项目。目录被替换后禁止续聊 |
 | [工作区](subsystems/WORKSPACE.md) | [阅读](subsystems/WORKSPACE.md#对话阅读)、[输入与附件](subsystems/WORKSPACE.md#输入与附件)、[技能和指令](subsystems/WORKSPACE.md#技能和斜杠指令)、[Git 审查](subsystems/WORKSPACE.md#git-审查)、[本机终端](subsystems/WORKSPACE.md#本机终端) |
 | [模型与工具](subsystems/APP-SERVER.md) | 可在同一会话[切换执行端](subsystems/WORKSPACE.md#选择模型与交接)，各端独立保存模型列表和原线程 |
-| [权限](subsystems/APPROVALS.md) | 三端均支持只读和逐次确认。Codex、OpenCode 另支持自动编辑和完全访问 |
+| [权限](subsystems/APPROVALS.md) | 三端均默认逐次确认。Codex、OpenCode 另支持自动编辑和完全访问（界面已移除「只读」档位） |
 | [本地存储](../README.md#本地记录) | SQLite，支持离线浏览和备份 |
 
 实测记录见 [Codex](archive/DAILY-RESULTS.md)、[OpenCode](archive/OPENCODE-RESULTS.md)、[Claude Code](archive/CLAUDE-RESULTS.md)、[跨端交接](archive/HANDOFF-RESULTS.md)和[技能调用](archive/SKILL-RESULTS.md)。

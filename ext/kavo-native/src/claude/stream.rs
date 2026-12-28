@@ -76,7 +76,7 @@ impl Connection {
                         || msg["mcp_servers"] != json!([])
                         || !msg["tools"].as_array().is_some_and(|v| {
                             v.iter().all(|t| {
-                                matches!(t.as_str(), Some("Read" | "Glob" | "Grep"))
+                                matches!(t.as_str(), Some("Read" | "Glob" | "Grep" | "TodoWrite"))
                                     || (req.mode == crate::Mode::Confirm
                                         && matches!(t.as_str(), Some("Bash" | "Edit" | "Write")))
                             })
@@ -196,6 +196,9 @@ impl Stream {
                         return Err(INVALID.into());
                     }
                     call.emit(req, key)?;
+                    if name == "TodoWrite" {
+                        crate::codex::emit_plan(req, &block["input"])?;
+                    }
                     self.actions.calls.insert(key.into(), call);
                 }
                 _ => {}
@@ -230,7 +233,9 @@ impl Stream {
             .into();
             let output = block["content"].as_str().unwrap_or("");
             let end = output.floor_char_boundary(64 * 1024);
-            tool.output = output[..end].into();
+            if tool.invocation != "TodoWrite" {
+                tool.output = output[..end].into();
+            }
             req.send("tool", key, "", Some(tool), None)?;
             if end < output.len() {
                 req.emit("truncated", key, "")?;

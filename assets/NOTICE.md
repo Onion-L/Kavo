@@ -25,9 +25,12 @@ Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当�
 | `kavo/folder-dashed.svg` | 下列 Lucide 的 `folder.svg`，轮廓改为虚线 | No project 分组 |
 | `kavo/star.svg`、`kavo/star-filled.svg` | Kavo 三栏联选原型中的 i-star、i-filled 路径，补齐 SVG 画布和线条样式 | 项目内收藏状态图形 |
 | `kavo/commands/*.svg` | Kavo 原创，按 16 点画布绘制 | 指令、模板和技能补全菜单 |
+| `kavo/progress-list.svg`、`kavo/progress-done.svg` | Kavo 原创，按进度卡片参考绘制 | 当前进度标题与胶囊图标 |
+| `icons/circle-check.svg` | Kavo 按参考图圆周与勾线重绘 | 已完成待办 |
 | `icons/*.svg` | Lucide Contributors 与 Cole Bemis。[lucide-static 0.541.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.541.0.tgz) 的 `icons/` 同名文件 | 按 [Lucide 许可](https://lucide.dev/license)保留 [ISC 及 Feather 部分的 MIT 声明](Lucide-LICENSE.txt) |
 | `fonts/Geist.ttf`、`Geist-Medium.ttf`、`Geist-SemiBold.ttf` | Vercel 与 basement.studio。[geist 1.10.0](https://registry.npmjs.org/geist/-/geist-1.10.0.tgz) 的 `dist/fonts/geist-sans/`，Regular 文件本地名省略 `-Regular` | 按 [Geist 项目](https://github.com/vercel/geist-font)说明随附 [SIL OFL 1.1](fonts/Geist-OFL.txt) |
 | `fonts/GeistMono.ttf` | 同一 Geist 包的 `dist/fonts/geist-mono/GeistMono-Regular.ttf` | 同上 |
+| `fonts/SymbolsNerdFontMono-Regular.ttf` | [ryanoasis/nerd-fonts v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1) 的 `NerdFontsSymbolsOnly.tar.xz` | 终端 Nerd Font / Powerline 图标回退（参考 T3 Code）；随附 [MIT 许可](fonts/NerdFonts-LICENSE.txt)，各图标集上游许可详见 nerd-fonts 审计记录 |
 
 ## 重新核对
 
@@ -37,3 +40,4 @@ Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当�
 | --- | --- |
 | lucide-static-0.541.0.tgz | `c4f3ca382f0584165cfd87660475624a620a31d5db8fd4889a0d49b65cb0c643` |
 | geist-1.10.0.tgz | `99d857a86c158a2b509beabc19cf3a2fc06526baf915a39d760a2a7f8c450d56` |
+| NerdFontsSymbolsOnly.tar.xz (v3.5.1) | `01172f37db8543edb102e5cb5c64101c9f4686630804d49b419aa07b23a69996` |

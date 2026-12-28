@@ -15,11 +15,10 @@ import {
   type Glyph,
 } from "./controls";
 import {
-  windowSize,
   context,
   effect,
   keymap,
-  reduceMotion,
+  Overlay,
   Scroll,
   signal,
   Text,
@@ -31,7 +30,7 @@ import {
 } from "nsh";
 import { Button, Dialog, Input, Popover } from "nsh/base";
 import { Tooltip } from "../ui";
-import { motion, popupMotion, popupStart, pressClass, pressTransition } from "./motion";
+import { popupMotion, popupStart, pressClass, pressTransition } from "./motion";
 import { menuCursor } from "./menu";
 import type { Prompt } from "./preview";
 
@@ -137,8 +136,8 @@ export function Popup(p: {
     </Popover>
   );
 }
-// Keep the buttons in the window's focus tree. A macOS popover has a
-// separate native window and a click can otherwise reach the editor below.
+// Keep menus inside the root view so outside presses and Escape close cleanly.
+// A macOS Popover opens a separate native window where clicks can fall through.
 export function ActionMenu(p: {
   label: string;
   class: string;
@@ -146,59 +145,17 @@ export function ActionMenu(p: {
   width: number;
   end?: boolean;
   above?: boolean;
+  anchor?: ViewRef;
   trigger: JSX.Element;
   children: JSX.Element;
   open: boolean;
   change: (value: boolean) => void;
 }) {
-  let trigger: ViewRef;
-  const box = signal<{ x: number; y: number; right: number; bottom: number }>();
-  const shown = signal(false);
+  let trigger!: ViewRef;
   const focus = returnToComposer();
   function dismiss() {
     p.change(false);
     focus();
-  }
-  effect(() => {
-    if (!p.open) return;
-    const unbind = keymap.bind("escape", dismiss, { when: "always", overFocused: true });
-    let cancelled = false;
-    let revealFrame = 0;
-    void trigger.measure().then((layout) => {
-      if (cancelled || !layout) return;
-      const { x, y } = layout.pagePosition;
-      box.set({ x, y, right: x + layout.bounds.size.width, bottom: y + layout.bounds.size.height });
-      revealFrame = requestAnimationFrame(() => {
-        if (!cancelled) shown.set(true);
-      });
-    });
-    return () => {
-      unbind();
-      cancelled = true;
-      cancelAnimationFrame(revealFrame);
-      box.set(undefined);
-      shown.set(false);
-    };
-  });
-  function position() {
-    const anchor = box();
-    if (!anchor) return { opacity: 0, pointerEvents: "none" as const };
-    const size = windowSize();
-    const x = p.end ? anchor.right - p.width : anchor.x;
-    const left = Math.max(8, Math.min(x, size.width - p.width - 8));
-    const flipAbove = p.above && anchor.y > 210;
-    const reduced = reduceMotion();
-    const origin = (flipAbove ? "bottom " : "top ") + (p.end ? "right" : "left");
-    return {
-      left,
-      ...(flipAbove ? { bottom: size.height - anchor.y + 6 } : { top: anchor.bottom + 6 }),
-      transformOrigin: origin,
-      opacity: shown() ? 1 : 0,
-      transform: shown() || reduced ? "none" : "scale(0.97)",
-      transitionProperty: reduced ? "opacity" : "opacity, transform",
-      transitionDuration: motion.popup,
-      transitionTimingFunction: motion.out,
-    };
   }
   return (
     <>
@@ -211,17 +168,25 @@ export function ActionMenu(p: {
         hasPopup
         expanded={p.open}
         tooltip={p.hint ? <Tooltip>{p.hint}</Tooltip> : undefined}
-        onPress={() => p.change(true)}
+        onPress={() => p.change(!p.open)}
       >
         {p.trigger}
       </Button>
       <If when={p.open}>
-        <Dialog animation="none" autoFocus={false} accessibilityLabel={p.hint ?? p.label}
-          onOpenChange={(e) => { if (!e.open) dismiss(); }}
-          class="absolute gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
-          style={{ width: p.width, ...position() }}>
+        <Overlay
+          anchor={p.anchor ?? trigger}
+          placement={p.above ? "top" : "bottom"}
+          align={p.end ? "end" : "start"}
+          offset={p.anchor ? 8 : 6}
+          margin={10}
+          accessibilityLabel={p.hint ?? p.label}
+          onPressOutside={dismiss}
+          onCancel={dismiss}
+          class="gap-0.5 rounded-xl border border-[#dedede] dark:border-[#303030] bg-[#ffffff] dark:bg-[#1b1b1b] p-1 shadow-xl"
+          style={{ width: p.width }}
+        >
           {p.children}
-        </Dialog>
+        </Overlay>
       </If>
     </>
   );

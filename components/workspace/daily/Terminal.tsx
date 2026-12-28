@@ -1,6 +1,7 @@
 import { Clipboard, cleanup, effect, signal, View } from "nsh";
 import { Terminal, type TerminalRef } from "nsh/base";
 import { Tooltip } from "../../ui";
+import symbols from "../../../assets/fonts/SymbolsNerdFontMono-Regular.ttf";
 import { Action, font, Icon, Label, muted } from "../controls";
 import type { Chat } from "../daily";
 import { Pill } from "../overlays";
@@ -51,7 +52,7 @@ export function TerminalPanel(p: { chat: Chat; max: number; blocked: boolean; hi
         accessibilityLabel="本机终端"
         class="flex-1 mx-3 mb-2"
         palette={{ foreground: "#E4E4E4", background: "#101010" }}
-        fontFamily={font.mono}
+        fontFamily={`'${font.mono}', '${symbols}', Menlo, monospace`}
         fontSize={12.5}
         lineHeight={18}
         scrollback={1000}

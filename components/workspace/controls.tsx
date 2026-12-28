@@ -29,6 +29,8 @@ import shield from "../../assets/icons/shield.svg";
 import clip from "../../assets/icons/paperclip.svg";
 import stop from "../../assets/icons/square.svg";
 import check from "../../assets/icons/check.svg";
+import circleCheck from "../../assets/icons/circle-check.svg";
+import listChecks from "../../assets/icons/list-checks.svg";
 import close from "../../assets/icons/x.svg";
 import document from "../../assets/icons/file-text.svg";
 import copy from "../../assets/icons/copy.svg";
@@ -77,6 +79,8 @@ import home from "../../assets/icons/house.svg";
 import drive from "../../assets/icons/hard-drive.svg";
 import eye from "../../assets/icons/eye.svg";
 import list from "../../assets/icons/list.svg";
+import progressList from "../../assets/kavo/progress-list.svg";
+import progressDone from "../../assets/kavo/progress-done.svg";
 import filter from "../../assets/icons/list-filter.svg";
 import rightPanel from "../../assets/icons/panel-right.svg";
 import tree from "../../assets/icons/panel-left.svg";
@@ -123,6 +127,8 @@ const icons = {
   drive,
   eye,
   list,
+  progressList,
+  progressDone,
   filter,
   rightPanel,
   tree,
@@ -166,6 +172,8 @@ const icons = {
   expanded: down,
   stop,
   check,
+  circleCheck,
+  listChecks,
   close,
   document,
   copy,

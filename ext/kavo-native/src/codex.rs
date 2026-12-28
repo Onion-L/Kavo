@@ -2,12 +2,14 @@ mod approvals;
 mod catalog;
 mod events;
 mod models;
+mod plan;
 mod tools;
 mod turn;
 
 use crate::{Mode, store::PriorTurns};
 pub use approvals::Answer;
 pub(super) use catalog::Catalog;
+pub(crate) use plan::emit as emit_plan;
 pub use events::{ApprovalInfo, CodexEvent, ToolInfo, TurnOutcome};
 pub use models::list_models;
 use serde_json::{Value, json};

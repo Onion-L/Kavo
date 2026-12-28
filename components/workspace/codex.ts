@@ -1,6 +1,7 @@
 import { ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
 import type { Dispatch, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
+import { parsePlanText, type TodoItem } from "./daily/progress";
 import { harnessLabel } from "./handoff";
 import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
@@ -204,7 +205,7 @@ export function createHarnessChat(initial: Harness = "codex") {
   const model = signal("");
   const applied = signal("");
   const appliedEffort = signal("");
-  const appliedMode = signal<Settings["mode"]>("readOnly");
+  const appliedMode = signal<Settings["mode"]>("confirm");
   let executable = "";
   function resetModels() {
     if (!client) models().reset();
@@ -215,7 +216,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     client?.acknowledgeReview();
     needsReview.set(false);
   }
-  const mode = signal<Settings["mode"]>("readOnly");
+  const mode = signal<Settings["mode"]>("confirm");
   const threadId = signal("");
   const usage = signal<{ used: number; size: number; model: string }>();
   const quota = signal<{ id: string; label: string; percent: number; resetsAt?: number }[]>([]);
@@ -225,6 +226,7 @@ export function createHarnessChat(initial: Harness = "codex") {
   const turnId = signal("");
   const approvals = signal<Approval[]>([]);
   const answering = signal("");
+  const todos = signal<TodoItem[]>([]);
 
   async function send(
     target: Target,
@@ -280,6 +282,7 @@ export function createHarnessChat(initial: Harness = "codex") {
             appliedEffort.set(sent.effort);
             appliedMode.set(sent.mode);
             turnId.set(event.id);
+            todos.set([]);
             if (!stopping()) status.set("working");
           } else if (event.kind === "context") {
             usage.set({ used: Number(event.id), size: Number(event.text), model: model() });
@@ -316,6 +319,8 @@ export function createHarnessChat(initial: Harness = "codex") {
             } catch {
               // Ignore malformed optional quota telemetry.
             }
+          } else if (event.kind === "plan") {
+            todos.set(parsePlanText(event.text));
           } else if (event.kind === "compacting") {
             compacting.set(true);
             usage.set(undefined);
@@ -463,6 +468,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     acknowledgeReview,
     threadId,
     turnId,
+    todos,
     send,
     cancel,
     detach,

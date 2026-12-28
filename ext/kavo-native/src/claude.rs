@@ -90,12 +90,12 @@ impl Connection {
         // Require the host to authorize every mutating tool, including repeats.
         match mode {
             Mode::ReadOnly => {
-                process.args(["--tools", "Read,Glob,Grep", "--permission-prompts", "none"]);
+                process.args(["--tools", "Read,Glob,Grep,TodoWrite", "--permission-prompts", "none"]);
             }
             Mode::Confirm => {
                 process.args([
                     "--tools",
-                    "Read,Glob,Grep,Edit,Write,Bash",
+                    "Read,Glob,Grep,Edit,Write,Bash,TodoWrite",
                     "--permission-prompts",
                     "host",
                     "--permission-prompt-tool",

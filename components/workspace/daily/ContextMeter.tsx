@@ -116,7 +116,7 @@ export function ContextMeter(p: {
       open={p.active}
       placement="top"
       align="end"
-      offset={5}
+      offset={8}
       onOpenChange={(e) => {
         clear();
         const open = e.open || (e.reason === "triggerPress" && !pinned());
@@ -132,7 +132,7 @@ export function ContextMeter(p: {
         <View
           testID="context-meter"
           accessibilityLabel={usage() ? "上下文窗口 " + percent() + "%" : "上下文窗口与套餐用量"}
-          class={"size-7 items-center justify-center rounded-[7px] hover:bg-[#FFFFFF0C] " + pressClass}
+          class={"size-8 items-center justify-center rounded-lg hover:bg-[#FFFFFF0C] " + pressClass}
           style={{ ...pressTransition, backgroundColor: p.active ? "#FFFFFF12" : undefined }}
           onMouseEnter={enter}
           onMouseLeave={leave}

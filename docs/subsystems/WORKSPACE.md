@@ -46,6 +46,10 @@
 
 ⌥P 打开[权限菜单](APPROVALS.md)。区分切换权限的确认框与正在等待的审批请求。工作区被占用时用「查看占用会话」核对原任务，同名会话也不要靠标题判断归属。
 
+### 进度
+
+执行端报告计划或待办时，[输入框](../../components/workspace/daily/Composer.tsx)上方显示「当前进度」卡片和胶囊：完成项用绿色圆勾，计数为已完成/总数。点胶囊可收起或展开卡片。正在运行的命令另外显示「后台 Bash」计数。Codex 读 `turn/plan/updated`，OpenCode 读 ACP `plan` / `plan_update`，Claude Code 读 `TodoWrite`。没有这些事件时不占位。
+
 ### 对话阅读
 
 [对话](../../components/workspace/Conversation.tsx)禁用 HTML 与图片自动加载，避免显示消息时访问外部内容。文件链接交给[右栏](../../components/workspace/daily/Inspector.tsx)在原目录核对。
@@ -70,7 +74,7 @@
 
 ## 本机终端
 
-每条会话最多开一个[终端](../../components/workspace/daily/Terminal.tsx)。Ctrl+C 中断前台程序。收起、换会话或关窗都不会结束进程，隐藏的终端仍会阻止删除会话。要结束请退出 shell 或确认「结束终端」。重开应用不会重放命令。
+每条会话最多开一个[终端](../../components/workspace/daily/Terminal.tsx)。Ctrl+C 中断前台程序。收起、换会话或关窗都不会结束进程，隐藏的终端仍会阻止删除会话。要结束请退出 shell 或确认「结束终端」。重开应用不会重放命令。终端字体默认以 `Geist Mono` 为主并随包回退至 `Symbols Nerd Font Mono`（见[资源说明](../../assets/NOTICE.md#通用图标和字体)），避免 Powerline / Nerd Font 分支图标显示为缺失字形。
 
 **终端以你的系统权限执行。** 对话的只读设置和写入限制不适用。shell 可读取启动文件、保存历史、联网或访问项目外文件。未开启括号粘贴时，粘贴换行可能立即执行命令。不要与正在修改同一文件的任务并发写入。
 

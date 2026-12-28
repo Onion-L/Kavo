@@ -162,6 +162,7 @@ function session(project: string, agent: Agent, title = "", age = "now", message
     ];
   }
   const codex = createHarnessChat();
+  codex.mode.set("readOnly");
   const approval = signal(false);
   const timer = signal<number | undefined>();
   const model = signal<ChatModel>(

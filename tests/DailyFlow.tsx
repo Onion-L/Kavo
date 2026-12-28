@@ -4,6 +4,7 @@ import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { restoreTools, trackTools } from "../components/workspace/codex";
 import { Decision } from "../components/workspace/Conversation";
+import { ProgressDock } from "../components/workspace/daily/ProgressDock";
 import { createDaily, isStandalone } from "../components/workspace/daily";
 import { createQuit, QuitDialog } from "../components/workspace/daily/Quit";
 import type { Recovery } from "../components/workspace/contracts";
@@ -22,6 +23,8 @@ function Flow() {
   const quit = createQuit(app);
   const fresh = signal(false);
   let count = 0;
+  let soloId = "";
+  let projectId = "";
   let previousApproval = "";
   const disk = signal("");
   const path = signal("");
@@ -58,7 +61,7 @@ function Flow() {
           await app.loadProvider(chat, "opencode");
           if (!app.apply(chat, "local/basic", "", "opencode")) return;
           const transfer = chat.handoff();
-          if (!transfer?.context.includes("final3") || transfer.settings.mode !== "readOnly") return;
+          if (!transfer?.context.includes("final3") || transfer.settings.mode !== "confirm") return;
           chat.handoff.set({ ...transfer, context: "edited excerpt" });
           send("new-opencode");
         })}
@@ -81,6 +84,7 @@ function Flow() {
         const project = app.projects().find((p) => p.path === path());
         void (project ? app.create(project) : app.add(path())).then(() => {
           count = app.sessions().length;
+          projectId = c().id;
           fresh.set(true);
         });
       })}
@@ -88,6 +92,7 @@ function Flow() {
         app.setCommand(path() + "/app-server.sh");
         if (await app.standalone()) {
           count = app.sessions().length;
+          soloId = c().id;
           fresh.set(true);
         }
       })}
@@ -190,7 +195,7 @@ function Flow() {
               send("保留原文");
             })}
             {command("acp-next", () => {
-              c().codex.mode.set("readOnly");
+              c().codex.mode.set("confirm");
               app.apply(c(), "local/smart", "high");
               send("第二轮");
             })}
@@ -240,7 +245,7 @@ function Flow() {
               await app.loadProvider(chat, "claude");
               if (!app.apply(chat, "local/basic", "high", "claude")) return;
               const transfer = chat.handoff();
-              if (transfer?.target !== "claude" || transfer.settings.mode !== "readOnly") return;
+              if (transfer?.target !== "claude" || transfer.settings.mode !== "confirm") return;
               send("claude-ask");
             })}
             {command("continue-claude", () => send("follow-up"))}
@@ -349,7 +354,12 @@ function Flow() {
         {command("disconnect", () => send("drop-before-id"))}
         {command("reviewed", () => void app.acknowledge(c()))}
         <Each of={app.chat() ? [c()] : []}>
-          {(current) => <Decision app={app} chat={current()} />}
+          {(current) => (
+            <>
+              <Decision app={app} chat={current()} />
+              <ProgressDock chat={current()} />
+            </>
+          )}
         </Each>
         <View class="flex-row gap-2">
           {command("prior", () => {
@@ -367,12 +377,41 @@ function Flow() {
             c().codex.mode.set("confirm");
             send("ask-before-completing");
           })}
+          {command("progress-demo", () => {
+            c().codex.todos.set([
+              { title: "Baseline tests + research t3code/Kavo data sources", status: "done" },
+              { title: "Implement native usage.rs scanner, pricing, aggregation, limits + Rust tests", status: "done" },
+              { title: "Implement TS usageData.ts (pricing cache/loader, merge/format) and wire daily.ts + oxlint", status: "done" },
+              { title: "Build Usage.tsx dialog UI and add sidebar entry next to Settings", status: "done" },
+              { title: "Write Usage.test.tsx (headless UI + pure logic) and run targeted tests", status: "done" },
+              { title: "Update docs, run full bun run check, native visual screenshot verification", status: "done" },
+            ]);
+            const tools = trackTools(c());
+            tools.item("bash-1", {
+              action: "Run",
+              target: "sleep 30",
+              invocation: "sleep 30",
+              cwd: "/",
+              output: "",
+              state: "running",
+            });
+          })}
           {command("B", () => {
             const existing = app.sessions()[0];
             if (app.sessions().length === count) void app.create(existing.project);
             else app.select(app.sessions()[0]);
           })}
           {command("A", () => app.select(app.sessions()[app.sessions().length - count]))}
+          {command("first", () => {
+            const project = app.sessions().find((session) => session.id === projectId)
+              ?? app.sessions().find((session) => !isStandalone(session.project));
+            if (project) app.select(project);
+          })}
+          {command("last", () => {
+            const solo = app.sessions().find((session) => session.id === soloId)
+              ?? [...app.sessions()].reverse().find((session) => isStandalone(session.project));
+            if (solo) app.select(solo);
+          })}
           {command("long", () => send("wait-for-stop"))}
           {command("long-output", () => {
             const output = "x".repeat(65535) + "😀";

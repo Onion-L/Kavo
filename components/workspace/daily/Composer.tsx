@@ -17,18 +17,16 @@ import { QuoteChips } from "./Quotes";
 import { ReferencePicker, References, references } from "./References";
 
 const fileLimit = 12 * 1024 * 1024;
-const modes = ["readOnly", "confirm", "autoEdit", "fullAccess"] as const;
+const modes = ["confirm", "autoEdit", "fullAccess"] as const;
+type SelectableMode = (typeof modes)[number];
 const permissions = {
-  readOnly: { label: "只读", icon: "eye", tint: undefined },
   confirm: { label: "逐次确认", icon: "shield", tint: undefined },
   autoEdit: { label: "自动编辑", icon: "pen", tint: "#5DA7FF" },
   fullAccess: { label: "完全访问", icon: "lock", tint: "#F59E0B" },
 } as const;
 
-function permissionHint(mode: Settings["mode"], source: Harness) {
+function permissionHint(mode: SelectableMode, source: Harness) {
   switch (mode) {
-    case "readOnly":
-      return source !== "codex" ? "仅读取文件，不执行命令" : "只读沙箱，禁止提权";
     case "confirm":
       return source !== "codex" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
     case "autoEdit":
@@ -82,14 +80,18 @@ function Permissions(p: {
   app: Daily;
   chat: Chat;
   active: boolean;
+  anchor?: ViewRef;
   change: (open: boolean) => void;
 }) {
   const { app, chat } = p;
   const focus = returnToComposer();
   const warning = signal<"autoEdit" | "fullAccess">();
   effect(() => { if (!p.active) warning.set(undefined); });
-  const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 2) : modes;
-  const selected = () => chat.handoff()?.settings.mode ?? chat.codex.mode();
+  const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 1) : modes;
+  const selected = (): SelectableMode => {
+    const mode = chat.handoff()?.settings.mode ?? chat.codex.mode();
+    return mode === "readOnly" ? "confirm" : mode;
+  };
   const current = () => permissions[selected()];
   function close() {
     p.change(false);
@@ -133,15 +135,15 @@ function Permissions(p: {
       hint={"权限  " + keymap.label("alt+p")}
       label="permissions"
       above
-      end
+      anchor={p.anchor}
       width={warning() ? 284 : 292}
-      class="px-1.5 h-7 gap-1.5"
+      class="px-2 h-8 gap-1.5 rounded-lg shrink-0"
       open={p.active}
       change={p.change}
       trigger={
         <>
-          <Icon name={current().icon} size={14} color={current().tint} />
-          <Label color={current().tint ?? muted} size={12}>{current().label}</Label>
+          <Icon name={current().icon} size={14} color={current().tint ?? "#9A9A9A"} />
+          <Label color={current().tint ?? muted} size={12.5}>{current().label}</Label>
         </>
       }
     >
@@ -201,7 +203,6 @@ export function Composer(p: {
   editor: (ref: ComposerRef) => void;
   height: number;
   branch: string;
-  onProject: () => void;
   configure: (h: Harness) => void;
   onEditQuote?: (id: string, anchor: Bounds) => void;
   blocked: boolean;
@@ -210,10 +211,6 @@ export function Composer(p: {
   const { app, chat } = p;
   const { codex } = chat;
   const solo = isStandalone(chat.project);
-  const projectLabel = () => {
-    if (solo) return "No project";
-    return chat.messages().length ? t("Local working copy") : chat.project.name;
-  };
   const width = signal(736);
   const hint = () => {
     if (!app.device.values().hints) return "想问什么都可以。";
@@ -506,7 +503,7 @@ export function Composer(p: {
             submit={submit}
           />
         </If>
-        <View class="flex-row items-center gap-2 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
+        <View class="flex-row items-center gap-1.5 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
           <Button
             testID="attachment"
             style={pressTransition}
@@ -521,7 +518,22 @@ export function Composer(p: {
           >
             <Icon name="clip" size={16} color="#808080" />
           </Button>
+          <Permissions
+            app={app}
+            chat={chat}
+            anchor={composer}
+            active={menu() === "permissions"}
+            change={(v) => setMenu("permissions", v)}
+          />
           <View class="flex-1" />
+          <If when={app.device.values().contextMeter && !chat.handoff() && ((codex.harness() !== "claude" && codex.threadId()) || codex.quota().length > 0)}>
+            <ContextMeter
+              chat={chat}
+              active={menu() === "context"}
+              blocked={p.blocked || composing() || files.active() || (!!menu() && menu() !== "context")}
+              change={(open) => setMenu("context", open)}
+            />
+          </If>
           <ModelPicker
             app={app}
             chat={chat}
@@ -565,50 +577,18 @@ export function Composer(p: {
           </If>
         </View>
       </View>
-      <View class="flex-row items-center pt-[7px] h-[35px] px-[11px] gap-2.5">
-        <If when={!solo || chat.messages().length}>
-          <Button
-            testID="composer-project"
-            onPress={p.onProject}
-            accessibilityLabel={chat.project.path}
-            class={"flex-row items-center gap-1.5 shrink max-w-[45%] px-1.5 h-7 rounded-[7px] hover:bg-[#FFFFFF0C] " + pressClass}
-            style={pressTransition}
-            tooltip={<Tooltip>{chat.project.path}</Tooltip>}
-          >
-            <Icon name={solo ? "folderDashed" : "folder"} size={14} />
-            <View class="shrink">
-              <Label literal middle size={12} color={muted}>
-                {projectLabel()}
-              </Label>
-            </View>
-          </Button>
-        </If>
-        <View class="flex-1" />
-        <If when={!solo && app.device.values().showBranch && p.branch}>
-          <View class="flex-row gap-1 items-center max-w-[30%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
-            <Icon name="branch" size={14} />
+      <If when={!solo && app.device.values().showBranch && p.branch}>
+        <View class="flex-row items-center justify-end pt-[6px] h-[24px] px-[11px]">
+          <View class="flex-row gap-1 items-center max-w-[40%]" tooltip={<Tooltip>{p.branch}</Tooltip>}>
+            <Icon name="branch" size={13} />
             <View class="shrink">
               <Label literal middle color={muted} size={12}>
                 {p.branch}
               </Label>
             </View>
           </View>
-        </If>
-        <If when={app.device.values().contextMeter && !chat.handoff() && ((codex.harness() !== "claude" && codex.threadId()) || codex.quota().length > 0)}>
-          <ContextMeter
-            chat={chat}
-            active={menu() === "context"}
-            blocked={p.blocked || composing() || files.active() || (!!menu() && menu() !== "context")}
-            change={(open) => setMenu("context", open)}
-          />
-        </If>
-        <Permissions
-          app={app}
-          chat={chat}
-          active={menu() === "permissions"}
-          change={(v) => setMenu("permissions", v)}
-        />
-      </View>
+        </View>
+      </If>
     </returnToComposer.Provider>
   );
 }

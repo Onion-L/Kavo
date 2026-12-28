@@ -512,15 +512,17 @@ export function ModelPicker(p: Props) {
           if (!open) p.focus();
         }}
       >
-        <Icon name={p.chat.nextHarness()} size={16} />
+        <Icon name={p.chat.nextHarness()} size={15} />
         <View class="shrink min-w-0">
-          <Label size={14} literal middle color="#FAFAFA">{label()}</Label>
+          <Label size={13.5} literal middle color="#FAFAFA">{label()}</Label>
         </View>
         <If when={effortLabel(models().effort())}>
+          <Label size={13.5} color="#6E6E6E">·</Label>
           <View class="max-w-[40%] shrink">
-            <Label literal size={14} color="#A4A4A4">{effortLabel(models().effort())}</Label>
+            <Label literal size={13.5} color="#A4A4A4">{effortLabel(models().effort())}</Label>
           </View>
         </If>
+        <Icon name="down" size={12} color="#808080" />
       </Button>
       <If when={p.active}>
         <Catalog {...p} />

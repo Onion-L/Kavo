@@ -108,7 +108,7 @@ function Provider(p: {
         </If>
       </View>
       <If when={harness === "claude"}>
-        <Label color={muted} size={12}>仅支持 Claude Code 2.1.358 · 只读或逐次确认</Label>
+        <Label color={muted} size={12}>仅支持 Claude Code 2.1.358 · 逐次确认</Label>
       </If>
       <If when={pinned()}>
         {(path) => <Label literal middle color={muted} size={12}>{"刷新当前会话绑定的 CLI · " + path()}</Label>}
@@ -193,7 +193,7 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
   {
     page: "Chat", title: "对话内容", rows: [
       ["expandTools", "展开工具详情", "默认显示每轮调用的工具。手动展开或收起的记录保持原样。"],
-      ["contextMeter", "上下文用量", "在输入框下方显示用量圆环。隐藏后仍可输入 /compact 压缩。"],
+      ["contextMeter", "上下文用量", "在输入框内显示用量圆环。隐藏后仍可输入 /compact 压缩。"],
       ["includeHistory", "切换提供商时附带对话摘录", "自动准备最近的对话内容。发送前可以编辑或清空摘录。"],
     ],
   },

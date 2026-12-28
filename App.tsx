@@ -21,6 +21,7 @@ import { createDaily, isStandalone, type Chat, type Daily } from "./components/w
 import { Conversation, Decision } from "./components/workspace/Conversation";
 import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
 import { Composer } from "./components/workspace/daily/Composer";
+import { ProgressDock } from "./components/workspace/daily/ProgressDock";
 import { QuoteCommentPopover, type EditingQuote } from "./components/workspace/daily/Quotes";
 import { Inspector } from "./components/workspace/daily/Inspector";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
@@ -230,10 +231,11 @@ function Session(
           ref={(node) => (composer = node)}
           style={{
             ...conversationColumn(p.height, app.device.values().wideChat),
-            paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 6 : 10,
+            paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 8 : 14,
           }}
         >
           <Decision app={app} chat={chat} height={p.height} onFile={showFile} />
+          <ProgressDock chat={chat} />
           <Composer
             app={app}
             chat={chat}
@@ -241,7 +243,6 @@ function Session(
             height={p.height}
             branch={branch()}
             configure={nav.configure}
-            onProject={() => (empty() ? nav.chooseProject() : p.toggleRight())}
             onEditQuote={(id, anchor) => p.session.editingQuote.set({ id, anchor })}
             blocked={p.blocked || chat.terminal.focused()}
             capture={p.capture}
@@ -255,7 +256,7 @@ function Session(
   }
   return (
     <>
-      <If when={!empty()} else={<View class="flex-1" testID="conversation" />}>
+      <If when={!empty()} else={<View class="flex-1" testID="conversation" onPress={() => {}} />}>
         <Conversation
           app={app}
           chat={p.session.chat}

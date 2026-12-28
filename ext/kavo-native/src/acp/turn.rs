@@ -180,6 +180,13 @@ impl Connection {
                 }
                 if matches!(
                     update["sessionUpdate"].as_str(),
+                    Some("plan" | "plan_update")
+                ) {
+                    crate::codex::emit_plan(req, update)?;
+                    continue;
+                }
+                if matches!(
+                    update["sessionUpdate"].as_str(),
                     Some("agent_message_chunk" | "tool_call" | "tool_call_update")
                 ) {
                     activity = true;

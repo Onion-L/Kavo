@@ -99,6 +99,9 @@ impl<'a> Turn<'a> {
             return Ok(Step::Ignore);
         }
         match msg["method"].as_str() {
+            Some("turn/plan/updated") => {
+                super::plan::emit(request, p)?;
+            }
             Some("thread/tokenUsage/updated") => {
                 let usage = &p["tokenUsage"];
                 request.usage(&usage["last"]["totalTokens"], &usage["modelContextWindow"])?;

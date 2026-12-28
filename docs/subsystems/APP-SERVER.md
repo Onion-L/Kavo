@@ -52,6 +52,8 @@ Codex 的[模型列表](../../ext/kavo-native/src/codex/catalog.rs)按真实 CLI
 
 批准操作或整轮完成都不能证明写入成功。缺少明确状态或变更明细时，应保留已有的补丁和路径供核对。网页搜索和图片查看没有同样的状态字段，不能套用写入规则。见[事件判定](../../ext/kavo-native/src/codex/tools.rs)和[工具记录](../../components/workspace/Tools.tsx)。
 
+计划快照只用于[进度展示](WORKSPACE.md#进度)。Codex 以 `turn/plan/updated` 整表替换；OpenCode 以 ACP `plan` 或 `plan_update` 整表替换；Claude Code 在逐次确认下允许 `TodoWrite`，用当次输入更新列表。缺字段或未知状态的条目丢弃，不据此批准命令或改文件。
+
 ## OpenCode 模型来源
 
 [OpenCode 1.19.6](../../ext/kavo-native/src/acp/models.rs) 能列出模型不代表已登录或有额度。Kavo 使用独立配置和线程库，忽略项目和全局自定义 Agent、插件及模型覆盖。模型缓存按命令、数据目录和项目身份隔离，独立对话可共享。

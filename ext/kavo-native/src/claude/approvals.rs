@@ -108,6 +108,7 @@ impl Call {
             "Bash" => ("Run", input["command"].as_str()),
             "Read" => ("Read", input["file_path"].as_str()),
             "Glob" | "Grep" => ("Search", input["pattern"].as_str()),
+            "TodoWrite" => ("Tool", Some("TodoWrite")),
             _ => ("Tool", None),
         };
         let info = ToolInfo {
@@ -115,7 +116,11 @@ impl Call {
             target: target.unwrap_or(name).into(),
             invocation: name.into(),
             cwd: cwd.into(),
-            output: String::new(),
+            output: if name == "TodoWrite" {
+                input.to_string()
+            } else {
+                String::new()
+            },
             state: "running".into(),
             exit_code: None,
         };

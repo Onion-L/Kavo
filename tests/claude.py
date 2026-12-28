@@ -15,11 +15,11 @@ def emit(**fields):
 assert all(flag in args for flag in ["-p", "--verbose", "--safe-mode", "--restricted", "--strict-mcp-config", "--disable-slash-commands"])
 mode = option("--permission-mode")
 if mode == "default":
-    assert option("--tools") == "Read,Glob,Grep,Edit,Write,Bash"
+    assert option("--tools") == "Read,Glob,Grep,Edit,Write,Bash,TodoWrite"
     assert option("--permission-prompts") == "host" and option("--permission-prompt-tool") == "stdio"
     assert json.loads(option("--settings")) == {"permissions":{"ask":["Edit","Write","Bash"]}}
 else:
-    assert option("--tools") == "Read,Glob,Grep"
+    assert option("--tools") == "Read,Glob,Grep,TodoWrite"
     assert mode == "dontAsk" and option("--permission-prompts") == "none"
 assert option("--input-format") == option("--output-format") == "stream-json"
 if Path.cwd().name == "skills-claude" and "KAVO_LAUNCH_LOG" in os.environ:
