@@ -23,11 +23,12 @@ export function conversationGutter(width: number, height = 900, chatWidth: ChatW
 }
 
 // macOS overlays can use the whole display. Reserve the title controls and
-// the 8pt gap above the editor before revealing the first frame.
-export function composerMenuRoom(anchor: ViewRef) {
+// the gap above the anchor before revealing the first frame.
+export function composerMenuRoom(anchor: ViewRef | (() => ViewRef)) {
   const height = signal<number>();
   async function measure() {
-    const box = await anchor.measure();
+    const target = typeof anchor === "function" ? anchor() : anchor;
+    const box = await target.measure();
     // Leave 4pt below the bottom of a 28pt toolbar button.
     const top = platform.os === "macos" ? titleBarHeight / 2 + 14 + 4 : 40;
     if (box) height.set(Math.max(112, Math.floor(box.pagePosition.y) - 8 - top));

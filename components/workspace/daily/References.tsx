@@ -185,19 +185,21 @@ export function references(
 export function ReferencePicker(p: {
   picker: ReturnType<typeof references>;
   anchor: ViewRef;
+  buttonAnchor?: ViewRef;
   height: number;
   pick: () => void;
 }) {
   const r = p.picker;
   const attached = () => r.trigger() === "attachment";
-  const room = composerMenuRoom(p.anchor);
+  const target = () => attached() && p.buttonAnchor ? p.buttonAnchor : p.anchor;
+  const room = composerMenuRoom(target);
   const popup = popupMotion("left", attached(), room.ready);
   return (
     <Overlay
-      anchor={p.anchor}
+      anchor={target()}
       align="start"
       placement="top"
-      offset={8}
+      offset={attached() ? 6 : 8}
       margin={10}
       testID="file-suggestions"
       onPosition={(e) => {

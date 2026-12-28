@@ -1,4 +1,4 @@
-import { Scroll, signal, View } from "nsh";
+import { Scroll, signal, View, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Icon, Label, tones, type Glyph } from "../controls";
@@ -53,7 +53,7 @@ function MetaBadge(p: { icon: Glyph; count: number; hint: string }) {
   );
 }
 
-export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus: () => void; choose: (key: string) => void }) {
+export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus: () => void; choose: (key: string, anchor: ViewRef) => void }) {
   const { app, chat } = p;
   const expanded = signal(false);
   const count = () => chat.queued().length;
@@ -141,6 +141,7 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
               const quotes = () => draft().quotes?.length ?? 0;
               const skills = () => draft().skills?.length ?? 0;
               const editingThis = () => !!editing();
+              let modelButton: ViewRef | undefined;
               return (
                 <View
                   class={"flex-row items-center gap-1.5 px-1.5 rounded-lg " + (editingThis() ? "bg-hover" : "hover:bg-hover")}
@@ -156,10 +157,11 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
                     <Label literal flex size={13} color={tones().ink}>{title()}</Label>
                   </View>
                   <If when={!editingThis()}>
-                    <Button testID={id("model")} accessibilityLabel={"设置待发模型 · " + caption()}
+                    <Button testID={id("model")} ref={(node) => { modelButton = node; }}
+                      accessibilityLabel={"设置待发模型 · " + caption()}
                       tooltip={<Tooltip>{caption()}</Tooltip>} hasPopup disabled={locked()}
                       class="h-7 px-1 rounded-md flex-row items-center gap-1 shrink-0 hover:bg-hover disabled:opacity-40"
-                      onPress={() => p.choose(entry().key)}>
+                      onPress={() => { if (modelButton) p.choose(entry().key, modelButton); }}>
                       <Icon name={dest().harness} size={14} color={tones().muted} />
                       <If when={!!entry().target && !compact()}>
                         <View class="max-w-[80px]"><Label literal flex size={11} color={tones().muted}>{dest().model}</Label></View>

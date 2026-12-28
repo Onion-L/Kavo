@@ -1342,7 +1342,7 @@ const pro = {
 };
 const catalog = () => JSON.stringify([pro, basic]);
 
-test("daily: editor menus fit above a tall draft and align columns in the smallest panes", async () => {
+test("daily: editor menus anchor to their toolbar buttons with tall drafts and small panes", async () => {
   const efforts = ["low", "high", "xhigh", "extra"].map((id) => ({ id, description: id }));
   const app = await workspace(false, () => JSON.stringify([{ ...pro, efforts }, basic])).app;
   await add(app, "/work");
@@ -1352,12 +1352,13 @@ test("daily: editor menus fit above a tall draft and align columns in the smalle
     await app.setViewport(width, height);
     await app.keyboard.press("alt+m");
     await app.wait(100);
-    const editor = app.layout("composer")!;
+    const trigger = app.layout("model-picker")!;
     const menu = app.layout("model-catalog")!;
-    expect(menu.x).toBeGreaterThanOrEqual(editor.x);
-    expect(menu.x + menu.width).toBe(editor.x + editor.width);
+    expect(menu.clipped).toBe(false);
     expect(menu.y).toBeGreaterThanOrEqual(48);
-    expect(menu.y + menu.height).toBe(editor.y - 8);
+    expect(menu.y + menu.height).toBe(trigger.y - 6);
+    expect(Math.max(menu.x, trigger.x)).toBeLessThan(Math.min(menu.x + menu.width, trigger.x + trigger.width));
+    expect(Math.abs(menu.x + menu.width - (trigger.x + trigger.width)) <= 1 || Math.abs(menu.x - 10) <= 1).toBe(true);
     if (width === 954) {
       // Compare the first two rows before the effort column scrolls independently.
       expect(app.layout("model-pro")!.y).toBe(app.layout("effort-low")!.y);
@@ -1373,9 +1374,11 @@ test("daily: editor menus fit above a tall draft and align columns in the smalle
     await app.press("attachment");
     await app.wait(200);
     const files = app.layout("file-suggestions")!;
-    expect(files.x).toBe(editor.x);
+    const attachment = app.layout("attachment")!;
+    expect(files.clipped).toBe(false);
+    expect(files.x).toBe(attachment.x);
     expect(files.y).toBeGreaterThanOrEqual(48);
-    expect(files.y + files.height).toBe(editor.y - 8);
+    expect(files.y + files.height).toBe(attachment.y - 6);
     await app.keyboard.press("down");
     await app.keyboard.press("down");
     await app.setViewport(780, 520);
@@ -1598,7 +1601,7 @@ test("daily models: browsing and favorites only move the preview, choices commit
   expect(setup.commands.length).toBe(1);
 });
 
-test("daily permissions: menu avoids the composer and centered confirmation defaults to cancel without sending", async () => {
+test("daily permissions: menu anchors above its button and centered confirmation defaults to cancel without sending", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
   await add(app, "/work");
@@ -1607,13 +1610,17 @@ test("daily permissions: menu avoids the composer and centered confirmation defa
   const before = setup.calls.length;
   await app.press("permissions");
   expect(app.shows("mode-readOnly")).toBe(false);
-  const editor = app.layout("composer")!;
+  const trigger = app.layout("permissions")!;
+  const menu = app.layout("permissions-menu")!;
+  expect(menu.x).toBe(trigger.x);
+  expect(menu.y + menu.height).toBe(trigger.y - 6);
+  expect(menu.clipped).toBe(false);
   for (const id of ["confirm", "autoEdit", "fullAccess"]) {
     const row = app.layout("mode-" + id)!;
     expect(app.accessibility("mode-" + id)?.selected).toBe(id === "confirm");
     expect(row.clipped).toBe(false);
     expect(row.height).toBeGreaterThanOrEqual(48);
-    expect(row.y + row.height).toBeLessThanOrEqual(editor.y);
+    expect(row.y + row.height).toBeLessThan(trigger.y);
   }
   expect(app.shows("修改文件和执行非可信命令前询问")).toBe(true);
   expect(app.shows("可修改项目外文件、执行命令，无需确认")).toBe(true);
@@ -1675,9 +1682,10 @@ test("daily models: keyboard selection and Escape in a compact split never send"
   const before = setup.calls.length;
   await app.keyboard.press("alt+m");
   const popup = app.layout("model-catalog")!;
-  const editor = app.layout("composer")!;
+  const trigger = app.layout("model-picker")!;
   expect(popup.clipped).toBe(false);
-  expect(popup.y + popup.height <= editor.y || popup.y >= editor.y + editor.height).toBe(true);
+  expect(popup.y + popup.height).toBe(trigger.y - 6);
+  expect(Math.max(popup.x, trigger.x)).toBeLessThan(Math.min(popup.x + popup.width, trigger.x + trigger.width));
   await app.type("model-search", "pro");
   await app.submit("model-search");
   expect(app.shows("effort-high")).toBe(true);
@@ -1788,11 +1796,13 @@ test("daily models: a long compact catalog scrolls the ninth choice into view", 
   expect(app.accessibility("model-picker")?.name).toBe("Codex · Model 7");
   expect(app.layout("model-m7")?.clipped).toBe(false);
   const popup = app.layout("model-catalog")!;
-  const draft = app.layout("composer")!;
-  expect(popup.y + popup.height <= draft.y || popup.y >= draft.y + draft.height).toBe(true);
+  const trigger = app.layout("model-picker")!;
+  expect(popup.y + popup.height).toBe(trigger.y - 6);
+  expect(popup.x + popup.width).toBe(trigger.x + trigger.width);
   await app.setViewport(780, 520);
   await app.wait(100);
   expect(app.layout("model-m7")?.clipped).toBe(false);
+  expect(app.layout("model-catalog")!.y + app.layout("model-catalog")!.height).toBe(app.layout("model-picker")!.y - 6);
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("长草稿\n".repeat(40));
 });

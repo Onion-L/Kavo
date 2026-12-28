@@ -16,7 +16,7 @@ import { composerMenuRoom } from "./layout";
 type Props = {
   app: Daily;
   chat: Chat;
-  anchor: ViewRef;
+  anchor?: ViewRef;
   width: number;
   active: boolean;
   animate: boolean;
@@ -90,7 +90,7 @@ function normalize(text: string) {
   return text.toLowerCase().replace(/[\s._-]/g, "");
 }
 
-function Catalog(p: Props) {
+function Catalog(p: Props & { anchor: ViewRef }) {
   const { app, chat } = p;
   const queueKey = chat.queueChoosing();
   const entry = () => queueKey ? chat.queued().find((q) => q.key === queueKey) : undefined;
@@ -264,7 +264,7 @@ function Catalog(p: Props) {
       anchor={p.anchor}
       placement="top"
       align="end"
-      offset={8}
+      offset={6}
       margin={10}
       onPressOutside={() => p.change(false)}
       onCancel={close}
@@ -523,6 +523,7 @@ function Catalog(p: Props) {
 }
 
 export function ModelPicker(p: Props) {
+  let trigger!: ViewRef;
   const models = () => p.chat.codex.models(p.chat.nextHarness());
   const provider = () => title(p.chat.nextHarness());
   const selectedModel = () => models().choices().find((o) => o.id === models().selected());
@@ -541,6 +542,7 @@ export function ModelPicker(p: Props) {
   return (
     <>
       <Button
+        ref={(node) => { trigger = node; }}
         class={row + " h-8 px-2 gap-[5px] shrink min-w-0 selected:bg-overlay " + pressClass}
         style={pressTransition}
         testID="model-picker"
@@ -575,7 +577,7 @@ export function ModelPicker(p: Props) {
         <Icon name="down" size={12} color="#808080" />
       </Button>
       <If when={p.active}>
-        <Catalog {...p} />
+        <Catalog {...p} anchor={p.anchor ?? trigger} />
       </If>
     </>
   );

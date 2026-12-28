@@ -98,7 +98,6 @@ function Permissions(p: {
   app: Daily;
   chat: Chat;
   active: boolean;
-  anchor?: ViewRef;
   change: (open: boolean) => void;
 }) {
   const { app, chat } = p;
@@ -148,7 +147,6 @@ function Permissions(p: {
         hint={"权限  " + keymap.label("alt+p")}
         label="permissions"
         above
-        anchor={p.anchor}
         width={292}
         class="px-2 h-8 gap-1.5 rounded-lg shrink-0"
         open={menuOpen()}
@@ -255,11 +253,13 @@ export function Composer(p: {
   type Menu = "model" | "permissions" | "context" | "handoff";
   const menu = signal<Menu>();
   const modelByButton = signal(false);
+  const queueModelAnchor = signal<ViewRef>();
   const composing = signal(false);
   let committed = -Infinity;
   let input: ComposerRef;
   let selection: { start: number; end: number } | undefined;
   let composer!: ViewRef;
+  let attachmentButton: ViewRef | undefined;
   const files = references(app, chat, composing, focus);
   const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
   function register(node: ComposerRef) {
@@ -320,7 +320,10 @@ export function Composer(p: {
     p.capture(false);
   });
   function setMenu(name: Menu, open: boolean, byButton = false) {
-    if (!open || name !== "model") chat.queueChoosing.set(undefined);
+    if (!open || name !== "model") {
+      chat.queueChoosing.set(undefined);
+      queueModelAnchor.set(undefined);
+    }
     if (open) {
       files.close();
       slash.close();
@@ -524,7 +527,11 @@ export function Composer(p: {
             }}
           >
             <MessageQueue app={app} chat={chat} height={p.height} focus={focus}
-              choose={(key) => { chat.queueChoosing.set(key); setMenu("model", true, true); }} />
+              choose={(key, anchor) => {
+                queueModelAnchor.set(anchor);
+                chat.queueChoosing.set(key);
+                setMenu("model", true, true);
+              }} />
           </View>
         </If>
         <If when={chat.importing()}>
@@ -548,7 +555,7 @@ export function Composer(p: {
           <CommandPicker picker={slash} anchor={composer} width={width()} />
         </If>
         <If when={files.active()}>
-          <ReferencePicker pick={pick} picker={files} anchor={composer} height={p.height} />
+          <ReferencePicker pick={pick} picker={files} anchor={composer} buttonAnchor={attachmentButton} height={p.height} />
         </If>
         <If when={slash.rich()} else={
           <Input
@@ -604,6 +611,7 @@ export function Composer(p: {
         <View class="flex-row items-center gap-1.5 h-8" style={{ marginTop: compact() ? 4 : 13 }}>
           <Button
             testID="attachment"
+            ref={(node) => { attachmentButton = node; }}
             style={pressTransition}
             accessibilityLabel="引用项目文件或添加本机附件"
             tooltip={<Tooltip>{"引用项目文件或添加本机附件  " + keymap.label("mod+shift+o")}</Tooltip>}
@@ -619,7 +627,6 @@ export function Composer(p: {
           <Permissions
             app={app}
             chat={chat}
-            anchor={composer}
             active={menu() === "permissions"}
             change={(v) => setMenu("permissions", v)}
           />
@@ -638,9 +645,12 @@ export function Composer(p: {
             animate={modelByButton()}
             active={menu() === "model"}
             width={width()}
-            anchor={composer}
+            anchor={queueModelAnchor()}
             loading={loading()}
-            change={(v) => setMenu("model", v, true)}
+            change={(v) => {
+              queueModelAnchor.set(undefined);
+              setMenu("model", v, true);
+            }}
             focus={focus}
             configure={p.configure}
           />

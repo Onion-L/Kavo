@@ -166,6 +166,7 @@ export function ActionMenu(p: {
           align={p.end ? "end" : "start"}
           offset={p.anchor ? 8 : 6}
           margin={10}
+          testID={p.label + "-menu"}
           accessibilityLabel={p.hint ?? p.label}
           onPressOutside={dismiss}
           onCancel={dismiss}
