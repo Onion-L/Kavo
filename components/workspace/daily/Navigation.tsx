@@ -183,12 +183,12 @@ function ProjectIcon(p: { project: Project }) {
 
 function sessionTitle(c: Chat) {
   if (c.title() !== "新建会话" || c.messages().length) return c.title();
-  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name;
+  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text;
   return draft ? Array.from(draft).slice(0, 36).join("") : c.title();
 }
 
 function hasDraft(c: Chat) {
-  return !!(c.draft().trim() || c.files().length || c.attachments().length);
+  return !!(c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length);
 }
 
 function hasContent(c: Chat) {
@@ -922,6 +922,10 @@ function contentMatch(chat: Chat, term: string) {
   }
   const draft = excerpt(chat.draft(), "Draft");
   if (draft) return draft;
+  for (const quote of chat.quotes()) {
+    const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft");
+    if (hit) return hit;
+  }
   for (const file of [...chat.files(), ...chat.attachments().map((f) => f.name)]) {
     const hit = excerpt(file, "Reference");
     if (hit) return hit;

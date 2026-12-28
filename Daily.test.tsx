@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
 import {
-  formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
+  annotateDocument, commentTooLong, quoteError, formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
 } from "./components/workspace/daily/quoteState";
 import { parsePlanText, parseTodos, todoProgress } from "./components/workspace/daily/progress";
 import type { Message } from "./components/workspace/preview";
@@ -431,6 +431,21 @@ test("daily bridge: editing the CLI during preflight cannot redirect an in-fligh
   await app.waitFor("disk=draft/expect-high");
 });
 
+test("daily bridge: a parallel read-only chat preserves the original approval", async () => {
+  const app = await setup();
+  await app.setViewport(1100, 900);
+  await app.press("ask");
+  await app.waitFor("decide-deny");
+  await app.press("B");
+  await app.waitFor("only-here/low");
+  await app.press("slow");
+  await app.waitFor("messages=slow-reply|final3");
+  expect(app.shows("pending=1")).toBe(true);
+  await app.press("A");
+  await app.press("decide-deny");
+  await app.waitFor("idle");
+});
+
 test("daily bridge: a second writer keeps the draft and never queues behind a pending approval", async () => {
   const app = await setup();
   await app.press("ask");
@@ -851,6 +866,25 @@ test("daily quote: selection events filter, preview, locate, and format outgoing
   });
 });
 
+test("daily quotes: enforce store limits in UTF-8 before updating a draft", () => {
+  expect(quoteError(63, "😀".repeat(16000))).toBe("");
+  expect(!!quoteError(64, "x")).toBe(true);
+  expect(!!quoteError(0, "😀".repeat(16000) + "x")).toBe(true);
+  expect(commentTooLong("😀".repeat(4000))).toBe(false);
+  expect(commentTooLong("😀".repeat(4000) + "x")).toBe(true);
+});
+
+test("daily quotes: a repeated excerpt pins only the selected paragraph", () => {
+  const text = "first here\n\nsecond here";
+  const quote = { id: "q", text: "here", comment: "", turnStart: 0, messageIndex: 1, prefix: "second " };
+  const range = locateQuoteRange(text, quote)!;
+  const { doc } = annotateDocument({
+    blocks: text.split("\n\n").map((part) => ({ type: "paragraph", content: [{ type: "text", text: part }] })),
+  }, [{ quote, range, number: 1 }], text);
+  expect(JSON.stringify(doc.blocks[0]).includes("quotePin")).toBe(false);
+  expect(JSON.stringify(doc.blocks[1]).includes("quotePin")).toBe(true);
+});
+
 async function quoteWindow() {
   const settings = { model: "m", mode: "readOnly" as const, effort: "" };
   const draft = { id: "d", text: "", files: [], revision: 1, settings };
@@ -1062,6 +1096,13 @@ test("daily quote: bar dismisses on chat switch and modal and stays dismissed", 
   await app.wait(80);
   expect(app.shows("session-search")).toBe(false);
   expect(app.shows("selection-quote-bar")).toBe(false);
+});
+
+test("daily attachments: decoding does not restore removed attachments", async () => {
+  const app = await setup();
+  await app.setViewport(1200, 1000);
+  await app.press("remove-during-import");
+  await app.waitFor("files=new.txt");
 });
 
 test("daily references: late validation cannot modify the new draft", async () => {

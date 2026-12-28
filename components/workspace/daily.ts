@@ -449,7 +449,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         return false;
       }
       c.error.set("");
-      c.codex.mode.set("confirm");
+      c.codex.clearTelemetry();
+      c.codex.mode.set(concurrent(c) || c.codex.mode() === "readOnly" ? "readOnly" : "confirm");
       c.codex.harness.set(h);
     }
     lastHarness.set(h);
@@ -479,7 +480,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         const previous = staged?.target === h ? staged : undefined;
         c.handoff.set({
           target: h,
-          settings: { model, effort, mode: previous?.settings.mode ?? "confirm" },
+          settings: { model, effort, mode: previous?.settings.mode ?? (concurrent(c) || c.codex.mode() === "readOnly" ? "readOnly" : "confirm") },
           context: previous?.context ?? (device.values().includeHistory ? contextFor(c.log, h) : ""),
         });
       } else {
@@ -512,8 +513,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const choice = device.values().newChat;
     return harnesses.find((h) => h === choice) ?? lastHarness();
   }
+  function concurrent(c: Chat) {
+    return !!c.writerId() || sessions().some((peer) =>
+      peer !== c && peer.project === c.project && (peer.busy() || peer.codex.needsReview()));
+  }
+  function prepareBlank(c: Chat) {
+    if (concurrent(c) && c.codex.mode() === "confirm") c.codex.mode.set("readOnly");
+  }
   function start(project: Project, harness = newChatHarness()) {
     const c = conversation(project, harness);
+    prepareBlank(c);
     sessions.update((list) => [c, ...list]);
     chat.set(c);
     void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
@@ -552,13 +561,18 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       return choice?.model === c.codex.selected() && choice.effort === c.codex.effort();
     }
     const current = chat();
-    if (current && reusable(current)) return true;
+    if (current && reusable(current)) {
+      prepareBlank(current);
+      return true;
+    }
     try {
       await Projects.validate(project.path, project.identity, []);
       if (!projects().includes(project) || managing() || disposed) return false;
       const blank = visibleSessions().find(reusable);
-      if (blank) select(blank);
-      else start(project, harness);
+      if (blank) {
+        prepareBlank(blank);
+        select(blank);
+      } else start(project, harness);
       return true;
     } catch (e) {
       error.set(reason(e));
@@ -703,7 +717,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         added.push(item);
       }
       if (!added.length) return;
-      const merged = [...existing, ...added];
+      // The user can remove earlier attachments while native decoding is in flight.
+      const merged = [...c.attachments(), ...added];
       if (merged.reduce((n, f) => n + f.size, 0) > 600 * 1024) {
         throw new Error("附件处理后合计超过 600 KiB，请分开发送。");
       }
@@ -983,6 +998,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     unsaved,
     projects,
     sessions: visibleSessions,
+    concurrent,
     archives,
     manage,
     managing,

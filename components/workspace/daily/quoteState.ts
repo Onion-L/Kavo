@@ -37,6 +37,16 @@ export function selectionQuote(
   };
 }
 
+// Keep these UTF-8 limits in sync with QuoteRef::valid and Draft::valid.
+export function quoteError(count: number, text: string) {
+  if (count >= 64) return "每份草稿最多保留 64 条引用，请先移除一条。";
+  return new TextEncoder().encode(text).length > 64_000 ? "引用超过 64,000 字节，请缩短选区。" : "";
+}
+
+export function commentTooLong(text: string) {
+  return new TextEncoder().encode(text.trim()).length > 16_000;
+}
+
 export function quotePreview(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
@@ -248,25 +258,29 @@ function insertPinsInInline(
   return result;
 }
 
-// Inject quote pins into a parsed TextViewDocument by matching quote substrings in each block's inline text.
+// Place pins at the same document offsets used by the highlight, even in repeated paragraphs.
 export function annotateDocument(
   doc: TextViewDocument,
   matches: MatchedQuote[],
+  plain: string,
 ): { doc: TextViewDocument; ranges: TextViewRange[]; placedIds: Set<string> } {
   const placedIds = new Set<string>();
   const ranges = matches.map((m) => m.range);
   if (!matches.length) return { doc, ranges, placedIds };
 
+  let cursor = 0;
   const handleInline = (nodes: TextViewInline[]): TextViewInline[] => {
     const text = inlinePlain(nodes);
     if (!text) return nodes;
+    const start = plain.indexOf(text, cursor);
+    if (start < 0) return nodes;
+    cursor = start + text.length;
     const targets: { offset: number; quote: QuoteRef; number: number }[] = [];
     for (const m of matches) {
       if (placedIds.has(m.quote.id)) continue;
-      const needle = m.quote.text;
-      // Match single-line or intra-block substring directly; fallback handles unmatched pins.
-      const idx = bestOccurrence(text, needle, { prefix: m.quote.prefix, suffix: m.quote.suffix });
-      if (idx >= 0) targets.push({ offset: idx + needle.length, quote: m.quote, number: m.number });
+      if (m.range.start >= start && m.range.end <= cursor) {
+        targets.push({ offset: m.range.end - start, quote: m.quote, number: m.number });
+      }
     }
     if (!targets.length) return nodes;
     return insertPinsInInline(nodes, targets, { pos: 0 }, placedIds);

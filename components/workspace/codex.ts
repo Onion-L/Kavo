@@ -437,6 +437,13 @@ export function createHarnessChat(initial: Harness = "codex") {
   }
   return {
     status,
+    clearTelemetry() {
+      usage.set(undefined);
+      lastCompact.set(undefined);
+      quota.set([]);
+      quotaPlan.set("");
+      todos.set([]);
+    },
     usage,
     quota,
     quotaPlan,

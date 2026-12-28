@@ -11,7 +11,7 @@
 | [项目与会话](subsystems/PROJECTS.md) | 本地目录和独立对话，搜索、草稿、归档、恢复、删除及移除项目。目录被替换后禁止续聊 |
 | [工作区](subsystems/WORKSPACE.md) | [阅读](subsystems/WORKSPACE.md#对话阅读)、[输入与附件](subsystems/WORKSPACE.md#输入与附件)、[技能和指令](subsystems/WORKSPACE.md#技能和斜杠指令)、[Git 审查](subsystems/WORKSPACE.md#git-审查)、[本机终端](subsystems/WORKSPACE.md#本机终端) |
 | [模型与工具](subsystems/APP-SERVER.md) | 可在同一会话[切换执行端](subsystems/WORKSPACE.md#选择模型与交接)，各端独立保存模型列表和原线程 |
-| [权限](subsystems/APPROVALS.md) | 三端均默认逐次确认。Codex、OpenCode 另支持自动编辑和完全访问（界面已移除「只读」档位） |
+| [权限](subsystems/APPROVALS.md) | 三端均默认逐次确认。Codex、OpenCode 另支持自动编辑和完全访问。同项目并发时可选只读，重启保持原有只读权限 |
 | [本地存储](../README.md#本地记录) | SQLite，支持离线浏览和备份 |
 
 实测记录见 [Codex](archive/DAILY-RESULTS.md)、[OpenCode](archive/OPENCODE-RESULTS.md)、[Claude Code](archive/CLAUDE-RESULTS.md)、[跨端交接](archive/HANDOFF-RESULTS.md)和[技能调用](archive/SKILL-RESULTS.md)。
@@ -28,7 +28,7 @@
 | D02 配置 | 在有档位和无档位的模型间切换，核对选择、实际请求和回执。对端没有回报强度时只记录请求值 |
 | D03 输入与会话 | 用中文输入法、长文粘贴和 `@` 引用完成一次发送。切换两条会话核对草稿，再试重命名和搜索 |
 | D04 阅读与布局 | 长回复生成时上翻、切会话、调窄窗口，核对原阅读位置、代码复制、工具详情和审批是否可用 |
-| D05 真实修改 | 临时项目先试只读，再逐次确认。拒绝一次并核对文件没变，重新发起并批准一次，比对实际差异和测试结果 |
+| D05 真实修改 | 临时项目先试逐次确认，并发新建会话核对只读。拒绝一次并核对文件没变，重新发起并批准一次，比对实际差异和测试结果 |
 | D06 中断与隔离 | 同项目两条会话交错执行，最多一条可写。停止或等待审批时，另一条仍可继续，输出和审批各归原会话 |
 | D07 持久化与续聊 | 让两个原线程分别记住不同随机短语，不写文件。另留草稿，完全退出再开，先离线浏览再分别追问。确认原线程各自答对，不能把答案带入提问 |
 | D08 故障恢复 | 在隔离库复测[派发前后中断](../Recovery.test.tsx)。另验断线、目录替换和原线程丢失，按[恢复依据](ARCHITECTURE.md#存储与恢复)核对，重启不补发或代批 |

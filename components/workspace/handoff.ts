@@ -59,6 +59,5 @@ export function activate(c: Chat, binding: Binding, settings: Settings) {
   t.applied.set(binding.confirmedModel);
   t.appliedEffort.set("");
   t.appliedMode.set("confirm");
-  t.usage.set(undefined);
-  t.lastCompact.set(undefined);
+  t.clearTelemetry();
 }

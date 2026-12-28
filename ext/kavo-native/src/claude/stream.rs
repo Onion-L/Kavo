@@ -224,7 +224,8 @@ impl Stream {
             tool.state = match block.get("is_error") {
                 Some(Value::Bool(true)) => "failed",
                 None | Some(Value::Bool(false))
-                    if tool.action != "Tool" && block.get("content").is_some() =>
+                    if (tool.action != "Tool" || tool.invocation == "TodoWrite")
+                        && block.get("content").is_some() =>
                 {
                     "done"
                 }

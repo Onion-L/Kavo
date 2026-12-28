@@ -450,6 +450,17 @@ function Flow() {
         </View>
         <Text>{c().messages().at(-1)?.text ?? "empty"}</Text>
         <Text>{"pending=" + app.sessions().filter((x) => x.codex.approvals().length).length}</Text>
+        {command("remove-during-import", async () => {
+          const file = (name: string) => ({
+            name, type: "text/plain", size: 1, arrayBuffer: async () => new TextEncoder().encode("x").buffer,
+          }) as File;
+          const chat = c();
+          await app.attachFiles(chat, [file("old.txt")]);
+          const task = app.attachFiles(chat, [file("new.txt")]);
+          chat.attachments.set([]);
+          await task;
+          disk.set("files=" + chat.attachments().map((item) => item.name).join(","));
+        })}
         {command("late-reference", async () => {
           c().draft.set("new draft");
           const ok = await app.attach(c(), "app-server.sh", () => false);

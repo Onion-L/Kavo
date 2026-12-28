@@ -17,9 +17,10 @@ import { QuoteChips } from "./Quotes";
 import { ReferencePicker, References, references } from "./References";
 
 const fileLimit = 12 * 1024 * 1024;
-const modes = ["confirm", "autoEdit", "fullAccess"] as const;
+const modes = ["confirm", "autoEdit", "fullAccess", "readOnly"] as const;
 type SelectableMode = (typeof modes)[number];
 const permissions = {
+  readOnly: { label: "只读", icon: "eye", tint: undefined },
   confirm: { label: "逐次确认", icon: "shield", tint: undefined },
   autoEdit: { label: "自动编辑", icon: "pen", tint: "#5DA7FF" },
   fullAccess: { label: "完全访问", icon: "lock", tint: "#F59E0B" },
@@ -27,6 +28,8 @@ const permissions = {
 
 function permissionHint(mode: SelectableMode, source: Harness) {
   switch (mode) {
+    case "readOnly":
+      return "仅允许只读操作，可与同目录的写入任务并行";
     case "confirm":
       return source !== "codex" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
     case "autoEdit":
@@ -87,10 +90,11 @@ function Permissions(p: {
   const focus = returnToComposer();
   const warning = signal<"autoEdit" | "fullAccess">();
   effect(() => { if (!p.active) warning.set(undefined); });
-  const available = () => chat.nextHarness() === "claude" ? modes.slice(0, 1) : modes;
-  const selected = (): SelectableMode => {
-    const mode = chat.handoff()?.settings.mode ?? chat.codex.mode();
-    return mode === "readOnly" ? "confirm" : mode;
+  const selected = (): SelectableMode => chat.handoff()?.settings.mode ?? chat.codex.mode();
+  const available = () => {
+    const list = modes.slice(0, chat.nextHarness() === "claude" ? 1 : 3);
+    if (selected() === "readOnly" || app.concurrent(chat)) list.push("readOnly");
+    return list;
   };
   const current = () => permissions[selected()];
   function close() {
@@ -102,6 +106,7 @@ function Permissions(p: {
     const staged = chat.handoff();
     if (staged) chat.handoff.set({ ...staged, settings: { ...staged.settings, mode } });
     else chat.codex.mode.set(mode);
+    if (mode === "readOnly") chat.writerId.set("");
     close();
   }
   function choose(index: number) {
@@ -121,7 +126,7 @@ function Permissions(p: {
   const cursor = menuCursor(
     () => p.active,
     () => warning() ? 2 : available().length,
-    () => modes.indexOf(selected()),
+    () => available().indexOf(selected()),
     (i) => {
       const mode = warning();
       if (!mode) choose(i);

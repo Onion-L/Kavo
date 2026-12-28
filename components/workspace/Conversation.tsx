@@ -13,7 +13,7 @@ import { skillParts } from "./daily/mention";
 import { conversationColumn } from "./daily/layout";
 import type { SkillRef } from "./contracts";
 import {
-  annotateDocument, locateQuoteRange, quoteContext, selectionQuote, type MatchedQuote,
+  annotateDocument, locateQuoteRange, quoteContext, quoteError, selectionQuote, type MatchedQuote,
   type QuoteRef, type SelectionQuote,
 } from "./daily/quoteState";
 import { QuotePin, type EditingQuote } from "./daily/Quotes";
@@ -77,7 +77,7 @@ function answerMatches(markdown: string, items: { quote: QuoteRef; number: numbe
     const range = locateQuoteRange(plain, item.quote);
     if (range) matches.push({ quote: item.quote, number: item.number, range });
   }
-  return annotateDocument(parsed, matches);
+  return annotateDocument(parsed, matches, plain);
 }
 
 function Answer(p: {
@@ -441,6 +441,12 @@ export function Conversation(p: Props) {
   function addQuote() {
     const q = quote();
     if (!q || !q.text || p.app.chat() !== p.chat || p.blocked) return;
+    const issue = quoteError(p.chat.quotes().length, q.text);
+    if (issue) {
+      p.chat.error.set(issue);
+      dismissBar();
+      return;
+    }
     const target = resolveTarget(q);
     const id = "q-" + Date.now().toString(36) + "-" + (++quoteSerial);
     p.chat.quotes.update((list) => [

@@ -5,7 +5,7 @@ import { font, Icon, Label, muted } from "../controls";
 import { pressClass, pressTransition } from "../motion";
 import { ActionMenu, Item } from "../overlays";
 import type { Chat } from "../daily";
-import { quotePreview, type QuoteRef } from "./quoteState";
+import { commentTooLong, quotePreview, type QuoteRef } from "./quoteState";
 
 export type EditingQuote = {
   id: string;
@@ -86,7 +86,12 @@ export function QuoteCommentPopover(p: {
   onClose: () => void;
 }) {
   const value = signal(p.quote.comment);
+  const overLimit = signal(false);
   function save() {
+    if (commentTooLong(value())) {
+      overLimit.set(true);
+      return;
+    }
     p.onSave(value().trim());
     p.onClose();
   }
@@ -117,9 +122,13 @@ export function QuoteCommentPopover(p: {
           color: "#F3F3F3",
           placeholderColor: "#7E7E7E",
         }}
-        onChange={(e) => value.set(e.value)}
+        onChange={(e) => {
+          value.set(e.value);
+          if (overLimit()) overLimit.set(commentTooLong(e.value));
+        }}
         onSubmit={save}
       />
+      {overLimit() && <Label size={11} color="#FF9E90">超过 16,000 字节</Label>}
       <Button
         testID="quote-comment-save"
         accessibilityLabel="保存评论"

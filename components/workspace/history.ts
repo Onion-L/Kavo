@@ -201,13 +201,12 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.attachments.set(row.draft.attachments ?? []);
   c.draft.set(row.draft.text);
   const t = c.codex;
-  t.todos.set([]);
+  t.clearTelemetry();
   t.selected.set(row.draft.settings.model);
   t.effort.set(row.draft.settings.effort);
   // Full access requires a fresh decision after reopening the app.
-  // Legacy readOnly drafts map to confirm now that the UI has no read-only option.
   const mode = row.draft.settings.mode;
-  t.mode.set(mode === "fullAccess" || mode === "readOnly" ? "confirm" : mode);
+  t.mode.set(mode === "fullAccess" ? "confirm" : mode);
   t.needsReview.set(row.needsReview);
   const binding = activeBinding(row);
   if (binding) {
@@ -232,7 +231,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     const { settings, target } = staged;
     t.models(target).selected.set(settings.model);
     t.models(target).effort.set(settings.effort);
-    c.handoff.set(settings.mode === "fullAccess" || settings.mode === "readOnly"
+    c.handoff.set(settings.mode === "fullAccess"
       ? { ...staged, settings: { ...settings, mode: "confirm" } } : staged);
   }
   const messages: Message[] = [];
@@ -271,10 +270,10 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       }
       if (item.kind === "tools") {
         if (item.calls.length) messages.push(restoreTools(item.calls));
-        for (const call of item.calls) {
-          if (call.target === "TodoWrite" || call.invocation === "TodoWrite") {
-            const todos = parsePlanText(call.output || call.invocation);
-            if (todos.length) t.todos.set(todos);
+        if (turn === row.turns.at(-1) && turn.status === "completed" &&
+            binding?.harness === "claude" && turn.bindingId === binding.id) {
+          for (const call of item.calls) {
+            if (call.invocation === "TodoWrite" && call.state === "done") t.todos.set(parsePlanText(call.output));
           }
         }
       } else if (item.kind === "user")

@@ -163,6 +163,25 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer")
   };
 }
 
+test("recovery: only the latest completed Claude plan is restored, including an empty replacement", async () => {
+  const history = fixture("finished", "", "claude");
+  const row = history.snapshot!.sessions[0];
+  row.draft.harness = "claude";
+  const turn = row.turns[0];
+  const call = {
+    id: "todo", action: "Tool", invocation: "TodoWrite", target: "TodoWrite", state: "done", cwd: "/",
+    output: JSON.stringify({ todos: [{ content: "remaining step", status: "pending" }] }),
+  };
+  turn.items.push({ id: "k/2", nativeId: "", kind: "tools", calls: [call] });
+  const first = await boot(history);
+  await first.app.waitFor("progress-card");
+  turn.items.push({ id: "k/3", nativeId: "", kind: "tools", calls: [{ ...call, id: "clear", output: "[]" }] });
+  expect((await boot(history)).app.shows("progress-card")).toBe(false);
+  turn.items.pop();
+  row.turns.push({ ...turn, key: "k2", turnId: "t2", items: [] });
+  expect((await boot(history)).app.shows("progress-card")).toBe(false);
+});
+
 test("handoff: edit, restore and cancel an offline handoff without changing the bound draft", async () => {
   const history = fixture("finished", "my draft", "opencode");
   const row = history.snapshot!.sessions[0];
