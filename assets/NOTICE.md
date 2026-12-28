@@ -34,6 +34,7 @@ Kimi Code 和 Antigravity 仅在预览夹具中展示。正式工作区见[当�
 | 文件 | 作者与固定来源 | 使用依据 |
 | --- | --- | --- |
 | `kavo/folder-dashed.svg` | 下列 Lucide 的 `folder.svg`，轮廓改为虚线 | No project 分组 |
+| `kavo/split-horizontal.svg`、`kavo/split-vertical.svg` | Kavo 原创，按 24 点画布绘制 | 终端左右、上下分屏 |
 | `kavo/link.svg` | Kavo 原创，按 24 点画布绘制 | 复制提示词链接 |
 | `kavo/star.svg`、`kavo/star-filled.svg` | Kavo 三栏联选原型中的 i-star、i-filled 路径，补齐 SVG 画布和线条样式 | 项目内收藏状态图形 |
 | `kavo/commands/*.svg` | Kavo 原创，按 16 点画布绘制 | 指令、模板和技能补全菜单 |

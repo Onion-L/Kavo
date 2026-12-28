@@ -1,5 +1,5 @@
 3c57143f22dac950efebf84002e360bba5458c7b90fe583b0667aaaef1a7256e  ./Lucide-LICENSE.txt
-c0b047fbe9fc0b19d90ac98bcf5cd028edbeb0419fa266e0ba74cc3910b11b03  ./NOTICE.md
+e985410dcb4cfd1921fbcad0fec9cd1cde49ac452c22dae216e96496da4bb8b2  ./NOTICE.md
 543eed483332a5455e8a35e4c03a3cece45d36e93a3e84e8f9ae9f8a8e9daabd  ./editors/cursor.png
 c6245f4a78f2d83c05b47ebfd9d69c9d9d0cb665755bc9afe2d3c761a78920ef  ./editors/finder.png
 65e0a6cfc86c39b44ea0ff4161b262ccff22185bc81dbb11eae53908d95ce9dd  ./editors/vscode.png
@@ -108,6 +108,8 @@ a9290b195388710c90e70cf0cb29689dd695ae226afc0ecc3931757447babc9b  ./kavo/command
 2310fb8412f1e0a54c443ff9ffe55eee4c6e840af7e9b119443a4734df66d40c  ./kavo/link.svg
 4c2c1040f9ebbb8ad2208c2ba315eb26219fa6cd2dd77f1e2799b6c09c44ccb0  ./kavo/progress-done.svg
 f94ce8fdc97f9ceeef6f2cc84d7d5c69f4ef5862a88d32b4d6413bdfbaa46347  ./kavo/progress-list.svg
+d264859776da9146e9a3bcc14fba97c9367890d2b10c988dd0ae13687645d5d1  ./kavo/split-horizontal.svg
+3650d4be0ad6659bf3471d63c6a36eaa891cfaae07a2797a55af49c7774f5fb3  ./kavo/split-vertical.svg
 da692eb219d1cdb99194f35df23205edb9b0ab9a464cd93bbba95749165136d0  ./kavo/star-filled.svg
 76cef8c62882592c37b739dbe64b1f102403b3b138b5de22a3821d3805dc8795  ./kavo/star.svg
 5d7fa107688b7d89bba3ef1d380cbe1ddc27892d07a997c6706db3474cddc01c  ./providers/antigravity.svg

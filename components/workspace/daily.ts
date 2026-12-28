@@ -110,7 +110,7 @@ export function isBlankSession(c: Chat) {
     !c.quotes().length && !c.reviews().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
-    (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.running() && !c.terminal.open() && !c.terminal.status();
+    (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.groups().length;
 }
 
 function reason(error: unknown) {

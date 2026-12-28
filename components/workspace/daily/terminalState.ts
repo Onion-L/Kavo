@@ -1,22 +1,24 @@
 import { LocalTerminal } from "kavo-native";
-import { signal } from "nsh";
+import { batch, signal } from "nsh";
 import type { TerminalRef } from "nsh/base";
 import type { Project } from "../contracts";
 
 // Reopening a view must not answer old device status/attributes queries.
 const queries = new RegExp(String.fromCharCode(27) + "\\[[0-9;:]*[nc]", "g");
 const limit = 128 * 1024;
+export const maxPanes = 4;
+type Direction = "horizontal" | "vertical";
+export type Pane = ReturnType<typeof createPane>;
+type Group = { id: number; direction: Direction; panes: Pane[] };
 
-export function createTerminal(project: Project) {
-  const open = signal(false);
+function createPane(project: Project, id: number, number: number, exited: () => void) {
   const running = signal(false);
-  const focused = signal(false);
   const stopping = signal(false);
   const status = signal("");
-  const height = signal(242);
   let client: LocalTerminal | undefined;
   let completion: Promise<void> | undefined;
   let sink: TerminalRef | undefined;
+  let focusView: (() => void) | undefined;
   let focusRequested = false;
   let rows = 11, cols = 90;
   let chunks: string[] = [];
@@ -31,17 +33,20 @@ export function createTerminal(project: Project) {
     sink?.write(text);
   }
 
-  function attach(view: TerminalRef, focus: () => void) {
+  function focus() {
+    focusRequested = !focusView;
+    focusView?.();
+  }
+
+  function attach(view: TerminalRef, requestFocus: () => void) {
     sink = view;
+    focusView = requestFocus;
     if (chunks.length) view.write(chunks.join("").replace(queries, ""));
-    // Returning to a conversation or reopening the window keeps typing in
-    // the composer until the user deliberately focuses the terminal.
     if (focusRequested) focus();
-    focusRequested = false;
     return () => {
       if (sink === view) {
         sink = undefined;
-        focused.set(false);
+        focusView = undefined;
       }
     };
   }
@@ -58,16 +63,23 @@ export function createTerminal(project: Project) {
   }
 
   async function run() {
+    let failed = false;
     try {
       client = new LocalTerminal(project.path, project.identity);
-      status.set(await client.run(rows, cols, output));
+      await client.run(rows, cols, output);
     } catch (e) {
-      status.set(e instanceof Error ? e.message : String(e));
+      if (!stopping()) {
+        failed = true;
+        status.set(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       client?.dispose();
       client = undefined;
-      stopping.set(false);
-      running.set(false);
+      batch(() => {
+        if (!failed) exited();
+        stopping.set(false);
+        running.set(false);
+      });
     }
   }
 
@@ -81,22 +93,6 @@ export function createTerminal(project: Project) {
     completion = run();
   }
 
-  function toggle() {
-    focusRequested = !open();
-    if (focusRequested && !status() && !running()) start();
-    open.update((show) => !show);
-  }
-
-  // Type a saved command into this chat's shell. The PTY queues it until the
-  // shell is ready, and its output and lifetime follow the terminal.
-  function execute(command: string) {
-    if (stopping()) return;
-    if (!running()) start();
-    focusRequested = !open();
-    open.set(true);
-    input(command + "\r");
-  }
-
   function stop() {
     if (client && !stopping()) {
       stopping.set(true);
@@ -105,5 +101,115 @@ export function createTerminal(project: Project) {
     return completion;
   }
 
-  return { open, running, focused, stopping, status, height, attach, resize, input, start, toggle, execute, stop };
+  return { id, number, running, stopping, status, attach, resize, input, start, stop, focus, text: () => sink?.text() };
+}
+
+export function createTerminal(project: Project) {
+  const open = signal(false);
+  const height = signal(242);
+  const groups = signal<Group[]>([]);
+  const active = signal<Pane | undefined>(undefined);
+  const focusedPane = signal<Pane | undefined>(undefined);
+  const focused = () => !!focusedPane();
+  const running = () => groups().some((g) => g.panes.some((pane) => pane.running()));
+  const groupOf = (pane = active()) => pane && groups().find((g) => g.panes.includes(pane));
+  const group = () => groupOf(active());
+  const all = () => groups().flatMap((g) => g.panes);
+  const canSplit = () => (group()?.panes.length ?? 0) < maxPanes;
+  let sequence = 0;
+
+  function select(pane: Pane) {
+    if (!groupOf(pane)) return;
+    active.set(pane);
+    if (open()) pane.focus();
+  }
+
+  function focusChanged(pane: Pane, hasFocus: boolean) {
+    if (hasFocus && open() && group()?.panes.includes(pane)) {
+      active.set(pane);
+      focusedPane.set(pane);
+    } else if (focusedPane() === pane) {
+      focusedPane.set(undefined);
+    }
+  }
+
+  function cycle(step: number) {
+    const panes = all();
+    const index = panes.findIndex((pane) => pane === active());
+    if (index >= 0) select(panes[(index + step + panes.length) % panes.length]);
+  }
+
+  function remove(pane: Pane) {
+    const group = groupOf(pane);
+    if (!group) return;
+    const index = group.panes.indexOf(pane);
+    const panes = group.panes.filter((other) => other !== pane);
+    const remaining = groups().map((g) => g === group ? { ...g, panes } : g).filter((g) => g.panes.length);
+    const refocus = focusedPane() === pane || pane.stopping();
+    focusChanged(pane, false);
+    groups.set(remaining);
+    if (pane !== active()) return;
+    const others = all().sort((a, b) => a.id - b.id);
+    const next = panes[index] ?? panes[index - 1] ?? others.find((other) => other.id > pane.id) ?? others.at(-1);
+    active.set(next);
+    if (!next) {
+      open.set(false);
+    } else if (open() && refocus) next.focus();
+  }
+
+  function add(direction?: Direction) {
+    const current = group();
+    if (direction && (!current || !canSplit())) return;
+    const taken = new Set(all().map((p) => p.number));
+    let number = 1;
+    while (taken.has(number)) number++;
+    const pane = createPane(project, ++sequence, number, () => remove(pane));
+    batch(() => {
+      if (direction && current) {
+        const panes = [...current.panes];
+        panes.splice(panes.indexOf(active()!) + 1, 0, pane);
+        groups.set(groups().map((g) => g === current ? { ...g, direction, panes } : g));
+      } else {
+        groups.set([...groups(), { id: pane.id, direction: "horizontal", panes: [pane] }]);
+      }
+      pane.start();
+      open.set(true);
+      select(pane);
+    });
+    return pane;
+  }
+
+  function toggle() {
+    if (!active()) {
+      add();
+      return;
+    }
+    open.update((show) => !show);
+    if (open()) active()?.focus();
+    else focusedPane.set(undefined);
+  }
+
+  function execute(command: string) {
+    const pane = active();
+    if (!pane || pane.stopping()) {
+      add()?.input(command + "\r");
+      return;
+    }
+    if (!pane.running()) pane.start();
+    open.set(true);
+    select(pane);
+    pane.input(command + "\r");
+  }
+
+  function close(pane: Pane) {
+    if (!groupOf(pane)) return;
+    if (pane.running()) void pane.stop();
+    else batch(() => remove(pane));
+  }
+
+  function stop() {
+    return Promise.all(all().map((pane) => pane.stop()));
+  }
+
+  return { open, height, groups, group, all, active, running, focused, focusChanged, canSplit, add, select, cycle, close, toggle, execute, stop };
 }

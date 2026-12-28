@@ -415,7 +415,6 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   function toggleTerminal(chat?: Chat) {
     if (!chat || chat !== app.chat() || app.managing() || quit.pending() || nav.modal() || captured() || overlay()) return;
     chat.terminal.toggle();
-    if (!chat.terminal.open()) resume();
   }
   function terminalHeight(chat: Chat) {
     if (!chat.terminal.open()) return 0;
@@ -460,7 +459,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       "mod+alt+b": () => toggleRight(false),
       "mod+k": () => nav.modal.set("search"),
       "mod+,": () => nav.modal.set("settings"),
-      "mod+n": () => void nav.create(),
+      ...(app.chat()?.terminal.focused() ? {} : { "mod+n": () => void nav.create() }),
       "mod+alt+n": () => void nav.standalone(),
     });
   });
@@ -560,6 +559,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   max={terminalRoom(c().chat, height())}
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay() || captured()}
                   hide={() => toggleTerminal(c().chat)}
+                  resume={resume}
                 />
               </If>
             )}

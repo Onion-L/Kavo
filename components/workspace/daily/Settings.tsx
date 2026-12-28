@@ -11,6 +11,7 @@ import { loginHint, previousRun, providerStatus } from "./providerStatus";
 import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
 import { AppearanceSettings, appearanceHasMatches } from "./AppearanceSettings";
 import { ThemeStudio, type StudioMode } from "./ThemeStudio";
+import { nextKey, previousKey } from "./TerminalTools";
 
 function Provider(p: {
   app: Daily;
@@ -254,6 +255,11 @@ const shortcuts = [
     ["发送消息", "enter"], ["插入换行", "shift+enter"], ["选择模型", "alt+m"], ["引用文件", "@"],
     ["选择权限", "alt+p"], ["添加本机附件", "mod+shift+o"],
     ["编辑最后一条待发消息", "alt+up"], ["立即发送队首消息", "mod+shift+enter"],
+  ]],
+  ["终端聚焦时", [
+    ["左右分屏", "mod+d"], ["上下分屏", "mod+shift+d"], ["新建终端", "mod+n"],
+    ["结束终端", "mod+w"], ["上一个终端", previousKey], ["下一个终端", nextKey],
+    ["中断前台程序", "ctrl+c"], ["复制终端输出", "mod+shift+c"],
   ]],
   ["模型选择器", [
     ["切换到 Codex", "alt+left"], ["切换到 OpenCode", "alt+right"], ["切换到 Claude Code", "alt+c"], ["搜索模型", "mod+f"],

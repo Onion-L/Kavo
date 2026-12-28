@@ -128,7 +128,7 @@ Codex 线程有[目标](APP-SERVER.md#目标)时，输入框上方先显示[目�
 卡片不读取或显示设备名。打开卡片、窗口重新获得焦点时刷新已安装应用和 [Git 状态](../../ext/kavo-native/src/projects/workspace.rs)，项目会话结束一轮后也刷新。独立对话不显示脚本和 Git。
 
 - **打开方式**　列出已安装的 Zed、Cursor、VS Code 和访达，主按钮与列表使用[应用原版图标](../../assets/NOTICE.md#工作区打开方式)。成功后记住选择，常驻卡片只收起应用列表。
-- **项目脚本**　名称和命令存在[本机偏好](../../components/workspace/daily/preferences.ts)，不写入项目。点击后送入当前会话的[终端](#本机终端)。终端里有前台程序时，命令会成为它的输入，先按 Ctrl+C。
+- **项目脚本**　名称和命令存在[本机偏好](../../components/workspace/daily/preferences.ts)，不写入项目。点击后送入当前会话选中的[终端](#本机终端)。终端里有前台程序时，命令会成为它的输入，先按 Ctrl+C。
 - **分支**　只切换到已有的本地分支，会执行仓库的 Git hook。若 hook 在切换后失败，显示警告并重新读取实际分支，不自动重试。同一仓库有任务运行或结果待核对时拒绝切换，其他情况由 Git 决定是否保留未提交的改动。
 - **更改**　合计从与远端默认分支的共同祖先算起，含已提交、未提交和未跟踪的文本文件（单个不超过 1 MiB）。没有远端分支时只算未提交的改动。点击打开右栏，右栏只列未提交的文件。
 - **会话关系**　来自 Codex 的[子智能体工具记录](../../components/workspace/daily/agents.ts)，OpenCode 和 Claude Code 暂无此数据。本轮结束后仍未报告终态的显示「状态未知」。
@@ -157,11 +157,23 @@ Codex 线程有[目标](APP-SERVER.md#目标)时，输入框上方先显示[目�
 
 ## 本机终端
 
-每条会话最多开一个[终端](../../components/workspace/daily/Terminal.tsx)。Ctrl+C 中断前台程序。收起、换会话或关窗都不会结束进程，隐藏的终端仍会阻止删除会话。要结束请退出 shell 或确认「结束终端」。重开应用不会重放命令。终端字体默认以 `Geist Mono` 为主并随包回退至 `Symbols Nerd Font Mono`（见[资源说明](../../assets/NOTICE.md#通用图标和字体)），避免 Powerline / Nerd Font 分支图标显示为缺失字形。
+每条会话有自己的[终端面板](../../components/workspace/daily/Terminal.tsx)。点顶栏终端按钮或按 Ctrl + `` ` `` 打开或收起，拖动面板上边缘调高。单个终端时，[工具栏](../../components/workspace/daily/TerminalTools.tsx)浮在右上角。多开时工具栏移到右侧列表上方，点击组名切组，点击终端名称或窗格选择输入目标。
+
+| 从左到右 | 终端聚焦时的快捷键（macOS） | 行为 |
+| --- | --- | --- |
+| 左右分屏 | ⌘D | 在当前窗格后插入独立 shell，整组左右等分 |
+| 上下分屏 | ⇧⌘D | 在当前窗格后插入独立 shell，整组上下等分 |
+| 新建终端（＋） | ⌘N | 新开一组。每组最多 4 个终端，满组仍可新建组 |
+| 结束终端（垃圾桶） | ⌘W | 确认后停止所选进程并清除该窗格的输出。悬停列表行可单独关闭该行 |
+| 收起终端（×） | Ctrl + `` ` `` | 隐藏整个面板，所有 shell 继续运行 |
+
+按 ⇧⌘[ 或 ⇧⌘] 沿列表循环切换，Ctrl+C 中断前台程序，⇧⌘C 复制当前窗格的输出。输入 `exit` 后移除该窗格，优先选中同组相邻终端。最后一个终端退出后面板自动收起。切换会话或关窗不会结束进程，隐藏的终端仍会阻止删除会话。重开应用不会重放命令。
+
+终端字体默认以 `Geist Mono` 为主并随包回退至 `Symbols Nerd Font Mono`（见[资源说明](../../assets/NOTICE.md#通用图标和字体)），避免 Powerline / Nerd Font 分支图标显示为缺失字形。
 
 **终端以你的系统权限执行。** 对话的只读设置和写入限制不适用。shell 可读取启动文件、保存历史、联网或访问项目外文件。未开启括号粘贴时，粘贴换行可能立即执行命令。不要与正在修改同一文件的任务并发写入。
 
-启动失败先核对[项目身份](PROJECTS.md#正式路径)和 `$SHELL`。重建面板时只恢复[内存中的尾部输出](../../components/workspace/daily/terminalState.ts)，早先的颜色或全屏状态可能丢失。停止只能回收[仍归原终端的进程](../../ext/kavo-native/src/terminal/pty.rs)，脱离终端的服务需单独停用。
+启动失败先核对[项目身份](PROJECTS.md#正式路径)和 `$SHELL`。切组或重建面板时只恢复[内存中的尾部输出](../../components/workspace/daily/terminalState.ts)（每个终端最多 128 Ki 个 UTF-16 码元），早先的颜色或全屏状态可能丢失。停止只能回收[仍归原终端的进程](../../ext/kavo-native/src/terminal/pty.rs)，脱离终端的服务需单独停用。
 
 ## 关闭和退出
 
@@ -181,7 +193,7 @@ Codex 线程有[目标](APP-SERVER.md#目标)时，输入框上方先显示[目�
 | 对话、附件、恢复与退出 | [Daily.test.tsx](../../Daily.test.tsx)、[Attachments.test.tsx](../../Attachments.test.tsx)、[Recovery.test.tsx](../../Recovery.test.tsx)、[Quit.test.tsx](../../Quit.test.tsx) |
 | 工作区卡片 | [WorkspaceCard.test.tsx](../../WorkspaceCard.test.tsx)，Git 部分另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml projects::workspace` |
 | Git 审查 | [DiffReview.test.tsx](../../DiffReview.test.tsx) 与[临时仓库](../../tests/diff-fixture.sh)，历史版本另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml turn_diff` |
-| 终端 | [Terminal.test.tsx](../../Terminal.test.tsx) 用固定回显脚本。真实 PTY 另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml terminal::`，见[原生测试](../../ext/kavo-native/src/terminal.rs) |
+| 终端 | [Terminal.test.tsx](../../Terminal.test.tsx) 用固定回显脚本检查分屏、切组、焦点和关闭。真实 shell 的并发输出、窗口大小与进程回收另跑 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml terminal::`，见[原生测试](../../ext/kavo-native/src/terminal.rs) |
 | 用量统计 | [Usage.test.tsx](../../Usage.test.tsx) 与 [原生解析单测](../../ext/kavo-native/src/usage/tests.rs) |
 | 外观与主题 | [Appearance.test.tsx](../../Appearance.test.tsx)、[DailyUI.test.tsx](../../DailyUI.test.tsx) 设置用例与[字体解析单测](../../ext/kavo-native/src/fonts.rs)。原生窗口可用隔离环境加 `nsh test --target macos` 跑临时截图用例核对浅色、毛玻璃和取色弹层 |
 

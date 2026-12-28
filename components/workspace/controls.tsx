@@ -28,6 +28,8 @@ import bot from "../../assets/icons/bot.svg";
 import diff from "../../assets/icons/file-diff.svg";
 import dots from "../../assets/icons/ellipsis.svg";
 import tuning from "../../assets/icons/sliders-horizontal.svg";
+import splitHorizontal from "../../assets/kavo/split-horizontal.svg";
+import splitVertical from "../../assets/kavo/split-vertical.svg";
 import terminal from "../../assets/icons/square-terminal.svg";
 import branch from "../../assets/icons/git-branch.svg";
 import lock from "../../assets/icons/lock-open.svg";
@@ -190,6 +192,8 @@ const icons = {
   dots,
   tuning,
   terminal,
+  splitHorizontal,
+  splitVertical,
   branch,
   lock,
   shield,

@@ -268,6 +268,12 @@ test("workspace card: scripts run in the chat's terminal on the smallest window"
   await app.press("workspace-card-toggle");
   await app.press("script-0");
   await app.waitUntil(() => app.texts().join("\n").split("received [bun run dev]").length === 3);
+  await app.press("左右分屏");
+  await app.waitFor("id:terminal-screen-2 >> text:PTY ready");
+  await app.press("workspace-card-toggle");
+  await app.press("script-0");
+  await app.waitFor("id:terminal-screen-2 >> text:received [bun run dev]");
+  expect(app.texts().join("\n").split("received [bun run dev]").length).toBe(4);
   await app.press("workspace-card-toggle");
   await app.press("移除脚本 开发服务");
   expect(app.shows("script-0")).toBe(false);

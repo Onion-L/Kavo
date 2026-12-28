@@ -313,6 +313,36 @@ mod tests {
     }
 
     #[test]
+    fn split_shells_resize_and_close_independently_with_pending_output() {
+        let root = Root::new("split");
+        let mut panes: Vec<_> = (0..4).map(|_| root.interactive()).collect();
+        let pids: Vec<_> = panes.iter().map(|p| p.child.id() as i32).collect();
+        for (i, pane) in panes.iter_mut().enumerate() {
+            pane.resize(10 + i as u16, 75).unwrap();
+            pane.write(b"stty size\r").unwrap();
+        }
+        for (i, pane) in panes.iter_mut().enumerate() {
+            until(pane, &format!("{} 75", 10 + i));
+        }
+        // Leave three masters unread while the fourth is still interactive.
+        for pane in &mut panes[1..] {
+            pane.write(b"while :; do echo 0123456789abcdef0123456789abcdef; done\r")
+                .unwrap();
+            until(pane, "0123456789abcdef0123456789abcdef\r\n0123");
+        }
+        let start = Instant::now();
+        panes.truncate(1);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        panes[0].write(b"echo still-$$\r").unwrap();
+        until(&mut panes[0], &format!("still-{}", pids[0]));
+        drop(panes);
+        for pid in pids {
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+            assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        }
+    }
+
+    #[test]
     fn closing_reaps_a_foreground_job_that_ignores_hangup() {
         let root = Root::new("foreground");
         let mut pty = root.interactive();
