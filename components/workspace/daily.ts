@@ -918,7 +918,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const index = c.queued().indexOf(item);
     if (index < 0) return;
     let dispatched = false;
-    const text = item.draft.text.trim();
+    const text = item.draft.text;
     const restore = () => {
       if (putBack(c, item, index)) void flush();
     };
@@ -1042,34 +1042,39 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.attachments.set(attachments);
       return true;
     }
-    const text = [
+    const body = original.trim() ? original : "";
+    const prompt = [
       ...files.map((f) => "@" + f),
       formatQuotes(quotes),
-      original.trim(),
+      body,
     ].filter(Boolean).join("\n")
       || (reviews.length ? "请处理差异批注。" : attachments.length ? "请查看附件。" : "");
+    const trimmed = prompt.trim();
+    const compact = trimmed === "/compact";
+    const goal = parseGoalCommand(trimmed);
+    const text = compact || goal ? trimmed : prompt;
     if (managing() || !visibleSessions().includes(c) || !ready() || !text || c.busy() || c.importing() || thread.needsReview()) return;
-    if (harness !== "codex" && parseGoalCommand(text)) {
+    if (harness !== "codex" && goal) {
       c.error.set("只有 Codex 支持目标命令。");
       return;
     }
-    if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || text === "/compact")) {
+    if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || compact)) {
       c.error.set("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
       return;
     }
-    if (reviews.length && (text === "/compact" || parseGoalCommand(text))) {
+    if (reviews.length && (compact || goal)) {
       c.error.set("请单独发送差异批注，或先移除批注再使用命令。");
       return;
     }
-    if (attachments.length && text === "/compact") {
+    if (attachments.length && compact) {
       c.error.set("压缩上下文时不能发送附件，请移除附件或使用用量菜单压缩。");
       return;
     }
-    if (transfer && text === "/compact") {
+    if (transfer && compact) {
       c.error.set("请先取消交接，再压缩上下文。");
       return;
     }
-    if (text === "/compact" && !thread.threadId()) {
+    if (compact && !thread.threadId()) {
       c.error.set("请先开始对话，再压缩上下文。");
       return;
     }
@@ -1138,8 +1143,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           row.pendingQuestions = row.pendingQuestions?.map((q) =>
             q === response.message ? { ...q, respondingTurn: turn.key } : q);
         }
-        if (!keepDraft && row.title === "新建会话")
-          row.title = Array.from((reviews.length && !original.trim() ? reviews[0].comment : text).replace(/\s+/g, " ")).slice(0, 48).join("");
+        if (!keepDraft && row.title === "新建会话") {
+          const title = reviews.length && !body ? reviews[0].comment.trim() : trimmed;
+          row.title = Array.from(title.replace(/\s+/g, " ")).slice(0, 48).join("");
+        }
         row.updated = Date.now();
         return () =>
           batch(() => {

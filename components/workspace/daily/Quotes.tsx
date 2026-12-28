@@ -1,9 +1,9 @@
 import { computed, keymap, Overlay, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted } from "../controls";
 import { pressClass, pressTransition } from "../motion";
-import { ActionMenu, Item } from "../overlays";
+import { ActionMenu, Item, LiteralInput } from "../overlays";
 import type { Chat } from "../daily";
 import { displayText } from "../themeBridge";
 import { commentTooLong, quotePreview, type QuoteRef } from "./quoteState";
@@ -89,11 +89,12 @@ export function QuoteCommentPopover(p: {
   const value = signal(p.quote.comment);
   const overLimit = signal(false);
   function save() {
-    if (commentTooLong(value())) {
+    const comment = value().trim();
+    if (commentTooLong(comment)) {
       overLimit.set(true);
       return;
     }
-    p.onSave(value().trim());
+    p.onSave(comment);
     p.onClose();
   }
   keymap.bind("escape", p.onClose, { when: "always", overFocused: true });
@@ -109,7 +110,7 @@ export function QuoteCommentPopover(p: {
       onCancel={p.onClose}
       class="select-none flex-row items-center bg-[#232323] border border-[#FFFFFF1A] rounded-full shadow-xl pl-4 pr-1.5 h-[42px] w-[290px] gap-2"
     >
-      <Input
+      <LiteralInput
         autoFocus
         testID="quote-comment-input"
         accessibilityLabel="添加可选评论"
@@ -125,7 +126,7 @@ export function QuoteCommentPopover(p: {
         }}
         onChange={(e) => {
           value.set(e.value);
-          if (overLimit()) overLimit.set(commentTooLong(e.value));
+          if (overLimit()) overLimit.set(commentTooLong(e.value.trim()));
         }}
         onSubmit={save}
       />

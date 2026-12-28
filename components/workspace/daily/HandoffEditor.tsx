@@ -1,9 +1,9 @@
 import { keymap, signal, View } from "nsh";
-import { Dialog, Input } from "nsh/base";
+import { Dialog } from "nsh/base";
 import { font, foreground, Label, muted, tones } from "../controls";
 import type { Chat } from "../daily";
 import { contextLimit, handoffOptions, harnessLabel } from "../handoff";
-import { Pill } from "../overlays";
+import { Pill, LiteralInput } from "../overlays";
 import { displayText } from "../themeBridge";
 
 export function HandoffEditor(p: { chat: Chat; close: () => void }) {
@@ -41,7 +41,7 @@ export function HandoffEditor(p: { chat: Chat; close: () => void }) {
       class="m-auto w-[570px] max-w-[92%] p-4 gap-3 rounded-2xl bg-elevated border border-line-strong"
     >
       <Label size={15} weight={500}>{"随下条消息发给 " + harnessLabel(staged.target)}</Label>
-      <Input
+      <LiteralInput
         multiline
         autoFocus
         testID="handoff-context"

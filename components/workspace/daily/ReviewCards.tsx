@@ -1,10 +1,10 @@
 import { keymap, Scroll, signal, Text, View } from "nsh";
-import { Button, Dialog, Input } from "nsh/base";
+import { Button, Dialog } from "nsh/base";
 import type { ReviewComment } from "../contracts";
 import type { Chat } from "../daily";
 import { Action, font, foreground, Icon, Label, muted, tones } from "../controls";
 import { displayText, fontSizes } from "../themeBridge";
-import { Body, Pill } from "../overlays";
+import { Body, Pill, LiteralInput } from "../overlays";
 import { commentTooLong } from "./quoteState";
 
 export function ReviewDialog(p: {
@@ -28,7 +28,7 @@ export function ReviewDialog(p: {
       <If when={p.save} else={
         <Scroll class="max-h-[140px]"><Body>{displayText(p.value.comment)}</Body></Scroll>
       }>
-        <Input multiline autoFocus testID="diff-comment" accessibilityLabel="批注内容"
+        <LiteralInput multiline autoFocus testID="diff-comment" accessibilityLabel="批注内容"
           placeholder="写下反馈，可继续批注其他文件后一起发送"
           class="rounded-lg bg-surface p-3 h-[104px]"
           style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: foreground("#EEEEEE") }}
@@ -39,7 +39,7 @@ export function ReviewDialog(p: {
         <Pill label={p.save ? "Cancel" : "Close"} onPress={p.close} />
         <If when={p.save}>
           <Pill label={submit} primary disabled={!comment().trim() || tooLong()}
-            onPress={() => p.save?.({ ...p.value, comment: comment().trim() })} />
+            onPress={() => p.save?.({ ...p.value, comment: comment() })} />
         </If>
       </View>
     </Dialog>

@@ -291,8 +291,12 @@ while IFS= read -r msg; do
       esac ;;
     *steer-check*)
       IFS= read -r answer
+      case "$msg" in
+        *steer-check-indented*) steer_text='    more\n' ;;
+        *) steer_text=more ;;
+      esac
       case "$answer" in
-        *'"method":"turn/steer"'*'"expectedTurnId":"t'"$turn"'"'*'"text":"more"'*'"threadId":"a"'*) ;;
+        *'"method":"turn/steer"'*'"expectedTurnId":"t'"$turn"'"'*'"text":"'"$steer_text"'"'*'"threadId":"a"'*) ;;
         *) interrupt "$answer"; continue ;;
       esac
       id=$((id+1))

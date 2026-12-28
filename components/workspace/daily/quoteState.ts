@@ -43,7 +43,7 @@ export function quoteError(count: number, text: string) {
 }
 
 export function commentTooLong(text: string) {
-  return new TextEncoder().encode(text.trim()).length > 16_000;
+  return new TextEncoder().encode(text).length > 16_000;
 }
 
 export function quotePreview(text: string): string {

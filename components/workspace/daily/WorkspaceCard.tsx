@@ -1,5 +1,5 @@
 import { cleanup, computed, effect, Image, keymap, linkedSignal, Overlay, Scroll, signal, Text, View, type ImageAsset, type JSX, type ViewRef } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
 import zedLogo from "../../../assets/editors/zed.svg";
 import cursorLogo from "../../../assets/editors/cursor.svg";
@@ -10,7 +10,7 @@ import { Tooltip } from "../../ui";
 import { displayText } from "../themeBridge";
 import { Action, font, hover, Icon, Label, muted, tc, tones, type Glyph } from "../controls";
 import { isStandalone, type Chat, type Daily } from "../daily";
-import { Body, field, Find, NoResults, Pill } from "../overlays";
+import { Body, field, Find, NoResults, Pill, LiteralInput } from "../overlays";
 import { agentsOf, agentStates, type Agent } from "./agents";
 import { conversationColumn, conversationGutter, titleBarHeight } from "./layout";
 import type { ProjectScript } from "./preferences";
@@ -199,14 +199,14 @@ function ScriptForm(p: { save: (script: ProjectScript) => void; cancel: () => vo
   const name = signal(""), command = signal("");
   const valid = () => !!name().trim() && !!command().trim();
   function save() {
-    if (valid()) p.save({ name: name().trim(), command: command().trim() });
+    if (valid()) p.save({ name: name().trim(), command: command() });
   }
   return (
     <View class="gap-1.5 px-1 py-1.5" testID="script-form">
-      <Input testID="script-name" accessibilityLabel="脚本名称" placeholder="名称，如 开发服务" autoFocus
+      <LiteralInput testID="script-name" accessibilityLabel="脚本名称" placeholder="名称，如 开发服务" autoFocus
         class={field + " border border-line"} value={name()}
         onChange={(e) => name.set(e.value)} onSubmit={save} />
-      <Input testID="script-command" accessibilityLabel="脚本命令" placeholder="命令，如 bun run dev"
+      <LiteralInput testID="script-command" accessibilityLabel="脚本命令" placeholder="命令，如 bun run dev"
         class={field + " border border-line"} value={command()}
         onChange={(e) => command.set(e.value)} onSubmit={save} />
       <View class="flex-row justify-end gap-1.5">

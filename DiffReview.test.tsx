@@ -185,7 +185,8 @@ test("review: collect versioned multiline comments across files into the existin
   await app.keyboard.up("shift");
   await app.waitFor("添加批注");
   await app.press("添加批注");
-  await app.paste("diff-comment", { text: "合并这两行" });
+  const comment = "    merge(a, b)\n    return result\n";
+  await app.paste("diff-comment", { text: comment });
   await app.press("加入草稿");
   expect(app.value("message")).toBe("已有内容");
   await app.waitFor("review-edit-0");
@@ -200,7 +201,7 @@ test("review: collect versioned multiline comments across files into the existin
   expect(app.value("message")).toBe("已有内容");
   await app.waitFor("review-edit-1");
   await app.press("review-edit-0");
-  expect(app.value("diff-comment")).toBe("合并这两行");
+  expect(app.value("diff-comment")).toBe(comment);
   expect(app.texts().some((t) => t.includes("one.ts:1-2") && t.includes("第 1 轮") && t.includes("turn-key") && t.includes("新"))).toBe(true);
   expect(app.shows("alpha\nbeta")).toBe(true);
   await app.clear("diff-comment");

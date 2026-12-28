@@ -1,7 +1,7 @@
 import { colorScheme, computed, linkedSignal, signal, View, type JSX } from "nsh";
-import { Button, Input, Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { Button, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Icon, Label, themePalette } from "../controls";
-import { Body, Confirm } from "../overlays";
+import { Body, Confirm, LiteralInput } from "../overlays";
 import type { Prompt } from "../preview";
 import {
   BUILTIN_THEMES,
@@ -38,7 +38,7 @@ const SECTION_INDEX: { id: string; terms: string }[] = [
   { id: "contentFont", terms: "内容字体 contentfont contentfontweight 消息字体" },
   { id: "monoFont", terms: "代码字体 monofont codefontweight 等宽字体 代码字体样式" },
   { id: "sidebarTranslucent", terms: "半透明侧边栏 sidebartranslucent 侧边栏 透明 毛玻璃" },
-  { id: "smartPunctuation", terms: "智能标点 smartpunctuation 引号 破折号 自动纠正 autocorrect" },
+  { id: "smartPunctuation", terms: "消息输入框 系统自动纠正 拼写 首字母大写 智能标点 smartpunctuation 引号 破折号 autocorrect" },
   { id: "fullWidth", terms: "页面全宽显示 全宽 宽屏 chatwidth fullwidth 页面" },
   { id: "streamerMode", terms: "主播模式 streamermode 隐私 遮蔽 敏感" },
   { id: "diffMarkers", terms: "差异标记 diffmarkers diff 颜色 +/- 标记" },
@@ -114,7 +114,7 @@ function PxInput(p: {
   }
   return (
     <View class="flex-row items-center gap-2">
-      <Input
+      <LiteralInput
         testID={p.testID}
         accessibilityLabel={p.label}
         class="w-16 h-8 rounded-lg bg-elevated border border-line px-2 text-center text-[13px] text-ink focus:border-focus"
@@ -571,11 +571,11 @@ export function AppearanceSettings(p: {
                 </FlatRow>
               </If>
               <If when={show("smartPunctuation")}>
-                <FlatRow title="智能标点" desc="在输入时自动设置引号、破折号、省略号和数学符号的格式">
+                <FlatRow title="系统自动纠正" desc="允许系统在消息输入框中纠正拼写和替换标点，也可能将句首字母改为大写。">
                   <SettingSwitch
-                    value={device.values().smartPunctuation}
-                    onChange={(v) => void device.update({ smartPunctuation: v })}
-                    label="智能标点"
+                    value={device.values().composerAutoCorrect}
+                    onChange={(v) => void device.update({ composerAutoCorrect: v })}
+                    label="系统自动纠正"
                     testID="preference-smartPunctuation"
                   />
                 </FlatRow>

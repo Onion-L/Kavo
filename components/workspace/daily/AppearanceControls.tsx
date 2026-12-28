@@ -7,7 +7,6 @@ import {
   ColorPicker,
   ColorSlider,
   ColorSwatch,
-  Input,
   Popover,
   Select,
   Slider,
@@ -15,7 +14,7 @@ import {
 } from "nsh/base";
 import { Icon, Label, themePalette } from "../controls";
 import { motion, popupMotion, popupStart } from "../motion";
-import { Body } from "../overlays";
+import { Body, LiteralInput } from "../overlays";
 import type { Daily } from "../daily";
 
 export const cardBox = "rounded-xl bg-surface border border-line overflow-hidden";
@@ -340,7 +339,7 @@ export function FontPicker(p: {
         </View>
       }
     >
-      <Input
+      <LiteralInput
         testID={p.testID + "-search"}
         accessibilityLabel={p.label + "搜索"}
         autoFocus

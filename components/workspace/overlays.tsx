@@ -13,7 +13,7 @@ import {
   type Point,
   type ViewRef,
 } from "nsh";
-import { Button, Dialog, Input, Popover } from "nsh/base";
+import { Button, Dialog, Input, Popover, type InputProps } from "nsh/base";
 import { Tooltip } from "../ui";
 import { popupMotion, popupStart, pressClass, pressTransition } from "./motion";
 import { fontSmoothing } from "./themeBridge";
@@ -23,6 +23,10 @@ import type { Prompt } from "./preview";
 export const field =
   "bg-hover h-8 rounded-lg px-2.5 text-[13px] text-ink placeholder:text-muted-fg focus:border-focus";
 export const divider = "h-px my-1 bg-hover";
+export function LiteralInput(props: InputProps) {
+  return <Input {...props} autoCapitalize="none" autoCorrect={false} />;
+}
+
 export function Body(p: { children: JSX.Element; color?: string; size?: number }) {
   return (
     <Text
@@ -332,7 +336,7 @@ export function Find(p: {
       }
     >
       <Icon name="search" size={15} />
-      <Input
+      <LiteralInput
         ref={(node) => (input = node)}
         autoFocus={p.focus ?? true}
         submitBehavior="submit"
@@ -434,7 +438,7 @@ export function Confirm(p: { prompt: Prompt; close: () => void }) {
         </Scroll>
       </If>
       <If when={item.field}>
-        <Input
+        <LiteralInput
           autoFocus
           selectTextOnFocus
           testID="dialog-input"

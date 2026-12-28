@@ -513,7 +513,31 @@ test("theme import conflicts and export current theme JSON", async () => {
   await app.waitFor("已复制 JSON 到剪贴板");
 });
 
-test("fonts, sizes, weights, smart punctuation, diff markers, cursor, full width and inline reset", async () => {
+test("theme import keeps typed JSON quotes and double hyphens literal", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1140, height: 810 });
+  await openAppearance(app);
+  await app.press("add-theme");
+  await app.waitFor("theme-import-json");
+  await app.clear("theme-import-json");
+  for (const key of ["shift+'", "n", "a", "m", "e", "shift+'", "space", "-", "-", "space"]) {
+    await app.keyboard.press(key);
+  }
+  expect(app.value("theme-import-json")).toBe('"name" -- ');
+});
+
+test("composer: saved smart punctuation does not opt prompts into automatic correction", async () => {
+  const app = await launch({ storage: { "kavo.device.v1": JSON.stringify({ smartPunctuation: true }) } });
+  await app.waitFor("message");
+  const draft = "cre sasd. git mv iOS API";
+  await app.type("message", draft);
+  expect(app.value("message")).toBe(draft);
+  expect(app.texts("chat-title")).toEqual([draft]);
+  expect(app.shows("id:sidebar >> text:" + draft)).toBe(true);
+  await openAppearance(app);
+  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("false");
+});
+
+test("fonts, sizes, weights, automatic correction, diff markers, cursor, full width and inline reset", async () => {
   const app = await launch();
   await openAppearance(app);
 
@@ -567,11 +591,11 @@ test("fonts, sizes, weights, smart punctuation, diff markers, cursor, full width
   expect(stored.codeFontSize).toBe(14);
   expect(app.spanStyle("text:我们来做些什么").fontSize).toBeGreaterThan(baseGreeting);
 
-  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("true");
+  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("false");
   await app.press("preference-smartPunctuation");
   await tick(40);
-  expect(JSON.parse(app.storage()["kavo.device.v1"]).smartPunctuation).toBe(false);
-  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("false");
+  expect(JSON.parse(app.storage()["kavo.device.v1"]).composerAutoCorrect).toBe(true);
+  expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("true");
 
   await app.press("preference-diffMarkers-color");
   await tick(20);
@@ -595,9 +619,88 @@ test("fonts, sizes, weights, smart punctuation, diff markers, cursor, full width
   expect(stored.uiFontSize).toBe(13);
   expect(stored.textSize).toBe(15);
   expect(stored.codeFontSize).toBe(12);
+  expect(stored.composerAutoCorrect).toBe(false);
   expect(stored.pointerCursor).toBe(false);
   expect(stored.chatWidth).toBe("comfortable");
   expect(app.spanStyle("text:我们来做些什么").fontSize).toBeCloseTo(baseGreeting, 1);
+});
+
+async function reviewSidebar(preferences: Partial<typeof defaults> = {}) {
+  const title = "优化侧边栏会话状态的显示与布局";
+  const app = await launch({
+    storage: { "kavo.device.v1": JSON.stringify(preferences) },
+    snapshot: {
+      revision: 1, current: "sample",
+      preferences: { left: true, right: false, leftWidth: 216, rightWidth: 344, command: "codex", favorites: [] },
+      projects: [{ id: "p", path: "/example", name: "Example", identity: "3:7" }],
+      sessions: [{
+        id: "sample", projectId: "p", title, updated: 1, identity: "3:7",
+        draft: { id: "d", text: "原稿", files: [], revision: 1, settings: { model: "test", mode: "readOnly", effort: "" } },
+        activeBindingId: null, needsReview: true, bindings: [], turns: [],
+      }],
+    },
+  });
+  await app.waitFor("session-sample");
+  return { app, title };
+}
+
+test("sidebar: review stays readable next to the menu without moving the title", async () => {
+  const { app, title } = await reviewSidebar();
+  const heading = "id:session-sample >> text:" + title;
+  const label = "id:session-sample >> text:待核对";
+  const menu = "session-menu-sample";
+  const before = app.layout(heading)!;
+  const idle = app.layout(label);
+  expect(before.width).toBeGreaterThan(0);
+  expect(app.viewStyle(menu)?.opacity).toBe(0);
+  for (const target of ["session-sample", menu]) {
+    await app.hover(target);
+    expect(app.viewStyle(menu)?.opacity).toBe(1);
+    expect(app.viewStyle(label)?.effectiveOpacity).toBe(1);
+    const status = app.layout(label)!;
+    const gap = app.layout(menu)!.x - status.x - status.width;
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(6);
+    expect(before.x + before.width).toBeLessThan(status.x);
+    expect(app.layout(heading)).toEqual(before);
+  }
+  await app.hover("message");
+  expect(app.layout(label)).toEqual(idle);
+  expect(app.viewStyle(menu)?.opacity).toBe(0);
+  await app.rightClick("session-sample");
+  await app.press("重命名会话");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("原稿");
+});
+
+test("sidebar: compact review icons have a readable status and clear the menu on keyboard focus", async () => {
+  const { app } = await reviewSidebar({ compactRows: true, sidebarStatusText: false });
+  expect(app.shows("id:session-sample >> text:待核对")).toBe(false);
+  expect(app.accessibility("session-sample")?.description).toBe("待核对");
+  const menu = "session-menu-sample";
+  for (let i = 0; i < 24 && !app.viewStyle(menu)?.opacity; i++) await app.keyboard.press("tab");
+  expect(app.viewStyle(menu)?.opacity).toBe(1);
+  const status = app.layout("session-status-sample")!;
+  expect(status.x + status.width).toBeLessThanOrEqual(app.layout(menu)!.x);
+  await app.hover("session-sample");
+  await app.waitUntil(() => app.texts().some((text) => text.endsWith("待核对")));
+  await app.press("筛选会话");
+  await app.press("待核对");
+  expect(app.shows("待核对 · 1")).toBe(true);
+});
+
+test("sidebar: project names and details are legible in the light theme", async () => {
+  const { app } = await reviewSidebar({ appearanceMode: "light" });
+  const background = app.viewStyle("sidebar")!.backgroundColor!;
+  for (const label of ["id:project-no-project >> text:No project", "id:project-/example >> text:Example"]) {
+    expect(contrastRatio(app.spanStyle(label).color, background)).toBeGreaterThanOrEqual(4.5);
+  }
+  await app.hover("project-/example");
+  await app.waitFor("project-info-/example");
+  const surface = buildPalette(BUILTIN_THEMES[0].light, { scheme: "light" }).surface;
+  for (const text of ["1 个会话", "/example"]) {
+    expect(contrastRatio(app.spanStyle("id:project-info-/example >> text:" + text).color, surface)).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test("streamer mode masks titles, quoted drafts and search snippets before truncation", async () => {

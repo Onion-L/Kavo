@@ -1,5 +1,5 @@
 import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
-import { Button, Input, Tab, Tabs } from "nsh/base";
+import { Button, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, themePalette, tones, tc, foreground } from "../controls";
 import { effortBars } from "../appearanceTheme";
@@ -8,7 +8,7 @@ import { harnessLabel as title } from "../handoff";
 import type { Chat, Daily } from "../daily";
 import { popupMotion, pressClass, pressTransition } from "../motion";
 import { menuKeys, step } from "../menu";
-import { Body, Pill } from "../overlays";
+import { Body, Pill, LiteralInput } from "../overlays";
 import { effortLabel, modelLabel, shortModelLabel } from "./modelLabels";
 import { destinationOf } from "./followUp";
 import { composerMenuRoom } from "./layout";
@@ -315,7 +315,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
           style={{ height: header() }}
         >
           <Icon name="search" size={16} />
-          <Input
+          <LiteralInput
             autoFocus
             ref={(node) => (input = node)}
             testID="model-search"

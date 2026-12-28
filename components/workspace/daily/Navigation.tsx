@@ -4,7 +4,7 @@ import {
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted, row, t, tones, type Glyph, tc, foreground } from "../controls";
+import { Action, font, Icon, Label, muted, row, t, themePalette, tones, type Glyph, tc, foreground } from "../controls";
 import type { Harness, Project } from "../contracts";
 import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
@@ -26,7 +26,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
   if (filter === "All") return true;
   if (filter === "Drafts") return hasDraft(c);
   if (filter === "Blank sessions") return !isStandalone(c.project) && isBlankSession(c);
-  return status(c)?.label === filter;
+  return status(c)?.filter === filter;
 }
 
 export function navigation(app: Daily, resume: () => void) {
@@ -206,17 +206,17 @@ function timestamp(ms: number) {
   return two(date.getHours()) + ":" + two(date.getMinutes());
 }
 
-function status(c: Chat) {
+function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; label?: string } | undefined {
   if (c.codex.approvals().length)
-    return { icon: "shield", color: tones().waiting, label: "Pending" } as const;
+    return { icon: "shield", color: tones().waiting, filter: "Pending", label: "待审批" };
   if (c.codex.questions().length)
-    return { icon: "chat", color: tones().waiting, label: "Pending" } as const;
+    return { icon: "chat", color: tones().waiting, filter: "Pending", label: "待回答" };
   if (c.codex.needsReview())
-    return { icon: "eye", color: tones().waiting, label: "Needs review" } as const;
-  if (c.busy()) return { icon: "refresh", color: "#ACC3FC", label: "Running" } as const;
-  if (c.terminal.running()) return { icon: "terminal", color: "#A4C5AC", label: "Running" } as const;
+    return { icon: "review", color: tones().waiting, filter: "Needs review" };
+  if (c.busy()) return { icon: "refresh", color: tones().running, filter: "Running" };
+  if (c.terminal.running()) return { icon: "terminal", color: tones().running, filter: "Running", label: "终端运行" };
   if (c.error() || c.modelError() || c.messages().at(-1)?.kind === "error")
-    return { icon: "info", color: tones().error, label: "Failed" } as const;
+    return { icon: "info", color: tones().error, filter: "Failed" };
 }
 
 type SidebarPopup = { target: Project | Chat; kind: "info" | "menu" };
@@ -255,6 +255,12 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
   const state = computed(() => status(chat));
   const clipped = signal(false);
   const compact = () => nav.app.device.values().compactRows;
+  const statusText = () => {
+    const s = state();
+    return s && (s.label ?? t(s.filter));
+  };
+  const iconOnly = () => !nav.app.device.values().sidebarStatusText;
+  const hint = computed(() => [clipped() && title(), iconOnly() && statusText()].filter(Boolean).join(" · "));
   return (
     <View
       class="group"
@@ -267,15 +273,16 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
         testID={"session-" + chat.id}
         tooltip={
           <Tooltip
-            disabled={!clipped() || popup()?.kind === "menu"}
+            disabled={!hint() || popup()?.kind === "menu"}
             placement="right"
             delay={650}
             class="max-w-[336px] border border-line bg-surface text-ink shadow-lg"
           >
-            {title()}
+            {hint()}
           </Tooltip>
         }
         accessibilityLabel={title()}
+        accessibilityDescription={statusText()}
         selected={nav.app.chat() === chat}
         selectedStyle={{ backgroundColor: tc("#222222") }}
         onPress={() => nav.select(chat)}
@@ -289,29 +296,29 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
         >
           {title()}
         </Text>
-        <View class="flex-row items-center gap-1">
-          <If when={state()}>
-            {(s) => <Icon name={s().icon} color={s().color} size={13} />}
-          </If>
-          <View class={"min-w-6 items-end " + (active() ? "opacity-0" : "group-hover:opacity-0 group-focus-within:opacity-0")}>
-            <If
-              when={state()}
-              else={
-                <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
-                  <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: foreground("#929292") }}>
-                    {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
-                  </Text>
-                </If>
-              }
+        <If
+          when={state()}
+          else={
+            <View class={"min-w-6 items-end " + (active() ? "opacity-0" : "group-hover:opacity-0 group-focus-within:opacity-0")}>
+              <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
+                <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: foreground("#929292") }}>
+                  {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
+                </Text>
+              </If>
+            </View>
+          }
+        >
+          {(s) => (
+            <View
+              testID={"session-status-" + chat.id}
+              class={"pl-6 " + (active() ? "right-6" : "group-hover:right-6 group-focus-within:right-6")}
             >
-              {(s) => (
-                <If when={nav.app.device.values().sidebarStatusText}>
-                  <Label color={s().color} size={12}>{s().label}</Label>
-                </If>
-              )}
-            </If>
-          </View>
-        </View>
+              <If when={iconOnly()} else={<Label literal color={s().color} size={12}>{statusText()}</Label>}>
+                <Icon name={s().icon} color={s().color} size={14} />
+              </If>
+            </View>
+          )}
+        </If>
       </Button>
       <Menu
         open={active() === "menu"}
@@ -337,7 +344,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
                 <MenuSeparator class="mx-2 my-1 h-px bg-hover" />
               </If>
               <MenuItem class={sidebarItem} accessibilityLabel={action().title} onSelect={() => action().run()}>
-                <Icon name={action().icon} size={14} color={tc("#D6D6D6")} />
+                <Icon name={action().icon} size={14} color={themePalette().inkSoft} />
                 <Label>{action().title}</Label>
               </MenuItem>
             </>
@@ -362,13 +369,13 @@ function ProjectInfo(p: { nav: Navigation; project: Project; settings: () => voi
       </View>
       <View class="flex-row items-center gap-2 px-2 h-[26px]">
         <Icon name="chat" size={14} />
-        <Label color={tc("#D6D6D6")}>{summary()}</Label>
+        <Label color={themePalette().inkSoft}>{summary()}</Label>
       </View>
       <View selectable class="mx-1 my-1 px-1 py-2 flex-row items-center gap-2 border-y border-line">
         <Icon name="folder" size={14} />
         <Text style={{
           flex: 1, fontFamily: font.regular, fontSize: 12.5, lineHeight: 17,
-          color: foreground("#D6D6D6"), numberOfLines: 3, textOverflow: "ellipsis-middle",
+          color: themePalette().inkSoft, numberOfLines: 3, textOverflow: "ellipsis-middle",
         }}>
           {p.project.path}
         </Text>
@@ -388,6 +395,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   const menu = () => active() === "menu";
   const action = () => sidebarAction + " top-1" + (active() ? "" : revealAction);
   const collapsed = () => nav.collapsed().includes(project.id);
+  const color = () => collapsed() ? themePalette().muted : themePalette().inkSoft;
   const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
   const pending = () => chats().filter((c) => c.codex.waiting()).length;
   const duplicate = () =>
@@ -431,8 +439,8 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
                   accessibilityLabel={project.path}
                   onPress={toggle}
                 >
-                  <Icon name={collapsed() ? "folder" : "finder"} color={collapsed() ? "#AAAAAA" : "#D6D6D6"} />
-                  <Label literal flex middle size={13.5} color={collapsed() ? "#AAAAAA" : "#D6D6D6"}>
+                  <Icon name={collapsed() ? "folder" : "finder"} color={color()} />
+                  <Label literal flex middle size={13.5} color={color()}>
                     {project.name}
                   </Label>
                   <If when={collapsed() && pending()}>
@@ -469,11 +477,11 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
           }
         >
           <MenuItem class={sidebarItem} onSelect={settings}>
-            <Icon name="settings" size={14} color={tc("#D6D6D6")} />
+            <Icon name="settings" size={14} color={themePalette().inkSoft} />
             <Label>项目导航设置</Label>
           </MenuItem>
           <MenuItem class={sidebarItem} onSelect={copyPath}>
-            <Icon name="copy" size={14} color={tc("#D6D6D6")} />
+            <Icon name="copy" size={14} color={themePalette().inkSoft} />
             <Label>复制项目路径</Label>
           </MenuItem>
           <MenuSeparator class="mx-2 my-1 h-px bg-hover" />
@@ -483,7 +491,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
             accessibilityLabel={"移除项目 " + project.path}
             onSelect={() => nav.manage("remove", project)}
           >
-            <Icon name="close" size={14} color={tc("#D6D6D6")} />
+            <Icon name="close" size={14} color={themePalette().inkSoft} />
             <Label>移除项目</Label>
           </MenuItem>
         </Menu>
@@ -512,6 +520,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
   const app = nav.app;
   const unassigned = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
   const expanded = () => !nav.collapsed().includes(null) && unassigned().length > 0;
+  const color = () => expanded() ? themePalette().inkSoft : themePalette().muted;
   const pending = () => unassigned().filter((c) => c.codex.waiting()).length;
   const projects = computed(() => {
     if (nav.filter() === "All") return app.projects();
@@ -549,7 +558,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
             run: () => nav.filter.set(name),
           }))}
         >
-          <Icon name="filter" color={nav.filter() === "All" ? muted : "#EEEEEE"} />
+          <Icon name="filter" color={nav.filter() === "All" ? muted : themePalette().ink} />
         </NavigationMenu>
         <Action
           label="New session"
@@ -595,8 +604,8 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
                   else void nav.standalone();
                 }}
               >
-                <Icon name="folderDashed" color={expanded() ? "#D6D6D6" : "#AAAAAA"} />
-                <Label flex size={13.5} color={expanded() ? "#D6D6D6" : "#AAAAAA"}>No project</Label>
+                <Icon name="folderDashed" color={color()} />
+                <Label flex size={13.5} color={color()}>No project</Label>
                 <If when={!expanded() && pending()}>
                   <Label color={tones().waiting} size={12}>
                     {t("{n} pending").replace("{n}", String(pending()))}

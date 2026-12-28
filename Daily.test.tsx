@@ -1283,6 +1283,7 @@ test("daily quotes: enforce store limits in UTF-8 before updating a draft", () =
   expect(!!quoteError(0, "😀".repeat(16000) + "x")).toBe(true);
   expect(commentTooLong("😀".repeat(4000))).toBe(false);
   expect(commentTooLong("😀".repeat(4000) + "x")).toBe(true);
+  expect(commentTooLong("😀".repeat(4000) + " ")).toBe(true);
 });
 
 test("daily quotes: a repeated excerpt pins only the selected paragraph", () => {
@@ -2362,13 +2363,33 @@ test("daily timeline: rewind the second message, resend on a fresh thread and re
   expect(restored.texts().filter((text) => /^(工作了|Worked for) /.test(text))).toEqual(final);
 });
 
+test("daily send preserves code indentation and final newlines but rejects blank text", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  await startCommandChat(app);
+  await app.paste("message", { text: "   \n " });
+  expect(app.accessibility("send")?.disabled).toBe(true);
+  await app.clear("message");
+  const code = "    fooBar()\n    fooBaz()\n";
+  await app.paste("message", { text: code });
+  expect(app.value("message")).toBe(code);
+  await app.press("send");
+  await app.waitFor("final3");
+  expect(app.texts()).toContain(code);
+  expect(app.texts("chat-title")).toEqual(["fooBar() fooBaz()"]);
+  await app.waitFor("send");
+  await app.paste("message", { text: "  /compact  " });
+  await app.press("send");
+  await app.waitFor("context-compacted");
+});
+
 test("queue live: consume once after completion and leave a newer draft in the editor", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
   await startCommandChat(app);
   await app.type("message", "ask-before-completing");
   await app.press("send");
   await app.waitFor("decide-allow");
-  await app.type("message", "expect-low");
+  const queued = "    expect-low\n    next()\n";
+  await app.paste("message", { text: queued });
   await app.waitFor("queue-send");
   await app.press("queue-send");
   await app.waitFor("queue-active");
@@ -2380,6 +2401,7 @@ test("queue live: consume once after completion and leave a newer draft in the e
   await app.waitFor("send");
   expect(app.shows("queue-active")).toBe(false);
   expect(app.shows("queue-paused")).toBe(false);
+  expect(app.texts()).toContain(queued);
   expect(app.value("message")).toBe("这是新草稿");
 });
 
@@ -2411,7 +2433,7 @@ for (const confirmed of [true, false]) {
   test("queue live: immediate addition " + (confirmed ? "is acknowledged" : "without delivery pauses the queue"), async () => {
     const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
     await startCommandChat(app);
-    await app.type("message", confirmed ? "steer-check" : "steer-check-unconfirmed");
+    await app.type("message", confirmed ? "steer-check-indented" : "steer-check-unconfirmed");
     await app.press("send");
     await app.waitFor("stop");
     if (!confirmed) {
@@ -2419,7 +2441,7 @@ for (const confirmed of [true, false]) {
       await app.waitFor("queue-send");
       await app.press("queue-send");
     }
-    await app.type("message", "more");
+    await app.paste("message", { text: confirmed ? "    more\n" : "more" });
     await app.waitFor("steer-send");
     await app.press("steer-send");
     await app.waitFor("final4");

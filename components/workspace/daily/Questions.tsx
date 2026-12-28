@@ -1,10 +1,10 @@
 import { effect, keymap, Scroll, Text, View } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import type { Chat, Daily } from "../daily";
 import type { QuestionRequest } from "../codex";
 import { Action, font, foreground, Icon, Label, muted, tones } from "../controls";
 import { harnessLabel } from "../handoff";
-import { Pill } from "../overlays";
+import { Pill, LiteralInput } from "../overlays";
 import { displayText } from "../themeBridge";
 
 export function Questions(p: { app: Daily; chat: Chat; form: QuestionRequest; height?: number; blocked?: boolean }) {
@@ -90,7 +90,7 @@ export function Questions(p: { app: Daily; chat: Chat; form: QuestionRequest; he
         </View>
       </Scroll>
       <If when={!options().length || prompt().isOther}>
-        <Input
+        <LiteralInput
           testID="question-free"
           accessibilityLabel="自填答案"
           placeholder={options().length ? (prompt().multiSelect ? "添加其他答案" : "或填写其他答案") : "填写答案"}

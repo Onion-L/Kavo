@@ -1,9 +1,9 @@
 import { Clipboard, cleanup, computed, Scroll, signal, Text, View, colorScheme } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { readFile, writeFile } from "fs/promises";
 import { Icon, Label, font, themePalette } from "../controls";
-import { Body } from "../overlays";
+import { Body, LiteralInput } from "../overlays";
 import {
   MAX_THEME_JSON_BYTES,
   THEME_ROLES,
@@ -213,7 +213,7 @@ function ThemeEditor(p: { app: Daily; mode: Extract<StudioMode, { kind: "editor"
             {p.narrow ? <EditorSpecimen colors={editColors()} scheme={activeHalf()} /> : null}
             <View class={cardBox + " p-4 gap-3"}>
               <Label size={13.5} weight={600}>主题名称</Label>
-              <Input
+              <LiteralInput
                 testID="theme-name"
                 accessibilityLabel="主题名称"
                 class="h-9 rounded-lg bg-elevated border border-line px-3 text-[13px] text-ink"
@@ -528,7 +528,7 @@ function ThemeImport(p: { app: Daily; onClose: () => void }) {
               <Label size={14} weight={600}>粘贴 JSON</Label>
               <Body color={themePalette().muted}>支持 JSONC 注释与尾逗号；也可粘贴 VS Code 的 colors 配色定义。</Body>
             </View>
-            <Input
+            <LiteralInput
               multiline
               testID="theme-import-json"
               accessibilityLabel="粘贴主题 JSON"

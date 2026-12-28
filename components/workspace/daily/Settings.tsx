@@ -1,11 +1,11 @@
 import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
-import { Button, Dialog, Input, Select, Switch, Tab, Tabs } from "nsh/base";
+import { Button, Dialog, Select, Switch, Tab, Tabs } from "nsh/base";
 import { Action, Icon, Label, muted, row, t, tones, tc } from "../controls";
 import { harnesses, type Harness } from "../contracts";
 import { harnessLabel } from "../handoff";
 import type { Daily } from "../daily";
 import { motion, popupMotion, popupStart } from "../motion";
-import { Body, field, Pill } from "../overlays";
+import { Body, field, Pill, LiteralInput } from "../overlays";
 import type { Navigation } from "./Navigation";
 import { loginHint, previousRun, providerStatus } from "./providerStatus";
 import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
@@ -111,7 +111,7 @@ function Provider(p: {
       </View>
       <View class="flex-row items-center gap-3">
         <Label size={12.5} color={tc("#BDBDBD")}>CLI 路径</Label>
-        <Input
+        <LiteralInput
           testID={harness + "-command"}
           accessibilityLabel={name + " CLI 路径"}
           class={field + " flex-1 border border-line"}
@@ -439,7 +439,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
       <View class="bg-surface border-r border-line" style={{ width: narrow() ? 174 : 224 }}>
         <View class="flex-row items-center px-3.5 h-12 gap-2">
           <Icon name="search" size={15} />
-          <Input
+          <LiteralInput
             ref={(node) => (input = node)}
             testID="settings-search"
             accessibilityLabel="搜索设置"
