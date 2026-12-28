@@ -2,10 +2,11 @@ import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Attachment, type Binding, type Draft, type Handoff, type Harness, type Item, type Project, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type Recovery, type SkillRef, type Snapshot, type Turn } from "./contracts";
 import { skillMentions } from "./daily/mention";
 import { hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import type { Message } from "./preview";
+import type { Turn as DisplayTurn } from "./turns";
 import { createTerminal } from "./daily/terminalState";
 import { devicePreferences } from "./daily/preferences";
 import { formatQuotes, type QuoteRef } from "./daily/quoteState";
@@ -34,6 +35,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     id: key(),
     bindingId: key(),
     log: {
+      fork: undefined as Fork | undefined,
       draft: {
         id: key(),
         revision: 0,
@@ -551,6 +553,56 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
     void flush();
   }
+  function canFork(c: Chat, turn: DisplayTurn) {
+    if (!turn.user || !turn.answer || c.codex.needsReview()) return false;
+    if (turn.start < (c.log.fork?.messages.length ?? 0)) return true;
+    return c.log.turns.some((t) => t.key === turn.user?.turnKey && t.status === "completed");
+  }
+  async function fork(c: Chat, turn: DisplayTurn) {
+    if (disposed || !ready() || managing() || chat() !== c || !available(c) || !canFork(c, turn)) return;
+    const source = c.messages();
+    if (source[turn.start] !== turn.user || source[turn.answerIndex]?.text !== turn.answer) return;
+    const turnKey = turn.user?.turnKey;
+    const origin = c.log.turns.find((t) => t.key === turnKey);
+    const harness = c.log.bindings.find((b) => b.id === origin?.bindingId)?.harness ?? c.codex.harness();
+    const branch = conversation(c.project, harness);
+    branch.title.set(c.title() + " 的分叉");
+    branch.codex.selected.set(origin?.request.model ?? c.codex.selected());
+    branch.codex.effort.set(origin?.request.effort ?? c.codex.effort());
+    if (c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");
+    prepareBlank(branch);
+    // Freeze only visible, completed exchanges. No live tools, CLI bindings or unsent drafts.
+    const completed = new Set(c.log.turns.filter((t) => t.status === "completed").map((t) => t.key));
+    const messages: Fork["messages"] = [];
+    let include = false;
+    for (let i = 0; i <= turn.answerIndex; i++) {
+      const m = source[i];
+      if (m.kind === "user") {
+        include = m.text !== "/compact" && (m.turnKey ? completed.has(m.turnKey) : i < (c.log.fork?.messages.length ?? 0));
+        if (include) messages.push({ kind: "user", text: m.text });
+      } else if (include && m.kind === "reply" && m.text.trim()) {
+        messages.push({ kind: "reply", text: m.text, updatedAt: m.updatedAt });
+      }
+    }
+    branch.log.fork = { sessionId: c.id, turnKey, messages };
+    branch.messages.set([...messages]);
+    managing.set(true);
+    try {
+      await flush((snapshot) => {
+        snapshot.sessions.unshift(rowOf(branch));
+        snapshot.current = branch.id;
+        return () => {
+          batch(() => {
+            sessions.update((list) => [branch, ...list]);
+            chat.set(branch);
+          });
+          void restoreModels(branch);
+        };
+      });
+    } finally {
+      managing.set(false);
+    }
+  }
   function register(project: Project) {
     batch(() => {
       roots.update((list) => [project, ...list]);
@@ -672,7 +724,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         } else if (action === "delete") {
           data.deleteSession = target.id;
           data.sessions = data.sessions.filter((s) => s.id !== target.id);
-          if (isStandalone(project)) data.projects = data.projects.filter((p) => p !== project);
+          if (isStandalone(project) && !data.sessions.some((s) => s.projectId === project.id))
+            data.projects = data.projects.filter((p) => p !== project);
         } else {
           data.sessions.find((s) => s.id === target.id)!.archived = action === "archive";
         }
@@ -915,7 +968,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             thread.turnId.set("");
             if (c.title() === "新建会话") c.title.set(row.title);
             c.updated.set(row.updated);
-            c.messages.update((list) => [...list, { kind: "user", text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
+            c.messages.update((list) => [...list, { kind: "user", turnKey, text, skills: turn.consumed.skills, attachments, requested: settings, handoff: handoffLabel(turn.consumed) }]);
             if (!keepDraft && !changed()) {
               c.editDraft("");
               c.files.set([]);
@@ -1089,6 +1142,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     rename,
     standalone,
     create,
+    canFork,
+    fork,
     add,
     attach,
     attachFiles,

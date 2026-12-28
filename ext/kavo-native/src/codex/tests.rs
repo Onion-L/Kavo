@@ -12,6 +12,10 @@ fn explicit_cli_does_not_fall_back_to_a_different_installation() {
 
 // A local stdio peer, never the user's CLI or account.
 async fn peer(script: &str, mode: Mode) -> Result<Server> {
+    open_peer(script, mode, OpenThread::Start).await
+}
+
+async fn open_peer(script: &str, mode: Mode, open: OpenThread<'_>) -> Result<Server> {
     let mut cmd = Command::new("/bin/sh");
     let init = r#"
         set -eu
@@ -22,15 +26,23 @@ async fn peer(script: &str, mode: Mode) -> Result<Server> {
         expect '"method":"initialize"'
         echo '{"id":1,"result":{"userAgent":"test"}}'
         expect '"method":"initialized"'
-        expect '"method":"thread/start"'
+        expect '"method":"thread/'"$METHOD"'"'
         case "$line" in *'"sandbox":"'"$SANDBOX"'"'*) ;; *) exit 11 ;; esac
     "#;
     cmd.env("SANDBOX", sandbox(mode))
+        .env(
+            "METHOD",
+            if matches!(open, OpenThread::Fork(_)) {
+                "fork"
+            } else {
+                "start"
+            },
+        )
         .arg("-c")
         .arg(format!("{init}\n{script}"));
     timeout(
         Duration::from_secs(3),
-        Server::launch(cmd, &SessionDirectory::bind("/")?, None, mode, ""),
+        Server::launch(cmd, &SessionDirectory::bind("/")?, open, mode, ""),
     )
     .await
     .unwrap()
@@ -43,6 +55,24 @@ const STARTED: &str = r#"
     expect '"method":"turn/start"'
     echo '{"id":3,"result":{"turn":{"id":"t"}}}'
 "#;
+
+#[tokio::test]
+async fn fork_rejects_the_parent_and_an_incorrect_tip_before_sending() {
+    let point = ForkPoint {
+        thread: "a".into(),
+        turn: "first".into(),
+    };
+    let open = OpenThread::Fork(&point);
+    let parent = open_peer(READY, Mode::ReadOnly, open).await;
+    assert!(matches!(parent, Err(e) if e.contains("独立的分叉线程")));
+    let child = READY.replace(r#""id":"a""#, r#""id":"child","forkedFromId":"a""#);
+    let later = r#"
+        expect '"method":"thread/turns/list"'
+        echo '{"id":3,"result":{"data":[{"id":"later","status":"completed"}]}}'
+    "#;
+    let result = open_peer(&(child + later), Mode::ReadOnly, open).await;
+    assert!(matches!(result, Err(e) if e.contains("分叉位置")));
+}
 
 async fn run(script: &str) -> Result<(String, Vec<CodexEvent>)> {
     let mut server = peer(&format!("{READY}{STARTED}{script}"), Mode::ReadOnly).await?;
@@ -1171,9 +1201,15 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
         command
     };
     let model = "other-folder";
-    let mut first = Server::launch(peer("normal"), &directory, None, Mode::ReadOnly, model)
-        .await
-        .unwrap();
+    let mut first = Server::launch(
+        peer("normal"),
+        &directory,
+        OpenThread::Start,
+        Mode::ReadOnly,
+        model,
+    )
+    .await
+    .unwrap();
     let original = first.thread.clone();
     assert_eq!(original, "orig");
     let (mut req, _cancel, mut events) = request(model);
@@ -1188,7 +1224,7 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
     assert_eq!(reply.kind, "message");
     let prior = PriorTurns::from([(started.id, Some([(reply.id, reply.text)].into()))]);
     let known = prior.keys().cloned().collect();
-    let resume = Some((original.as_str(), &prior));
+    let resume = OpenThread::Resume(original.as_str(), &prior);
     first.terminate().await;
     for (mode, expected) in [
         ("missing", "not found"),

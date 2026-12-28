@@ -40,6 +40,60 @@ fn save_data(db: &mut Connection, data: &Value) -> StoreResult<()> {
 }
 
 #[test]
+fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
+    let root = Temp::new();
+    let mut data = history(&root.0);
+    let mut child = pending(&root.0, "")["sessions"][0].clone();
+    child["id"] = json!("child");
+    child["bindings"][0]["id"] = json!("branch");
+    child["activeBindingId"] = json!("branch");
+    child["turns"][0]["bindingId"] = json!("branch");
+    child["draft"]["id"] = json!("branch-draft");
+    child["turns"][0]["consumed"]["id"] = json!("branch-draft");
+    child["fork"] = json!({
+        "sessionId": "s1", "turnKey": "t1",
+        "messages": [{"kind":"user","text":"你好"}, {"kind":"reply","text":"已读。"}]
+    });
+    let mut later = data["sessions"][0]["turns"][0].clone();
+    later["key"] = json!("t2");
+    later["turnId"] = json!("later");
+    later["items"][2]["text"] = json!("之后的消息");
+    data["sessions"][0]["turns"]
+        .as_array_mut()
+        .unwrap()
+        .push(later);
+    let request = dispatch(&child);
+    data["sessions"].as_array_mut().unwrap().push(child);
+    let mut db = open(&root.0).unwrap();
+    save_data(&mut db, &data).unwrap();
+    let (_, prefix, fork) = verify(&mut db, &request, "codex").unwrap();
+    assert!(prefix.is_none());
+    let fork = fork.unwrap();
+    assert_eq!(fork.thread, "same-native-id");
+    assert_eq!(fork.turn, "same-native-id");
+    // Even a valid turn key cannot advance a fork beyond its frozen answer.
+    let mut mismatch = data.clone();
+    mismatch["sessions"][2]["fork"]["turnKey"] = json!("t2");
+    let isolated = Temp::new();
+    let mut other = open(&isolated.0).unwrap();
+    save_data(&mut other, &mismatch).unwrap();
+    let (_, prefix, fork) = verify(&mut other, &request, "codex").unwrap();
+    assert!(fork.is_none());
+    assert!(!prefix.unwrap().contains("之后的消息"));
+
+    data["revision"] = json!(2);
+    data["deleteSession"] = json!("s1");
+    data["current"] = json!("child");
+    data["sessions"].as_array_mut().unwrap().remove(0);
+    save_data(&mut db, &data).unwrap();
+    let (_, prefix, fork) = verify(&mut db, &request, "codex").unwrap();
+    assert!(fork.is_none());
+    let prefix = prefix.unwrap();
+    assert!(prefix.contains("你好") && prefix.contains("已读。"));
+    assert!(!prefix.contains("之后的消息") && !prefix.contains("文件"));
+}
+
+#[test]
 fn a_dispatch_cannot_add_a_skill_to_a_plain_pending_message() {
     let root = Temp::new();
     let mut db = open(&root.0).unwrap();
@@ -541,7 +595,7 @@ fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
     last["consumed"]["harness"] = json!("opencode");
     row["turns"] = json!([source, switched, last]);
     save_data(&mut db, &data).unwrap();
-    let (history, prefix) = verify(&mut db, &request, "opencode").unwrap();
+    let (history, prefix, _) = verify(&mut db, &request, "opencode").unwrap();
     assert!(prefix.is_none());
     assert_eq!(history["same-native-id"].as_ref().unwrap()["r2"], "已读。");
     let replay = records::receipts::transcript(&mut db, &request, "opencode").unwrap();
@@ -576,7 +630,7 @@ fn preflight_returns_only_prior_nonempty_turn_ids_in_the_same_session() {
     let active = data["sessions"][0]["turns"][0].clone();
     data["sessions"][0]["turns"] = json!([previous, unsent, active]);
     save_data(&mut db, &data).unwrap();
-    let (prior, _) = verify(&mut db, &request, "codex").unwrap();
+    let (prior, _, _) = verify(&mut db, &request, "codex").unwrap();
     assert_eq!(prior.len(), 1);
     assert_eq!(prior["own"].as_ref().unwrap()["r2"], "已读。");
 }
@@ -699,7 +753,7 @@ fn replay_uses_only_complete_unambiguous_replies_but_reserves_every_turn_id() {
     data["sessions"][0]["turns"] = json!(turns);
     save_data(&mut db, &data).unwrap();
 
-    let (history, _) = verify(&mut db, &request, "codex").unwrap();
+    let (history, _, _) = verify(&mut db, &request, "codex").unwrap();
     assert_eq!(history.len(), 10);
     assert_eq!(
         history["other"].as_ref().unwrap()["r2"],

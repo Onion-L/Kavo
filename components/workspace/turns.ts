@@ -7,6 +7,8 @@ export type Turn = {
   tools: ToolGroup[];
   body: { index: number; message: Message }[];
   answer: string;
+  answerIndex: number;
+  updatedAt?: number;
 };
 
 // A predecessor token lets a mounted reader skip comparing the entire history
@@ -46,14 +48,18 @@ export function projectTurns() {
     for (let index = changed; index < messages.length; index++) {
       const message = messages[index];
       if (!turn || message.kind === "user") {
-        turn = { start: index, tools: [], body: [], answer: "" };
+        turn = { start: index, tools: [], body: [], answer: "", answerIndex: -1 };
         turns.push(turn);
       }
       if (message.kind === "user") turn.user = message;
       else if (message.kind === "tools") turn.tools.push(message);
       else {
         turn.body.push({ index, message });
-        if (message.kind === "reply" && message.text.trim()) turn.answer = message.text;
+        if (message.kind === "reply" && message.text.trim()) {
+          turn.answer = message.text;
+          turn.answerIndex = index;
+          turn.updatedAt = message.updatedAt;
+        }
       }
     }
     return turns;

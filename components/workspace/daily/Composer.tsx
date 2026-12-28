@@ -14,7 +14,7 @@ import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
 import { Attachments } from "./Attachments";
-import { QuoteChips } from "./Quotes";
+import { QuoteChips, ReplyBanner } from "./Quotes";
 import { TaskChips } from "./BackgroundTasks";
 import { GoalCard } from "./GoalCard";
 import { backgroundRecords, taskState } from "./tasks";
@@ -237,6 +237,7 @@ export function Composer(p: {
   branch: string;
   configure: (h: Harness) => void;
   onEditQuote?: (id: string, anchor: Bounds) => void;
+  onJumpToReply?: (start: number) => void;
   blocked: boolean;
   capture: (active: boolean) => void;
 }) {
@@ -379,7 +380,7 @@ export function Composer(p: {
     !menu() &&
     !files.active() && !slash.active() &&
     !chat.importing() &&
-    !!(chat.draft().trim() || chat.files().length || chat.quotes().length || chat.attachments().length);
+    !!(chat.draft().trim() || chat.files().length || chat.quotes().some((q) => !q.reply) || chat.attachments().length);
   function send() {
     if (!canSend() || app.chat() !== chat) return;
     void app.send(chat);
@@ -498,6 +499,7 @@ export function Composer(p: {
         <If when={chat.importing()}>
           <View class="px-2 mb-2"><Label color={muted} size={12}>正在处理附件…</Label></View>
         </If>
+        <ReplyBanner chat={chat} focus={focus} onJump={p.onJumpToReply} />
         <QuoteChips
           chat={chat}
           blocked={p.blocked}

@@ -7,7 +7,10 @@ mod plan;
 mod tools;
 mod turn;
 
-use crate::{Mode, store::PriorTurns};
+use crate::{
+    Mode,
+    store::{ForkPoint, PriorTurns},
+};
 pub use approvals::Answer;
 pub(super) use catalog::Catalog;
 pub(crate) use plan::emit as emit_plan;
@@ -152,9 +155,9 @@ impl Request {
         cwd: &str,
         command: &str,
         thread: &mut Option<String>,
-    ) -> Result<PriorTurns> {
+    ) -> Result<(PriorTurns, Option<ForkPoint>)> {
         let Some(dispatch) = &self.dispatch else {
-            return Ok(PriorTurns::new());
+            return Ok((PriorTurns::new(), None));
         };
         if !dispatch.attachments.is_empty()
             && !matches!(
@@ -179,7 +182,7 @@ impl Request {
             return Err("已连接线程与原会话不匹配。".into());
         }
         dispatch.verify(cwd, original)?;
-        let (prior_turns, handoff) = crate::store::verify_dispatch(dispatch, command)?;
+        let (prior_turns, handoff, fork) = crate::store::verify_dispatch(dispatch, command)?;
         // Only the outbound request gets skill instructions. Neither the handoff
         // excerpt nor attachment text can introduce new skill references.
         crate::projects::append_skills(cwd, dispatch, &mut self.text)?;
@@ -197,7 +200,7 @@ impl Request {
         if thread.is_none() {
             *thread = original.map(str::to_owned);
         }
-        Ok(prior_turns)
+        Ok((prior_turns, fork))
     }
 
     pub(crate) fn delta(&mut self, id: &str, text: &str) -> Result<()> {
@@ -381,7 +384,7 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             request.end(status);
             continue;
         }
-        let prior_turns = match request.verify_binding(&cwd, &command, &mut thread_id) {
+        let (prior_turns, fork) = match request.verify_binding(&cwd, &command, &mut thread_id) {
             Ok(ids) => ids,
             Err(error) => {
                 request.end(Err(error));
@@ -396,7 +399,11 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             server = None;
         }
         if server.is_none() {
-            let resume = thread_id.as_deref().map(|id| (id, &prior_turns));
+            let open = match (thread_id.as_deref(), fork.as_ref()) {
+                (Some(id), _) => OpenThread::Resume(id, &prior_turns),
+                (None, Some(point)) => OpenThread::Fork(point),
+                (None, None) => OpenThread::Start,
+            };
             let connected = tokio::select! {
                 biased;
                 _=request.cancelled.recv()=>{
@@ -404,13 +411,15 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                     request.end(status);
                     continue;
                 }
-                result = timeout(STARTUP, Server::open(&directory, &command, resume, request.mode, &request.model)) => {
+                result = timeout(STARTUP, Server::open(&directory, &command, open, request.mode, &request.model)) => {
                     result.unwrap_or_else(|_| Err("Codex startup timed out".into()))
                 }
             };
             match connected {
                 Ok(mut s) => {
-                    if resume.is_some() && let Err(error) = s.hold_resumed_goal().await {
+                    if !matches!(open, OpenThread::Start)
+                        && let Err(error) = s.hold_resumed_goal().await
+                    {
                         s.terminate().await;
                         request.end(Err(error));
                         continue;
@@ -543,6 +552,13 @@ fn cli(command: &str) -> Result<Command> {
     let mut command = Command::new(executable(command)?);
     command.args(["app-server", "--listen", "stdio://"]);
     Ok(command)
+}
+
+#[derive(Clone, Copy)]
+enum OpenThread<'a> {
+    Start,
+    Resume(&'a str, &'a PriorTurns),
+    Fork(&'a ForkPoint),
 }
 
 struct Server {
@@ -679,12 +695,12 @@ impl Server {
     async fn open(
         directory: &SessionDirectory<'_>,
         command: &str,
-        resume: Option<(&str, &PriorTurns)>,
+        open: OpenThread<'_>,
         mode: Mode,
         selected: &str,
     ) -> Result<Self> {
         directory.verify()?;
-        Self::launch(cli(command)?, directory, resume, mode, selected).await
+        Self::launch(cli(command)?, directory, open, mode, selected).await
     }
 
     async fn initialize(mut command: Command, cwd: &Path) -> Result<Self> {
@@ -728,7 +744,7 @@ impl Server {
     async fn launch(
         command: Command,
         directory: &SessionDirectory<'_>,
-        resume: Option<(&str, &PriorTurns)>,
+        open: OpenThread<'_>,
         mode: Mode,
         selected: &str,
     ) -> Result<Self> {
@@ -750,12 +766,19 @@ impl Server {
         if !selected.is_empty() {
             params["model"] = json!(selected);
         }
-        let method = if let Some((id, _)) = resume {
-            params["threadId"] = json!(id);
-            params["excludeTurns"] = json!(true);
-            "thread/resume"
-        } else {
-            "thread/start"
+        let method = match open {
+            OpenThread::Start => "thread/start",
+            OpenThread::Resume(id, _) => {
+                params["threadId"] = json!(id);
+                params["excludeTurns"] = json!(true);
+                "thread/resume"
+            }
+            OpenThread::Fork(point) => {
+                params["threadId"] = json!(point.thread);
+                params["lastTurnId"] = json!(point.turn);
+                params["excludeTurns"] = json!(true);
+                "thread/fork"
+            }
         };
         let result = server.rpc(method, params).await?;
         server.thread = field(&result, "/thread/id")?.into();
@@ -766,7 +789,7 @@ impl Server {
                 server.model
             ));
         }
-        if resume.is_some_and(|(id, _)| id != server.thread)
+        if matches!(open, OpenThread::Resume(id, _) if id != server.thread)
             || Path::new(field(&result, "/cwd")?) != cwd
         {
             return Err("Codex returned a different thread or working directory".into());
@@ -777,7 +800,28 @@ impl Server {
                 sandbox(mode)
             ));
         }
-        if let Some((_, history)) = resume {
+        if let OpenThread::Fork(point) = open {
+            if server.thread == point.thread
+                || result["thread"]["forkedFromId"]
+                    .as_str()
+                    .is_some_and(|id| id != point.thread)
+            {
+                return Err("Codex 未返回独立的分叉线程，本轮未发送。".into());
+            }
+            // Older servers can ignore lastTurnId and include later turns.
+            let page = server
+                .rpc(
+                    "thread/turns/list",
+                    json!({
+                        "threadId": server.thread, "limit": 1, "sortDirection": "desc"
+                    }),
+                )
+                .await?;
+            if page["data"][0]["id"] != point.turn || page["data"][0]["status"] != "completed" {
+                return Err("Codex 分叉位置与所选回复不一致，本轮未发送。".into());
+            }
+        }
+        if let OpenThread::Resume(_, history) = open {
             let turns = &result["thread"]["turns"];
             // Legacy servers may include turns despite excludeTurns. Compare
             // those directly, and never send the stored transcript as input.

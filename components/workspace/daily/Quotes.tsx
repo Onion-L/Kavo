@@ -1,7 +1,7 @@
-import { keymap, Overlay, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
+import { computed, keymap, Overlay, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { font, Icon, Label, muted } from "../controls";
+import { Action, font, Icon, Label, muted } from "../controls";
 import { pressClass, pressTransition } from "../motion";
 import { ActionMenu, Item } from "../overlays";
 import type { Chat } from "../daily";
@@ -143,6 +143,32 @@ export function QuoteCommentPopover(p: {
   );
 }
 
+export function ReplyBanner(p: { chat: Chat; focus: () => void; onJump?: (start: number) => void }) {
+  function cancel() {
+    p.chat.quotes.update((list) => list.filter((q) => !q.reply));
+    p.focus();
+  }
+  return (
+    <If when={p.chat.quotes().find((q) => q.reply)}>
+      {(target) => (
+        <View testID="reply-banner" class="flex-row items-center gap-2 pl-2 pr-1 mb-2 rounded-lg bg-selected">
+          <Icon name="reply" size={14} />
+          <Label size={12} color={muted}>正在回复</Label>
+          <Button
+            class="flex-1 min-w-0"
+            accessibilityLabel="跳到原回复"
+            tooltip={<Tooltip>{displayText(target().text)}</Tooltip>}
+            onPress={() => p.onJump?.(target().turnStart)}
+          >
+            <Label literal size={13}>{quotePreview(displayText(target().text))}</Label>
+          </Button>
+          <Action label="取消回复" icon="close" glyphSize={14} onPress={cancel} />
+        </View>
+      )}
+    </If>
+  );
+}
+
 export function QuoteChips(p: {
   chat: Chat;
   blocked: boolean;
@@ -150,6 +176,7 @@ export function QuoteChips(p: {
   focus: () => void;
 }) {
   const menuOpen = signal(false);
+  const quotes = computed(() => p.chat.quotes().filter((q) => !q.reply));
   let activeChipNode: ViewRef | undefined;
   function editNode(id: string, node?: ViewRef) {
     if (!node) return;
@@ -165,15 +192,15 @@ export function QuoteChips(p: {
     p.focus();
   }
   function clearAll() {
-    p.chat.quotes.set([]);
+    p.chat.quotes.update((list) => list.filter((q) => q.reply));
     menuOpen.set(false);
     p.focus();
   }
   return (
-    <If when={p.chat.quotes().length}>
+    <If when={quotes().length}>
       <Scroll horizontal class="mb-2 px-1">
         <View class="flex-row items-center gap-1.5">
-          <Each of={p.chat.quotes()} key={(q) => q.id}>
+          <Each of={quotes()} key={(q) => q.id}>
             {(q, i) => {
               let node: ViewRef | undefined;
               const preview = () => quotePreview(displayText(q().text));
@@ -215,19 +242,19 @@ export function QuoteChips(p: {
             change={menuOpen.set}
             trigger={<Icon name="dots" size={15} color={muted} />}
           >
-            <If when={p.chat.quotes().length === 1}>
+            <If when={quotes().length === 1}>
               <Item
                 id="quote-edit-comment"
                 name="编辑评论"
                 icon="pen"
                 onPress={() => {
-                  const first = p.chat.quotes()[0];
+                  const first = quotes()[0];
                   menuOpen.set(false);
                   if (first) editNode(first.id, activeChipNode);
                 }}
               />
             </If>
-            <Each of={p.chat.quotes()} key={(q) => q.id}>
+            <Each of={quotes()} key={(q) => q.id}>
               {(q, i) => (
                 <Item
                   id={"quote-remove-" + (i() + 1)}
@@ -238,7 +265,7 @@ export function QuoteChips(p: {
                 />
               )}
             </Each>
-            <If when={p.chat.quotes().length > 1}>
+            <If when={quotes().length > 1}>
               <Item
                 id="quote-clear-all"
                 name="清空全部引用"

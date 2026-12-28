@@ -40,6 +40,8 @@ import listChecks from "../../assets/icons/list-checks.svg";
 import close from "../../assets/icons/x.svg";
 import document from "../../assets/icons/file-text.svg";
 import copy from "../../assets/icons/copy.svg";
+import fork from "../../assets/icons/git-fork.svg";
+import reply from "../../assets/icons/reply.svg";
 import compose from "../../assets/icons/square-pen.svg";
 import codex from "../../assets/providers/codex-dark.svg";
 import codexLight from "../../assets/providers/codex-light.svg";
@@ -200,6 +202,8 @@ const icons = {
   close,
   document,
   copy,
+  fork,
+  reply,
   compose,
   star,
   starred,

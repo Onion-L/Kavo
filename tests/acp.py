@@ -246,6 +246,10 @@ for line in sys.stdin:
             text = 'image-received'
         if text == 'attachment-followup':
             assert len(p['prompt']) == 1 and resumed
+        if text.endswith('branch-opencode'):
+            assert not resumed and 'echo:你好' in text and text.count('你好') == 2
+            assert text.endswith('Current user request:\nbranch-opencode')
+            text = 'branch-ok'
         if text.endswith('new-opencode'):
             assert not resumed and 'edited excerpt' in text and 'final3' not in text
             assert 'expect-high' not in text and text.endswith('Current user request:\nnew-opencode')

@@ -16,6 +16,7 @@ export type Handoff = { target: Harness; settings: Settings; context: string };
 export type SkillRef = { name: string; key: string };
 export type QuoteRef = {
   id: string;
+  reply?: boolean;
   turnStart: number;
   messageIndex: number;
   text: string;
@@ -88,7 +89,8 @@ export type StoredTool = {
   } | null;
 };
 export type Item = { id: string; nativeId: string } & (
-  | { kind: "user" | "reply" | "error" | "status"; text: string }
+  | { kind: "user" | "error" | "status"; text: string }
+  | { kind: "reply"; text: string; updatedAt?: number }
   | { kind: "tools"; calls: StoredTool[] }
 );
 export type Turn = {
@@ -101,8 +103,14 @@ export type Turn = {
   status: "pending" | "completed" | "interrupted" | "notSent" | "failed" | "unknown";
   items: Item[];
 };
+export type Fork = {
+  sessionId: string;
+  turnKey?: string;
+  messages: ({ kind: "user"; text: string } | { kind: "reply"; text: string; updatedAt?: number })[];
+};
 export type RecordRow = {
   archived?: boolean;
+  fork?: Fork;
   id: string;
   projectId: string;
   identity: string;

@@ -13,7 +13,7 @@ import { skillParts } from "./daily/mention";
 import { conversationColumn, conversationGutter } from "./daily/layout";
 import type { SkillRef } from "./contracts";
 import {
-  annotateDocument, locateQuoteRange, quoteContext, quoteError, selectionQuote, type MatchedQuote,
+  annotateDocument, locateQuoteRange, quoteContext, quoteError, replyOpening, selectionQuote, type MatchedQuote,
   type QuoteRef, type SelectionQuote,
 } from "./daily/quoteState";
 import { QuotePin, type EditingQuote } from "./daily/Quotes";
@@ -35,6 +35,8 @@ type Props = {
   height?: number;
   onFile?: (path: string, changes?: boolean) => void;
   onEditQuote?: (editing: EditingQuote | undefined) => void;
+  onReply?: () => void;
+  jumpRef?: (jump: (start: number) => void) => void;
   editingQuote?: EditingQuote;
   blocked?: boolean;
   onTask?: (record: ToolRecord) => void;
@@ -229,6 +231,33 @@ function UserText(p: {
         }}
       </If>
     </Text>
+  );
+}
+
+export function replyTime(ms: number, now = new Date()) {
+  const date = new Date(ms);
+  if (!Number.isFinite(date.getTime())) return;
+  const hours = date.getHours();
+  const time = (hours % 12 || 12) + ":" + String(date.getMinutes()).padStart(2, "0") + (hours < 12 ? " AM" : " PM");
+  const day = (date.getMonth() + 1) + "/" + date.getDate();
+  const full = date.getFullYear() + "/" + day + " " + time;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const label = date.toDateString() === now.toDateString() ? time
+    : date.toDateString() === yesterday.toDateString() ? "昨天 " + time
+    : date.getFullYear() === now.getFullYear() ? day + " " + time : full;
+  return { label, full };
+}
+
+function ReplyTime(p: { ms?: number }) {
+  return (
+    <If when={p.ms === undefined ? undefined : replyTime(p.ms)}>
+      {(stamp) => (
+        <View testID="reply-time" tooltip={<Tooltip>{stamp().full}</Tooltip>}>
+          <Label literal size={12.5} color={muted}>{stamp().label}</Label>
+        </View>
+      )}
+    </If>
   );
 }
 
@@ -433,7 +462,7 @@ export function Conversation(p: Props) {
     return TextView.parse(displayText(text), { html: false, images: false, math: prefs().mathRendering });
   }
   function numberedQuotes() {
-    return p.chat.quotes().map((item, i) => ({ quote: item, number: i + 1 }));
+    return p.chat.quotes().filter((q) => !q.reply).map((item, i) => ({ quote: item, number: i + 1 }));
   }
   function quotesForMessage(index: number) {
     return numberedQuotes().filter((entry) => entry.quote.messageIndex === index);
@@ -457,6 +486,22 @@ export function Conversation(p: Props) {
     p.onEditQuote?.({ id, anchor: bounds, scrollY: liveY });
   }
   let quoteSerial = 0;
+  function reply(turn: Turn) {
+    if (p.blocked || p.app.chat() !== p.chat) return;
+    const plain = TextView.plainText(parseReply(turn.answer));
+    const text = replyOpening(plain.trim() || displayText(turn.answer));
+    const quotes = p.chat.quotes().filter((q) => !q.reply);
+    const issue = quoteError(quotes.length, text);
+    if (issue) return p.chat.error.set(issue);
+    if (!text) return;
+    p.chat.quotes.set([...quotes, {
+      id: "q-" + Date.now().toString(36) + "-" + (++quoteSerial),
+      reply: true, turnStart: turn.start, messageIndex: turn.answerIndex, text, comment: "",
+    }]);
+    dismissBar();
+    scroll.clearSelection();
+    p.onReply?.();
+  }
   function addQuote() {
     const q = quote();
     if (!q || !q.text || p.app.chat() !== p.chat || p.blocked) return;
@@ -493,6 +538,16 @@ export function Conversation(p: Props) {
     following.set(true);
     scroll.scrollToEnd({ animated: returning });
   }
+  function jump(index: number) {
+    if (index < 0 || p.blocked) return;
+    scroll.scrollToIndex({
+      index,
+      // Land the request below the gap that opens its row.
+      viewOffset: -(minimapTargetOffset - (index ? turnGap() : 0)),
+      animated: !reduceMotion(),
+    });
+  }
+  p.jumpRef?.((start) => jump(turns().findIndex((turn) => turn.start === start)));
   function remember() {
     const ticket = ++reading;
     void scroll.measureScrollPosition().then((position) => {
@@ -694,9 +749,8 @@ export function Conversation(p: Props) {
                   !(p.chat.codex.busy() && i() === turns().length - 1)
                 }>
                   <View
-                    class="select-none h-[26px] flex-row gap-px items-center"
+                    class="select-none h-7 flex-row gap-1.5 items-center"
                     style={{
-                      marginLeft: -5,
                       opacity: hovered() === turn ? 1 : 0,
                       transitionProperty: "opacity",
                       transitionDuration: motion.hover,
@@ -709,24 +763,34 @@ export function Conversation(p: Props) {
                         <If when={fading() === turn().start}>
                           <View
                             testID="reply-action-fade"
-                            class="flex-row px-[6px] gap-[13px]"
+                            class="flex-row items-center gap-1.5"
                             accessibilityElementsHidden
                             style={{ pointerEvents: "none" }}
                           >
-                            <Icon name="copy" size={14} />
+                            <View class="size-7 items-center justify-center"><Icon name="copy" size={13} /></View>
+                            <If when={p.app.canFork(p.chat, turn())}>
+                              <View class="size-7 items-center justify-center"><Icon name="fork" size={13} /></View>
+                            </If>
+                            <View class="size-7 items-center justify-center"><Icon name="reply" size={13} /></View>
+                            <ReplyTime ms={turn().updatedAt} />
                           </View>
                         </If>
                       }
                     >
-                      <Action
-                        label="复制回复"
-                        size={26}
-                        glyphSize={14}
-                        icon="copy"
-                        onPress={() => void copy(turn())}
-                      />
+                      <Action label="复制回复" glyphSize={13} icon="copy" onPress={() => void copy(turn())} />
+                      <If when={p.app.canFork(p.chat, turn())}>
+                        <Action
+                          label="从这条回复分叉"
+                          glyphSize={13}
+                          icon="fork"
+                          disabled={p.blocked || p.app.managing()}
+                          onPress={() => void p.app.fork(p.chat, turn())}
+                        />
+                      </If>
+                      <Action label="回复这条回答" glyphSize={13} icon="reply" disabled={p.blocked} onPress={() => reply(turn())} />
+                      <ReplyTime ms={turn().updatedAt} />
                       <If when={copied()?.start === turn().start}>
-                        <Label size={11.5} color="#929292">
+                        <Label size={11.5} color={muted}>
                           {copied()?.text}
                         </Label>
                       </If>
@@ -779,12 +843,7 @@ export function Conversation(p: Props) {
         centre={p.height === undefined ? undefined : () => p.height! / 2 - windowTop()}
         room={p.height === undefined ? undefined : () => p.height!}
         blocked={p.blocked}
-        onJump={(index) => scroll.scrollToIndex({
-          index,
-          // A row opens with the gap above its request; land the request itself at the offset.
-          viewOffset: -(minimapTargetOffset - (index ? turnGap() : 0)),
-          animated: !reduceMotion(),
-        })}
+        onJump={jump}
       />
       <If when={!following()}>
         <Button

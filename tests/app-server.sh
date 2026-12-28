@@ -31,7 +31,7 @@ catalog() {
 IFS= read -r request
 case "$request" in
   *'"model/list"'*) catalog "$request"; exit 0 ;;
-  *'"thread/start"'*|*'"thread/resume"'*) ;;
+  *'"thread/start"'*|*'"thread/resume"'*|*'"thread/fork"'*) ;;
   *) exit 1 ;;
 esac
 if [ "${PWD##*/}" = ext ]; then exit 0; fi
@@ -141,6 +141,23 @@ if [ "${PWD##*/}" = resume-case ]; then
 fi
 case "$request" in
   *'"thread/resume"'*) case "$request" in *'"threadId":"a"'*) ;; *) exit 2 ;; esac ;;
+  *'"thread/fork"'*)
+    case "$request" in *'"threadId":"a"'*) ;; *) exit 38 ;; esac
+    last=$(printf '%s' "$request" | sed -n 's/.*"lastTurnId":"\(t[0-9]*-3\)".*/\1/p')
+    [ -n "$last" ] || exit 39
+    printf '{"id":2,"result":{"thread":{"id":"child","forkedFromId":"a"},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$model" "$(pwd -P)" "$policy"
+    IFS= read -r page
+    case "$page" in *'"thread/turns/list"'*'"threadId":"child"'*) ;; *) exit 40 ;; esac
+    printf '{"id":3,"result":{"data":[{"id":"%s","status":"completed"}]}}\n' "$last"
+    IFS= read -r goal
+    case "$goal" in *'"thread/goal/get"'*'"threadId":"child"'*) ;; *) exit 41 ;; esac
+    echo '{"id":4,"result":{"goal":null}}'
+    IFS= read -r msg
+    case "$msg" in *'"turn/start"'*'"text":"> final3\nfork-probe"'*'"threadId":"child"'*) ;; *) exit 42 ;; esac
+    echo '{"id":5,"result":{"turn":{"id":"next"}}}'
+    echo '{"method":"item/completed","params":{"threadId":"child","turnId":"next","item":{"type":"agentMessage","id":"m","text":"child-reply"}}}'
+    echo '{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"next","status":"completed"}}}'
+    exit 0 ;;
 esac
 printf '{"id":2,"result":{"thread":{"id":"a"},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$model" "$(pwd -P)" "$policy"
 interrupt() {

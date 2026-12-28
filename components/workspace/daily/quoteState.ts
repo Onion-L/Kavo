@@ -51,6 +51,10 @@ export function quotePreview(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
+export function replyOpening(text: string) {
+  return safeSlice(text.trim(), 0, 300).trimEnd();
+}
+
 export function formatQuotes(quotes: readonly QuoteRef[]): string {
   if (!quotes.length) return "";
   return quotes
