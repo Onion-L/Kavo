@@ -28,10 +28,10 @@ const gap = 12;
 const cardWidth = 280;
 const space = gap + cardWidth + 32;
 
-export function workspacePanel(app: Daily) {
-  const size = signal({ width: 0, height: 0 });
+export function workspacePanel(app: Daily, canvasWidth: () => number) {
+  const canvasHeight = signal(0);
   const hidden = new WeakSet<Chat>();
-  const inline = computed(() => size().width >= space + 31 + 640 && size().height >= 160 + 2 * gap);
+  const inline = computed(() => canvasWidth() >= space + 31 + 640 && canvasHeight() >= 160 + 2 * gap);
   const open = linkedSignal(() => {
     const chat = app.chat();
     return !!chat && inline() && !hidden.has(chat);
@@ -43,7 +43,7 @@ export function workspacePanel(app: Daily) {
     else if (!open()) hidden.delete(chat);
     open.update((v) => !v);
   }
-  return { size, inline, open, toggle, anchor: undefined as ViewRef | undefined };
+  return { canvasWidth, canvasHeight, inline, open, toggle, anchor: undefined as ViewRef | undefined };
 }
 
 type Panel = ReturnType<typeof workspacePanel>;
@@ -87,11 +87,11 @@ export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
     if (!panel.inline() || !panel.open()) return 0;
     const width = app.device.values().chatWidth;
     const padding = conversationColumn(p.height, width).paddingHorizontal;
-    const gutter = conversationGutter(panel.size().width, p.height, width);
+    const gutter = conversationGutter(panel.canvasWidth(), p.height, width);
     return Math.max(0, Math.min(space - padding, 2 * (space - gutter)));
   });
   return (
-    <View class="flex-1 min-h-0" onLayout={({ bounds }) => panel.size.set(bounds.size)}>
+    <View class="flex-1 min-h-0" onLayout={({ bounds }) => panel.canvasHeight.set(bounds.size.height)}>
       <View class="flex-1 min-h-0" style={{ marginRight: inset() }}>{p.children}</View>
       <Each of={panel.open() && app.chat() ? [app.chat()!] : []}>
         {(chat) => (
@@ -528,7 +528,7 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
 
   const surface = "rounded-2xl border border-line bg-elevated overflow-hidden";
   function CardBody() {
-    const room = () => panel.inline() ? panel.size().height - 2 * gap : p.height - titleBarHeight - gap;
+    const room = () => panel.inline() ? panel.canvasHeight() - 2 * gap : p.height - titleBarHeight - gap;
     return (
       <Scroll style={{ maxHeight: Math.max(0, room() - 2) }}>
         <Content />

@@ -115,6 +115,28 @@ test("sidebar shortcuts animate both panels unless motion is reduced", async () 
   }
 });
 
+test("collapsing either sidebar reserves the workspace card gutter in the same layout update", async () => {
+  for (const [width, shortcut] of [[1512, "mod+b"], [1700, "mod+alt+b"]] as const) {
+    const app = await layout().app;
+    await app.setViewport(width, 949);
+    if (shortcut === "mod+alt+b") await app.keyboard.press(shortcut);
+    await app.wait(250);
+    expect(app.shows("workspace-card")).toBe(true);
+    const start = app.layout("composer")!.x;
+    const clock = app.clock!;
+    await clock.pause();
+    const before = app.workCounts().commits;
+    await app.keyboard.press(shortcut);
+    expect(app.workCounts().commits - before).toBe(1);
+    await clock.runFor(220);
+    const composer = app.layout("composer")!;
+    expect(composer.x + composer.width).toBeLessThan(app.layout("workspace-card")!.x);
+    if (shortcut === "mod+b") expect(composer.x).toBeLessThan(start);
+    else expect(composer.x).toBeGreaterThan(start);
+    await clock.resume();
+  }
+});
+
 test("panel reversals preserve the draft, focus and recorded widths with either motion preference", async () => {
   for (const reduced of [false, true]) {
     const { app: window } = layout(reduced);

@@ -37,7 +37,12 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
   return status(c)?.filter === filter;
 }
 
-export function navigation(app: Daily, resume: () => void, locate?: (query: string, target: MessageTarget) => void) {
+export function navigation(
+  app: Daily,
+  resume: () => void,
+  canvasWidth: () => number,
+  locate?: (query: string, target: MessageTarget) => void,
+) {
   const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "worktrees" | Chat | Prompt | RewindTarget | undefined>();
   const creating = signal(false);
   const treeSource = signal<{ project: Project; create: boolean }>();
@@ -159,7 +164,7 @@ export function navigation(app: Daily, resume: () => void, locate?: (query: stri
   }
   return {
     app,
-    card: workspacePanel(app),
+    card: workspacePanel(app, canvasWidth),
     treeSource,
     worktrees,
     openedTree() {

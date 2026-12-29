@@ -407,7 +407,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const width = signal(1420),
     height = signal(890);
   const right = () => app.right() && app.ready() && !!app.chat();
-  const available = () => width() - 16 - minConversationWidth;
+  const gap = 7;
+  const available = () => width() - 2 * (gap + 1) - minConversationWidth;
   const compact = () => available() < 216 + 248;
   const drawer = signal(false);
   const captured = signal(false);
@@ -420,7 +421,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const maxLeft = () => (compact() ? 358 : Math.min(358, available() - (right() ? 248 : 0)));
   const leftPreview = signal<number>();
   const leftWidth = () => Math.min(leftPreview() ?? app.leftWidth(), maxLeft());
-  const maxRight = () => Math.min(current()[0]?.reviewing() ? 1120 : 520, available() - (pinned() ? leftWidth() : 7));
+  const leftInset = () => pinned() ? leftWidth() : gap;
+  const maxRight = () => Math.min(current()[0]?.reviewing() ? 1120 : 520, available() - leftInset());
   let previous: Chat | undefined;
   let reader = {};
   const current = computed(() => {
@@ -432,6 +434,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const panelWidth = () => current()[0]?.reviewing() ? current()[0].reviewWidth : app.rightWidth;
   const finder = () => current()[0]?.finder;
   const rightWidth = () => Math.min(current()[0]?.rightPreview() ?? panelWidth()(), maxRight());
+  const rightInset = () => right() ? rightWidth() + gap : 0;
+  const canvasWidth = () => width() - leftInset() - rightInset() - gap - 2;
   effect(() => {
     if (right()) current()[0]?.inspected.set(true);
     else if (finder()?.request()?.scope === "panel") finder()?.close();
@@ -446,7 +450,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     });
   }
   cleanup(() => cancelAnimationFrame(frame));
-  const nav = navigation(app, resume, (query, target) => finder()?.open("chat", query, target));
+  const nav = navigation(app, resume, canvasWidth, (query, target) => finder()?.open("chat", query, target));
   const win = currentWindow();
   app.visibility.reading = () => !!win.state()?.focused && quit.open() && !nav.modal() && !overlay() && !quit.pending();
   cleanup(() => { app.visibility.reading = () => false; });
@@ -576,8 +580,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     >
       <View
         ref={(node) => (body = node)}
-        class="flex-1 min-w-0 flex-row my-[7px] mr-[7px]"
-        style={{ marginLeft: pinned() ? leftWidth() : 7 }}
+        class="flex-1 min-w-0 flex-row"
+        style={{ marginLeft: leftInset(), marginRight: gap, marginVertical: gap }}
       >
         <Main
           nav={nav}
@@ -586,7 +590,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           toggleRight={toggleRight}
           toggleTerminal={toggleTerminal}
           height={height()}
-          rightInset={right() ? rightWidth() + 7 : 0}
+          rightInset={rightInset()}
         >
           <WorkspaceCanvas
             app={app}
