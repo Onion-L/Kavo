@@ -471,11 +471,11 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     panel.prepare();
     body.animateLayout({ type: "bezier", duration: app.device.values().panelDurationMs, bezier: motion.drawerBezier });
   }
-  function toggleLeft(animate = true) {
-    if (animate) slide(leftPanel);
+  function toggleLeft() {
+    slide(leftPanel);
     if (!compact()) return app.left.update((open) => !open);
     if (drawer()) return resume();
-    if (animate && right()) rightPanel.prepare();
+    if (right()) rightPanel.prepare();
     app.right.set(false);
     drawer.set(true);
   }
@@ -489,7 +489,10 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   }
   function toggleRight(animate = true) {
     if (!app.chat()) return;
-    if (animate) slide(rightPanel);
+    if (animate) {
+      slide(rightPanel);
+      if (overlay()) leftPanel.prepare();
+    }
     app.right.update((open) => !open);
     drawer.set(false);
   }
@@ -527,8 +530,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     if (!app.ready() || quit.pending() || nav.modal() || captured() || quoteOpen()) return;
     return keymap.bind({
       "ctrl+`": () => toggleTerminal(app.chat()),
-      "mod+b": () => toggleLeft(false),
-      "mod+alt+b": () => toggleRight(false),
+      "mod+b": toggleLeft,
+      "mod+alt+b": () => toggleRight(),
       "mod+k": () => nav.modal.set("search"),
       "mod+shift+i": () => nav.modal.set("inbox"),
       "mod+,": () => nav.modal.set("settings"),

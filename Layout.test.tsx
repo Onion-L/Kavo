@@ -80,6 +80,41 @@ test("one left toggle stays beside the window controls across resizes, folds and
   check(false);
 });
 
+test("sidebar shortcuts animate both panels unless motion is reduced", async () => {
+  for (const reduced of [false, true]) {
+    const app = await layout(reduced).app;
+    const clock = app.clock!;
+    await clock.pause();
+    await app.keyboard.press("mod+b");
+    await app.keyboard.press("mod+alt+b");
+    await clock.runFor(48);
+    expect(app.shows("sidebar")).toBe(!reduced);
+    expect(app.shows("right-panel")).toBe(true);
+    await clock.runFor(200);
+    expect(app.shows("sidebar")).toBe(false);
+    expect(app.layout("right-panel")?.width).toBe(344);
+    await app.keyboard.press("mod+alt+b");
+    await app.keyboard.press("mod+b");
+    await clock.runFor(48);
+    expect(app.shows("right-panel")).toBe(!reduced);
+    expect(app.shows("sidebar")).toBe(true);
+    await clock.runFor(200);
+    expect(app.shows("right-panel")).toBe(false);
+    expect(app.layout("workspace")?.x).toBe(254);
+    await app.setViewport(800, 600);
+    await app.keyboard.press("mod+b");
+    await clock.runFor(220);
+    expect(app.shows("Close sidebar")).toBe(true);
+    await app.keyboard.press("mod+alt+b");
+    await clock.runFor(48);
+    expect(app.shows("sidebar")).toBe(!reduced);
+    await clock.runFor(200);
+    expect(app.shows("sidebar")).toBe(false);
+    expect(app.shows("right-panel")).toBe(true);
+    await clock.resume();
+  }
+});
+
 test("panel reversals preserve the draft, focus and recorded widths with either motion preference", async () => {
   for (const reduced of [false, true]) {
     const { app: window } = layout(reduced);
