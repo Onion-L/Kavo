@@ -1491,6 +1491,9 @@ test("daily standalone: No project folds separately and reveals drafts on search
   await app.type("message", "临时草稿");
   await add(app, "/work");
   await app.type("message", "项目草稿");
+  await app.hover(group);
+  expect(app.viewStyle("new-standalone")?.opacity).toBe(1);
+  expect(app.layout("new-standalone")!.x).toBe(app.layout("在 /work 中新建会话")!.x);
   await app.press(group);
   expect(app.shows("临时草稿")).toBe(false);
   expect(app.shows("id:projects >> text:项目草稿")).toBe(true);

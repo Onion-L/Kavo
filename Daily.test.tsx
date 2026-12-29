@@ -178,6 +178,7 @@ test("daily providers: a new chat shows the last explicit OpenCode model and eff
   await app.press("effort-high");
   await app.keyboard.press("escape");
   expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.wait(250);
   expect(app.value("message")).toBe("");
@@ -335,6 +336,7 @@ test("daily settings: a foreground notice returns to the completed chat without 
   await app.clear("codex-command");
   await app.paste("codex-command", { text: project + "/app-server.sh" });
   await app.press("confirm");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
   await app.type("message", "slow-reply");
@@ -367,6 +369,7 @@ test("daily context: live window, hover, manual compaction and unsent draft", as
   await app.clear("codex-command");
   await app.paste("codex-command", { text: project + "/app-server.sh" });
   await app.press("confirm");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
   expect(app.shows("context-meter")).toBe(false);
@@ -2417,6 +2420,7 @@ async function claudeTaskWindow() {
   await app.clear("claude-command");
   await app.paste("claude-command", { text: project + "/claude.py" });
   await app.press("confirm");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
   await app.keyboard.press("alt+m");
@@ -2520,6 +2524,7 @@ async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers
     }
   }
   await app.press("confirm");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
   await app.keyboard.press("alt+m");

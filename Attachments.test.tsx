@@ -16,6 +16,7 @@ async function editor(source: "codex" | "opencode" | "claude", model: string) {
     await app.paste(field, { text: project + "/" + file });
   }
   await app.press("confirm");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
   await app.keyboard.press("alt+m");

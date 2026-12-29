@@ -14,6 +14,7 @@ async function openQuestions(prompt = "structured-input", source = "codex") {
     await app.paste(source + "-command", { text: project + (source === "claude" ? "/claude.py" : "/acp.py") });
   }
   await app.press("confirm");
+  await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
   if (source !== "codex") {

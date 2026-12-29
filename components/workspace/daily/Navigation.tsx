@@ -1,5 +1,5 @@
 import {
-  Clipboard, computed, keymap, linkedSignal, List, platform, reduceMotion, Scroll, signal, Text, View,
+  Clipboard, computed, keymap, linkedSignal, List, platform, Scroll, signal, Text, View,
   type AnimatedNode, type ListRef, type Signal,
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
@@ -631,7 +631,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
           <View class="mb-3">
             <View class="group h-8 mb-0.5 rounded-[10px] hover:bg-hover focus-within:bg-hover">
               <Button
-                class="flex-1 flex-row items-center px-2.5 gap-2"
+                class="flex-1 flex-row items-center pl-2.5 pr-9 gap-2"
                 testID="project-no-project"
                 accessibilityLabel="No project"
                 expanded={expanded()}
@@ -648,21 +648,9 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
                     {t("{n} pending").replace("{n}", String(pending()))}
                   </Label>
                 </If>
-                <View class="w-6" />
-                <View
-                  style={{
-                    transform: expanded() ? "rotate(90deg)" : "none",
-                    transitionProperty: reduceMotion() ? "none" : "transform",
-                    transitionDuration: motion.popup,
-                    transitionTimingFunction: motion.out,
-                  }}
-                >
-                  <Icon name="right" size={13} />
-                </View>
               </Button>
               <Button
-                class={"absolute right-7 top-1 size-6 items-center justify-center rounded-md " +
-                  "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-hover " + pressClass}
+                class={sidebarAction + " top-1 right-1.5" + revealAction}
                 style={pressTransition}
                 testID="new-standalone"
                 accessibilityLabel={t("New chat in No project")}
