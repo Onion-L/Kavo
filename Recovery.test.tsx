@@ -197,6 +197,30 @@ function inboxFixture() {
   return history;
 }
 
+test("sidebar reminders: opening a result restores the timestamp or draft without clearing pending tasks", async () => {
+  const history = inboxFixture();
+  const failed = history.snapshot!.sessions.find((row) => row.id === "failed")!;
+  failed.draft.text = "";
+  failed.updated = new Date(2010, 0, 2).getTime();
+  const { app } = await boot(history);
+  expect(app.shows("id:session-failed >> text:失败")).toBe(true);
+  expect(app.shows("id:session-review >> text:待核对")).toBe(true);
+  await app.press("session-failed");
+  expect(app.shows("session-status-failed")).toBe(false);
+  expect(app.shows("id:session-failed >> text:1/2")).toBe(true);
+  expect(app.shows("session-status-review")).toBe(true);
+  await app.press("session-review");
+  expect(app.shows("id:session-review >> text:草稿")).toBe(true);
+  expect(app.value("message")).toBe("review draft");
+  await app.press("session-ask");
+  expect(app.shows("id:session-ask >> text:待回答")).toBe(true);
+  expect(app.shows("session-status-review")).toBe(false);
+  expect(app.shows("session-status-failed")).toBe(false);
+  await app.press("session-inbox");
+  expect(app.shows("inbox-session-review")).toBe(true);
+  expect(app.shows("inbox-session-failed")).toBe(true);
+});
+
 test("session inbox: pending tasks cross projects without acknowledging requests or changing drafts", async () => {
   const { app, saves, lookups } = await boot(inboxFixture());
   await app.press("project-/missing/project");

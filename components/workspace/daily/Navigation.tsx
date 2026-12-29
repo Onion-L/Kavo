@@ -123,6 +123,7 @@ export function navigation(
     if (!matchesFilter(c, filter())) filter.set("All");
     reveal(c.project);
     app.select(c);
+    if (app.chat() === c) c.seenSidebarNotice.set(status(c)?.notice);
     close();
   }
   function add() {
@@ -237,16 +238,18 @@ function timestamp(ms: number) {
   return two(date.getHours()) + ":" + two(date.getMinutes());
 }
 
-function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; label?: string } | undefined {
+function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; label?: string; notice?: string } | undefined {
   if (c.codex.approvals().length)
     return { icon: "shield", color: tones().waiting, filter: "Pending", label: "待审批" };
   if (c.codex.questions().length)
     return { icon: "chat", color: tones().waiting, filter: "Pending", label: "待回答" };
+  const turn = c.log.turns.at(-1);
   if (c.codex.needsReview())
-    return { icon: "review", color: tones().waiting, filter: "Needs review" };
+    return { icon: "review", color: tones().waiting, filter: "Needs review", notice: "review:" + turn?.key };
   if (c.busy()) return { icon: "refresh", color: tones().running, filter: "Running" };
-  if (c.log.turns.at(-1)?.status === "failed" || c.error() || c.modelError() || c.messages().at(-1)?.kind === "error")
-    return { icon: "info", color: tones().error, filter: "Failed" };
+  const error = c.error() || c.modelError();
+  if (turn?.status === "failed" || error || c.messages().at(-1)?.kind === "error")
+    return { icon: "info", color: tones().error, filter: "Failed", notice: `failed:${turn?.key}:${error}` };
   if (c.terminal.running()) return { icon: "terminal", color: tones().running, filter: "Running", label: "终端运行" };
 }
 
@@ -285,7 +288,10 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
   const { nav, chat, popup } = p;
   const { active, change } = rowPopup(popup, chat);
   const title = computed(() => sessionTitle(chat));
-  const state = computed(() => status(chat));
+  const state = computed(() => {
+    const result = status(chat);
+    return result?.notice && result.notice === chat.seenSidebarNotice() ? undefined : result;
+  });
   const clipped = signal(false);
   const compact = () => nav.app.device.values().compactRows;
   const statusText = () => {

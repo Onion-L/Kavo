@@ -2149,6 +2149,20 @@ test("daily handoff: a project can start OpenCode from Codex with only the edite
   expect(app.shows("policy=confirm")).toBe(true);
 });
 
+test("sidebar reminders: a new failure in the same session shows again after reading the first", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 800 });
+  await app.waitUntil(() => app.enabled("Settings"));
+  await startCommandChat(app);
+  for (const text of ["fail-turn", "fail-turn again"]) {
+    await app.type("message", text);
+    await app.press("send");
+    await app.waitFor("id:sidebar >> text:失败");
+    await app.press("id:sidebar >> text:fail-turn");
+    expect(app.shows("id:sidebar >> text:失败")).toBe(false);
+    expect(app.shows("failed normally")).toBe(true);
+  }
+});
+
 test("daily handoff: interrupted and failed work reaches the next CLI without raw command details", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 800 });
   await startCommandChat(app);
