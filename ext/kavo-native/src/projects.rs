@@ -344,12 +344,14 @@ fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
     Ok(files)
 }
 
+mod commit;
 mod diff;
 pub(crate) mod edits;
 mod prompts;
 mod review;
 mod workspace;
 mod worktrees;
+use commit::{CommitPreview, CommitResult};
 pub(crate) use diff::git;
 use prompts::Prompt;
 pub(crate) use prompts::{SkillRef, append_skills};
@@ -410,6 +412,25 @@ impl Projects {
 
     pub async fn changes(path: String, identity: String) -> Result<Changes, String> {
         background(move || review::overview(&path, &identity)).await
+    }
+
+    pub async fn preview_commit(
+        path: String,
+        identity: String,
+        data: String,
+        message: String,
+    ) -> Result<CommitPreview, String> {
+        background(move || commit::preview(&path, &identity, &data, &message)).await
+    }
+
+    pub async fn commit_selected(
+        path: String,
+        identity: String,
+        data: String,
+        message: String,
+        token: String,
+    ) -> Result<CommitResult, String> {
+        background(move || commit::submit(&path, &identity, &data, &message, &token)).await
     }
 
     pub async fn review_targets(path: String, identity: String) -> Result<Vec<String>, String> {

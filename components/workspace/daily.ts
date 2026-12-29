@@ -65,6 +65,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     unread: signal(false),
     dismissedFailure: signal(false),
     workspaceInfo: signal<Awaited<ReturnType<typeof Projects.workspace>>>(),
+    commitResult: signal<Awaited<ReturnType<typeof Projects.commitSelected>>>(),
     terminal: createTerminal(project),
     title: signal("新建会话"),
     updated: signal(Date.now()),
@@ -198,7 +199,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return c.log.bindings.find((b) => b.harness === h && b.threadId)?.command;
   }
   const sourceOf = (c: Chat, h: Harness) => pinnedSource(c, h) || providerCommand(h)();
-  const active = () => sessions().some((c) => c.busy() || c.terminal.running());
+  const committing = signal<Promise<void>>();
+  const active = () => !!committing() || sessions().some((c) => c.busy() || c.terminal.running());
   const image = (revision: number): Snapshot => ({
     revision,
     projects: roots(),
@@ -906,12 +908,28 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       managing.set(false);
     }
   }
-  async function switchBranch(c: Chat, repository: string, branch: string) {
+  function checkGitWrite(c: Chat, repository: string) {
     if (!ready() || disposed || managing() || c !== chat()) throw new Error("请等待当前操作完成。");
     const within = (path: string, root: string) => (path + "/").startsWith(root.replace(/\/$/, "") + "/");
     const holder = sessions().find((s) => (s.busy() || s.codex.needsReview() || s.terminal.all().some((pane) => pane.action && pane.running())) &&
       (within(s.project.path, repository) || within(repository, s.project.path)));
     if (holder) throw new Error("工作区正在被「" + holder.title() + "」使用，请等待完成或核对结果。");
+  }
+  async function commitSelected(c: Chat, data: string, message: string, preview: Awaited<ReturnType<typeof Projects.previewCommit>>) {
+    checkGitWrite(c, preview.repository);
+    managing.set(true);
+    try {
+      const task = Projects.commitSelected(c.project.path, c.project.identity, data, message, preview.token)
+        .then((result) => { c.commitResult.set(result); });
+      committing.set(task);
+      await task;
+    } finally {
+      committing.set(undefined);
+      managing.set(false);
+    }
+  }
+  async function switchBranch(c: Chat, repository: string, branch: string) {
+    checkGitWrite(c, repository);
     managing.set(true);
     try {
       await Projects.switchBranch(c.project.path, c.project.identity, branch);
@@ -1417,7 +1435,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function stopAll() {
     for (const c of sessions()) if (c.busy()) cancel(c);
-    await Promise.all([...tasks, ...imports, ...sessions().map((c) => c.terminal.stop())]);
+    await Promise.all([...tasks, ...imports, committing(), ...sessions().map((c) => c.terminal.stop())]);
     return !active() && (await flush());
   }
   async function acknowledge(c: Chat) {
@@ -1517,6 +1535,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     patch: (c: Chat, file: string, staged: boolean, full: boolean) =>
       Projects.patch(c.project.path, c.project.identity, file, staged, full),
     changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),
+    previewCommit: (c: Chat, data: string, message: string) => Projects.previewCommit(c.project.path, c.project.identity, data, message),
+    commitSelected,
     reviewTargets: (c: Chat) => Projects.reviewTargets(c.project.path, c.project.identity),
     comparison: (c: Chat, target: string, file = "", original = "", full = false) =>
       Projects.comparison(c.project.path, c.project.identity, target, file, original, full),

@@ -6,6 +6,7 @@ import { Action, Choices, Icon, Label, muted, row, tones, type Choice } from "..
 import type { Chat, Daily } from "../daily";
 import { Body, Find, Pill } from "../overlays";
 import { ChangeIcon, ChangeTree, Counts } from "./ChangeTree";
+import { CommitDialog } from "./CommitDialog";
 import { changeRows, combine, patchCounts, refName, workspaceHint, type Change } from "./changeSet";
 import { DiffReview } from "./DiffReview";
 import type { Finder } from "./FindBar";
@@ -32,6 +33,7 @@ export function ChangesPanel(p: {
   turns: () => void;
 }) {
   const { app, chat } = p;
+  const submitting = signal(false);
   const branch = signal("");
   const target = signal("");
   const workspace = () => target() === "workspace";
@@ -376,12 +378,22 @@ export function ChangesPanel(p: {
           </Scroll>
           <Action label="打开文件标签页" icon="plus" onPress={() => void pick("打开文件标签页")} />
         </If>
+        <If when={!target() || workspace()}>
+          <Button testID="changes-commit" accessibilityLabel="提交变更" class={row + " h-7 gap-1 px-2 bg-hover disabled:opacity-40"}
+            disabled={app.managing()} onPress={() => submitting.set(true)}>
+            <Icon name="check" size={14} />
+            <If when={p.width >= 330}><Label size={12}>提交</Label></If>
+          </Button>
+        </If>
       </View>
     );
   }
   return (
     <>
       {p.header(tabs)}
+      <If when={submitting() || chat.commitResult()}>
+        <CommitDialog app={app} chat={chat} close={() => submitting.set(false)} refresh={() => void load()} />
+      </If>
       <View class="flex-1 min-h-0 flex-row">
         <If when={showTree()}>
           <View class="min-h-0" style={{ width: dual() && current() ? treeSize() : "100%" }}>

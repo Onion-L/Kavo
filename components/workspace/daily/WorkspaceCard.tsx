@@ -264,6 +264,9 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
   }));
   let wasBusy = false;
   effect(() => {
+    if (chat.commitResult()) void load();
+  });
+  effect(() => {
     const busy = chat.busy();
     if (wasBusy && !busy && !solo) void load();
     wasBusy = busy;

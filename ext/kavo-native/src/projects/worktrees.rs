@@ -278,6 +278,17 @@ fn record(issues: &mut Vec<WorktreeIssue>, kind: &str, name: &str) {
     }
 }
 
+pub(super) const OPERATIONS: &[&str] = &[
+    "MERGE_HEAD",
+    "REBASE_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_START",
+    "sequencer",
+];
+
 fn local_files(root: &Path) -> Result<Vec<WorktreeIssue>, String> {
     let mut issues = vec![];
     let status = git(
@@ -343,17 +354,7 @@ fn local_files(root: &Path) -> Result<Vec<WorktreeIssue>, String> {
     }
     let dir = git(root, &["rev-parse", "--absolute-git-dir"])?;
     let dir = Path::new(dir.trim_end());
-    for name in [
-        "MERGE_HEAD",
-        "REBASE_HEAD",
-        "rebase-merge",
-        "rebase-apply",
-        "CHERRY_PICK_HEAD",
-        "REVERT_HEAD",
-        "BISECT_START",
-        "sequencer",
-        "index.lock",
-    ] {
+    for name in OPERATIONS.iter().copied().chain(["index.lock"]) {
         if dir.join(name).try_exists().map_err(|e| e.to_string())? {
             record(&mut issues, "operation", name);
         }
