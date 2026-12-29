@@ -860,7 +860,6 @@ export function Header(p: {
                 class={row + " size-7 justify-center " + pressClass}
                 style={pressTransition}
                 selected={nav.card.open()}
-                selectedStyle={{ backgroundColor: tc("#ffffff1c") }}
                 hasPopup={!nav.card.inline()}
                 expanded={nav.card.open()}
                 onPress={nav.card.toggle}
@@ -871,12 +870,14 @@ export function Header(p: {
                 label="Toggle terminal"
                 icon="terminal"
                 pressed={chat().terminal.open()}
+                highlightSelection={false}
                 onPress={() => p.toggleTerminal(chat())}
               />
               <Action
                 label="Toggle right sidebar"
                 icon="rightPanel"
                 selected={app.right()}
+                highlightSelection={false}
                 onPress={p.toggleRight}
               />
             </View>

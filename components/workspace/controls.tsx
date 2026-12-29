@@ -391,6 +391,7 @@ export function Action(p: {
   glyphSize?: number;
   selected?: boolean;
   pressed?: boolean;
+  highlightSelection?: boolean;
   disabled?: boolean;
   dim?: boolean;
   onPress: () => void;
@@ -402,6 +403,7 @@ export function Action(p: {
   );
   const className = "items-center justify-center " + (p.dim === false ? "" : "disabled:opacity-40 ") + hover + " " + pressClass;
   const style = { ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 };
+  const selectionStyle = () => p.highlightSelection === false ? undefined : { backgroundColor: selectionColor("#ffffff1c") };
   if (p.pressed !== undefined) {
     return (
       <Toggle
@@ -410,7 +412,7 @@ export function Action(p: {
         class={className}
         style={style}
         pressed={p.pressed}
-        pressedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
+        pressedStyle={selectionStyle()}
         disabled={p.disabled}
         onChange={p.onPress}
       >
@@ -426,7 +428,7 @@ export function Action(p: {
       class={className}
       style={style}
       selected={p.selected}
-      selectedStyle={{ backgroundColor: selectionColor("#ffffff1c") }}
+      selectedStyle={selectionStyle()}
       disabled={p.disabled}
       onPress={p.onPress}
     >

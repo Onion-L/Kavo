@@ -110,6 +110,11 @@ test("workspace card: stays beside the conversation with Git totals and past age
   await app.waitFor("workspace-card", { state: "gone" });
   await app.press("workspace-card-toggle");
   await app.waitFor("workspace-changes");
+  expect(app.accessibility("workspace-card-toggle")?.selected).toBe(true);
+  await app.hover("workspace-card-toggle");
+  expect(app.viewStyle("workspace-card-toggle")?.backgroundColor).toBeTruthy();
+  await app.hover("message");
+  expect(app.viewStyle("workspace-card-toggle")?.backgroundColor).toBeFalsy();
   expect(app.value("message")).toBe("继续输入");
 });
 

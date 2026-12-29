@@ -172,6 +172,8 @@ test("terminal: PTY input, resize, view recovery and shutdown stay with the orig
   await app.press("Toggle terminal");
   await app.waitFor("terminal-screen-1");
   expect(app.accessibility("Toggle terminal")?.pressed).toBe("true");
+  await app.hover("chat-title");
+  expect(app.viewStyle("Toggle terminal")?.backgroundColor).toBeFalsy();
   await app.waitFor("PTY ready");
   const panel = app.layout("terminal-panel")!;
   await app.drag("resize-top", { y: -40 });

@@ -326,6 +326,8 @@ test("daily: toolbar actions only expose supported panels and preserve the draft
   await app.press("Toggle right sidebar");
   await app.waitFor("inspector-content");
   expect(app.accessibility("Toggle right sidebar")?.selected).toBe(true);
+  await app.hover("chat-title");
+  expect(app.viewStyle("Toggle right sidebar")?.backgroundColor).toBeFalsy();
   expect(app.layout("Session menu")!.x).toBeLessThan(app.layout("Toggle right sidebar")!.x - 40);
   await app.press("Toggle right sidebar");
   expect(app.shows("right-panel")).toBe(false);
