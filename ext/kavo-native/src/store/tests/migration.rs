@@ -678,6 +678,49 @@ fn v12_upgrade_backs_up_ordered_messages_before_storing_queue_targets() {
 }
 
 #[test]
+fn v14_keeps_drafts_and_validates_excerpt_sources_without_reading_files() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    commit(&dir.0, &data).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 14)
+        .unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v14").join(DATABASE).is_file());
+
+    data["revision"] = json!(2);
+    data["sessions"][0]["draft"]["revision"] = json!(10);
+    data["sessions"][0]["draft"]["quotes"] = json!([
+        {"id":"a","turnStart":-1,"messageIndex":-1,"text":"  a\nb","comment":"检查",
+         "source":{"kind":"file","path":"src/gone.ts","line":5}},
+        {"id":"b","turnStart":-1,"messageIndex":-1,"text":"error","comment":"",
+         "source":{"kind":"terminal","number":2,"line":8}},
+        {"id":"c","turnStart":-1,"messageIndex":-1,"text":"说明","comment":"",
+         "source":{"kind":"markdown","path":"文档.md"}}
+    ]);
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    for source in [
+        json!({"kind":"file","path":"../secret","line":1}),
+        json!({"kind":"file","path":"demo","line":0}),
+        json!({"kind":"markdown","path":"/outside"}),
+        json!({"kind":"terminal","number":0}),
+        json!({"kind":"terminal","number":1,"line":0}),
+    ] {
+        let mut invalid = data.clone();
+        invalid["sessions"][0]["draft"]["quotes"][0]["source"] = source;
+        assert!(Snapshot::parse(&invalid.to_string()).is_err());
+    }
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 14)
+        .unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+    assert!(!dir.0.join("daily-v14-1").exists());
+}
+
+#[test]
 fn v13_keeps_history_and_saves_session_markers_without_editing_drafts() {
     let dir = Temp::new();
     let mut data = history(&dir.0);

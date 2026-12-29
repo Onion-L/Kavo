@@ -269,3 +269,50 @@ test("terminal: a hidden shell blocks deletion until it exits", async () => {
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
 });
+
+test("excerpt: capture the selected terminal output and keep it after more output", async () => {
+  const app = await openTerminal();
+  await line(app, "alpha");
+  await app.waitFor("received [alpha]");
+  await app.drag("text:received [alpha]", "text:PTY ready");
+  await app.waitFor("terminal-quote-1");
+  await app.press("terminal-quote-1");
+  await app.waitFor("quote-chip-1");
+  expect(app.value("message")).toBe("原会话");
+  expect(app.texts("quote-chip-1")).toEqual(["终端 1 · 第 1-3 行"]);
+  expect(app.shows("terminal-quote-1")).toBe(false);
+  await app.press("received [alpha]");
+  await line(app, "later");
+  await app.waitFor("received [later]");
+  await app.press("收起终端");
+  await app.press("quote-chip-1");
+  await app.waitFor("excerpt-text");
+  expect(app.value("excerpt-text")).toBe("ready\nalpha\nreceive");
+  await app.keyboard.press("escape");
+  await app.quitRequest();
+  await app.press("quit-confirm");
+  await app.waitUntil(() => app.quit());
+});
+
+test("excerpt: a split terminal identifies its own selection and returns typing to the composer", async () => {
+  const app = await openTerminal();
+  await app.press("左右分屏");
+  const ready = "id:terminal-screen-2 >> text:PTY ready";
+  await app.waitFor(ready);
+  await app.drag(ready, { x: 46, y: 0 });
+  await app.waitFor("terminal-quote-2");
+  expect(app.shows("terminal-quote-1")).toBe(false);
+  await app.press("terminal-quote-2");
+  await app.waitFor("quote-chip-1");
+  expect(app.texts("quote-chip-1")).toEqual(["终端 2 · 第 1 行"]);
+  await app.wait(90);
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe("原会话x");
+  await app.press("quote-chip-1");
+  await app.waitFor("excerpt-text");
+  await app.press("excerpt-remove");
+  expect(app.shows("quote-chip-1")).toBe(false);
+  await app.quitRequest();
+  await app.press("quit-confirm");
+  await app.waitUntil(() => app.quit());
+});

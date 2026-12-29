@@ -9,6 +9,8 @@ import { Pill } from "../overlays";
 import { Resize } from "./Resize";
 import { TerminalTools, previousKey, nextKey } from "./TerminalTools";
 import type { Pane } from "./terminalState";
+import { terminalSource, type Excerpt } from "./excerpts";
+import { AddSelection } from "./Quotes";
 
 const minimum = 138;
 
@@ -17,8 +19,9 @@ export function terminalRoom(chat: Chat, height: number) {
   return available < minimum ? 40 : available;
 }
 
-function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean }) {
+function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean; onExcerpt: (parts: Excerpt[]) => boolean }) {
   const { pane, term } = p;
+  const selection = signal<Excerpt>();
   const enabled = () => pane.running() && !pane.stopping() && !p.blocked;
   let view: TerminalRef | undefined;
   let attached: (() => void) | undefined;
@@ -38,7 +41,10 @@ function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean }) {
   });
 
   return (
-    <View class="flex-1 min-w-0 min-h-0 bg-code-bg overflow-hidden">
+    <View class="flex-1 min-w-0 min-h-0 bg-code-bg overflow-hidden" selectable
+      onSelectionChange={({ text, dragging, anchor, focus }) => {
+        selection.set(!dragging && text.trim() ? { text, source: terminalSource(pane.number, anchor?.key, focus?.key) } : undefined);
+      }}>
       <Terminal
         ref={(node) => (view = node)}
         testID={"terminal-screen-" + pane.id}
@@ -61,6 +67,14 @@ function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean }) {
           if (attached && enabled() && term.open()) pane.input(data);
         }}
       />
+      <If when={selection() && !p.blocked}>
+        <AddSelection id={"terminal-quote-" + pane.id} onPress={() => {
+          const part = selection();
+          if (!part || p.blocked || !p.onExcerpt([part])) return;
+          selection.set(undefined);
+          view?.node.clearSelection();
+        }} />
+      </If>
       <If when={pane.status() || pane.stopping()}>
         <View class="absolute bottom-0 inset-x-0 h-7 px-1 flex-row items-center bg-surface">
           <View class="flex-1 min-w-0 px-1" tooltip={<Tooltip>{pane.status()}</Tooltip>}>
@@ -78,7 +92,9 @@ function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean }) {
   );
 }
 
-export function TerminalPanel(p: { chat: Chat; max: number; blocked: boolean; hide: () => void; resume: () => void }) {
+export function TerminalPanel(p: {
+  chat: Chat; max: number; blocked: boolean; hide: () => void; resume: () => void; onExcerpt: (parts: Excerpt[]) => boolean;
+}) {
   const term = p.chat.terminal;
   const closing = signal<number>();
   const confirm = () => closing() === undefined ? undefined : term.all().find((pane) => pane.id === closing());
@@ -140,7 +156,7 @@ export function TerminalPanel(p: { chat: Chat; max: number; blocked: boolean; hi
       }>
         <View class="flex-1 min-w-0 gap-px bg-line-strong" style={{ flexDirection: term.group()?.direction === "vertical" ? "column" : "row" }}>
           <Each of={panes()} key={(pane) => pane.id}>
-            {(pane) => <Screen pane={pane()} term={term} blocked={blocked()} />}
+            {(pane) => <Screen pane={pane()} term={term} blocked={blocked()} onExcerpt={p.onExcerpt} />}
           </Each>
         </View>
         <TerminalTools term={term} blocked={blocked()} hide={p.hide} close={ask} />

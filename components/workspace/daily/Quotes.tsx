@@ -1,18 +1,27 @@
 import { computed, keymap, Overlay, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Dialog, Editor, type EditorSelection } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, Icon, Label, muted } from "../controls";
+import { Action, font, foreground, Icon, Label, muted, tones } from "../controls";
 import { pressClass, pressTransition } from "../motion";
-import { ActionMenu, Item, LiteralInput } from "../overlays";
+import { ActionMenu, Item, LiteralInput, Pill } from "../overlays";
 import type { Chat } from "../daily";
-import { displayText } from "../themeBridge";
+import { displayText, fontSizes } from "../themeBridge";
 import { commentTooLong, quotePreview, type QuoteRef } from "./quoteState";
+import { editorExcerpts, excerptLabel, hasRange, type Excerpt } from "./excerpts";
 
 export type EditingQuote = {
   id: string;
   anchor: Bounds;
   scrollY?: number;
 };
+
+export function AddSelection(p: { id: string; onPress: () => void }) {
+  return (
+    <View class="absolute bottom-2 right-3 select-none rounded-lg bg-elevated border border-line-strong shadow-lg">
+      <Pill label="加入对话" id={p.id} icon="chat" onPress={p.onPress} />
+    </View>
+  );
+}
 
 export function QuotePin(p: {
   number: number;
@@ -80,12 +89,69 @@ export function QuotePin(p: {
   );
 }
 
-export function QuoteCommentPopover(p: {
-  quote: QuoteRef;
-  anchor: Bounds;
-  onSave: (comment: string) => void;
+function ExcerptDialog(p: {
+  value: Excerpt;
+  comment: string;
+  onSave: (excerpt?: Excerpt & { comment: string }) => void;
   onClose: () => void;
 }) {
+  const part = signal(p.value);
+  const comment = signal(p.comment);
+  const selection = signal<EditorSelection[]>([]);
+  const visible = computed(() => displayText(part().text));
+  const hidden = () => visible() !== part().text;
+  const tooLong = () => commentTooLong(comment().trim());
+  function trim() {
+    if (hidden()) return;
+    const { source, text } = part();
+    const parts = editorExcerpts(source, text, selection());
+    if (parts.length === 1) part.set(parts[0]);
+    selection.set([]);
+  }
+  keymap.bind("escape", p.onClose, { when: "always", overFocused: true });
+  return (
+    <Dialog open accessibilityLabel="核对引用" onOpenChange={(e) => { if (!e.open) p.onClose(); }}
+      backdropClass="bg-black/60" class="m-auto w-[540px] max-w-[92%] p-4 gap-3 rounded-2xl bg-elevated border border-line-strong">
+      <View class="flex-row items-center gap-2">
+        <Icon name={p.value.source.kind === "terminal" ? "terminal" : "document"} />
+        <View class="flex-1 min-w-0">
+          <Label literal middle weight={500}>{displayText(excerptLabel(part().source, part().text))}</Label>
+        </View>
+        <Pill label="仅保留选区" id="excerpt-trim" onPress={trim} disabled={hidden() || selection().length !== 1} />
+      </View>
+      <Editor testID="excerpt-text" accessibilityLabel="已选原文" value={visible()} readOnly
+        class="h-[180px] bg-code-bg text-code-ink rounded-lg" fontFamily={font.code} fontSize={fontSizes().code()}
+        softWrap lineNumbers={false} activeLine={false} folding={false} scrollBeyondLastLine={false}
+        onSelectionChange={({ selections }) => selection.set(selections.filter(hasRange))} />
+      <If when={hidden()}><Label color={tones().waiting}>隐私模式已遮盖部分内容，发送时保留原文。</Label></If>
+      <LiteralInput testID="quote-comment-input" accessibilityLabel="添加可选评论" placeholder="添加可选评论…"
+        value={comment()} onChange={(e) => comment.set(e.value)} multiline class="h-16 p-3 rounded-lg bg-surface"
+        style={{ fontFamily: font.regular, fontSize: 14, lineHeight: 22, color: foreground("#EEEEEE") }} />
+      <If when={tooLong()}><Label color={tones().error}>评论超过 16,000 字节，请缩短。</Label></If>
+      <View class="flex-row items-center gap-2">
+        <Pill label="移除引用" id="excerpt-remove" icon="trash" onPress={() => p.onSave()} />
+        <View class="flex-1" />
+        <Pill label="取消" onPress={p.onClose} />
+        <Pill label="保存" id="quote-comment-save" primary disabled={tooLong()}
+          onPress={() => p.onSave({ ...part(), comment: comment().trim() })} />
+      </View>
+    </Dialog>
+  );
+}
+
+export function QuoteEditor(p: {
+  quote: QuoteRef;
+  anchor: Bounds;
+  onSave: (quote?: QuoteRef) => void;
+  onClose: () => void;
+}) {
+  if (p.quote.source) {
+    return <ExcerptDialog value={{ source: p.quote.source, text: p.quote.text }} comment={p.quote.comment}
+      onSave={(part) => {
+        p.onSave(part && { ...p.quote, ...part });
+        p.onClose();
+      }} onClose={p.onClose} />;
+  }
   const value = signal(p.quote.comment);
   const overLimit = signal(false);
   function save() {
@@ -94,7 +160,7 @@ export function QuoteCommentPopover(p: {
       overLimit.set(true);
       return;
     }
-    p.onSave(comment);
+    p.onSave({ ...p.quote, comment });
     p.onClose();
   }
   keymap.bind("escape", p.onClose, { when: "always", overFocused: true });
@@ -204,9 +270,17 @@ export function QuoteChips(p: {
           <Each of={quotes()} key={(q) => q.id}>
             {(q, i) => {
               let node: ViewRef | undefined;
-              const preview = () => quotePreview(displayText(q().text));
-              const tip = () =>
-                q().comment ? q().text + "\n评论：" + q().comment : q().text;
+              const preview = () => {
+                const { source, text } = q();
+                return source ? displayText(excerptLabel(source, text, true)) : quotePreview(displayText(text));
+              };
+              const tip = () => {
+                const { source, text, comment } = q();
+                const detail = displayText(text + (comment ? "\n评论：" + comment : ""));
+                if (!source) return detail;
+                const preview = detail.length > 240 ? detail.slice(0, 240) + "…" : detail;
+                return displayText(excerptLabel(source, text)) + "\n" + preview;
+              };
               return (
                 <Button
                   ref={(el) => {
@@ -215,12 +289,12 @@ export function QuoteChips(p: {
                   }}
                   testID={"quote-chip-" + (i() + 1)}
                   accessibilityLabel={"引用 " + (i() + 1) + "：" + preview()}
-                  tooltip={<Tooltip>{displayText(tip())}</Tooltip>}
+                  tooltip={<Tooltip>{tip()}</Tooltip>}
                   class={"flex-row items-center gap-1.5 h-7 px-2 rounded-[8px] bg-[#30281F] hover:bg-[#3B3126] border border-[#D8B47C24] max-w-[240px] " + pressClass}
                   style={pressTransition}
                   onPress={() => editNode(q().id, node)}
                 >
-                  <Icon name="chat" size={13} color="#D8C3A3" />
+                  <Icon name={q().source?.kind === "terminal" ? "terminal" : q().source ? "document" : "chat"} size={13} color="#D8C3A3" />
                   <View class="shrink">
                     <Label literal size={12.5} color="#E9DAC2">
                       {preview()}
@@ -246,7 +320,7 @@ export function QuoteChips(p: {
             <If when={quotes().length === 1}>
               <Item
                 id="quote-edit-comment"
-                name="编辑评论"
+                name={quotes()[0]?.source ? "核对引用" : "编辑评论"}
                 icon="pen"
                 onPress={() => {
                   const first = quotes()[0];

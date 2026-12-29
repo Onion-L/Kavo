@@ -13,8 +13,13 @@ export type Settings = { model: string; effort: string; mode: "readOnly" | "conf
 export type Project = { removed?: boolean; id: string; path: string; name: string; identity: string };
 export type Handoff = { target: Harness; settings: Settings; context: string };
 export type SkillRef = { name: string; key: string };
+export type ExcerptSource =
+  | { kind: "file"; path: string; line: number }
+  | { kind: "markdown"; path: string }
+  | { kind: "terminal"; number: number; line?: number };
 export type QuoteRef = {
   id: string;
+  source?: ExcerptSource;
   reply?: boolean;
   turnStart: number;
   messageIndex: number;

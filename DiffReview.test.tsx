@@ -303,8 +303,9 @@ test("review: refresh flags changed code and only moves the anchor after explici
   expect(app.shows("review-edit-1")).toBe(false);
 });
 
-test("review: queue review alone, edit it, send frozen code once, reopen and rewind", async () => {
-  const config = { platform: "macos" as const, width: 1250, height: 900 };
+const config = { platform: "macos" as const, width: 1250, height: 900 };
+
+async function queueReview(name: string) {
   const app = await open("./App.tsx", config);
   const command = decodeURIComponent(new URL("./tests/app-server.sh", import.meta.url).pathname);
   await app.waitFor("Settings");
@@ -318,15 +319,17 @@ test("review: queue review alone, edit it, send frozen code once, reopen and rew
   await app.paste("folder-search", { text: "~/.kavo-diff" });
   await app.press("add-folder");
   await app.waitFor("folder-search", { state: "gone" });
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.value("message") === "");
   await app.keyboard.press("alt+m");
   await app.press("codex-filter");
   await app.waitFor("model-other-folder");
   await app.press("model-other-folder");
   await app.keyboard.press("escape");
-  await app.type("message", "ask-before-completing review-queue");
+  await app.type("message", "ask-before-completing " + name);
   await app.press("send");
   await app.waitFor("decide-allow");
-  await app.press("Toggle right sidebar");
+  if (!app.shows("right-panel")) await app.press("Toggle right sidebar");
   await app.press("Changes");
   await app.waitFor("change-long.txt");
   await app.press("change-long.txt");
@@ -335,6 +338,51 @@ test("review: queue review alone, edit it, send frozen code once, reopen and rew
   await app.press("添加批注");
   await app.paste("diff-comment", { text: "待编辑" });
   await app.press("加入草稿");
+  return app;
+}
+
+test("excerpt: send queued code and terminal text with a review, leaving the new draft alone", async () => {
+  const app = await queueReview("excerpt-queue");
+  await app.press("Files");
+  await app.waitFor("file-long.txt");
+  await app.press("file-long.txt");
+  await app.waitFor("file-source");
+  await app.drag("id:file-source >> text:line 2", { x: 20, y: 0 });
+  await app.keyboard.press("mod+up");
+  await app.keyboard.press("down");
+  await app.keyboard.press("shift+down");
+  await app.press("file-quote");
+  await app.waitFor("quote-chip-1");
+  await app.press("Toggle terminal");
+  await app.waitFor("PTY ready");
+  await app.drag("text:PTY ready", { x: 82, y: 0 });
+  await app.press("terminal-quote-1");
+  await app.waitFor("quote-chip-2");
+  await app.press("收起终端");
+  await app.press("quote-chip-2");
+  await app.waitFor("excerpt-text");
+  expect(app.value("excerpt-text")).toBe("read");
+  await app.type("quote-comment-input", "检查终端");
+  await app.press("quote-comment-save");
+  await app.press("queue-send");
+  await app.waitFor("queue-active");
+  expect(app.shows("quote-chip-1")).toBe(false);
+  await app.type("message", "独立草稿");
+  await app.press("queue-edit");
+  expect(app.shows("review-edit-0")).toBe(true);
+  expect(app.shows("quote-chip-2")).toBe(true);
+  await app.press("queue-send");
+  await app.press("decide-allow");
+  await app.waitFor("final4");
+  await app.waitFor("review-view-0");
+  expect(app.value("message")).toBe("独立草稿");
+  await app.quitRequest();
+  await app.press("quit-confirm");
+  await app.waitUntil(() => app.quit());
+});
+
+test("review: queue review alone, edit it, send frozen code once, reopen and rewind", async () => {
+  const app = await queueReview("review-queue");
   await app.waitFor("queue-send");
   await app.press("queue-send");
   await app.waitFor("queue-active");

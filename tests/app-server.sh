@@ -222,6 +222,13 @@ while IFS= read -r msg; do
     *expect-low*) case "$msg" in *'"effort":"low"'*) ;; *) exit 15 ;; esac ;;
     *expect-default*) case "$msg" in *'"effort":'*) exit 16 ;; esac ;;
   esac
+  if [ "${expect_excerpt:-}" = 1 ]; then
+    case "$msg" in
+      *'"text":"审查 long.txt:10（未暂存 · 新 · '*'）\n> updated 10\n批注：待编辑\n\n文件 long.txt:2\n> line 2\n> \n\n终端 1 · 第 1 行\n> read\n检查终端"'*) ;;
+      *) exit 41 ;;
+    esac
+    expect_excerpt=0
+  fi
   if [ "${expect_review:-}" = 1 ]; then
     case "$msg" in
       *'"text":"审查 long.txt:10（未暂存 · 新 · '*'）\n> updated 10\n批注：review-probe\n\n请处理差异批注。"'*) ;;
@@ -231,6 +238,7 @@ while IFS= read -r msg; do
   fi
   case "$msg" in
     *"ask-before-completing review-queue"*) expect_review=1 ;;
+    *"ask-before-completing excerpt-queue"*) expect_excerpt=1 ;;
     *"review-followup"*)
       case "$msg" in *"review-probe"*|*"updated 10"*) exit 41 ;; esac ;;
     *skill-wire*)

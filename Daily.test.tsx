@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
 import { replyTime } from "./components/workspace/daily/timeline";
+import { editorExcerpts, excerptLabel, terminalSource } from "./components/workspace/daily/excerpts";
 import {
   annotateDocument, commentTooLong, quoteError, formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
 } from "./components/workspace/daily/quoteState";
@@ -1283,6 +1284,29 @@ test("daily quote: selection events filter, preview, locate, and format outgoing
     start: middle + 11,
     end: middle + 17,
   });
+});
+
+test("excerpt: reversed UTF-16 ranges preserve whitespace, distinct spans and original line endings", () => {
+  const file = { kind: "file" as const, path: "src/demo.ts", line: 1 };
+  const parts = editorExcerpts(file, "skip\r\n🚀  甲\r\n乙\r\nsecret\r  尾!", [
+    { anchor: { line: 3, column: 0 }, head: { line: 1, column: 2 } },
+    { anchor: { line: 3, column: 3 }, head: { line: 3, column: 3 } },
+    { anchor: { line: 4, column: 0 }, head: { line: 4, column: 3 } },
+  ]);
+  expect(parts).toEqual([
+    { source: { ...file, line: 2 }, text: "  甲\r\n乙\r\n" },
+    { source: { ...file, line: 5 }, text: "  尾" },
+  ]);
+  expect(excerptLabel(parts[0].source, parts[0].text)).toBe("src/demo.ts:2-3");
+  const terminal = terminalSource(2, "12", "10");
+  expect(excerptLabel(terminal, "err\n  log\nend")).toBe("终端 2 · 第 11-13 行");
+  expect(excerptLabel(terminalSource(2), "err\n  log\n")).toBe("终端 2 · 2 行");
+  const base = { turnStart: -1, messageIndex: -1, comment: "" };
+  expect(formatQuotes([
+    { ...base, id: "a", ...parts[1] },
+    { ...base, id: "b", source: terminal, text: "err\n  log", comment: "核对" },
+    { ...base, id: "c", text: "普通引用" },
+  ])).toBe("文件 src/demo.ts:5\n>   尾\n\n终端 2 · 第 11-12 行\n> err\n>   log\n核对\n\n> 普通引用");
 });
 
 test("daily quotes: enforce store limits in UTF-8 before updating a draft", () => {

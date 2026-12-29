@@ -1812,3 +1812,35 @@ test("find: temporarily reveal a matching intermediate answer without changing t
   await app.keyboard.press("escape");
   expect(app.shows("intermediate detail")).toBe(false);
 });
+
+test("excerpt: offline drafts keep frozen code, terminal lines and ordinary quote pins across a restart", async () => {
+  const data = fixture("finished", "保留我的草稿");
+  const { draft } = data.snapshot!.sessions[0];
+  draft.quotes = [
+    { id: "a", turnStart: -1, messageIndex: -1, source: { kind: "file", path: "src/old.ts", line: 3 }, text: "  original\nreturn 1;", comment: "" },
+    { id: "b", turnStart: -1, messageIndex: -1, source: { kind: "terminal", number: 2, line: 15 }, text: "error details", comment: "" },
+    { id: "c", turnStart: 0, messageIndex: 0, text: "first message", comment: "" },
+  ];
+  const { app, saves, lookups } = await boot(data);
+  expect(app.shows("quote-pin-1")).toBe(false);
+  expect(app.shows("quote-pin-3")).toBe(true);
+  await app.press("quote-chip-1");
+  await app.waitFor("excerpt-text");
+  expect(app.value("excerpt-text")).toBe("  original\nreturn 1;");
+  await app.type("quote-comment-input", "保留评论");
+  await app.press("quote-comment-save");
+  await app.wait(250);
+  expect(lookups).toEqual([]);
+  const restored = await boot({ snapshot: saves.at(-1)!, receipts: [] });
+  expect(restored.app.texts("quote-chip-1")).toEqual(["old.ts:3-4"]);
+  expect(restored.app.texts("quote-chip-2")).toEqual(["终端 2 · 第 15 行"]);
+  expect(restored.app.value("message")).toBe("保留我的草稿");
+  await restored.app.press("quote-chip-1");
+  await restored.app.waitFor("excerpt-text");
+  expect(restored.app.value("quote-comment-input")).toBe("保留评论");
+  await restored.app.keyboard.press("escape");
+  await restored.app.press("quote-chip-2");
+  await restored.app.waitFor("excerpt-text");
+  expect(restored.app.value("excerpt-text")).toBe("error details");
+  expect(restored.lookups).toEqual([]);
+});

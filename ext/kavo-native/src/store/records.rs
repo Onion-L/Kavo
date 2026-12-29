@@ -175,9 +175,44 @@ struct Binding {
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum ExcerptSource {
+    File {
+        path: String,
+        line: std::num::NonZeroU32,
+    },
+    Markdown {
+        path: String,
+    },
+    Terminal {
+        number: std::num::NonZeroU32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<std::num::NonZeroU32>,
+    },
+}
+
+impl ExcerptSource {
+    fn valid(&self) -> bool {
+        match self {
+            Self::Terminal { .. } => true,
+            Self::File { path, .. } | Self::Markdown { path } => {
+                !path.is_empty()
+                    && path.len() <= 4096
+                    && !path.contains('\0')
+                    && Path::new(path)
+                        .components()
+                        .all(|part| matches!(part, Component::Normal(_)))
+            }
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct QuoteRef {
     id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<ExcerptSource>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     reply: bool,
     turn_start: i32,
@@ -204,6 +239,16 @@ impl QuoteRef {
             && !self.text.is_empty()
             && self.text.len() <= 64_000
             && self.comment.len() <= 16_000
+            && self.source.as_ref().is_none_or(|source| {
+                source.valid()
+                    && !self.reply
+                    && self.turn_start == -1
+                    && self.message_index == -1
+                    && self.start.is_none()
+                    && self.end.is_none()
+                    && self.prefix.is_none()
+                    && self.suffix.is_none()
+            })
             && self.prefix.as_ref().is_none_or(|p| p.len() <= 512)
             && self.suffix.as_ref().is_none_or(|s| s.len() <= 512)
             && match (self.start, self.end) {
@@ -628,22 +673,26 @@ impl Snapshot {
         })
     }
 
-    pub(super) fn has_reviews(&self) -> bool {
-        self.sessions.iter().any(|s| {
-            !s.draft.reviews.is_empty()
-                || s.queued.as_ref().is_some_and(|d| !d.reviews.is_empty())
-                || s.queue
-                    .iter()
-                    .chain(s.queue_edit.iter())
-                    .any(|q| !q.draft.reviews.is_empty())
-                || s.turns.iter().any(|t| !t.consumed.reviews.is_empty())
+    fn drafts(&self) -> impl Iterator<Item = &Draft> {
+        self.sessions.iter().flat_map(|s| {
+            std::iter::once(&s.draft)
+                .chain(s.queued.iter())
+                .chain(s.queue.iter().chain(&s.queue_edit).map(|q| &q.draft))
+                .chain(s.turns.iter().map(|t| &t.consumed))
         })
     }
 
+    pub(super) fn has_excerpts(&self) -> bool {
+        self.drafts()
+            .any(|d| d.quotes.iter().any(|q| q.source.is_some()))
+    }
+
+    pub(super) fn has_reviews(&self) -> bool {
+        self.drafts().any(|d| !d.reviews.is_empty())
+    }
+
     pub(super) fn has_quotes(&self) -> bool {
-        self.sessions.iter().any(|s| {
-            !s.draft.quotes.is_empty() || s.turns.iter().any(|t| !t.consumed.quotes.is_empty())
-        })
+        self.drafts().any(|d| !d.quotes.is_empty())
     }
 
     pub(super) fn has_claude(&self) -> bool {

@@ -27,7 +27,9 @@ import { backgroundRecords, taskCommand, taskTitle } from "./components/workspac
 import type { ComposerRef } from "./components/workspace/daily/SkillEditor";
 import { Composer } from "./components/workspace/daily/Composer";
 import { ProgressDock } from "./components/workspace/daily/ProgressDock";
-import { QuoteCommentPopover, type EditingQuote } from "./components/workspace/daily/Quotes";
+import { QuoteEditor, type EditingQuote } from "./components/workspace/daily/Quotes";
+import { appendExcerpts } from "./components/workspace/daily/quoteState";
+import type { Excerpt } from "./components/workspace/daily/excerpts";
 import { WorkspaceCanvas } from "./components/workspace/daily/WorkspaceCard";
 import { Inspector, type InspectorRequest } from "./components/workspace/daily/Inspector";
 import { createFinder, type Finder } from "./components/workspace/daily/FindBar";
@@ -321,13 +323,13 @@ function Session(
       </If>
       <If when={editingQuote()}>
         {(active) => (
-          <QuoteCommentPopover
+          <QuoteEditor
             quote={active().item}
             anchor={active().anchor}
-            onSave={(comment) => {
+            onSave={(quote) => {
               const id = active().item.id;
               p.session.chat.quotes.update((list) =>
-                list.map((q) => (q.id === id ? { ...q, comment } : q)),
+                quote ? list.map((q) => q.id === id ? quote : q) : list.filter((q) => q.id !== id),
               );
             }}
             onClose={() => {
@@ -436,6 +438,13 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     drawer.set(false);
   }
   const quoteOpen = () => !!current()[0]?.editingQuote();
+  function addExcerpts(chat: Chat, parts: Excerpt[]) {
+    if (chat !== app.chat() || app.managing() || nav.modal() || overlay() || captured() || quit.pending() || quoteOpen()) return false;
+    if (!appendExcerpts(chat, parts)) return false;
+    finder()?.close();
+    resume();
+    return true;
+  }
   effect(() => {
     if (!app.ready() || !app.chat() || app.managing() || nav.creating() || quit.pending() ||
         nav.modal() || captured() || quoteOpen() || overlay()) return;
@@ -581,6 +590,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
               <If when={c().chat.terminal.open()}>
                 <TerminalPanel
                   chat={c().chat}
+                  onExcerpt={(parts) => addExcerpts(c().chat, parts)}
                   max={terminalRoom(c().chat, height())}
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay() || captured()}
                   hide={() => toggleTerminal(c().chat)}
@@ -603,6 +613,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
               >
                 <Inspector
                   app={app}
+                  onExcerpt={(parts) => app.right() && addExcerpts(c().chat, parts)}
                   finder={c().finder}
                   chat={c().chat}
                   close={toggleRight}

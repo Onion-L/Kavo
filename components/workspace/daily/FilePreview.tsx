@@ -1,11 +1,13 @@
-import { Scroll, View, computed, effect, type ScrollRef } from "nsh";
-import { Editor, TextView, type EditorDecoration, type EditorRange, type EditorRef, type TextViewRange, type TextViewRef } from "nsh/base";
+import { Scroll, View, computed, effect, linkedSignal, type ScrollRef } from "nsh";
+import { Editor, TextView, type EditorDecoration, type EditorRange, type EditorRef, type EditorSelection, type TextViewRange, type TextViewRef } from "nsh/base";
 import { font, themePalette } from "../controls";
 import { withCodeWrap } from "../appearanceTheme";
 import { fontSizes, fontWeights } from "../themeBridge";
 import { Body } from "../overlays";
 import { FindBar, findIn, panelSearch, type Finder } from "./FindBar";
 import { lineHits, literal, matchStyle, textHits, type FileLocation } from "./findText";
+import { editorExcerpts, hasRange, type Excerpt } from "./excerpts";
+import { AddSelection } from "./Quotes";
 
 export const isMarkdown = (path: string) => /\.(md|mdx|markdown|mdown|mkd|mkdn)$/i.test(path);
 
@@ -35,12 +37,34 @@ function markdownMarks(text: string) {
 
 export function FilePreview(p: {
   path: string; text: string; rendered: boolean; wrap?: boolean; math?: boolean; location?: FileLocation; finder?: Finder;
+  active: boolean; onExcerpt: (parts: Excerpt[]) => boolean;
 }) {
   const wrap = () => p.wrap ?? true;
   const rendered = () => isMarkdown(p.path) && p.rendered;
   let editor: EditorRef;
   let markdown: TextViewRef;
   let scroll: ScrollRef;
+  const selection = linkedSignal<string | EditorSelection[] | undefined>(() => {
+    void p.active;
+    void p.path;
+    void p.text;
+    rendered();
+    return undefined;
+  });
+  function add() {
+    const value = selection();
+    if (!p.active || !value) return;
+    if (typeof value === "string") {
+      if (!p.onExcerpt([{ source: { kind: "markdown", path: p.path }, text: value }])) return;
+      markdown.node.clearSelection();
+    } else {
+      const parts = editorExcerpts({ kind: "file", path: p.path, line: 1 }, p.text, value);
+      if (!p.onExcerpt(parts)) return;
+      const head = value[0].head;
+      editor.setSelections([{ anchor: head, head }]);
+    }
+    selection.set(undefined);
+  }
   const track = panelSearch(p.finder, () => true, (point) => {
     if (rendered()) scroll?.scrollTo({ ...point, animated: false });
     else editor?.setScrollOffset(point);
@@ -105,6 +129,7 @@ export function FilePreview(p: {
           <Editor
             testID="file-source"
             ref={(node) => (editor = node)}
+            onSelectionChange={({ selections }) => selection.set(selections.some(hasRange) ? selections : undefined)}
             onScroll={track}
             class="flex-1 min-h-0 bg-canvas text-code-ink"
             accessibilityLabel={p.path}
@@ -132,6 +157,7 @@ export function FilePreview(p: {
             <TextView
               testID="file-markdown"
               ref={(node) => (markdown = node)}
+              onSelectionChange={({ text, dragging }) => selection.set(!dragging && text.trim() ? text : undefined)}
               searchMatches={rendered() ? search.hits() as TextViewRange[] : []}
               currentSearchMatch={search.at() < 0 ? undefined : search.at()}
               document={doc()}
@@ -149,6 +175,7 @@ export function FilePreview(p: {
           </Scroll>
         </If>
       </If>
+      <If when={p.active && selection()}><AddSelection id="file-quote" onPress={add} /></If>
     </View>
   );
 }

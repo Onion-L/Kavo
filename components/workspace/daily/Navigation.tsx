@@ -20,6 +20,7 @@ import { workspacePanel } from "./WorkspaceCard";
 import { SessionInbox, sessionInbox, sessionTitle, taskOf, UnreadDot } from "./SessionInbox";
 import { panelHeader, titleBarHeight } from "./layout";
 import type { MessageTarget } from "./FindBar";
+import { excerptLabel } from "./excerpts";
 import { literal, messageReader, requiredCharacter } from "./findText";
 
 const filters = ["All", "Pending", "Unread", "Pinned", "Running", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
@@ -990,8 +991,9 @@ function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messa
     const hit = excerpt(review.comment, "Draft") ?? excerpt(review.location, "Reference");
     if (hit) return hit;
   }
-  for (const quote of chat.quotes()) {
-    const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft");
+  for (const quote of [...chat.quotes(), ...chat.queued().flatMap((item) => item.draft.quotes ?? [])]) {
+    const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft") ??
+      (quote.source && excerpt(excerptLabel(quote.source, quote.text), "Reference"));
     if (hit) return hit;
   }
   for (const file of [...chat.files(), ...chat.attachments().map((f) => f.name)]) {

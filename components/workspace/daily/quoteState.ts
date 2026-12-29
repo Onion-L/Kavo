@@ -1,6 +1,8 @@
 import type { Bounds, TextSelectionEndpoint } from "nsh";
 import type { TextViewBlock, TextViewDocument, TextViewInline, TextViewRange } from "nsh/base";
 import type { QuoteRef } from "../contracts";
+import { excerptLabel, type Excerpt } from "./excerpts";
+import type { Chat } from "../daily";
 
 export type { QuoteRef };
 
@@ -46,6 +48,29 @@ export function commentTooLong(text: string) {
   return new TextEncoder().encode(text).length > 16_000;
 }
 
+let excerptId = 0;
+
+export function appendExcerpts(chat: Chat, parts: Excerpt[]) {
+  const quotes = [...chat.quotes()];
+  if (!parts.length) {
+    chat.error.set("请选择包含正文的片段。");
+    return false;
+  }
+  for (const { source, text } of parts) {
+    const issue = quoteError(quotes.length, text);
+    if (issue) {
+      chat.error.set(issue);
+      return false;
+    }
+    quotes.push({
+      id: "excerpt-" + Date.now().toString(36) + "-" + ++excerptId,
+      turnStart: -1, messageIndex: -1, source, text, comment: "",
+    });
+  }
+  chat.quotes.set(quotes);
+  return true;
+}
+
 export function quotePreview(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
@@ -63,7 +88,8 @@ export function formatQuotes(quotes: readonly QuoteRef[]): string {
         .map((line) => "> " + line)
         .join("\n");
       const comment = q.comment.trim();
-      return comment ? quoted + "\n" + comment : quoted;
+      const label = q.source ? (q.source.kind === "terminal" ? "" : "文件 ") + excerptLabel(q.source, q.text) + "\n" : "";
+      return label + quoted + (comment ? "\n" + comment : "");
     })
     .join("\n\n");
 }

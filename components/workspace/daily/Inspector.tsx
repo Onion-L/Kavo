@@ -16,6 +16,7 @@ import { fileTree } from "./FileTree";
 import { panelHeader } from "./layout";
 import type { FileLocation } from "./findText";
 import type { Finder } from "./FindBar";
+import type { Excerpt } from "./excerpts";
 
 export type InspectorRequest = {
   path: string; changes: boolean; turnKey?: string; workspace?: boolean; location?: FileLocation; returnToChat?: boolean;
@@ -24,6 +25,7 @@ export type InspectorRequest = {
 export function Inspector(p: {
   app: Daily;
   chat: Chat;
+  onExcerpt: (parts: Excerpt[]) => boolean;
   close: () => void;
   requested?: InspectorRequest;
   finder?: Finder;
@@ -266,6 +268,7 @@ export function Inspector(p: {
       </If>
       <If when={previewing()}>
         <FilePreview path={file()} text={content()} rendered={rendered()} location={location()} finder={p.finder}
+          active={app.right() && !loading()} onExcerpt={p.onExcerpt}
           wrap={app.device.values().wordWrap} math={app.device.values().mathRendering} />
       </If>
       <Scroll class="flex-1" testID={browsing() ? undefined : "inspector-content"}
