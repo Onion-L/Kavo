@@ -699,7 +699,6 @@ export function SidebarControls(p: {
 }) {
   const { nav } = p;
   const app = nav.app;
-  const brand = p.progress.interpolate({ inputRange: [0.72, 1], outputRange: [0, 1] });
   const actions = p.progress.interpolate({ inputRange: [0, 0.32], outputRange: [1, 0] });
   return (
     <View
@@ -720,13 +719,6 @@ export function SidebarControls(p: {
           style={{ opacity: p.progress }}
         />
       </Button>
-      <View
-        class="absolute top-0 h-7 justify-center"
-        accessibilityElementsHidden={!p.open}
-        style={{ left: actionSlot + 4, opacity: brand, pointerEvents: "none" }}
-      >
-        <Label weight={600} size={15}>Kavo</Label>
-      </View>
       <If when={!p.open}>
         <View class="flex-row gap-1" style={{ opacity: actions }}>
           <If when={app.chat()}>

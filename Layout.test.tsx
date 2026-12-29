@@ -51,6 +51,7 @@ test("one left toggle stays beside the window controls across resizes, folds and
     expect(button.x).toBe(88);
     expect(button.y + button.height / 2).toBe(30);
     expect(app.accessibility(toggle)?.expanded).toBe(open);
+    expect(app.texts()).not.toContain("Kavo");
     if (!open) {
       const compose = app.layout("New session")!;
       expect(compose.x).toBeGreaterThanOrEqual(button.x + button.width);
