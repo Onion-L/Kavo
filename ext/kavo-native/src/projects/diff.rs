@@ -105,9 +105,7 @@ pub(super) fn changes(root: &Path) -> Result<Changes, String> {
         branch,
         files,
         originals,
-        work: Vec::new(),
-        index: Vec::new(),
-        revision: String::new(),
+        ..Changes::default()
     })
 }
 

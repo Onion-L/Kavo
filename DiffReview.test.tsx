@@ -444,6 +444,31 @@ test("review: compare Git branches and commits without changing the working tree
   await app.waitFor("change-long.txt");
 });
 
+test("review: workspace without a remote compares to HEAD once and keeps index and work views separate", async () => {
+  const app = await review(undefined, 1560);
+  await app.press("审查范围");
+  await app.press("工作区总览");
+  await app.waitFor("main · 未提交净变更");
+  await app.type("change-filter", "shared.txt");
+  await app.waitFor("diff-header-change-shared.txt");
+  expect(app.shows("staged-shared.txt")).toBe(false);
+  await app.press("复制补丁");
+  await app.waitUntil(() => !!app.clipboard()?.includes("+working"));
+  expect(app.clipboard()?.includes("staged")).toBe(false);
+  await app.press("seen-change-shared.txt");
+  await app.press("审查范围");
+  await app.press("Git 变更");
+  await app.waitFor("staged-shared.txt");
+  await app.press("仅显示未阅文件");
+  await app.waitFor("change-shared.txt");
+  await app.press("审查范围");
+  await app.press("工作区总览");
+  await app.waitFor("main · 未提交净变更");
+  await app.press("仅显示未阅文件");
+  await app.waitFor("change-shared.txt", { state: "gone" });
+  expect(app.shows("change-long.txt")).toBe(true);
+});
+
 test("review: shared paths have independent staging, reading and copy targets", async () => {
   const app = await review(undefined, 1560);
   await app.type("change-filter", "shared.txt");

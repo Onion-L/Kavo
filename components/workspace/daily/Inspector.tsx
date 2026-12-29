@@ -15,11 +15,13 @@ import { FilePreview, isMarkdown } from "./FilePreview";
 import { fileTree } from "./FileTree";
 import { panelHeader } from "./layout";
 
+export type InspectorRequest = { path: string; changes: boolean; turnKey?: string; workspace?: boolean };
+
 export function Inspector(p: {
   app: Daily;
   chat: Chat;
   close: () => void;
-  requested?: { path: string; changes: boolean; turnKey?: string };
+  requested?: InspectorRequest;
   revision?: number;
   width: number;
   reviewing: (active: boolean) => void;
@@ -43,7 +45,7 @@ export function Inspector(p: {
     void load();
   });
   const refresh = signal(0);
-  const requestChange = signal<string>();
+  const requestChange = signal<InspectorRequest>();
   const loading = signal(false),
     error = signal("");
   const target = () => JSON.stringify([tab(), file()]);
@@ -99,7 +101,7 @@ export function Inspector(p: {
         tab.set(request.turnKey && !standalone ? "逐轮" : request.changes && !standalone ? "Changes" : "Files");
         if (tab() === "Files") tree.select(request.path);
         file.set(tab() === "Files" ? request.path : "");
-        requestChange.set(request.changes ? request.path : undefined);
+        requestChange.set(request.changes ? request : undefined);
       }
       void load();
     });
@@ -107,7 +109,7 @@ export function Inspector(p: {
   effect(() => {
     if (p.revision) untracked(() => void load());
   });
-  const taskMode = () => !!p.tasks?.open().length;
+  const taskMode = () => !!p.tasks?.active();
   effect(() => p.reviewing(!taskMode() && tab() === "Changes"));
   function header(extra?: () => JSX.Element) {
     return (

@@ -1,4 +1,7 @@
-use super::{diff::git, verify};
+use super::{
+    diff::{git, relative},
+    verify,
+};
 use crate::isolation;
 use nsh_core::prelude::*;
 use std::{
@@ -83,6 +86,19 @@ fn base(root: &Path) -> Option<String> {
     })
 }
 
+pub(super) fn baseline(root: &Path) -> Result<(String, String), String> {
+    let Some(head) = line(root, &["rev-parse", "--verify", "--quiet", "HEAD"]) else {
+        let empty = git(root, &["hash-object", "-t", "tree", "--stdin"])?;
+        return Ok((String::new(), empty.trim().into()));
+    };
+    if let Some(name) = base(root)
+        && let Some(commit) = line(root, &["merge-base", &head, &name])
+    {
+        return Ok((name.trim_start_matches("refs/remotes/").into(), commit));
+    }
+    Ok((String::new(), head))
+}
+
 fn count(stat: &str, unit: &str) -> usize {
     stat.split(", ")
         .find(|part| part.contains(unit))
@@ -91,15 +107,37 @@ fn count(stat: &str, unit: &str) -> usize {
         .unwrap_or(0)
 }
 
-fn untracked(root: &Path) -> Result<usize, String> {
+pub(super) fn untracked(root: &Path, path: &str) -> Result<Vec<String>, String> {
+    let names = git(
+        root,
+        &[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+            "--",
+            path,
+        ],
+    )?;
+    Ok(names
+        .split_terminator('\0')
+        .filter(|name| relative(name) && !name.ends_with('/'))
+        .map(str::to_owned)
+        .collect())
+}
+
+fn new_lines(root: &Path, files: &[String]) -> usize {
     const LIMIT: u64 = 1024 * 1024;
-    let list = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
     let mut total = 0;
-    for name in list.split_terminator('\0') {
+    for name in files {
         let path = root.join(name);
         if !path
             .symlink_metadata()
             .is_ok_and(|m| m.is_file() && m.len() <= LIMIT)
+            || !path
+                .parent()
+                .and_then(|p| p.canonicalize().ok())
+                .is_some_and(|p| p.starts_with(root))
         {
             continue;
         }
@@ -114,11 +152,11 @@ fn untracked(root: &Path) -> Result<usize, String> {
         total += bytes.iter().filter(|b| **b == b'\n').count();
         total += usize::from(bytes.last().is_some_and(|b| *b != b'\n'));
     }
-    Ok(total)
+    total
 }
 
-fn totals(root: &Path, from: Option<&str>) -> Result<(i32, i32), String> {
-    let mut args = vec![
+pub(super) fn totals(root: &Path, from: &str, files: &[String]) -> Result<(i32, i32), String> {
+    let args = [
         "diff",
         "--shortstat",
         "--no-ext-diff",
@@ -126,11 +164,12 @@ fn totals(root: &Path, from: Option<&str>) -> Result<(i32, i32), String> {
         "--ignore-submodules=all",
         "--find-renames",
         "--relative",
+        from,
+        "--",
+        ".",
     ];
-    args.push(from.unwrap_or("--cached"));
-    args.push("--");
     let stat = git(root, &args)?;
-    let added = count(&stat, "insertion") + untracked(root)?;
+    let added = count(&stat, "insertion") + new_lines(root, files);
     let fit = |n: usize| i32::try_from(n).unwrap_or(i32::MAX);
     Ok((fit(added), fit(count(&stat, "deletion"))))
 }
@@ -163,18 +202,11 @@ pub(super) fn describe(path: &str, identity: &str) -> Result<Workspace, String> 
     result.branch =
         line(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default();
     result.branches = branches(&root)?;
-    let compared = base(&root).and_then(|name| {
-        let commit = line(&root, &["merge-base", "HEAD", &name])?;
-        Some((name, commit))
-    });
-    let from = match &compared {
-        Some((name, commit)) => {
-            result.base = name.trim_start_matches("refs/remotes/").to_owned();
-            Some(commit.clone())
-        }
-        None => line(&root, &["rev-parse", "--verify", "--quiet", "HEAD"]),
-    };
-    if let Ok((added, removed)) = totals(&root, from.as_deref()) {
+    let (name, from) = baseline(&root)?;
+    result.base = name;
+    if let Ok(files) = untracked(&root, ".")
+        && let Ok((added, removed)) = totals(&root, &from, &files)
+    {
         result.added = Some(added);
         result.removed = Some(removed);
     }
@@ -228,9 +260,9 @@ pub(super) fn switch(path: &str, identity: &str, branch: &str) -> Result<(), Str
         .take(400)
         .collect();
     match line(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
-        Some(current) if current == branch => {
-            Err(format!("当前已在 {current} 分支，但 Git 返回错误。{reason}"))
-        }
+        Some(current) if current == branch => Err(format!(
+            "当前已在 {current} 分支，但 Git 返回错误。{reason}"
+        )),
         Some(current) => Err(format!("切换分支出错，当前分支为 {current}。{reason}")),
         None => Err(format!("切换分支出错，请核对当前 HEAD。{reason}")),
     }
@@ -238,7 +270,11 @@ pub(super) fn switch(path: &str, identity: &str, branch: &str) -> Result<(), Str
 
 #[cfg(test)]
 mod tests {
-    use super::super::{diff::tests::Repo, inspect};
+    use super::super::{
+        diff::tests::Repo,
+        inspect,
+        review::{compare, overview},
+    };
     use super::*;
     use std::fs;
 
@@ -256,6 +292,99 @@ mod tests {
         assert!(solo.branch.is_empty());
         assert!(solo.added.is_none());
         assert!(read(&repo).repository.is_some());
+    }
+
+    #[test]
+    fn workspace_totals_open_the_net_diff_from_the_same_merge_base() {
+        let repo = Repo::new("workspace-range");
+        let root = repo.0.join("sub");
+        fs::create_dir(&root).unwrap();
+        let write = |name: &str, text: &str| fs::write(root.join(name), text).unwrap();
+        let info = inspect(root.to_str().unwrap()).unwrap();
+        let read =
+            |file: &str| compare(&info.path, &info.identity, "workspace", file, "", false).unwrap();
+        write("edited", "base\n");
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "base"]);
+        repo.cmd(&["checkout", "-qb", "upstream"]);
+        write("remote", "not on this branch\n");
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "remote"]);
+        repo.cmd(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo.cmd(&["checkout", "-q", "main"]);
+        write("committed", "committed\n");
+        repo.cmd(&["add", "."]);
+        repo.cmd(&["commit", "-qm", "first"]);
+        write("edited", "committed\n");
+        repo.cmd(&["commit", "-qam", "second"]);
+        assert!(
+            overview(&info.path, &info.identity)
+                .unwrap()
+                .files
+                .is_empty()
+        );
+        assert_eq!(read("").files, [" A committed", " M edited"]);
+
+        write("edited", "index\n");
+        repo.cmd(&["add", "."]);
+        write("edited", "work\n");
+        write("new file", "one\ntwo");
+        fs::write(repo.0.join("outside"), "not in scope").unwrap();
+        let index = fs::read(repo.0.join(".git/index")).unwrap();
+        let list = read("");
+        let card = describe(&info.path, &info.identity).unwrap();
+        assert_eq!(list.base, "origin/main");
+        assert_eq!((list.added, list.removed), (Some(4), Some(1)));
+        assert_eq!(
+            (list.base, list.added, list.removed),
+            (card.base, card.added, card.removed)
+        );
+        assert_eq!(list.files, [" A committed", " M edited", "?? new file"]);
+        assert!(list.work[1].contains("-base\n+work"));
+        assert_eq!(read("edited").work[0], list.work[1]);
+        assert!(read("new file").work[0].contains("+one\n+two"));
+        assert!(
+            compare(
+                &info.path,
+                &info.identity,
+                "workspace",
+                "../outside",
+                "",
+                false
+            )
+            .is_err()
+        );
+        write("edited", "base\n");
+        assert_eq!(read("").files, [" A committed", "?? new file"]);
+        repo.cmd(&["update-ref", "-d", "refs/remotes/origin/main"]);
+        assert!(read("edited").work[0].contains("-committed\n+base"));
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+    }
+
+    #[test]
+    fn workspace_before_first_commit_counts_final_content_and_keeps_deferred_files() {
+        let repo = Repo::new("workspace-unborn");
+        let info = inspect(repo.0.to_str().unwrap()).unwrap();
+        let read =
+            |file: &str| compare(&info.path, &info.identity, "workspace", file, "", false).unwrap();
+        fs::write(repo.0.join("a"), "staged\n").unwrap();
+        repo.cmd(&["add", "a"]);
+        fs::write(repo.0.join("a"), "one\ntwo\n").unwrap();
+        fs::write(repo.0.join("b"), [0, 1]).unwrap();
+        for n in 0..34 {
+            fs::write(repo.0.join(format!("file-{n:02}")), "new").unwrap();
+        }
+        let list = read("");
+        let card = describe(&info.path, &info.identity).unwrap();
+        assert!(list.base.is_empty());
+        assert_eq!(list.branch, "main");
+        assert_eq!((list.added, list.removed), (Some(36), Some(0)));
+        assert_eq!((list.added, list.removed), (card.added, card.removed));
+        assert_eq!(list.files.len(), 36);
+        assert!(list.work[0].contains("+one\n+two"));
+        assert!(list.work[1].contains("Binary files"));
+        assert!(list.work.last().unwrap().is_empty());
+        assert!(read("file-33").work[0].contains("+new"));
     }
 
     #[test]
@@ -327,7 +456,10 @@ mod tests {
         let warning = switch(&info.path, &info.identity, "topic").unwrap_err();
         assert!(warning.contains("当前已在 topic 分支"));
         assert_eq!(read(&repo).branch, "topic");
-        assert_eq!(fs::read_to_string(repo.0.join(".git/calls")).unwrap(), "called\n");
+        assert_eq!(
+            fs::read_to_string(repo.0.join(".git/calls")).unwrap(),
+            "called\n"
+        );
     }
 
     #[test]

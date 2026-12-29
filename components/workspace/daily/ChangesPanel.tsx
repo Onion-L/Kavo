@@ -1,11 +1,12 @@
 import { cleanup, Clipboard, computed, effect, type JSX, Scroll, signal, Storage, untracked, View } from "nsh";
 import { Button, Dialog } from "nsh/base";
+import { currentWindow } from "nsh/desktop";
 import { Tooltip } from "../../ui";
 import { Action, Choices, Icon, Label, muted, row, tones, type Choice } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { Body, Find, Pill } from "../overlays";
 import { ChangeIcon, ChangeTree, Counts } from "./ChangeTree";
-import { changeRows, combine, patchCounts, refName, type Change } from "./changeSet";
+import { changeRows, combine, patchCounts, refName, workspaceHint, type Change } from "./changeSet";
 import { DiffReview } from "./DiffReview";
 import { Resize } from "./Resize";
 
@@ -23,7 +24,7 @@ export function ChangesPanel(p: {
   chat: Chat;
   width: number;
   revision: number;
-  requested?: string;
+  requested?: { path: string; workspace?: boolean };
   onBranch: (name: string) => void;
   header: (extra: () => JSX.Element) => JSX.Element;
   turns: () => void;
@@ -31,9 +32,23 @@ export function ChangesPanel(p: {
   const { app, chat } = p;
   const branch = signal("");
   const target = signal("");
+  const workspace = () => target() === "workspace";
+  const commit = () => !!target() && !workspace() && !target().startsWith("refs/");
+  const totals = signal<{ base: string; added: number; deleted: number }>();
   const stage = signal<"all" | "work" | "index">("all");
-  const scope = () => target() ? target().startsWith("refs/") ? refName(target()) : target().slice(0, 8)
-    : stage() === "index" ? "已暂存" : stage() === "work" ? "未暂存" : "Git 变更";
+  function scope() {
+    if (workspace()) return "工作区总览";
+    if (target()) return commit() ? target().slice(0, 8) : refName(target());
+    return stage() === "index" ? "已暂存" : stage() === "work" ? "未暂存" : "Git 变更";
+  }
+  function range() {
+    if (workspace()) {
+      const base = totals()?.base;
+      return base ? base + " → " + branch() + "（含未提交）" : branch() + " · 未提交净变更";
+    }
+    if (commit()) return "提交 " + scope();
+    return target() ? scope() + " → " + branch() : branch();
+  }
   const rows = signal<Change[]>([]);
   const active = signal("");
   const navigate = signal<{ id: string }>();
@@ -53,7 +68,7 @@ export function ChangesPanel(p: {
   const treeSize = () => Math.min(maxTree(), treeWidth());
   const storage = "kavo.review.seen." + chat.project.identity;
   const marks = signal(new Map<string, string>());
-  const markKey = (f: Change) => JSON.stringify([target() || branch(), f.id]);
+  const markKey = (f: Change) => JSON.stringify(workspace() ? [target(), totals()?.base, branch(), f.revision, f.id] : [target() || branch(), f.id]);
   const seen = (f: Change) => !!f.patch && marks().get(markKey(f)) === version(f);
   let disposed = false;
   let generation = 0, detail = 0;
@@ -95,8 +110,10 @@ export function ChangesPanel(p: {
     try {
       const result = target() ? await app.comparison(chat, target(), f.path, f.original, expand) : undefined;
       if (result && result.revision !== f.revision) throw new Error("比较基准已变化，请刷新变更列表。");
-      const text = result ? result.work[0] : await app.patch(chat, f.path, f.staged, expand);
+      const text = result ? changeRows(result, target()).find((row) => row.id === f.id)?.patch
+        : await app.patch(chat, f.path, f.staged, expand);
       if (id !== detail || disposed) return;
+      if (text === undefined) throw new Error("文件状态已变化，请刷新列表。");
       patch.set(text);
       if (!expand && f.patch !== text) {
         const updated = { ...f, patch: text, counts: patchCounts(text) };
@@ -159,6 +176,11 @@ export function ChangesPanel(p: {
         branch.set(result.branch);
         p.onBranch(result.branch);
       }
+      if (workspace() && result.added != null && result.removed != null) {
+        const { branch, base, added, removed } = result;
+        totals.set({ base, added, deleted: removed });
+        chat.workspaceInfo.update((info) => info && { ...info, branch, base, added, removed });
+      } else totals.set(undefined);
       const list = changeRows(result, target());
       rows.set(list);
       pins.update((ids) => ids.filter((key) => list.some((f) => f.id === key)));
@@ -172,6 +194,7 @@ export function ChangesPanel(p: {
     } catch (e) {
       if (generation !== id) return;
       rows.set([]);
+      totals.set(undefined);
       back();
       if (!target()) p.onBranch("");
       error.set(message(e));
@@ -179,7 +202,7 @@ export function ChangesPanel(p: {
       if (generation === id) loading.set(false);
     }
   }
-  function choose(value: string, mode: ReturnType<typeof stage> = "all") {
+  function choose(value: string, mode: ReturnType<typeof stage> = "all", request?: { path: string }) {
     back();
     active.set("");
     pins.set([]);
@@ -187,21 +210,28 @@ export function ChangesPanel(p: {
     stage.set(mode);
     query.set("");
     unread.set(false);
-    if (value === target()) return;
+    if (value === target() && !request) return;
     rows.set([]);
+    totals.set(undefined);
     target.set(value);
-    void load();
+    void load(request?.path);
   }
   effect(() => {
-    const path = p.requested;
+    const request = p.requested;
     untracked(() => {
-      if (path) {
-        if (target()) rows.set([]);
-        target.set("");
-        choose("");
-      }
-      void load(path);
+      if (request) choose(request.workspace ? "workspace" : "", "all", request);
+      else void load();
     });
+  });
+  function refreshWorkspace() {
+    if (workspace() && app.right() && app.chat() === chat) void load();
+  }
+  cleanup(currentWindow().on("focusChange", ({ focused }) => { if (focused) refreshWorkspace(); }));
+  let busy = chat.busy();
+  effect(() => {
+    const next = chat.busy();
+    if (busy && !next) untracked(refreshWorkspace);
+    busy = next;
   });
   let revision = p.revision;
   effect(() => {
@@ -237,11 +267,12 @@ export function ChangesPanel(p: {
   const matches = computed(() => options().filter((s) => s.toLowerCase().includes(search().trim().toLowerCase())));
   const choices = (): Choice[] => [
     { title: "Git 变更", icon: "diff", selected: !target() && stage() === "all", run: () => choose("") },
+    { title: "工作区总览", icon: "branch", selected: workspace(), run: () => choose("workspace") },
     { title: "未暂存与未跟踪", selected: stage() === "work", run: () => choose("", "work") },
     { title: "已暂存", selected: stage() === "index", run: () => choose("", "index") },
     { title: "逐轮差异", icon: "chat", run: p.turns },
     { title: "分支对比", icon: "branch", selected: target().startsWith("refs/"), run: () => void pick("分支对比") },
-    { title: "单次提交", icon: "clock", selected: !!target() && !target().startsWith("refs/"), run: () => void pick("单次提交") },
+    { title: "单次提交", icon: "clock", selected: commit(), run: () => void pick("单次提交") },
     { title: "仅显示未阅文件", icon: "eye", selected: unread(), run: () => { back(); unread.update((v) => !v); } },
   ];
   function toggleTree() {
@@ -353,13 +384,13 @@ export function ChangesPanel(p: {
             <View class="flex-row items-center h-10 gap-1 pl-2 pr-3">
               <If when={dual() && current()}>{toggleTree()}</If>
               <View class="flex-1 min-w-0">
-                <Choices label="审查范围" class="h-7 px-1 gap-1" options={choices()}>
+                <Choices label="审查范围" class="h-7 px-1 gap-1" options={choices()} hint={workspace() ? workspaceHint(totals()?.base) : undefined}>
                   <View style={{ flexShrink: 1 }}><Label literal middle size={12.5} weight={600}>{scope()}</Label></View>
                   <Icon name="down" size={11} />
                 </Choices>
               </View>
               <If when={!loading() && !error() && scoped().length}>
-                <Counts added={counts().added} deleted={counts().deleted} />
+                <Counts added={totals()?.added ?? counts().added} deleted={totals()?.deleted ?? counts().deleted} />
               </If>
             </View>
             <Find id="change-filter" placeholder="筛选文件" value={query()} set={query.set} focus={false}
@@ -373,13 +404,11 @@ export function ChangesPanel(p: {
                   : target() || stage() !== "all" ? "此范围没有变更" : "No uncommitted changes"} />
             </If>
             <If when={counts().partial}>
-              <View class="px-3 py-1"><Body>部分文件按需加载，行数仅统计已加载的差异</Body></View>
+              <View class="px-3 py-1"><Body>{totals() ? "部分文件按需加载，行数为工作区统计" : "部分文件按需加载，行数仅统计已加载的差异"}</Body></View>
             </If>
             <View class="border-t border-line flex-row items-center h-9 pl-3 pr-1 gap-1">
-              <Icon name={target() && !target().startsWith("refs/") ? "clock" : "branch"} size={13} />
-              <Label literal flex middle color={muted} size={11.5}>
-                {target() ? target().startsWith("refs/") ? scope() + " → " + branch() : "提交 " + scope() : branch()}
-              </Label>
+              <Icon name={commit() ? "clock" : "branch"} size={13} />
+              <Label literal flex middle color={muted} size={11.5}>{range()}</Label>
               <Label color={muted} size={11}>{scoped().filter(seen).length + "/" + scoped().length}</Label>
               <Action label="仅显示未阅文件" icon="filter" size={24} pressed={unread()} onPress={() => { back(); unread.update((v) => !v); }} />
             </View>

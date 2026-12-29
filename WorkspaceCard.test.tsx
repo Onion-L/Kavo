@@ -61,6 +61,11 @@ async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
         calls.push("changes");
         return { branch: state.branch, files: [" M src/a.ts"], originals: [""] };
       },
+      "Projects.comparison": (_path: string, _identity: string, target: string) => {
+        calls.push(target);
+        return { branch: state.branch, base: "origin/main", revision: "abc...workspace",
+          added: 2064, removed: 365, files: [" M src/a.ts", " A committed.ts"], originals: ["", ""] };
+      },
       "Projects.entries": () => [],
     } },
   });
@@ -220,6 +225,27 @@ test("workspace card: switching to a standalone session keeps its own visibility
   expect(app.shows("workspace-branch")).toBe(false);
 });
 
+test("workspace card: opening the totals includes committed files even after filtering another scope", async () => {
+  const { app, calls } = await boot(history([]));
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-changes");
+  await app.press("workspace-changes");
+  await app.waitFor("change-src/a.ts");
+  expect(app.shows("change-committed.ts")).toBe(true);
+  expect(app.shows("id:right-panel >> text:+2064")).toBe(true);
+  expect(app.shows("id:right-panel >> text:−365")).toBe(true);
+  await app.press("审查范围");
+  await app.press("Git 变更");
+  await app.waitFor("change-committed.ts", { state: "gone" });
+  await app.type("change-filter", "a.ts");
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-changes");
+  await app.press("workspace-changes");
+  await app.waitFor("change-committed.ts");
+  expect(app.value("change-filter")).toBe("");
+  expect(calls).toEqual(["workspace", "changes", "workspace"]);
+});
+
 test("workspace card: switching a branch refreshes the open panel", async () => {
   const { app, calls } = await boot(history([]));
   await app.press("workspace-card-toggle");
@@ -231,10 +257,10 @@ test("workspace card: switching a branch refreshes the open panel", async () => 
   await app.waitFor("workspace-branch");
   await app.press("workspace-branch");
   await app.press("branch-topic/card");
-  await app.waitFor("id:right-panel >> text:topic/card");
+  await app.waitFor("id:right-panel >> text:origin/main → topic/card（含未提交）");
   expect(app.shows("branch-list")).toBe(false);
   expect(app.shows("id:workspace-branch >> text:topic/card")).toBe(true);
-  expect(calls).toEqual(["changes", "switch /repo/app topic/card", "changes"]);
+  expect(calls).toEqual(["workspace", "switch /repo/app topic/card", "workspace"]);
 });
 
 test("workspace card: refresh after a failing post-checkout hook without a second switch", async () => {

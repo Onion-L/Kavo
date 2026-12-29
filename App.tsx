@@ -29,7 +29,7 @@ import { Composer } from "./components/workspace/daily/Composer";
 import { ProgressDock } from "./components/workspace/daily/ProgressDock";
 import { QuoteCommentPopover, type EditingQuote } from "./components/workspace/daily/Quotes";
 import { WorkspaceCanvas } from "./components/workspace/daily/WorkspaceCard";
-import { Inspector } from "./components/workspace/daily/Inspector";
+import { Inspector, type InspectorRequest } from "./components/workspace/daily/Inspector";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
 import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./components/workspace/daily/Navigation";
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
@@ -169,7 +169,7 @@ function sessionView(chat: Chat, reader: object) {
     chat,
     tasks: computed(() => backgroundRecords(chat.messages())),
     branch: signal(""),
-    requested: signal<{ path: string; changes: boolean; turnKey?: string }>(),
+    requested: signal<InspectorRequest>(),
     inspected: signal(false),
     revision: signal(0),
     rightPreview: signal<number>(),
@@ -499,7 +499,9 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
             panel={nav.card}
             height={height() - (app.chat() ? terminalHeight(app.chat()!) : 0)}
             showChanges={() => {
-              current()[0]?.requested.set({ path: "", changes: true });
+              const session = current()[0];
+              session?.task.set(undefined);
+              session?.requested.set({ path: "", changes: true, workspace: true });
               if (!app.right()) toggleRight();
             }}
             onSwitch={(branch) => {

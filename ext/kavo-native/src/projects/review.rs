@@ -1,7 +1,7 @@
 use super::{
     Changes,
     diff::{LIMIT, changes, git, read_patch, relative},
-    verify,
+    verify, workspace,
 };
 use std::{collections::HashMap, path::Path};
 
@@ -201,6 +201,51 @@ fn revisions(root: &Path, target: &str) -> Result<(String, String), String> {
     Ok((parent, target.to_owned()))
 }
 
+fn include_untracked(
+    root: &Path,
+    list: &mut Changes,
+    base: &str,
+    file: &str,
+    full: bool,
+) -> Result<(), String> {
+    let overview = file.is_empty();
+    let names = workspace::untracked(root, if overview { "." } else { file })?;
+    if overview {
+        let (added, removed) = workspace::totals(root, base, &names)?;
+        list.added = Some(added);
+        list.removed = Some(removed);
+    }
+    let mut budget = (LIMIT as usize).saturating_sub(list.work.iter().map(String::len).sum());
+    for (n, name) in names.iter().enumerate() {
+        if !overview && name != file {
+            continue;
+        }
+        let i = list.files.len();
+        list.files.push(format!("?? {name}"));
+        list.originals.push(String::new());
+        let text = if !overview {
+            read_patch(root, list, i, false, full)?
+        } else if n < 32
+            && budget > 0
+            && root
+                .join(name)
+                .symlink_metadata()
+                .is_ok_and(|m| m.len() <= budget as u64)
+        {
+            read_patch(root, list, i, false, false).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        if text.len() > budget {
+            list.work.push(String::new());
+        } else {
+            budget -= text.len();
+            list.work.push(text);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn compare(
     path: &str,
     identity: &str,
@@ -213,8 +258,30 @@ pub(super) fn compare(
     if (!file.is_empty() && !relative(file)) || (!original.is_empty() && !relative(original)) {
         return Err("请输入项目内的相对路径".into());
     }
-    let (base, head) = revisions(&root, target)?;
-    let revisions = [base.as_str(), head.as_str()];
+    let mut list = Changes {
+        branch: git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])
+            .or_else(|_| git(&root, &["symbolic-ref", "--short", "HEAD"]))?
+            .trim()
+            .into(),
+        ..Changes::default()
+    };
+    let working = target == "workspace";
+    let (base, head) = if working {
+        let (name, from) = workspace::baseline(&root)?;
+        list.base = name;
+        list.revision = format!("{}...workspace", &from[..12]);
+        (from, None)
+    } else {
+        let (base, head) = revisions(&root, target)?;
+        list.revision = if target.starts_with("refs/") {
+            format!("{}...{}", &base[..12], &head[..12])
+        } else {
+            head.clone()
+        };
+        (base, Some(head))
+    };
+    let mut revisions = vec![base.as_str()];
+    revisions.extend(head.as_deref());
     let paths = if file.is_empty() {
         vec!["."]
     } else if original.is_empty() {
@@ -226,26 +293,15 @@ pub(super) fn compare(
         Err(_) if file.is_empty() => batch(&root, &revisions, &paths, false, true)?,
         other => other?,
     };
-    let mut list = Changes {
-        branch: git(&root, &["rev-parse", "--abbrev-ref", "HEAD"])?
-            .trim()
-            .into(),
-        files: Vec::new(),
-        originals: Vec::new(),
-        work: Vec::new(),
-        index: Vec::new(),
-        revision: if target.starts_with("refs/") {
-            format!("{}...{}", &base[..12], &head[..12])
-        } else {
-            head
-        },
-    };
     for delta in results {
         if file.is_empty() || delta.path == file {
             list.files.push(format!(" {} {}", delta.code, delta.path));
             list.originals.push(delta.original);
             list.work.push(delta.text);
         }
+    }
+    if working {
+        include_untracked(&root, &mut list, &base, file, full)?;
     }
     if !file.is_empty() && list.files.is_empty() {
         return Err("文件已无变更，请刷新列表。".into());

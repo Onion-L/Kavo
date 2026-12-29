@@ -64,6 +64,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     pinned: signal(false),
     unread: signal(false),
     dismissedFailure: signal(false),
+    workspaceInfo: signal<Awaited<ReturnType<typeof Projects.workspace>>>(),
     terminal: createTerminal(project),
     title: signal("新建会话"),
     updated: signal(Date.now()),

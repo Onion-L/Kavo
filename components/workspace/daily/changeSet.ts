@@ -2,6 +2,11 @@ import type { Daily } from "../daily";
 import type { TreeItem } from "nsh/base";
 import type { ReviewComment } from "../contracts";
 
+export function workspaceHint(base?: string) {
+  const range = base ? "从与 " + base + " 的共同祖先对比到工作区，含未提交修改" : "查看工作区的未提交净变更";
+  return range + "。包含未跟踪文件，其中只统计不超过 1 MiB 的普通文本行数。";
+}
+
 export function patchCounts(patch: string) {
   let added = 0, deleted = 0, old = 0, next = 0;
   for (const match of patch.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@|^[+-]/gm)) {
@@ -16,6 +21,7 @@ export function patchCounts(patch: string) {
 }
 
 export function changeRows(data: Awaited<ReturnType<Daily["changes"]>>, target: string) {
+  const workspace = target === "workspace";
   return [false, true].flatMap((staged) => data.files.flatMap((line, i) => {
     const path = line.slice(3);
     const name = path.slice(path.lastIndexOf("/") + 1);
@@ -25,13 +31,14 @@ export function changeRows(data: Awaited<ReturnType<Daily["changes"]>>, target: 
     const untracked = status === "??";
     const code = status[staged ? 0 : 1];
     if (code === " " || (staged && (conflict || untracked))) return [];
-    const source: ReviewComment["source"] = target ? target.startsWith("refs/") ? "branch" : "commit"
-      : staged ? "index" : "worktree";
-    const label = target ? source === "branch" ? "分支对比 · " + refName(target) : "提交 · " + target.slice(0, 8)
+    const source: ReviewComment["source"] = workspace || target.startsWith("refs/") ? "branch"
+      : target ? "commit" : staged ? "index" : "worktree";
+    const label = workspace ? (data.base ? data.base + " → 工作区" : "未提交净变更") + (untracked ? " · 未跟踪" : "")
+      : target ? source === "branch" ? "分支对比 · " + refName(target) : "提交 · " + target.slice(0, 8)
       : conflict ? "冲突 · 对比 ours" : staged ? "已暂存" : untracked ? "未跟踪" : "未暂存";
     const patch = (staged ? data.index : data.work)?.[i] ?? "";
     const original = staged || target ? data.originals?.[i] ?? "" : "";
-    const id = (staged ? "staged-" : "change-") + path;
+    const id = (staged ? "staged-" : workspace && untracked ? "untracked-" : "change-") + path;
     return [{ id, name, dir, path, original, staged, source, label, patch, counts: patchCounts(patch),
       status: conflict ? "U" : untracked ? "A" : code, revision: data.revision ?? "" }];
   }));

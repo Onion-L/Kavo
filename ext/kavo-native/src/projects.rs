@@ -122,9 +122,12 @@ pub struct Entry {
     directory: bool,
 }
 
-#[derive(JsObject)]
+#[derive(Default, JsObject)]
 pub struct Changes {
     branch: String,
+    base: String,
+    added: Option<i32>,
+    removed: Option<i32>,
     files: Vec<String>,
     originals: Vec<String>,
     work: Vec<String>,

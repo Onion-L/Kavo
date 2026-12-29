@@ -12,6 +12,7 @@ import { Action, font, hover, Icon, Label, muted, tc, tones, type Glyph } from "
 import { isStandalone, type Chat, type Daily } from "../daily";
 import { Body, field, Find, NoResults, Pill, LiteralInput } from "../overlays";
 import { agentsOf, agentStates, type Agent } from "./agents";
+import { workspaceHint } from "./changeSet";
 import { conversationColumn, conversationGutter, titleBarHeight } from "./layout";
 import type { ProjectScript } from "./preferences";
 
@@ -236,12 +237,12 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
   const splitNode = signal<ViewRef>();
   const splitWidth = signal(cardWidth - 24);
   const agentsOpen = signal(false);
-  const info = signal<Awaited<ReturnType<Daily["workspace"]>>>();
+  const info = chat.workspaceInfo;
   const error = signal("");
   const switching = signal(false);
   const query = signal("");
   let generation = 0;
-  cleanup(() => { generation++; });
+  cleanup(() => { generation++; info.set(undefined); });
 
   async function load() {
     const id = ++generation;
@@ -473,7 +474,7 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
                 id="workspace-changes"
                 icon="diff"
                 label="更改"
-                hint="右栏只列出未提交的文件"
+                hint={workspaceHint(info()?.base)}
                 onPress={() => {
                   close();
                   p.showChanges();
@@ -482,7 +483,7 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
                 <View class="shrink">
                   <Label literal size={12} color={muted}>{info()?.base ? "对比 " + info()?.base : "未提交"}</Label>
                 </View>
-                <If when={info()?.added !== undefined}>
+                <If when={info()?.added != null}>
                   <Count color={tones().added}>{"+" + grouped(info()?.added ?? 0)}</Count>
                   <Count color={tones().removed}>{"−" + grouped(info()?.removed ?? 0)}</Count>
                 </If>
