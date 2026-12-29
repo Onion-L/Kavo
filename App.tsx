@@ -359,6 +359,7 @@ function Session(
                     app={app}
                     chat={pane().chat}
                     hidden={!active()}
+                    rightInset={nav.card.inset(p.height)}
                     finder={active() ? p.session.finder : undefined}
                     height={p.height}
                     onFile={showFile}

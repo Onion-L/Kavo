@@ -43,7 +43,14 @@ export function workspacePanel(app: Daily, canvasWidth: () => number) {
     else if (!open()) hidden.delete(chat);
     open.update((v) => !v);
   }
-  return { canvasWidth, canvasHeight, inline, open, toggle, anchor: undefined as ViewRef | undefined };
+  function inset(height: number) {
+    if (!inline() || !open()) return 0;
+    const width = app.device.values().chatWidth;
+    const padding = conversationColumn(height, width).paddingHorizontal;
+    const gutter = conversationGutter(canvasWidth(), height, width);
+    return Math.max(0, Math.min(space - padding, 2 * (space - gutter)));
+  }
+  return { canvasHeight, inline, open, toggle, inset, anchor: undefined as ViewRef | undefined };
 }
 
 type Panel = ReturnType<typeof workspacePanel>;
@@ -83,16 +90,9 @@ export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
       });
     }, { when: "always", overFocused: true });
   });
-  const inset = computed(() => {
-    if (!panel.inline() || !panel.open()) return 0;
-    const width = app.device.values().chatWidth;
-    const padding = conversationColumn(p.height, width).paddingHorizontal;
-    const gutter = conversationGutter(panel.canvasWidth(), p.height, width);
-    return Math.max(0, Math.min(space - padding, 2 * (space - gutter)));
-  });
   return (
     <View class="flex-1 min-h-0" onLayout={({ bounds }) => panel.canvasHeight.set(bounds.size.height)}>
-      <View class="flex-1 min-h-0" style={{ marginRight: inset() }}>{p.children}</View>
+      <View class="flex-1 min-h-0" style={{ marginRight: panel.inset(p.height) }}>{p.children}</View>
       <Each of={panel.open() && app.chat() ? [app.chat()!] : []}>
         {(chat) => (
           <WorkspaceCard app={app} panel={panel} chat={chat()} height={p.height}

@@ -38,6 +38,7 @@ type Props = {
   app: Daily;
   chat: Chat;
   height?: number;
+  rightInset?: number;
   hidden?: boolean;
   finder?: Finder;
   onFile?: (path: string, changes?: boolean, turnKey?: string, location?: FileLocation) => void;
@@ -735,6 +736,15 @@ export function Conversation(p: Props) {
           keyExtractor={(_, index) => p.chat.id + ":" + index}
           class="flex-1"
           testID={p.hidden ? undefined : "transcript"}
+          style={{ marginRight: -(p.rightInset ?? 0) }}
+          scrollbar={{
+            motion: { exit: motion.popup },
+            vertical: {
+              class: "absolute inset-y-0 right-0 w-3 pl-[6px] pr-[2px] py-1",
+              thumbClass: "w-full rounded-full bg-ink/35 hover:bg-ink/50 active:bg-ink/60",
+              accessibilityLabel: "会话滚动条",
+            },
+          }}
           ref={(v) => (scroll = v)}
           onViewableItemsChange={({ viewableItems }) => viewable.set(new Set(viewableItems.map((item) => item.index)))}
           estimatedItemSize={180}
@@ -745,6 +755,7 @@ export function Conversation(p: Props) {
             animated: !reduceMotion(),
           }}
           contentStyle={{
+            paddingRight: p.rightInset ?? 0,
             paddingTop: compact() ? 10 : 22,
             paddingBottom: goalCard() ? 38 : closingCard() ? 4 : compact() ? 15 : 28,
           }}

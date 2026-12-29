@@ -118,6 +118,35 @@ test("workspace card: stays beside the conversation with Git totals and past age
   expect(app.value("message")).toBe("继续输入");
 });
 
+test("workspace card: the transcript scrolls at the workspace edge while messages align with the composer", async () => {
+  const record = history([]);
+  const turn = record.snapshot!.sessions[0].turns[0];
+  turn.items.push({ id: "k/3", nativeId: "", kind: "reply", text: "Long reply\n\n".repeat(60) });
+  const { app } = await boot(record, { width: 1512, height: 949 });
+  await app.waitFor("workspace-card");
+  await app.scroll("transcript", -5000);
+  function checkAlignment() {
+    const frame = app.layout("workspace")!;
+    const transcript = app.layout("transcript")!;
+    const message = app.layout("message-0")!;
+    const composer = app.layout("composer")!;
+    expect(transcript.x + transcript.width).toBe(frame.x + frame.width - 1);
+    expect(message.x + message.width).toBe(composer.x + composer.width);
+    const bar = app.layout("会话滚动条")!;
+    expect(bar.x + bar.width).toBe(transcript.x + transcript.width);
+  }
+  checkAlignment();
+  const before = app.layout("message-1")!.y;
+  await app.drag("会话滚动条", { x: 0, y: 80 });
+  expect(app.layout("message-1")!.y).toBeLessThan(before);
+  await app.scroll("transcript", -5000);
+  await app.press("workspace-card-toggle");
+  await app.waitFor("workspace-card", { state: "gone" });
+  checkAlignment();
+  await app.setViewport(1080, 760);
+  checkAlignment();
+});
+
 test("workspace card: narrow popover omits the machine and shows each actual app icon", async () => {
   const { app, calls, state } = await boot(history([]));
   expect(app.shows("workspace-card")).toBe(false);
