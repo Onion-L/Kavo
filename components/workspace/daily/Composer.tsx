@@ -1,4 +1,4 @@
-import { cleanup, computed, effect, keymap, linkedSignal, Picker, platform, Scroll, signal, Text, View, type Bounds, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, linkedSignal, Picker, platform, Scroll, signal, Text, untracked, View, type Bounds, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tc, tones, foreground, themePalette } from "../controls";
@@ -248,7 +248,7 @@ export function Composer(p: {
   };
   const drawHint = platform.os === "macos";
   const promptStyle = () => ({
-    fontFamily: font.prompt,
+    fontFamily: platform.os === "macos" && font.prompt === "Geist" ? "Geist, system-ui" : font.prompt,
     fontSize: fontSizes().prompt(),
     lineHeight: fontSizes().promptLine(),
   });
@@ -270,28 +270,28 @@ export function Composer(p: {
   const files = references(app, chat, composing, focus);
   const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
   const isCurrent = () => app.chat() === chat;
-  let edited = false;
-  const showInput = linkedSignal(() => isCurrent() || !edited);
+  let resetOnSwitch = false;
+  const showInput = linkedSignal(() => isCurrent() || !resetOnSwitch);
   effect(() => {
-    if (isCurrent() || !edited || platform.os !== "macos") return;
+    if (isCurrent() || !resetOnSwitch || platform.os !== "macos") return;
     const frame = requestAnimationFrame(() => showInput.set(true));
     return () => cancelAnimationFrame(frame);
   });
   function register(node: ComposerRef) {
-    edited = false;
+    resetOnSwitch = false;
     selection = undefined;
     input = node;
     if (isCurrent()) p.editor(node);
   }
   effect(() => {
-    if (isCurrent() && input && !edited) p.editor(input);
+    if (isCurrent() && input && !resetOnSwitch) p.editor(input);
   });
   function edit(value: string) {
     if (!isCurrent()) {
       chat.editDraft(value);
       return;
     }
-    edited = true;
+    resetOnSwitch = true;
     const before = chat.draft();
     const linked = !before && !composing() ? linkedPrompt(value) : undefined;
     if (linked) {
@@ -473,17 +473,42 @@ export function Composer(p: {
   const minHeight = () => compact() ? 26 : 42;
   const maxHeight = () => compact() ? 48 : Math.floor(p.height / 4);
   const textHeight = () => Math.min(Math.max(content(), minHeight()), maxHeight());
-  const overflow = signal<{ text: string; width: number; font: number; limit: number }>();
+  const overflow = signal<{ prefix: string; width: number; family: string | undefined; font: number; limit: number }>();
+  const maxLines = () => Math.max(1, Math.ceil(maxHeight() / fontSizes().promptLine()));
+  function measuredOverflow(text: string, height: number) {
+    const lineHeight = fontSizes().promptLine();
+    const full = { prefix: text, limit: height - lineHeight };
+    if (font.prompt !== "Geist" || width() <= 0) return full;
+    const minAdvance = fontSizes().prompt() / 8;
+    const maxGlyphs = Math.ceil(width() * maxLines() / minAdvance);
+    if (text.length <= 2 * maxGlyphs) return full;
+    const prefix = text.slice(0, 2 * maxGlyphs);
+    const glyphs = prefix.replace(/[^A-Za-z0-9\u4e00-\u9fff]+/g, "").length;
+    if (glyphs <= maxGlyphs) return full;
+    const lines = Math.floor((glyphs - 1) * minAdvance / width());
+    return { prefix, limit: Math.min(full.limit, lines * lineHeight) };
+  }
   const capped = computed(() => {
+    if (platform.os !== "macos" || composing()) return false;
+    const text = chat.draft();
     const last = overflow();
-    return !!last && !composing() && last.width === width() && last.limit === maxHeight() &&
-      last.font === fontSizes().prompt() && chat.draft().startsWith(last.text);
+    if (last && last.width === width() && last.limit >= maxHeight() &&
+      last.family === font.prompt && last.font === fontSizes().prompt() && text.startsWith(last.prefix)) return true;
+    const lines = maxLines();
+    let start = 0;
+    for (let i = 0; i < lines; i++) {
+      const next = text.indexOf("\n", start);
+      if (next < 0) return false;
+      start = next + 1;
+    }
+    return true;
   });
   function measurePrompt(height: number) {
     content.set(height);
     if (platform.os !== "macos") return;
-    overflow.set(!composing() && chat.draft() && height > maxHeight() + fontSizes().promptLine()
-      ? { text: chat.draft(), width: width(), font: fontSizes().prompt(), limit: maxHeight() }
+    const text = chat.draft();
+    overflow.set(!composing() && text && height > maxHeight() + fontSizes().promptLine()
+      ? { ...measuredOverflow(text, height), width: width(), family: font.prompt, font: fontSizes().prompt() }
       : undefined);
   }
   const conflict = () => chat.error() || chat.modelError() ? undefined : app.writerConflict(chat);
@@ -627,7 +652,7 @@ export function Composer(p: {
                 multiline
                 autoCapitalize="none"
                 autoCorrect={app.device.values().composerAutoCorrect}
-                autoFocus={isCurrent()}
+                autoFocus={untracked(isCurrent)}
                 testID={isCurrent() ? "message" : undefined}
                 accessibilityLabel="Message"
                 ref={register}
@@ -648,7 +673,7 @@ export function Composer(p: {
                 onContentSizeChange={capped() ? undefined : (e) => measurePrompt(e.size.height)}
                 onSelectionChange={(range) => {
                   selection = range;
-                  if (range.start !== range.end || range.end < chat.draft().length) p.discardOnSwitch();
+                  if (isCurrent() && (range.start !== range.end || range.end < chat.draft().length)) resetOnSwitch = true;
                 }}
                 onChange={(e) => edit(e.value)}
                 onCompositionChange={(e) => compose(e.composing)}

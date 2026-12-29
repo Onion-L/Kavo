@@ -93,6 +93,21 @@ type NumberedQuote = { quote: QuoteRef; number: number };
 type Hit = TextViewRange & { index: number; turn: number };
 const noQuotes: NumberedQuote[] = [];
 
+export function replyDocuments() {
+  const recent = new Map<string, { math: boolean; document: ReturnType<typeof TextView.parse> }>();
+  return (text: string, math: boolean, streaming: boolean) => {
+    const reusable = !streaming && text.length <= 8192;
+    const saved = reusable ? recent.get(text) : undefined;
+    if (saved && saved.math === math) return saved.document;
+    const document = TextView.parse(text, { html: false, images: false, math, streaming });
+    if (reusable) {
+      if (!saved && recent.size >= 32) recent.delete(recent.keys().next().value!);
+      recent.set(text, { math, document });
+    }
+    return document;
+  };
+}
+
 function answerMatches(parsed: ReturnType<typeof TextView.parse>, items: NumberedQuote[], anchor?: number) {
   if (!items.length && anchor === undefined) return { doc: parsed, ranges: [], placedIds: new Set<string>() };
   const plain = TextView.plainText(parsed);
@@ -110,7 +125,7 @@ function Answer(p: {
   text: string;
   size: number;
   streaming: boolean;
-  user?: boolean;
+  markdown?: ReturnType<typeof replyDocuments>;
   hits: Hit[];
   current?: Hit;
   onFind: (view: ViewRef, hit: Hit) => Promise<void>;
@@ -123,11 +138,9 @@ function Answer(p: {
   const streaming = computed(() => p.streaming);
   const math = computed(() => prefs().mathRendering);
   const wrap = computed(() => prefs().wordWrap);
-  const parsed = computed(() => p.user ? {
+  const parsed = computed(() => p.markdown ? p.markdown(text(), math(), streaming()) : {
     blocks: [{ type: "paragraph" as const, content: [{ type: "text" as const, text: text() }] }],
-  } : TextView.parse(text(), {
-    html: false, images: false, math: math(), streaming: streaming(),
-  }));
+  });
   const wrapped = computed(() => withCodeWrap(parsed(), wrap()));
   let view: TextViewRef;
   const active = computed(() => p.current?.index === p.index ? p.current : undefined);
@@ -142,7 +155,7 @@ function Answer(p: {
   return (
     <TextView
       ref={(node) => (view = node)}
-      testID={p.user ? undefined : "message-" + p.index}
+      testID={p.markdown ? "message-" + p.index : undefined}
       document={annotated().doc}
       searchMatches={p.hits.length ? p.hits : annotated().ranges}
       currentSearchMatch={active() ? p.hits.findIndex((hit) => hit.start === active()?.start) : undefined}
@@ -175,8 +188,8 @@ function Answer(p: {
           fontFamily: font.content,
           fontWeight: fontWeights().content(),
           fontSize: p.size,
-          lineHeight: p.size + (p.user ? 10 : 11),
-          color: p.user ? themePalette().bubbleInk : themePalette().inkSoft,
+          lineHeight: p.size + (p.markdown ? 11 : 10),
+          color: p.markdown ? themePalette().inkSoft : themePalette().bubbleInk,
           fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
         },
         strong: { color: themePalette().ink, fontWeight: 600 },
@@ -330,6 +343,7 @@ export function Conversation(p: Props) {
   const textSize = () => prefs().textSize;
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
+  const markdown = replyDocuments();
   const read = messageReader();
   const search = findIn(() => p.finder, "chat", (query) => {
     const pattern = literal(query);
@@ -546,7 +560,7 @@ export function Conversation(p: Props) {
     return { turnStart: fallbackTurn, messageIndex: -1 };
   }
   function parseReply(text: string) {
-    return TextView.parse(displayText(text), { html: false, images: false, math: prefs().mathRendering });
+    return markdown(displayText(text), prefs().mathRendering, false);
   }
   const numberedQuotes = computed(() => p.chat.quotes()
     .filter((q) => !q.reply)
@@ -821,7 +835,7 @@ export function Conversation(p: Props) {
                         quotes={quotesForMessage(turn().start)}
                         onPin={openComment}
                       />}>
-                        <Answer app={p.app} user index={turn().start} text={displayText(user().text)} size={textSize()}
+                        <Answer app={p.app} index={turn().start} text={displayText(user().text)} size={textSize()}
                           streaming={false} hits={hitsFor(turn().start)} current={selectedHit()} onFind={centerHit}
                           quotes={quotesForMessage(turn().start)} onPin={openComment} onLink={openLink} />
                       </If>
@@ -894,6 +908,7 @@ export function Conversation(p: Props) {
                           app={p.app}
                           size={textSize()}
                           index={item().index}
+                          markdown={markdown}
                           hits={hitsFor(item().index)}
                           current={selectedHit()}
                           onFind={centerHit}

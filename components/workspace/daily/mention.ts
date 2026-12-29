@@ -41,6 +41,7 @@ export function editedEnd(before: string, text: string, selection?: Selection) {
   ) {
     end -= before.length - selection.end;
   } else {
+    if (text.startsWith(before) || before.startsWith(text)) return end;
     let start = 0,
       old = before.length;
     while (start < old && start < end && before[start] === text[start]) start++;
@@ -52,9 +53,14 @@ export function editedEnd(before: string, text: string, selection?: Selection) {
   return end;
 }
 
+export function tokenWithBoundary(text: string, end: number, marker: "@" | "$") {
+  const index = text.lastIndexOf(marker, end - 1);
+  return index < 0 || index >= end ? "" : text.slice(Math.max(0, index - 1), end);
+}
+
 export function mention(before: string, text: string, selection?: Selection) {
   if (!text.includes("@")) return;
   const end = editedEnd(before, text, selection);
-  const token = text.slice(0, end).match(/(?:^|[^A-Za-z0-9._%+@-])(@[^\s@]*)$/)?.[1];
+  const token = tokenWithBoundary(text, end, "@").match(/(?:^|[^A-Za-z0-9._%+@-])(@[^\s@]*)$/)?.[1];
   return token ? { start: end - token.length, end, query: token.slice(1) } : undefined;
 }

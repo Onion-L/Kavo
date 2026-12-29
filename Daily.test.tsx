@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { replyDocuments } from "./components/workspace/Conversation";
 import { projectTurns, withMessage } from "./components/workspace/turns";
 import { replyTime } from "./components/workspace/daily/timeline";
 import { messageReader, requiredCharacters } from "./components/workspace/daily/findText";
@@ -892,6 +893,132 @@ test("daily input: returning to the last untouched editor reuses it without shar
   expect(app.value("message")).toBe("x");
 });
 
+test("daily input: restoring a replaced draft reuses its measured height without retaining a selection", async () => {
+  const app = await readingWindow();
+  const draft = "工作区检查、项目说明和工具输出文字。".repeat(900);
+  async function select(id: string) {
+    await app.press("session-" + id);
+    await app.wait(120);
+  }
+  await app.type("message", "a");
+  await select("short");
+  await app.type("message", "b");
+  await select("long");
+  await app.clear("message");
+  await app.paste("message", { text: draft });
+  await app.keyboard.press("x");
+  await select("short");
+  expect(app.value("message")).toBe("b");
+  await app.clear("message");
+  await app.paste("message", { text: draft });
+  const before = app.workCounts().textMeasures;
+  await select("long");
+  expect(app.workCounts().textMeasures).toBe(before);
+  expect(app.layout("message")?.height).toBe(190);
+  expect(app.value("message")).toBe(draft + "x");
+  await app.keyboard.press("mod+a");
+  await select("short");
+  expect(app.value("message")).toBe(draft);
+  await select("long");
+  await app.keyboard.press("y");
+  expect(app.value("message")).toBe(draft + "xy");
+});
+
+test("daily input: explicit lines skip measuring a saved draft until the window can fit it", async () => {
+  async function restore(text: string) {
+    const app = await readingWindow({
+      configure({ sessions }) {
+        sessions[1].draft = { ...sessions[1].draft, text };
+      },
+    });
+    const before = app.workCounts().textMeasures;
+    await app.press("session-short");
+    await app.wait(120);
+    expect(app.value("message")).toBe(text);
+    expect(app.layout("message")?.height).toBe(190);
+    return { app, measures: app.workCounts().textMeasures - before };
+  }
+  const wrapped = await restore("需要自动换行".repeat(300));
+  const { app, measures } = await restore("a" + "\n自定义".repeat(9));
+  expect(measures).toBeLessThan(wrapped.measures);
+  await app.setViewport(1250, 1200);
+  expect(app.layout("message")?.height).toBe(240);
+  await app.setViewport(1250, 760);
+  expect(app.layout("message")?.height).toBe(190);
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("k");
+  expect(app.value("message")).toBe("k");
+  expect(app.layout("message")?.height).toBe(42);
+});
+
+test("daily input: correcting the end of a long paragraph avoids full measurements", async () => {
+  const app = await readingWindow();
+  const draft = "检查工作区和工具输出。".repeat(1500);
+  await app.paste("message", { text: draft });
+  const before = app.workCounts().textMeasures;
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe(draft.slice(0, -1) + "x");
+  expect(app.layout("message")?.height).toBe(190);
+  expect(app.workCounts().textMeasures).toBe(before);
+  await app.clear("message");
+  const empty = app.workCounts().textMeasures;
+  await app.paste("message", { text: "x" + "\u200b".repeat(16000) });
+  expect(app.workCounts().textMeasures).toBeGreaterThan(empty);
+});
+
+test("daily input: resizing within measured overflow keeps long paragraph edits capped", async () => {
+  const app = await readingWindow();
+  const draft = "工作区检查、项目说明和工具输出文字。".repeat(900);
+  await app.paste("message", { text: draft });
+  expect(app.layout("message")?.height).toBe(190);
+  for (const height of [720, 680, 760, 960]) {
+    await app.setViewport(1250, height);
+    expect(app.layout("message")?.height).toBe(height / 4);
+    const before = app.workCounts().textMeasures;
+    await app.keyboard.press("backspace");
+    await app.keyboard.press("x");
+    expect(app.workCounts().textMeasures).toBe(before);
+  }
+  expect(app.value("message")).toBe(draft.slice(0, -1) + "x");
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("k");
+  expect(app.layout("message")?.height).toBe(42);
+});
+
+test("daily input: raising the height limit past a wrapped draft restores its natural height", async () => {
+  const app = await readingWindow();
+  const text = "测".repeat(960);
+  await app.paste("message", { text });
+  expect(app.layout("message")?.height).toBe(190);
+  await app.setViewport(1250, 1600);
+  const height = app.layout("message")!.height;
+  expect(height).toBeGreaterThan(190);
+  expect(height).toBeLessThan(400);
+  expect(app.value("message")).toBe(text);
+});
+
+test("daily input: switching font families invalidates the measured overflow prefix", async () => {
+  const app = await readingWindow();
+  const draft = "i".repeat(16000);
+  await app.paste("message", { text: draft });
+  await app.keyboard.press("mod+,");
+  await app.waitFor("settings-dialog");
+  await app.press("settings-Appearance");
+  await app.press("preference-uiFont");
+  await app.waitFor("preference-uiFont-system");
+  await app.press("preference-uiFont-system");
+  await app.keyboard.press("escape");
+  await app.waitFor("message");
+  await app.type("message", "a");
+  const before = app.workCounts().textMeasures;
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("x");
+  expect(app.value("message")).toBe(draft.slice(0, -1) + "x");
+  expect(app.workCounts().textMeasures).toBeGreaterThan(before);
+});
+
 test("daily input: appending to an overflowing draft skips full measurements until it needs to reflow", async () => {
   const app = await readingWindow();
   const height = () => app.layout("message")?.height;
@@ -1010,6 +1137,7 @@ test("daily input: the macOS prompt hint tracks the draft, composition and sessi
   const hint = () => app.shows("composer-hint");
   const box = app.layout("message")!;
   expect(hint()).toBe(true);
+  expect(app.spanStyle("text:" + app.texts("composer-hint")[0]).fontFamily).toBe("Geist, system-ui");
   expect(app.layout("composer-hint")?.x).toBe(box.x);
   expect(app.layout("composer-hint")?.width).toBe(box.width);
   await app.type("message", "a");
@@ -1446,6 +1574,23 @@ test("daily reading: switching at the end resets actions and updates rows with m
   expect(app.layout("message-199")?.clipped).toBe(false);
   expect(app.shows("another reply")).toBe(false);
   expect(app.value("message")).toBe("");
+});
+
+test("daily reading: recycled rows reuse only matching completed Markdown and bound the retained history", () => {
+  const read = replyDocuments();
+  const text = "**reply** with $x$";
+  const first = read(text, true, false);
+  read("neighbor", true, false);
+  expect(read(text, true, false) === first).toBe(true);
+  expect(read(text, false, false) === first).toBe(false);
+  const partial = read(text, true, true);
+  expect(read(text, true, true) === partial).toBe(false);
+  expect(read(text, true, false) === partial).toBe(false);
+  const recent = read(text, true, false);
+  for (let i = 0; i < 100; i++) read("reply " + i, true, false);
+  expect(read(text, true, false) === recent).toBe(false);
+  const large = "long".repeat(5000);
+  expect(read(large, true, false) === read(large, true, false)).toBe(false);
 });
 
 test("daily reading: offset message indices reuse rich replies when switching sessions", async () => {

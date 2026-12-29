@@ -4,7 +4,7 @@ import { Tooltip } from "../../ui";
 import { Icon, Label, muted, tones, type Glyph, tc } from "../controls";
 import type { Chat, Daily } from "../daily";
 import { menuCursor, ranked } from "../menu";
-import { editedEnd } from "./mention";
+import { editedEnd, tokenWithBoundary } from "./mention";
 import { composerMenuRoom } from "./layout";
 
 type Entry = Awaited<ReturnType<Daily["prompts"]>>[number] & { icon?: Glyph; color?: string };
@@ -78,13 +78,12 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     }
     if (!text.startsWith("/") && !text.includes("$")) return close();
     const end = editedEnd(before, text, selection);
-    const head = text.slice(0, end);
     const match = text.match(/^(\/)([^\s/]*)(?: +([^\n]*))?$/) ??
-      head.match(/(?:^|\s)(\$)([^\s/$]*)$/);
+      tokenWithBoundary(text, end, "$").match(/(?:^|\s)(\$)([^\s/$]*)$/);
     if (!match) return close();
     const first = !token();
     const skill = match[1] === "$";
-    const prefix = skill ? head.slice(0, -match[2].length - 1) : "";
+    const prefix = skill ? text.slice(0, end - match[2].length - 1) : "";
     token.set({ skill, query: match[2], args: match[3] ?? "", prefix, suffix: skill ? text.slice(end) : "" });
     if (first) void load(++generation);
     cursor.reset(match[2]);
