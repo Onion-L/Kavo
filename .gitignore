@@ -2,3 +2,5 @@
 /.workflow/
 target/
 node_modules/
+prototypes/
+docs/research/
