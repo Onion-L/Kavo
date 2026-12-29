@@ -245,6 +245,9 @@ while IFS= read -r msg; do
       case "$msg" in *'"text":"$check skill-wire"'*) ;; *) exit 36 ;; esac ;;
     *attachment-probe*)
       case "$msg" in *"sample.txt"*"quoted-example"*'"type":"image","url":"data:image/png;base64,iVBOR'*) ;; *) exit 34 ;; esac ;;
+    *attachment-undeclared*)
+      [ "$model" = no-effort ] || exit 34
+      case "$msg" in *'"type":"image","url":"data:image/png;base64,iVBOR'*) ;; *) exit 34 ;; esac ;;
     *attachment-followup*)
       case "$msg" in *"quoted-example"*|*'"type":"image"'*) exit 35 ;; esac ;;
     *"return to Codex"*)

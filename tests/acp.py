@@ -232,11 +232,15 @@ for line in sys.stdin:
         if text.startswith('$inline-check verify'):
             assert text.count('fixture-body-only') == 1 and 'description:' not in text
             text = 'skill-loaded'
-        if text == 'attachment-image':
+        if text in ('attachment-image', '请查看附件。'):
             image = p['prompt'][1]
             assert len(p['prompt']) == 2 and image['type'] == 'image'
             assert image['mimeType'] == 'image/png' and image['data'].startswith('iVBOR')
-            text = 'image-received'
+            if text == '请查看附件。':
+                assert model == 'local/smart'
+                text = '当前模型无法识别这张图片'
+            else:
+                text = 'image-received'
         if text == 'attachment-followup':
             assert len(p['prompt']) == 1 and resumed
         if text.endswith('branch-opencode'):

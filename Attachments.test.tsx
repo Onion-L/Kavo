@@ -118,7 +118,7 @@ test("daily attachments: OpenCode uses an image block and resumes without repeat
   await app.waitFor("text:echo:attachment-followup");
 });
 
-test("daily attachments: invalid files and text-only models preserve the draft", async () => {
+test("daily attachments: invalid images preserve the draft", async () => {
   const app = await editor("codex", "no-effort");
   await app.type("message", "保留内容");
   app.onPick(() => [{ name: "bad.png", type: "image/png", data: new Uint8Array([1, 2]) }]);
@@ -126,28 +126,51 @@ test("daily attachments: invalid files and text-only models preserve the draft",
   await app.press("pick-attachment");
   await app.waitFor("无法读取图片，请使用有效的 PNG、JPEG 或 WebP。");
   expect(app.shows("attachment-draft-0")).toBe(false);
-  await app.paste("message", { files: [png] });
-  await app.waitFor("attachment-draft-0");
-  await app.press("send");
-  await app.waitFor("当前模型未声明支持图片，请刷新模型或选择其他模型。");
   expect(app.value("message")).toBe("保留内容");
-  expect(app.shows("attachment-draft-0")).toBe(true);
   expect(app.shows("attachment-sent-0")).toBe(false);
 });
 
-test("daily attachments: Claude sends only verified image blocks and never repeats them on resume", async () => {
-  const app = await editor("claude", "claude-sonnet-5-6");
+test("daily attachments: Codex receives an image without advertised image support", async () => {
+  const app = await editor("codex", "no-effort");
+  await app.paste("message", { text: "attachment-undeclared", files: [png] });
+  await app.waitFor("attachment-draft-0");
+  await app.press("send");
+  await app.waitFor("final3");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("attachment-sent-0")).toBe(true);
+});
+
+test("queue attachments: OpenCode receives an image-only message without advertised image support", async () => {
+  const app = await editor("opencode", "local/smart");
   await app.paste("message", { files: [png] });
   await app.waitFor("attachment-draft-0");
-  await app.type("message", "image-check");
-  await app.press("send");
-  await app.waitFor("Claude first");
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("queue-paused");
+  await app.type("message", "下一条草稿");
+  await app.press("queue-resume");
+  await app.waitFor("text:echo:当前模型无法识别这张图片");
   await app.waitFor("send");
-  await app.waitFor("attachment-sent-0");
-  await app.type("message", "follow-up");
-  await app.press("send");
-  await app.waitFor("Claude resumed");
+  expect(app.shows("queue-list")).toBe(false);
+  expect(app.shows("attachment-sent-0")).toBe(true);
+  expect(app.value("message")).toBe("下一条草稿");
 });
+
+for (const model of ["claude-sonnet-5-6", "local/basic"]) {
+  test("daily attachments: Claude sends an image once with " + model, async () => {
+    const app = await editor("claude", model);
+    await app.paste("message", { files: [png] });
+    await app.waitFor("attachment-draft-0");
+    await app.type("message", "image-check");
+    await app.press("send");
+    await app.waitFor("Claude first");
+    await app.waitFor("send");
+    await app.waitFor("attachment-sent-0");
+    await app.type("message", "follow-up");
+    await app.press("send");
+    await app.waitFor("Claude resumed");
+  });
+}
 
 test("queue attachments: deliver only the queued files and preserve an independent follow-up", async () => {
   const app = await editor("codex", "other-folder");

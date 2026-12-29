@@ -159,15 +159,8 @@ impl Catalog {
         tx.commit().map_err(|_| UNAVAILABLE.into())
     }
 
-    pub(crate) fn check(&self, model: &str, effort: &str, images: bool) -> Result<()> {
+    pub(crate) fn check(&self, model: &str, effort: &str) -> Result<()> {
         let (_, options) = self.entry().ok_or(RELOAD)?;
-        let selected = options
-            .iter()
-            .find(|item| item["id"] == model)
-            .ok_or(RELOAD)?;
-        if images && selected["images"] != true {
-            return Err("当前模型未声明支持图片，请刷新模型或选择其他模型。".into());
-        }
         models::validate_effort(&options, model, effort).map_err(|_| RELOAD.into())
     }
 
@@ -323,13 +316,13 @@ async fn provider_catalog_survives_reopen_and_only_refresh_replaces_it() {
     assert!(!saved.contains("local-test"));
     assert!(saved.contains("only-here"));
     assert_eq!(reused.unwrap(), saved);
-    assert!(reopened.check("only-here", "high", true).is_ok());
-    assert!(reopened.check("no-effort", "", true).is_err());
-    assert!(reopened.check("only-here", "invalid", false).is_err());
-    assert!(reopened.check("hidden-model", "", false).is_err());
+    assert!(reopened.check("only-here", "high").is_ok());
+    assert!(reopened.check("no-effort", "").is_ok());
+    assert!(reopened.check("only-here", "invalid").is_err());
+    assert!(reopened.check("hidden-model", "").is_err());
     let updated = reopened.load(&other, &other_id, true).await.unwrap();
     assert!(updated.contains("other-folder"));
-    assert!(first.check("only-here", "high", false).is_err());
+    assert!(first.check("only-here", "high").is_err());
     let (empty, empty_id) = folder("no-models");
     let result = provider(&empty, &empty_id)
         .load(&empty, &empty_id, true)

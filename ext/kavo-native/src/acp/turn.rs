@@ -44,9 +44,7 @@ async fn run(
     if !dispatch.thread_id.is_empty() {
         store::verify_cli_source("OpenCode", dispatch.binding(), catalog.source())?;
     }
-    catalog
-        .check(&req.model, &req.effort, dispatch.images())
-        .map_err(|_| STALE)?;
+    catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
     let home = store::data_directory()?.join("opencode");
     let mut conn = tokio::select! {
         biased;
@@ -86,9 +84,7 @@ impl Connection {
                 Ok::<_,String>(id)
             }=>configured?,
         };
-        catalog
-            .check(&req.model, &req.effort, d.images())
-            .map_err(|_| STALE)?;
+        catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
         d.verify(cwd, Some(&id))?;
         if Catalog::opencode(command, &d.identity)?.source() != catalog.source() {
             return Err("OpenCode 程序已变更，本轮未发送。".into());

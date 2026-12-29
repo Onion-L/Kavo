@@ -18,6 +18,7 @@ pub(super) use catalog::Catalog;
 pub(crate) use plan::emit as emit_plan;
 pub use events::{ApprovalInfo, BackgroundInfo, CodexEvent, ToolInfo, TurnOutcome};
 pub use models::list_models;
+pub(super) use models::validate_effort;
 use serde_json::{Value, json};
 use std::{
     collections::{HashSet, VecDeque},
@@ -452,9 +453,8 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             continue;
         }
         let validation = if let Some(dispatch) = &request.dispatch {
-            Catalog::new(&cwd, &command, &dispatch.identity).and_then(|catalog| {
-                catalog.check(&request.model, &request.effort, dispatch.images())
-            })
+            Catalog::new(&cwd, &command, &dispatch.identity)
+                .and_then(|catalog| catalog.check(&request.model, &request.effort))
         } else {
             tokio::select! {
                 biased;

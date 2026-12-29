@@ -77,9 +77,7 @@ async fn run(
     {
         return Err(INVALID.into());
     }
-    catalog
-        .check(&req.model, &req.effort, d.images())
-        .map_err(|_| STALE)?;
+    catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
     let mut args = vec![action, &id, "--model", &req.model];
     if !req.effort.is_empty() {
         args.extend(["--effort", &req.effort]);
@@ -106,16 +104,7 @@ impl Connection {
             models=self.initialize(Some(id))=>models?,
         };
         let d = req.dispatch.as_ref().ok_or(INVALID)?;
-        if !options.iter().any(|o| {
-            o["id"] == req.model
-                && (!d.images() || o["images"] == true)
-                && (req.effort.is_empty()
-                    || o["efforts"]
-                        .as_array()
-                        .is_some_and(|es| es.iter().any(|e| e["id"] == req.effort)))
-        }) {
-            return Err(STALE.into());
-        }
+        codex::validate_effort(&options, &req.model, &req.effort).map_err(|_| STALE)?;
         let turn = uuid()?;
         let content = if d.attachments.is_empty() {
             json!(req.text)

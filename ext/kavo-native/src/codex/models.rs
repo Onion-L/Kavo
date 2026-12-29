@@ -45,13 +45,13 @@ fn option(item: &Value) -> Result<Value> {
 }
 
 pub fn validate_effort(options: &[Value], model: &str, effort: &str) -> Result<()> {
-    if effort.is_empty() {
-        return Ok(());
-    }
     let option = options
         .iter()
         .find(|item| item["id"] == model)
         .ok_or("Codex model unavailable. Reload the model list.")?;
+    if effort.is_empty() {
+        return Ok(());
+    }
     if !option["efforts"]
         .as_array()
         .is_some_and(|levels| levels.iter().any(|e| e["id"] == effort))

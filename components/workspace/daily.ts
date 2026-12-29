@@ -1240,11 +1240,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         );
         return;
       }
-      if (attachments.some((f) => f.mime !== "text/plain") &&
-          !models.options().find((m) => m.id === settings.model)?.images) {
-        c.error.set("当前模型未声明支持图片，请刷新模型或选择其他模型。");
-        return;
-      }
       const executable = await models.source(source);
       if (pinnedSource(c, harness) && executable !== source) {
         c.error.set("原 " + harnessLabel(harness) + " 路径不可用或已变更。");
