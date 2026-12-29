@@ -2182,12 +2182,15 @@ test("sidebar reminders: a new failure in the same session shows again after rea
   const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 800 });
   await app.waitUntil(() => app.enabled("Settings"));
   await startCommandChat(app);
+  const session = "id:sidebar >> label:fail-turn";
+  const failure = session + " >> text:失败";
   for (const text of ["fail-turn", "fail-turn again"]) {
     await app.type("message", text);
     await app.press("send");
-    await app.waitFor("id:sidebar >> text:失败");
-    await app.press("id:sidebar >> text:fail-turn");
-    expect(app.shows("id:sidebar >> text:失败")).toBe(false);
+    await app.waitFor(failure);
+    await app.press(session);
+    expect(app.shows(session)).toBe(true);
+    expect(app.shows(failure)).toBe(false);
     expect(app.shows("failed normally")).toBe(true);
   }
 });
