@@ -35,13 +35,7 @@ export function sessionInbox(app: Daily) {
     const task = taskOf(chat);
     return task ? [{ chat, task }] : [];
   }).sort((a, b) => a.task.rank - b.task.rank || Number(b.chat.pinned()) - Number(a.chat.pinned())));
-  const next = computed(() => {
-    const items = pending();
-    const current = items.findIndex((item) => item.chat === app.chat());
-    if (current === -1) return items[0]?.chat;
-    if (items.length > 1) return items[(current + 1) % items.length].chat;
-  });
-  return { pending, next };
+  return { pending };
 }
 
 const sections = ["Pending", "Unread", "Pinned"] as const;
@@ -129,13 +123,6 @@ export function SessionInbox(p: { nav: Navigation; height: number }) {
           <Button class={row + " h-7 px-2"} testID="inbox-read-all"
             onPress={() => batch(() => lists.Unread().forEach((c) => c.unread.set(false)))}>
             <Label size={12}>全部标为已读</Label>
-          </Button>
-        </If>
-        <If when={tab() === "Pending" && inbox.next()}>
-          <Button class={row + " h-7 px-2 gap-1"} testID="inbox-next"
-            onPress={nav.nextTask}>
-            <Label size={12}>下一条</Label>
-            <Icon name="right" size={13} />
           </Button>
         </If>
       </View>

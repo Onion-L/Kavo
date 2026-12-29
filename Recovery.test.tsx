@@ -197,6 +197,26 @@ function inboxFixture() {
   return history;
 }
 
+test("session inbox: a single global entry sits above search and the shortcut works with the sidebar closed", async () => {
+  const { app } = await boot(inboxFixture());
+  expect(app.count("session-inbox")).toBe(1);
+  expect(app.shows("id:sidebar >> id:session-inbox >> text:4")).toBe(true);
+  expect(app.shows("id:workspace >> id:session-inbox")).toBe(false);
+  expect(app.shows("下一条待处理任务")).toBe(false);
+  const inbox = app.layout("session-inbox")!;
+  const toggle = app.layout("Toggle left sidebar")!;
+  expect(inbox.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+  expect(inbox.y + inbox.height).toBeLessThanOrEqual(app.layout("Search sessions")!.y);
+  await app.keyboard.press("mod+b");
+  await app.waitFor("sidebar", { state: "gone" });
+  await app.keyboard.press("mod+shift+i");
+  await app.waitFor("inbox-list");
+  expect(app.shows("inbox-next")).toBe(false);
+  await app.press("inbox-session-review");
+  await app.waitUntil(() => app.value("message") === "review draft");
+  expect(app.shows("sidebar")).toBe(false);
+});
+
 test("sidebar reminders: opening a result restores the timestamp or draft without clearing pending tasks", async () => {
   const history = inboxFixture();
   const failed = history.snapshot!.sessions.find((row) => row.id === "failed")!;
@@ -231,12 +251,14 @@ test("session inbox: pending tasks cross projects without acknowledging requests
   const positions = ["ask", "review", "failed", "unread"].map((id) => app.layout("inbox-session-" + id)!.y);
   expect(positions.every((y, i) => !i || y > positions[i - 1])).toBe(true);
   expect(app.shows("id:inbox-list >> text:结果待核对")).toBe(true);
-  await app.press("inbox-next");
+  await app.press("inbox-session-ask");
   await app.waitFor("codex-question");
   expect(app.value("message")).toBe("ask draft");
-  await app.press("Pending approvals");
+  await app.press("session-inbox");
+  await app.press("inbox-session-review");
   await app.waitUntil(() => app.value("message") === "review draft");
-  await app.press("Pending approvals");
+  await app.press("session-inbox");
+  await app.press("inbox-session-failed");
   await app.waitUntil(() => app.value("message") === "failed draft");
   await app.press("session-inbox");
   await app.press("inbox-dismiss-failed");

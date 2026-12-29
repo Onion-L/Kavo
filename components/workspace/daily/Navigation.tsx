@@ -84,11 +84,6 @@ export function navigation(
     if (selected === "Blank sessions") return app.sessions().filter((c) => matchesFilter(c, selected));
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
-  const inbox = sessionInbox(app);
-  function nextTask() {
-    const next = inbox.next();
-    if (next) select(next);
-  }
   function close() {
     modal.set(undefined);
     configuring.set(undefined);
@@ -188,8 +183,7 @@ export function navigation(
     visible,
     history,
     locate,
-    inbox,
-    nextTask,
+    inbox: sessionInbox(app),
     close,
     select,
     add,
@@ -583,7 +577,23 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
   });
   return (
     <View class="flex-1 px-[11px] pb-2 bg-chrome" testID="sidebar">
-      <View desktop={{ windowDrag: true }} style={{ height: titleBarHeight }} />
+      <View class="flex-row items-center justify-end" desktop={{ windowDrag: true }} style={{ height: titleBarHeight }}>
+        <Button
+          class={row + " h-7 gap-1 px-1.5 " + pressClass}
+          style={pressTransition}
+          testID="session-inbox"
+          accessibilityLabel="待处理任务"
+          accessibilityDescription={t("{n} pending").replace("{n}", String(nav.inbox.pending().length))}
+          tooltip={<Tooltip>{"待处理任务  " + keymap.label("mod+shift+i")}</Tooltip>}
+          disabled={!app.ready()}
+          onPress={() => nav.modal.set("inbox")}
+        >
+          <Icon name="inbox" color={nav.inbox.pending().length ? tones().waiting : muted} />
+          <If when={nav.inbox.pending().length}>
+            <Label color={tones().waiting} size={12}>{String(nav.inbox.pending().length)}</Label>
+          </If>
+        </Button>
+      </View>
       <View class="flex-row items-center h-8" testID="session-toolbar">
         <Button
           class={row + " flex-1 h-8 pl-2.5 pr-1.5 gap-2"}
@@ -831,18 +841,6 @@ export function Header(p: {
                 <Icon name="down" size={14} />
               </NavigationMenu>
             </View>
-            <Button class={row + " h-7 gap-1 px-1.5 " + pressClass} style={pressTransition}
-              testID="session-inbox" accessibilityLabel="待处理任务"
-              tooltip={<Tooltip>{"待处理任务  " + keymap.label("mod+shift+i")}</Tooltip>}
-              onPress={() => nav.modal.set("inbox")}>
-              <Icon name="inbox" size={16} color={nav.inbox.pending().length ? tones().waiting : muted} />
-              <If when={nav.inbox.pending().length}>
-                <Label color={tones().waiting} size={12}>{String(nav.inbox.pending().length)}</Label>
-              </If>
-            </Button>
-            <If when={nav.inbox.next()}>
-              <Action id="Pending approvals" label="下一条待处理任务" icon="right" size={22} glyphSize={14} onPress={nav.nextTask} />
-            </If>
             <View class="flex-row gap-1" ref={(node) => { nav.card.anchor = node; }}>
               <Button
                 testID="workspace-card-toggle"

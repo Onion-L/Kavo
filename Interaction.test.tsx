@@ -41,8 +41,8 @@ test("daily Codex input: multi-question requests stay in the original chat and p
   await app.keyboard.press("mod+alt+n");
   await app.waitFor("send");
   expect(app.shows("codex-question")).toBe(false);
-  await app.waitFor("Pending approvals");
-  await app.press("Pending approvals");
+  await app.press("session-inbox");
+  await app.press("id:inbox-list >> text:structured-input");
   await app.waitFor("question-submit");
   expect(app.value("question-free")).toBe("中文");
   await app.press("question-previous");
