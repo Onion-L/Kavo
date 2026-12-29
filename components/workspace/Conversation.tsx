@@ -23,7 +23,7 @@ import { withCodeWrap } from "./appearanceTheme";
 import { displayText, fontSizes, fontWeights, fontSmoothing } from "./themeBridge";
 import { TimelineMinimap, minimapTargetOffset } from "./daily/Minimap";
 import { FindBar, findIn, type Finder } from "./daily/FindBar";
-import { fileLink, literal, messageReader, requiredCharacter, textHits, type FileLocation } from "./daily/findText";
+import { fileLink, literal, messageReader, requiredCharacters, textHits, type FileLocation } from "./daily/findText";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { Questions } from "./daily/Questions";
@@ -38,6 +38,7 @@ type Props = {
   app: Daily;
   chat: Chat;
   height?: number;
+  hidden?: boolean;
   finder?: Finder;
   onFile?: (path: string, changes?: boolean, turnKey?: string, location?: FileLocation) => void;
   onEditQuote?: (editing: EditingQuote | undefined) => void;
@@ -90,6 +91,7 @@ function link(p: Props, url: string) {
 
 type NumberedQuote = { quote: QuoteRef; number: number };
 type Hit = TextViewRange & { index: number; turn: number };
+const noQuotes: NumberedQuote[] = [];
 
 function answerMatches(parsed: ReturnType<typeof TextView.parse>, items: NumberedQuote[], anchor?: number) {
   if (!items.length && anchor === undefined) return { doc: parsed, ranges: [], placedIds: new Set<string>() };
@@ -117,15 +119,20 @@ function Answer(p: {
   onLink: (url: string) => void;
 }) {
   const prefs = p.app.device.values;
-  const parsed = computed(() => withCodeWrap(
-    p.user ? { blocks: [{ type: "paragraph", content: [{ type: "text", text: p.text }] }] }
-      : TextView.parse(p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
-    prefs().wordWrap,
-  ));
+  const text = computed(() => p.text);
+  const streaming = computed(() => p.streaming);
+  const math = computed(() => prefs().mathRendering);
+  const wrap = computed(() => prefs().wordWrap);
+  const parsed = computed(() => p.user ? {
+    blocks: [{ type: "paragraph" as const, content: [{ type: "text" as const, text: text() }] }],
+  } : TextView.parse(text(), {
+    html: false, images: false, math: math(), streaming: streaming(),
+  }));
+  const wrapped = computed(() => withCodeWrap(parsed(), wrap()));
   let view: TextViewRef;
   const active = computed(() => p.current?.index === p.index ? p.current : undefined);
   const pending = linkedSignal(active);
-  const annotated = computed(() => answerMatches(parsed(), p.quotes, pending()?.start));
+  const annotated = computed(() => answerMatches(wrapped(), p.quotes, pending()?.start));
   effect(() => {
     const hit = active();
     if (!hit) return;
@@ -194,7 +201,7 @@ function UserText(p: {
   text: string;
   skills: SkillRef[];
   size: number;
-  quotes: { quote: QuoteRef; number: number }[];
+  quotes: NumberedQuote[];
   onPin: (id: string, bounds: Bounds) => void;
 }) {
   const segments = computed(() => {
@@ -326,7 +333,7 @@ export function Conversation(p: Props) {
   const read = messageReader();
   const search = findIn(() => p.finder, "chat", (query) => {
     const pattern = literal(query);
-    const required = requiredCharacter(query);
+    const required = requiredCharacters(query);
     const messages = p.chat.messages();
     const math = prefs().mathRendering;
     const hits: Hit[] = [];
@@ -445,9 +452,10 @@ export function Conversation(p: Props) {
   cleanup(() => { reading++; quote.set(undefined); });
   let displayed = p.chat;
   effect(() => {
-    if (displayed === p.chat) return;
+    if (displayed === p.chat && !p.hidden) return;
     displayed = p.chat;
     userHover.set(undefined);
+    if (p.hidden) hovered.set(undefined);
     copying++;
     reading++;
     returning = false;
@@ -459,8 +467,9 @@ export function Conversation(p: Props) {
     liveY = 0;
     userScrolling = false;
     quote.set(undefined);
-    p.onEditQuote?.(undefined);
     scroll.clearSelection();
+    if (p.hidden) return;
+    p.onEditQuote?.(undefined);
     scroll.scrollToEnd({ animated: false });
   });
   effect(() => {
@@ -479,6 +488,7 @@ export function Conversation(p: Props) {
     anchor?: { key: string; offset: number };
     focus?: { key: string; offset: number };
   }) {
+    if (p.hidden) return;
     const key = selectionKey(e);
     if (e.dragging || !e.text.trim()) dismissedKey = undefined;
     const next = selectionQuote(e, liveY);
@@ -498,12 +508,11 @@ export function Conversation(p: Props) {
     quote.set(undefined);
     scroll.clearSelection();
   }
-  function turnStartFromKey(key: string | undefined) {
+  function turnFromKey(key: string | undefined) {
     if (!key) return undefined;
     const prefix = p.chat.id + ":";
     if (!key.startsWith(prefix)) return undefined;
-    const num = Number(key.slice(prefix.length));
-    return Number.isFinite(num) ? num : undefined;
+    return turns()[Number(key.slice(prefix.length))];
   }
   function resolveTarget(q: SelectionQuote): {
     turnStart: number;
@@ -514,11 +523,7 @@ export function Conversation(p: Props) {
     suffix?: string;
   } {
     const allTurns = turns();
-    const anchorStart = turnStartFromKey(q.anchor?.key);
-    const focusStart = turnStartFromKey(q.focus?.key);
-    const candidates = [anchorStart, focusStart]
-      .filter((v): v is number => v !== undefined)
-      .map((s) => allTurns.find((t) => t.start === s))
+    const candidates = [turnFromKey(q.anchor?.key), turnFromKey(q.focus?.key)]
       .filter((t): t is Turn => !!t);
     const searchTurns = candidates.length ? candidates : allTurns;
     for (const turn of searchTurns) {
@@ -543,11 +548,12 @@ export function Conversation(p: Props) {
   function parseReply(text: string) {
     return TextView.parse(displayText(text), { html: false, images: false, math: prefs().mathRendering });
   }
-  function numberedQuotes() {
-    return p.chat.quotes().filter((q) => !q.reply).map((item, i) => ({ quote: item, number: i + 1 }));
-  }
+  const numberedQuotes = computed(() => p.chat.quotes()
+    .filter((q) => !q.reply)
+    .map((quote, i) => ({ quote, number: i + 1 })));
   function quotesForMessage(index: number) {
-    return numberedQuotes().filter((entry) => entry.quote.messageIndex === index);
+    const items = numberedQuotes();
+    return items.length ? items.filter((entry) => entry.quote.messageIndex === index) : noQuotes;
   }
   function fallbackPinsForTurn(turn: Turn) {
     return numberedQuotes().filter((entry) => {
@@ -628,7 +634,9 @@ export function Conversation(p: Props) {
       animated: !reduceMotion(),
     });
   }
-  p.jumpRef?.((start) => jump(turns().findIndex((turn) => turn.start === start)));
+  effect(() => {
+    if (!p.hidden) p.jumpRef?.((start) => jump(turns().findIndex((turn) => turn.start === start)));
+  });
   function remember() {
     const ticket = ++reading;
     void scroll.measureScrollPosition().then((position) => {
@@ -695,7 +703,7 @@ export function Conversation(p: Props) {
   return (
     <View
       class="flex-1 min-h-0"
-      testID="conversation"
+      testID={p.hidden ? undefined : "conversation"}
       ref={(node) => (root = node)}
       onLayout={(e) => {
         area.set(e.bounds);
@@ -710,9 +718,9 @@ export function Conversation(p: Props) {
       <View class="flex-1 min-h-0" selectable onSelectionChange={onSelectionChange}>
         <List
           each={turns()}
-          keyExtractor={(turn) => p.chat.id + ":" + turn.start}
+          keyExtractor={(_, index) => p.chat.id + ":" + index}
           class="flex-1"
-          testID="transcript"
+          testID={p.hidden ? undefined : "transcript"}
           ref={(v) => (scroll = v)}
           onViewableItemsChange={({ viewableItems }) => viewable.set(new Set(viewableItems.map((item) => item.index)))}
           estimatedItemSize={180}
@@ -737,6 +745,7 @@ export function Conversation(p: Props) {
           onScrollDragStart={() => { returning = false; userScrolling = true; linkOrigin = undefined; }}
           onScrollEnd={() => { returning = false; userScrolling = false; }}
           onScroll={({ offset, contentSize, size }) => {
+            if (p.hidden) return;
             liveY = offset.y;
             const q = quote();
             if (q && Math.abs(offset.y - q.scrollY) > 1) dismissBar();
@@ -877,7 +886,7 @@ export function Conversation(p: Props) {
                 <If when={workLabel(turn().user?.turn, appearance().chinese()) && turn().answer}>
                   <View class="h-px bg-line" />
                 </If>
-                <Each of={visibleBody(turn())} key={(item) => item.index}>
+                <Each of={visibleBody(turn())} key={(item, i) => item.message.kind === "reply" ? i : item.message}>
                   {(item) => (
                     <>
                       <If when={item().message.kind === "reply"}>

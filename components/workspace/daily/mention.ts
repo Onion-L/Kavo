@@ -53,6 +53,7 @@ export function editedEnd(before: string, text: string, selection?: Selection) {
 }
 
 export function mention(before: string, text: string, selection?: Selection) {
+  if (!text.includes("@")) return;
   const end = editedEnd(before, text, selection);
   const token = text.slice(0, end).match(/(?:^|[^A-Za-z0-9._%+@-])(@[^\s@]*)$/)?.[1];
   return token ? { start: end - token.length, end, query: token.slice(1) } : undefined;

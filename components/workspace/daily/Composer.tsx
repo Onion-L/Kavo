@@ -1,4 +1,4 @@
-import { cleanup, effect, keymap, Picker, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, linkedSignal, Picker, platform, Scroll, signal, Text, View, type Bounds, type ViewRef } from "nsh";
 import { Button, Dialog, Input } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, t, tc, tones, foreground, themePalette } from "../controls";
@@ -199,6 +199,7 @@ export function Composer(p: {
   app: Daily;
   chat: Chat;
   editor: (ref: ComposerRef) => void;
+  discardOnSwitch: () => void;
   height: number;
   branch: string;
   configure: (h: Harness) => void;
@@ -244,6 +245,12 @@ export function Composer(p: {
       .replace("{model}", keymap.label("alt+m"))
       .replace("{newline}", keymap.label("shift+enter"));
   };
+  const drawHint = platform.os === "macos";
+  const promptStyle = () => ({
+    fontFamily: font.prompt,
+    fontSize: fontSizes().prompt(),
+    lineHeight: fontSizes().promptLine(),
+  });
   const content = signal(24);
   const focused = signal(false);
   const refreshing = signal<Harness>();
@@ -261,11 +268,29 @@ export function Composer(p: {
   let attachmentButton: ViewRef | undefined;
   const files = references(app, chat, composing, focus);
   const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
+  const isCurrent = () => app.chat() === chat;
+  let edited = false;
+  const showInput = linkedSignal(() => isCurrent() || !edited);
+  effect(() => {
+    if (isCurrent() || !edited || platform.os !== "macos") return;
+    const frame = requestAnimationFrame(() => showInput.set(true));
+    return () => cancelAnimationFrame(frame);
+  });
   function register(node: ComposerRef) {
+    edited = false;
+    selection = undefined;
     input = node;
-    p.editor(node);
+    if (isCurrent()) p.editor(node);
   }
+  effect(() => {
+    if (isCurrent() && input && !edited) p.editor(input);
+  });
   function edit(value: string) {
+    if (!isCurrent()) {
+      chat.editDraft(value);
+      return;
+    }
+    edited = true;
     const before = chat.draft();
     const linked = !before && !composing() ? linkedPrompt(value) : undefined;
     if (linked) {
@@ -283,6 +308,7 @@ export function Composer(p: {
     selection = undefined;
   }
   function compose(active: boolean) {
+    if (active) p.discardOnSwitch();
     if (composing() && !active) committed = Date.now();
     composing.set(active);
   }
@@ -406,7 +432,7 @@ export function Composer(p: {
     focus();
   }
   function submit() {
-    if (composing() || Date.now() - committed < 120) return;
+    if (!isCurrent() || composing() || Date.now() - committed < 120) return;
     if (files.active()) return files.cursor.submit();
     if (slash.active()) {
       if (chat.draft() !== "/compact") return slash.cursor.submit();
@@ -431,8 +457,22 @@ export function Composer(p: {
     }
   }
   const compact = () => codex.waiting() && p.height < 680;
-  const textHeight = () =>
-    Math.min(Math.max(content(), compact() ? 26 : 42), compact() ? 48 : Math.floor(p.height / 4));
+  const minHeight = () => compact() ? 26 : 42;
+  const maxHeight = () => compact() ? 48 : Math.floor(p.height / 4);
+  const textHeight = () => Math.min(Math.max(content(), minHeight()), maxHeight());
+  const overflow = signal<{ text: string; width: number; font: number; limit: number }>();
+  const capped = computed(() => {
+    const last = overflow();
+    return !!last && !composing() && last.width === width() && last.limit === maxHeight() &&
+      last.font === fontSizes().prompt() && chat.draft().startsWith(last.text);
+  });
+  function measurePrompt(height: number) {
+    content.set(height);
+    if (platform.os !== "macos") return;
+    overflow.set(!composing() && chat.draft() && height > maxHeight() + fontSizes().promptLine()
+      ? { text: chat.draft(), width: width(), font: fontSizes().prompt(), limit: maxHeight() }
+      : undefined);
+  }
   const conflict = () => chat.error() || chat.modelError() ? undefined : app.writerConflict(chat);
   const notice = () => chat.error() || chat.modelError() || conflict()?.message;
   function openWriter() {
@@ -558,39 +598,56 @@ export function Composer(p: {
           <ReferencePicker pick={pick} picker={files} anchor={composer} buttonAnchor={attachmentButton} height={p.height} />
         </If>
         <If when={slash.rich()} else={
-          <Input
-            multiline
-            autoCapitalize="none"
-            autoCorrect={app.device.values().composerAutoCorrect}
-            autoFocus
-            testID="message"
-            accessibilityLabel="Message"
-            ref={register}
-            placeholder={hint()}
-            value={chat.draft()}
-            submitBehavior={app.device.values().commandEnter && !files.active() && !slash.active() ? "newline" : "submit"}
-            class="mx-2"
-            style={{
-              height: textHeight(),
-              fontFamily: font.prompt,
-              fontSize: fontSizes().prompt(),
-              lineHeight: fontSizes().promptLine(),
-              color: foreground(tc("#FAFAFA")),
-              placeholderColor: foreground(tc("#929292")),
-            }}
-            pasteMaxSize={fileLimit}
-            onPaste={(e) => paste(e.files, e.tooLarge.length, e.uris.length)}
-            onContentSizeChange={(e) => content.set(e.size.height)}
-            onSelectionChange={(range) => (selection = range)}
-            onChange={(e) => edit(e.value)}
-            onCompositionChange={(e) => compose(e.composing)}
-            onFocus={() => {
-              focused.set(true);
-              menu.set(undefined);
-            }}
-            onBlur={() => focused.set(false)}
-            onSubmit={submit}
-          />
+          <View class="mx-2">
+            <If when={drawHint && !chat.draft() && !composing()}>
+              <Text
+                testID={isCurrent() ? "composer-hint" : undefined}
+                accessibilityElementsHidden
+                class="absolute left-0 right-0 top-0 select-none"
+                style={{ ...promptStyle(), numberOfLines: 1, color: foreground(tc("#929292")), pointerEvents: "none" }}
+              >
+                {hint()}
+              </Text>
+            </If>
+            <If when={showInput()}>
+              <Input
+                multiline
+                autoCapitalize="none"
+                autoCorrect={app.device.values().composerAutoCorrect}
+                autoFocus={isCurrent()}
+                testID={isCurrent() ? "message" : undefined}
+                accessibilityLabel="Message"
+                ref={register}
+                placeholder={drawHint ? undefined : hint()}
+                accessibilityHint={drawHint ? hint() : undefined}
+                value={chat.draft()}
+                submitBehavior={app.device.values().commandEnter && !files.active() && !slash.active() ? "newline" : "submit"}
+                style={{
+                  minHeight: minHeight(),
+                  maxHeight: maxHeight(),
+                  height: platform.os === "macos" ? (capped() ? maxHeight() : undefined) : textHeight(),
+                  ...promptStyle(),
+                  color: foreground(tc("#FAFAFA")),
+                  placeholderColor: foreground(tc("#929292")),
+                }}
+                pasteMaxSize={fileLimit}
+                onPaste={(e) => paste(e.files, e.tooLarge.length, e.uris.length)}
+                onContentSizeChange={capped() ? undefined : (e) => measurePrompt(e.size.height)}
+                onSelectionChange={(range) => {
+                  selection = range;
+                  if (range.start !== range.end || range.end < chat.draft().length) p.discardOnSwitch();
+                }}
+                onChange={(e) => edit(e.value)}
+                onCompositionChange={(e) => compose(e.composing)}
+                onFocus={() => {
+                  focused.set(true);
+                  menu.set(undefined);
+                }}
+                onBlur={() => focused.set(false)}
+                onSubmit={submit}
+              />
+            </If>
+          </View>
         }>
           <SkillEditor
             autoCorrect={app.device.values().composerAutoCorrect}

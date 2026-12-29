@@ -1,6 +1,6 @@
 import {
-  Clipboard, computed, keymap, linkedSignal, platform, reduceMotion, Scroll, signal, Text, View,
-  type AnimatedNode, type Signal,
+  Clipboard, computed, keymap, linkedSignal, List, platform, reduceMotion, Scroll, signal, Text, View,
+  type AnimatedNode, type ListRef, type Signal,
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Tooltip } from "../../ui";
@@ -8,7 +8,7 @@ import { Action, font, Icon, Label, muted, row, t, themePalette, tones, type Gly
 import type { Harness, Project } from "../contracts";
 import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
 import type { Prompt } from "../preview";
-import { menuCursor, ranked } from "../menu";
+import { menuCursor, menuKeys, ranked, step } from "../menu";
 import { motion, pressClass, pressTransition } from "../motion";
 import { Confirm, Find, Item, NavigationMenu, NoResults } from "../overlays";
 import { FolderBrowser, PickerDialog, pickerHeader } from "./Folders";
@@ -22,7 +22,7 @@ import { SessionInbox, sessionInbox, sessionTitle, taskOf, UnreadDot } from "./S
 import { panelHeader, titleBarHeight } from "./layout";
 import type { MessageTarget } from "./FindBar";
 import { excerptLabel } from "./excerpts";
-import { literal, messageReader, requiredCharacter } from "./findText";
+import { literal, messageReader, requiredCharacters } from "./findText";
 
 const filters = ["All", "Pending", "Unread", "Pinned", "Running", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
 type SessionFilter = (typeof filters)[number];
@@ -990,7 +990,7 @@ function Projects(p: { nav: Navigation; height: number }) {
   );
 }
 
-function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messageReader>, math: boolean, required?: RegExp) {
+function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messageReader>, math: boolean, required: RegExp[]) {
   function excerpt(raw: string, source: string, index?: number) {
     const text = index === undefined ? displayText(raw) : raw;
     pattern.lastIndex = 0;
@@ -1048,7 +1048,7 @@ function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof me
   type Result = { chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
   const term = query.trim().toLowerCase();
   const pattern = literal(query.trim());
-  const required = requiredCharacter(query);
+  const required = requiredCharacters(query);
   const first: Result[] = [], rest: Result[] = [];
   for (const chat of chats) {
     const title = sessionTitle(chat);
@@ -1070,7 +1070,22 @@ function Search(p: { nav: Navigation; height: number }) {
   const query = signal("");
   const read = messageReader();
   const matches = computed(() => searchSessions(nav.history(), query(), read, nav.app.device.values().mathRendering));
-  function submit(index: number) {
+  const active = signal(0);
+  let results: ListRef;
+  let top = 0;
+  const rowHeight = 48;
+  const height = 352;
+  const scrollable = () => matches().length * rowHeight + 12 > height;
+  function move(delta: number) {
+    const index = step(active(), matches().length, delta);
+    active.set(index);
+    if (index < 0 || !scrollable()) return;
+    const y = 6 + index * rowHeight;
+    if (y < top || y + rowHeight > top + height) {
+      results.scrollToIndex({ index, viewPosition: y < top ? 0 : 1, animated: false });
+    }
+  }
+  function submit(index = active()) {
     const result = matches()[index];
     if (!result) return;
     const target = result.snippet?.target;
@@ -1078,13 +1093,45 @@ function Search(p: { nav: Navigation; height: number }) {
     nav.select(result.chat);
     if (target && nav.app.chat() === result.chat && !nav.modal()) nav.locate?.(term, target);
   }
-  const cursor = menuCursor(
-    () => true,
-    () => matches().length,
-    () => 0,
-    submit,
-  );
+  menuKeys(() => true, move);
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
+  const resultRow = (result: () => ReturnType<typeof searchSessions>[number], i: () => number) => (
+    <Button
+      class={row + " h-12 px-2 gap-2"}
+      tooltip={<Tooltip>{result().title + "\n" + result().path}</Tooltip>}
+      accessibilityLabel={result().title}
+      accessibilityDescription={result().path}
+      selected={active() === i()}
+      selectedStyle={{ backgroundColor: tc("#FFFFFF16") }}
+      onMouseEnter={() => active.set(i())}
+      onPress={() => submit(i())}
+    >
+      <View class="flex-1 gap-0.5">
+        <View class="flex-row items-center gap-2">
+          <Label literal flex middle weight={result().chat === nav.app.chat() ? 500 : 400}>
+            {result().title}
+          </Label>
+          <If when={result().snippet}>
+            <View class="max-w-[44%]">
+              <Label literal middle size={12} color={muted}>{result().path}</Label>
+            </View>
+          </If>
+        </View>
+        <If when={result().snippet} else={<Label literal middle size={12} color={muted}>{result().path}</Label>}>
+          {(s) => (
+            <Text style={{ fontFamily: font.regular, fontSize: 12, color: foreground("#929292"), numberOfLines: 1, textOverflow: "ellipsis" }}>
+              {t(s().source) + " · " + s().before}
+              <Text style={{ color: foreground("#ACC3FC"), fontWeight: 500 }}>{s().hit}</Text>
+              {s().after}
+            </Text>
+          )}
+        </If>
+      </View>
+      <If when={result().chat === nav.app.chat()}>
+        <Icon name="check" size={14} color={tc("#EDEDED")} />
+      </If>
+    </Button>
+  );
   return (
     <PickerDialog title="Search sessions" height={p.height} close={nav.close}>
       <View class={pickerHeader}>
@@ -1094,61 +1141,37 @@ function Search(p: { nav: Navigation; height: number }) {
             placeholder="Search projects, conversations or drafts"
             value={query()}
             set={(v) => {
+              if (scrollable()) results.scrollToOffset({ offset: 0, animated: false });
+              top = 0;
               query.set(v);
-              cursor.reset(v);
+              active.set(0);
             }}
-            submit={cursor.submit}
+            submit={() => submit()}
           />
         </View>
         <Action label="Close search" icon="close" onPress={nav.close} />
       </View>
-      <Scroll testID="session-results" class="max-h-[352px]">
-        <View class="p-1.5">
-          <Each of={matches()} key="index">
-            {(result, i) => (
-              <Button
-                ref={(node) => cursor.row(i(), node)}
-                class={row + " h-12 px-2 gap-2"}
-                tooltip={<Tooltip>{result().title + "\n" + result().path}</Tooltip>}
-                accessibilityLabel={result().title}
-                accessibilityDescription={result().path}
-                selected={cursor.active() === i()}
-                selectedStyle={{ backgroundColor: tc("#FFFFFF16") }}
-                onMouseEnter={() => cursor.active.set(i())}
-                onPress={() => submit(i())}
-              >
-                <View class="flex-1 gap-0.5">
-                  <View class="flex-row items-center gap-2">
-                    <Label literal flex middle weight={result().chat === nav.app.chat() ? 500 : 400}>
-                      {result().title}
-                    </Label>
-                    <If when={result().snippet}>
-                      <View class="max-w-[44%]">
-                        <Label literal middle size={12} color={muted}>{result().path}</Label>
-                      </View>
-                    </If>
-                  </View>
-                  <If when={result().snippet} else={<Label literal middle size={12} color={muted}>{result().path}</Label>}>
-                    {(s) => (
-                      <Text style={{ fontFamily: font.regular, fontSize: 12, color: foreground("#929292"), numberOfLines: 1, textOverflow: "ellipsis" }}>
-                        {t(s().source) + " · " + s().before}
-                        <Text style={{ color: foreground("#ACC3FC"), fontWeight: 500 }}>{s().hit}</Text>
-                        {s().after}
-                      </Text>
-                    )}
-                  </If>
-                </View>
-                <If when={result().chat === nav.app.chat()}>
-                  <Icon name="check" size={14} color={tc("#EDEDED")} />
-                </If>
-              </Button>
-            )}
-          </Each>
+      <If when={scrollable()} else={
+        <View testID="session-results" class="p-1.5">
+          <Each of={matches()} key="index">{resultRow}</Each>
           <If when={!matches().length}>
             <NoResults>No matching sessions</NoResults>
           </If>
         </View>
-      </Scroll>
+      }>
+        <List
+          testID="session-results"
+          ref={(node) => (results = node)}
+          each={matches()}
+          keyExtractor={(result) => result.chat.id}
+          estimatedItemSize={rowHeight}
+          style={{ height }}
+          contentClass="p-1.5"
+          onScroll={({ offset }) => { top = offset.y; }}
+        >
+          {resultRow}
+        </List>
+      </If>
     </PickerDialog>
   );
 }

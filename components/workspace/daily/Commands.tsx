@@ -76,6 +76,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       if (wasRich && !rich()) focus(editedEnd(before, text, selection));
       return;
     }
+    if (!text.startsWith("/") && !text.includes("$")) return close();
     const end = editedEnd(before, text, selection);
     const head = text.slice(0, end);
     const match = text.match(/^(\/)([^\s/]*)(?: +([^\n]*))?$/) ??

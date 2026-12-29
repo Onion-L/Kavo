@@ -1443,6 +1443,15 @@ test("daily standalone: failure permits retry or an explicit project, never a fa
   expect(setup.calls).toEqual(["folders ~"]);
 });
 
+test("daily input: long draft titles collapse spaces and keep the last whole Unicode character", async () => {
+  const app = await workspace(false, catalog).app;
+  const prefix = "测".repeat(33);
+  const draft = "  A\n  " + prefix + "🚀" + "正文".repeat(2000);
+  await app.paste("message", { text: draft });
+  expect(app.shows("id:chat-title >> text:A " + prefix + "🚀")).toBe(true);
+  expect(app.value("message")).toBe(draft);
+});
+
 test("daily standalone: each shortcut opens an empty chat, the picker and inspector use its own root", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;

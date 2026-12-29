@@ -228,8 +228,39 @@ function Session(
     void app.sendControl(chat, `请停止后台任务「${taskTitle(record.value())}」，命令：${taskCommand(record.value())}`);
     if (busy) p.onQuote();
   }
-  function Controls({ session }: { session: typeof p.session }) {
-    const { chat, branch } = session;
+  let current: Chat | undefined;
+  let previous: { chat: Chat; draft: string; returningToDraft: boolean } | undefined;
+  let discardControls = false;
+  let readerSlot = 0;
+  function reusable(chat: Chat) {
+    return !chat.busy() && !chat.archived() && !!chat.messages().length && !chat.importing() &&
+      !chat.skills().length && !chat.queued().length && !chat.handoff() && !chat.attachments().length &&
+      !chat.quotes().length && !chat.reviews().length && !chat.files().length && app.sessions().includes(chat);
+  }
+  const panes = computed(() => {
+    const chat = p.session.chat;
+    const changed = chat !== current;
+    if (changed) {
+      const returningToDraft = previous?.chat === chat && !!previous.draft;
+      previous = platform.os === "macos" && !discardControls && current?.project === chat.project
+        ? { chat: current, draft: current.draft(), returningToDraft }
+        : undefined;
+      current = chat;
+      discardControls = false;
+    }
+    if (previous && (previous.chat.draft() !== previous.draft || !reusable(previous.chat))) previous = undefined;
+    const keepReader = previous && (previous.draft || previous.returningToDraft);
+    if (changed && keepReader) readerSlot = 1 - readerSlot;
+    const readers = [{ chat, slot: readerSlot }];
+    const controls = [chat];
+    if (previous) {
+      controls.splice(1 - readerSlot, 0, previous.chat);
+      if (keepReader) readers.splice(1 - readerSlot, 0, { chat: previous.chat, slot: 1 - readerSlot });
+    }
+    return { readers, controls };
+  });
+  function Controls({ chat }: { chat: Chat }) {
+    const active = () => p.session.chat === chat;
     const empty = computed(() => !chat.messages().length);
     const greeting = signal(empty());
     const opacity = new AnimatedValue(1);
@@ -254,7 +285,7 @@ function Session(
     });
     return (
       <>
-        <If when={greeting()}>
+        <If when={active() && greeting()}>
           <View
             class="w-full self-center"
             accessibilityElementsHidden={!empty()}
@@ -274,30 +305,38 @@ function Session(
         </If>
         <View
           class="w-full self-center"
+          accessibilityElementsHidden={!active()}
           ref={(node) => (composer = node)}
           style={{
             ...conversationColumn(p.height, app.device.values().chatWidth),
+            position: active() ? "relative" : "absolute",
+            bottom: 0,
+            visibility: active() ? "visible" : "hidden",
+            pointerEvents: active() ? "auto" : "none",
             paddingBottom: empty() && p.height >= 680 ? p.height * 0.1 : p.height < 680 ? 8 : 14,
           }}
         >
-          <Decision app={app} chat={chat} blocked={p.blocked || chat.terminal.focused()} height={p.height} onFile={showFile} />
-          <ProgressDock chat={chat} />
+          <If when={active()}>
+            <Decision app={app} chat={chat} blocked={p.blocked || chat.terminal.focused()} height={p.height} onFile={showFile} />
+            <ProgressDock chat={chat} />
+          </If>
           <Composer
             app={app}
             chat={chat}
             editor={p.editor}
+            discardOnSwitch={() => { if (active()) discardControls = true; }}
             height={p.height}
-            branch={branch()}
+            branch={active() ? p.session.branch() : ""}
             configure={nav.configure}
             worktrees={() => nav.worktrees(chat.project, true)}
             onJumpToReply={(start) => jumpToReply?.(start)}
-            finding={!!p.session.finder.request()}
+            finding={active() && !!p.session.finder.request()}
             onEditQuote={(id, anchor) => p.session.editingQuote.set({ id, anchor })}
-            blocked={p.blocked || chat.terminal.focused()}
-            capture={p.capture}
+            blocked={!active() || p.blocked || chat.terminal.focused()}
+            capture={(value) => { if (active()) p.capture(value); }}
           />
         </View>
-        <If when={empty()}>
+        <If when={active() && empty()}>
           <View class="flex-1" />
         </If>
       </>
@@ -306,21 +345,37 @@ function Session(
   return (
     <>
       <If when={!empty()} else={<View class="flex-1" testID="conversation" onPress={() => {}} />}>
-        <Conversation
-          app={app}
-          chat={p.session.chat}
-          finder={p.session.finder}
-          height={p.height}
-          onFile={showFile}
-          onReply={p.onQuote}
-          jumpRef={(jump) => (jumpToReply = jump)}
-          onEditQuote={(editing) => p.session.editingQuote.set(editing)}
-          editingQuote={p.session.editingQuote()}
-          blocked={p.blocked}
-          onTask={showTask}
-          onStopTask={stopTask}
-          onRewind={(rewind) => nav.modal.set({ chat: p.session.chat, rewind })}
-        />
+        <View class="flex-1 min-h-0">
+          <Each of={panes().readers} key={(pane) => pane.slot}>
+            {(pane) => {
+              const active = () => pane().chat === p.session.chat;
+              return (
+                <View
+                  class="absolute inset-0"
+                  accessibilityElementsHidden={!active()}
+                  style={{ visibility: active() ? "visible" : "hidden", pointerEvents: active() ? "auto" : "none" }}
+                >
+                  <Conversation
+                    app={app}
+                    chat={pane().chat}
+                    hidden={!active()}
+                    finder={active() ? p.session.finder : undefined}
+                    height={p.height}
+                    onFile={showFile}
+                    onReply={p.onQuote}
+                    jumpRef={(jump) => (jumpToReply = jump)}
+                    onEditQuote={(editing) => { if (active()) p.session.editingQuote.set(editing); }}
+                    editingQuote={active() ? p.session.editingQuote() : undefined}
+                    blocked={p.blocked || !active()}
+                    onTask={showTask}
+                    onStopTask={stopTask}
+                    onRewind={(rewind) => nav.modal.set({ chat: p.session.chat, rewind })}
+                  />
+                </View>
+              );
+            }}
+          </Each>
+        </View>
       </If>
       <If when={editingQuote()}>
         {(active) => (
@@ -340,8 +395,8 @@ function Session(
           />
         )}
       </If>
-      <Each of={[p.session]}>
-        {(session) => <Controls session={session()} />}
+      <Each of={panes().controls}>
+        {(chat) => <Controls chat={chat()} />}
       </Each>
     </>
   );

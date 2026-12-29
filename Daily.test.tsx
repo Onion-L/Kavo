@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { projectTurns, withMessage } from "./components/workspace/turns";
 import { replyTime } from "./components/workspace/daily/timeline";
+import { messageReader, requiredCharacters } from "./components/workspace/daily/findText";
 import { editorExcerpts, excerptLabel, terminalSource } from "./components/workspace/daily/excerpts";
 import {
   annotateDocument, commentTooLong, quoteError, formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
@@ -797,7 +798,12 @@ test("daily reading: reversing a return to bottom stops following new output", a
   expect(app.layout("message-0")!.y).toBe(y);
 });
 
-async function readingWindow(privateMode = false) {
+async function readingWindow({ privateMode = false, reducedMotion = true, platform = "macos", configure }: {
+  configure?: (snapshot: Snapshot) => void;
+  privateMode?: boolean;
+  reducedMotion?: boolean;
+  platform?: "macos" | "linux";
+} = {}) {
   const settings = { model: "m", mode: "readOnly" as const, effort: "" };
   const draft = { id: "d", text: "", files: [], revision: 1, settings };
   const snapshot: Snapshot = {
@@ -827,8 +833,9 @@ async function readingWindow(privateMode = false) {
       output: "/example", state: "done",
     }],
   });
+  configure?.(snapshot);
   return open("./App.tsx", {
-    width: 1250, height: 760, platform: "macos", clock: {}, reducedMotion: true,
+    width: 1250, height: 760, platform, clock: {}, reducedMotion,
     storage: { "kavo.device.v1": JSON.stringify({ streamerMode: privateMode }) },
     modules: {
       "kavo-native": {
@@ -840,6 +847,184 @@ async function readingWindow(privateMode = false) {
     },
   });
 }
+
+test("daily input: returning to the last untouched editor reuses it without sharing drafts", async () => {
+  const app = await readingWindow({
+    configure({ sessions }) {
+      for (const session of sessions) session.turns = session.turns.slice(0, 1);
+    },
+  });
+  async function switchTo(id: string) {
+    const before = app.workCounts().mountItems;
+    await app.press("session-" + id);
+    await app.wait(100);
+    expect(app.count("message")).toBe(1);
+    expect(app.count("model-picker")).toBe(1);
+    return app.workCounts().mountItems - before;
+  }
+  await switchTo("other");
+  await switchTo("long");
+  const cold = await switchTo("short");
+  await switchTo("long");
+  const warm = await switchTo("short");
+  expect(warm).toBeLessThan(cold);
+  await app.keyboard.press("alt+p");
+  await app.waitFor("permissions-menu");
+  expect(app.count("permissions-menu")).toBe(1);
+  await app.keyboard.press("escape");
+  await switchTo("other");
+  await switchTo("long");
+  expect(await switchTo("short")).toBeGreaterThan(warm);
+  await app.type("message", "x");
+  await switchTo("long");
+  expect(app.value("message")).toBe("");
+  await app.type("message", "x");
+  const restored = await switchTo("short");
+  expect(restored - warm).toBeLessThan(cold - restored);
+  await switchTo("long");
+  expect(await switchTo("short")).toBeLessThan(restored);
+  expect(app.value("message")).toBe("x");
+  await app.clear("message");
+  await switchTo("long");
+  expect(app.value("message")).toBe("x");
+});
+
+test("daily input: appending to an overflowing draft skips full measurements until it needs to reflow", async () => {
+  const app = await readingWindow();
+  const height = () => app.layout("message")?.height;
+  const draft = "工作区检查、项目说明和工具输出文字。".repeat(900);
+  await app.paste("message", { text: draft });
+  expect(height()).toBe(190);
+  const before = app.workCounts().textMeasures;
+  for (let i = 0; i < 9; i++) await app.type("message", "q");
+  expect(app.workCounts().textMeasures - before).toBe(0);
+  await app.press("session-short");
+  await app.wait(100);
+  expect(height()).toBe(42);
+  await app.keyboard.press("s");
+  await app.press("session-long");
+  await app.wait(100);
+  expect(height()).toBe(190);
+  const restored = app.workCounts().textMeasures;
+  await app.keyboard.press("r");
+  expect(app.value("message")).toBe(draft + "q".repeat(9) + "r");
+  expect(app.workCounts().textMeasures - restored).toBe(0);
+  await app.setViewport(820, 604);
+  expect(height()).toBe(151);
+  await app.keyboard.press("mod+a");
+  await app.keyboard.press("k");
+  expect(height()).toBe(42);
+  await app.clear("message");
+  await app.setViewport(980, 760);
+  await app.paste("message", { text: "测".repeat(610) });
+  expect(height()).toBe(190);
+  await app.setViewport(1520, 760);
+  expect(height()).toBeLessThan(190);
+  await app.clear("message");
+  expect(height()).toBe(42);
+});
+
+test("daily reading: returning to a draft keeps only its own transcript, actions and keyboard focus", async () => {
+  const app = await readingWindow();
+  await app.type("message", "x");
+  await app.press("session-other");
+  await app.type("message", "y");
+  await app.hover("message-1");
+  await app.press("复制回复");
+  expect(app.shows("已请求复制")).toBe(true);
+  await app.press("session-long");
+  await app.wait(100);
+  expect(app.count("transcript")).toBe(1);
+  expect(app.shows("another reply")).toBe(false);
+  expect(app.layout("message-199")?.clipped).toBe(false);
+  const before = app.workCounts().mountItems;
+  await app.press("session-other");
+  await app.wait(100);
+  const warm = app.workCounts().mountItems - before;
+  expect(app.shows("已请求复制")).toBe(false);
+  expect(app.shows("message-199")).toBe(false);
+  expect(app.count("transcript")).toBe(1);
+  await app.keyboard.press("z");
+  expect(app.value("message")).toBe("yz");
+  await app.press("session-short");
+  await app.wait(100);
+  expect(app.shows("another reply")).toBe(false);
+  await app.press("session-long");
+  await app.wait(100);
+  const cold = app.workCounts().mountItems;
+  await app.press("session-other");
+  await app.wait(100);
+  expect(warm).toBeLessThan(app.workCounts().mountItems - cold);
+  expect(app.value("message")).toBe("yz");
+  await app.press("session-long");
+  await app.wait(100);
+  expect(app.value("message")).toBe("x");
+});
+
+test("daily search: reject impossible Markdown hits before parsing, including common prefixes", () => {
+  const read = messageReader();
+  const reply: Message = { kind: "reply", text: "**See** `src/main.rs`" };
+  expect(read(reply, false, false, requiredCharacters("session"))).toBe("");
+  expect(read(reply, false, false, requiredCharacters("see SRC"))).toBe("See src/main.rs");
+});
+
+test("daily search: rendered words, entities and numbered footnotes survive filtering", () => {
+  const read = (text: string, query: string) =>
+    messageReader()({ kind: "reply", text }, false, false, requiredCharacters(query));
+  expect(read("**Ka**vo", "kavo")).toBe("Kavo");
+  expect(read("A&#66;", "ab")).toBe("AB");
+  expect(read("Note[^ref]\n\n[^ref]: Body", "[1]")).toContain("[1]");
+});
+
+test("daily search: opening a long list measures only nearby results and arrows wrap to distant rows", async () => {
+  const app = await readingWindow({
+    configure({ sessions }) {
+      for (let i = 0; i < 100; i++) {
+        const id = "extra-" + i;
+        sessions.push({ ...sessions[2], id, title: id, activeBindingId: null, bindings: [], turns: [] });
+      }
+    },
+  });
+  await app.wait(100);
+  const before = app.workCounts().textMeasures;
+  await app.keyboard.press("mod+k");
+  await app.waitFor("session-search");
+  await app.wait(100);
+  expect(app.workCounts().textMeasures - before).toBeLessThan(100);
+  await app.keyboard.press("up");
+  await app.wait(100);
+  expect(app.layout("id:session-results >> label:extra-99")?.clipped).toBe(false);
+  await app.keyboard.press("down");
+  await app.wait(100);
+  expect(app.layout("id:session-results >> label:long")?.clipped).toBe(false);
+  await app.type("session-search", "extra-88");
+  await app.submit("session-search");
+  expect(app.shows("id:chat-title >> text:extra-88")).toBe(true);
+});
+
+test("daily input: the macOS prompt hint tracks the draft, composition and session", async () => {
+  const app = await readingWindow();
+  const hint = () => app.shows("composer-hint");
+  const box = app.layout("message")!;
+  expect(hint()).toBe(true);
+  expect(app.layout("composer-hint")?.x).toBe(box.x);
+  expect(app.layout("composer-hint")?.width).toBe(box.width);
+  await app.type("message", "a");
+  expect(app.value("message")).toBe("a");
+  expect(hint()).toBe(false);
+  await app.press("session-short");
+  expect(hint()).toBe(true);
+  await app.compose("message", "zhong");
+  expect(hint()).toBe(false);
+  await app.compose("message", "");
+  await app.clear("message");
+  expect(hint()).toBe(true);
+  await app.press("session-long");
+  expect(app.value("message")).toBe("a");
+  expect(hint()).toBe(false);
+  await app.clear("message");
+  expect(hint()).toBe(true);
+});
 
 test("daily reading: messages and composer share edges across window sizes", async () => {
   const app = await readingWindow();
@@ -912,11 +1097,65 @@ test("daily reading: minimap preview flattens the request and the turn's last re
 });
 
 test("daily reading: minimap respects streamer mode for both sides of the turn", async () => {
-  const app = await readingWindow(true);
+  const app = await readingWindow({ privateMode: true });
   await app.hover("timeline-minimap");
   await app.waitFor("minimap-card-title");
   expect(app.texts("minimap-card-title")).toEqual(["[邮箱已隐藏]"]);
   expect(app.texts("minimap-card-body")).toEqual(["[邮箱已隐藏]"]);
+});
+
+test("daily reading: minimap reuses marks through a reversed fade and discards them on a size change", async () => {
+  const app = await readingWindow({ reducedMotion: false });
+  const clock = app.clock!;
+  await clock.pause();
+  await app.hover("timeline-minimap");
+  await clock.runFor(200);
+  await app.hover("composer");
+  await clock.runFor(60);
+  expect(app.count("minimap-marks")).toBe(1);
+  await app.hover("timeline-minimap");
+  await clock.runFor(200);
+  expect(app.count("minimap-marks")).toBe(1);
+  await app.hover("composer");
+  await clock.runFor(200);
+  await clock.resume();
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(app.count("minimap-marks")).toBe(1);
+  expect(app.count("minimap-strip-50")).toBe(0);
+  await app.setViewport(1250, 620);
+  expect(app.count("minimap-marks")).toBe(0);
+  await app.press("session-short");
+  await app.press("session-long");
+  expect(app.shows("timeline-minimap")).toBe(true);
+  expect(app.count("minimap-marks")).toBe(0);
+});
+
+test("daily reading: keyboard focus reveals the minimap without hovering", async () => {
+  const app = await readingWindow({ platform: "linux" });
+  for (let i = 0; i < 30 && !app.count("minimap-marks"); i++) await app.keyboard.press("tab");
+  expect(app.count("minimap-marks")).toBe(1);
+  await app.keyboard.press("home");
+  expect(app.texts("minimap-card-title")).toEqual(["question 0"]);
+  await app.keyboard.press("tab");
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(app.count("minimap-card-title")).toBe(0);
+});
+
+test("daily reading: minimap groups visible turns when the window shrinks", async () => {
+  const app = await readingWindow();
+  await app.hover("timeline-minimap");
+  await app.setViewport(1250, 520);
+  await app.hover("timeline-minimap");
+  const strip = app.layout("timeline-minimap")!;
+  const marks = minimapMarkCount(100, strip.height);
+  expect(marks < 100).toBe(true);
+  expect(app.viewStyle("minimap-marks")!.boxShadow!.length).toBe(marks - 1);
+  expect(app.viewStyle("minimap-inview-" + (marks - 1))!.opacity).toBeCloseTo(0.55, 4);
+  expect(app.count("minimap-strip-99")).toBe(0);
+  expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
+  await app.press("timeline-minimap");
+  await app.wait(300);
+  expect(app.viewStyle("minimap-inview-" + minimapMark(50, 100, marks))!.opacity).toBeCloseTo(0.55, 4);
 });
 
 test("daily reading: hovering the minimap previews the turn under the pointer and a click jumps to it", async () => {
@@ -924,13 +1163,21 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   const strip = app.layout("timeline-minimap")!;
   expect([strip.width, strip.height]).toEqual([40, 524]);
   expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
-  expect(app.count("minimap-strip-0")).toBe(1);
-  expect(app.count("minimap-strip-99")).toBe(1);
-  expect(app.count("minimap-strip-100")).toBe(0);
-  expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
-  expect(app.viewStyle("minimap-inview-0")!.opacity).toBe(0);
+  expect(app.count("minimap-strip-0")).toBe(0);
+  expect(app.count("minimap-strip-99")).toBe(0);
+  expect(app.count("minimap-marks")).toBe(0);
   await app.hover("timeline-minimap");
   await app.wait(200);
+  const ticks = app.viewStyle("minimap-marks")!.boxShadow!;
+  expect(ticks.length).toBe(99);
+  expect(ticks[0].y).toBeCloseTo(524 / 99, 3);
+  expect(ticks[98].y).toBe(524);
+  expect(ticks[98].color).toBe(defaultPalette("dark").hoverSolid + "ff");
+  expect(app.count("minimap-strip-0")).toBe(0);
+  expect(app.count("minimap-strip-30")).toBe(0);
+  expect(app.count("minimap-strip-99")).toBe(1);
+  expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
+  expect(app.viewStyle("minimap-inview-50")!.opacity).toBe(0);
   expect(app.viewStyle("minimap-rail")!.opacity).toBe(1);
   expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
   expect(app.texts("minimap-card-body")).toEqual(["answer 50 answer 50 answer 50"]);
@@ -947,11 +1194,19 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   const landed = app.layout("message-100")!.y - app.layout("transcript")!.y;
   expect(landed >= -1 && landed < 60).toBe(true);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBeCloseTo(0.55, 4);
-  expect(app.viewStyle("minimap-inview-99")!.opacity).toBe(0);
+  expect(app.count("minimap-inview-99")).toBe(0);
   expect(app.shows("回到底部")).toBe(true);
   await app.hover("composer");
   await app.wait(200);
   expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(app.count("minimap-card-title")).toBe(0);
+  await app.press("回到底部");
+  await app.wait(200);
+  expect(app.count("minimap-inview-99")).toBe(0);
+  await app.hover("timeline-minimap");
+  expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
+  expect(app.viewStyle("minimap-inview-50")!.opacity).toBe(0);
+  expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
 });
 
 test("daily tasks: state, title, duration and elapsed time follow the CLI's task record", () => {
@@ -1188,6 +1443,37 @@ test("daily reading: switching at the end resets actions and updates rows with m
   expect(app.layout("message-199")?.clipped).toBe(false);
   expect(app.shows("another reply")).toBe(false);
   expect(app.value("message")).toBe("");
+});
+
+test("daily reading: offset message indices reuse rich replies when switching sessions", async () => {
+  const app = await readingWindow({
+    configure({ sessions }) {
+      const turns = sessions[0].turns.slice(0, 16);
+      for (const session of sessions) {
+        session.turns = turns.map((turn, i) => ({
+          ...turn, bindingId: session.id, key: session.id + i, turnId: session.id + i,
+          items: [turn.items[0], {
+            id: i + "/1", nativeId: "r", kind: "reply", text: "**Result** `" + session.id + "-" + i + "`",
+          }],
+        }));
+      }
+      sessions[2].turns[0].items.push({ id: "0/2", nativeId: "", kind: "status", text: "Stopped" });
+    },
+  });
+  async function switchFrom(id: string) {
+    await app.press("session-" + id);
+    const before = app.workCounts().layouts;
+    await app.press("session-short");
+    return app.workCounts().layouts - before;
+  }
+  await app.press("session-short");
+  const aligned = await switchFrom("long");
+  const shifted = await switchFrom("other");
+  expect(shifted).toBeLessThanOrEqual(aligned);
+  expect(app.layout("message-31")?.clipped).toBe(false);
+  await app.hover("message-31");
+  await app.press("复制回复");
+  expect(app.clipboard()).toBe("**Result** `short-15`");
 });
 
 test("daily reading: the reply preview returns to its source after scrolling away", async () => {
@@ -1438,7 +1724,7 @@ test("daily quote: 添加到对话 adds composer chip, inline pin, optional comm
 });
 
 test("daily quote: assistant markdown and cross-turn selections add numbered chips and pins", async () => {
-  const { app } = await quoteWindow();
+  const { app, saves } = await quoteWindow();
   await app.keyboard.press("tab");
 
   let direct: { id: string; box: NonNullable<ReturnType<typeof app.layout>> } | undefined;
@@ -1462,6 +1748,15 @@ test("daily quote: assistant markdown and cross-turn selections add numbered chi
   expect(app.value("message")).toBe("");
   await app.keyboard.press("escape");
   expect(app.shows("quote-comment-popover")).toBe(false);
+
+  await app.wait(250);
+  const pinned = saves.at(-1)?.sessions[0].draft.quotes?.[0];
+  expect("message-" + pinned?.messageIndex).toBe(direct!.id);
+  await app.press("session-second");
+  expect(app.shows("quote-pin-1")).toBe(false);
+  expect(app.shows("另一会话的回复内容")).toBe(true);
+  await app.press("session-first");
+  expect(app.shows("quote-pin-1")).toBe(true);
 
   const pairs = [];
   for (let i = 0; i < 11; i++) {
@@ -2913,7 +3208,7 @@ test("find: exiting a user-message match restores the original partially read tu
 });
 
 test("find: private searches use only the redacted text in both scopes", async () => {
-  const app = await readingWindow(true);
+  const app = await readingWindow({ privateMode: true });
   await app.keyboard.press("mod+k");
   await app.type("session-search", "example.org");
   await app.waitFor("没有匹配的会话");

@@ -27,7 +27,7 @@ export function taskOf(c: Chat) {
 export function sessionTitle(c: Chat) {
   if (c.title() !== "新建会话" || c.messages().length) return displayText(c.title());
   const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text || c.reviews()[0]?.comment;
-  return draft ? Array.from(displayText(draft)).slice(0, 36).join("") : c.title();
+  return draft ? displayText(draft).match(/^.{0,36}/su)![0] : c.title();
 }
 
 export function sessionInbox(app: Daily) {

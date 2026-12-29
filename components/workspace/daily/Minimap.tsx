@@ -13,6 +13,7 @@ const spacing = 8;
 const stripWidth = 24;
 const minItems = 2;
 const minMarkSpacing = 5;
+const restingDistance = 3;
 const hitLeft = 32;
 const hitWidth = 40;
 const navigationReach = 14;
@@ -103,16 +104,58 @@ export function TimelineMinimap(p: {
     const first = p.viewable().values().next();
     return first.done ? 0 : Math.min(first.value, count() - 1);
   });
-  const marks = computed(() => {
-    const n = count(), total = minimapMarkCount(n, height());
-    const groups: number[][] = Array.from({ length: total }, () => []);
-    for (let i = 0; i < n; i++) groups[minimapMark(i, n, total)].push(i);
-    return groups;
-  });
+  const geometry = computed(() => ({ total: minimapMarkCount(count(), height()), height: height() }));
+  const total = () => geometry().total;
   const activeMark = computed(() => {
     const i = active();
-    return i == null || i >= count() ? null : minimapMark(i, count(), marks().length);
+    return i == null || i >= count() ? null : minimapMark(i, count(), total());
   });
+  const inView = computed(() => {
+    const n = count(), marks = total();
+    const result = new Set<number>();
+    for (const i of p.viewable()) {
+      if (i >= 0 && i < n) result.add(minimapMark(i, n, marks));
+    }
+    return result;
+  });
+  const resting = signal<{ geometry: ReturnType<typeof geometry>; highlights: Set<number> }>();
+  function dismiss() {
+    active.set(null);
+    if (!hovered() && !focused()) resting.set({ geometry: geometry(), highlights: inView() });
+  }
+  const highlights = computed(() => {
+    if (visible()) return inView();
+    const saved = resting();
+    return saved && saved.geometry === geometry() ? saved.highlights : undefined;
+  });
+  const overlays = computed(() => {
+    const marks = new Set(highlights());
+    const focus = activeMark();
+    if (focus != null) {
+      const start = Math.max(0, focus - restingDistance);
+      const end = Math.min(total() - 1, focus + restingDistance);
+      for (let i = start; i <= end; i++) marks.add(i);
+    }
+    return [...marks];
+  });
+  const tickShadows = computed(() => {
+    const n = total(), h = geometry().height, color = colors().hoverSolid;
+    return Array.from({ length: n - 1 }, (_, i) => ({ x: 0, y: minimapCenter(i + 1, n, h), color }));
+  });
+  function stripStyle(distance: number | null) {
+    return {
+      position: "absolute",
+      left: 0,
+      width: stripWidth,
+      height: 2,
+      borderRadius: 1,
+      transform: "scaleX(" + minimapScale(distance) + ")",
+      transformOrigin: "left center",
+      transitionProperty: reduceMotion() ? "none" : "transform",
+      transitionDuration: motion.popup,
+      transitionTimingFunction: "ease",
+    } as const;
+  }
   const preview = computed(() => {
     const i = active();
     return i == null || i >= count() ? undefined : minimapPreview(p.turns()[i]);
@@ -158,9 +201,9 @@ export function TimelineMinimap(p: {
           }}
           onMouseEnter={(e) => { hovered.set(true); point(e.position.y); }}
           onMouseMove={(e) => point(e.position.y)}
-          onMouseLeave={() => { hovered.set(false); active.set(null); }}
+          onMouseLeave={() => { hovered.set(false); dismiss(); }}
           onFocus={() => focused.set(true)}
-          onBlur={() => { focused.set(false); active.set(null); }}
+          onBlur={() => { focused.set(false); dismiss(); }}
           onPress={(e) => jump(e.clickCount ? minimapIndexAt(e.position.y, height(), count()) ?? current() : current(), e.clickCount > 0)}
           onKeyDown={key}
         />
@@ -179,47 +222,44 @@ export function TimelineMinimap(p: {
             transitionDuration: motion.popup,
           }}
         >
-          <Each of={marks()} key="index">
-            {(group, i) => {
-              const distance = () => (activeMark() == null ? null : Math.abs(i() - activeMark()!));
-              const inView = () => group().some((index) => p.viewable().has(index));
-              return (
-                <View
-                  testID={"minimap-strip-" + i()}
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    top: minimapCenter(i(), marks().length, height()) - 1,
-                    width: stripWidth,
-                    height: 2,
-                    borderRadius: 1,
-                    backgroundColor: activeMark() === i() ? colors().subtle : colors().hoverSolid,
-                    transform: "scaleX(" + minimapScale(distance()) + ")",
-                    transformOrigin: "left center",
-                    transitionProperty: reduceMotion() ? "none" : "transform",
-                    transitionDuration: motion.popup,
-                    transitionTimingFunction: "ease",
-                  }}
-                >
+          <If when={!!highlights()}>
+            <>
+              <View
+                testID="minimap-marks"
+                style={{
+                  ...stripStyle(activeMark() == null ? null : restingDistance),
+                  top: -1,
+                  backgroundColor: colors().hoverSolid,
+                  boxShadow: tickShadows(),
+                }}
+              />
+              <Each of={overlays()} key={(i) => i}>
+                {(i) => (
                   <View
-                    testID={"minimap-inview-" + i()}
+                    testID={"minimap-strip-" + i()}
                     style={{
-                      position: "absolute",
-                      left: 0,
-                      top: 0,
-                      width: stripWidth,
-                      height: 2,
-                      borderRadius: 1,
-                      backgroundColor: colors().ink,
-                      opacity: inView() ? 0.55 : 0,
-                      transitionProperty: "opacity",
-                      transitionDuration: motion.popup,
+                      ...stripStyle(activeMark() == null ? null : Math.abs(i() - activeMark()!)),
+                      top: minimapCenter(i(), total(), height()) - 1,
+                      backgroundColor: activeMark() === i() ? colors().subtle : colors().hoverSolid,
                     }}
-                  />
-                </View>
-              );
-            }}
-          </Each>
+                  >
+                    <View
+                      testID={"minimap-inview-" + i()}
+                      style={{
+                        width: stripWidth,
+                        height: 2,
+                        borderRadius: 1,
+                        backgroundColor: colors().ink,
+                        opacity: highlights()?.has(i()) ? 0.55 : 0,
+                        transitionProperty: "opacity",
+                        transitionDuration: motion.popup,
+                      }}
+                    />
+                  </View>
+                )}
+              </Each>
+            </>
+          </If>
           <If when={preview()}>
             {(item) => (
               <View

@@ -314,6 +314,20 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (owner && !owner.busy() && !owner.codex.needsReview() && !unsaved()) c.writerId.set("");
     }
   });
+  function scheduleSave() {
+    if (timer === undefined) timer = setTimeout(() => void flush(), 120);
+  }
+  effect(() => {
+    if (!ready()) return;
+    for (const c of sessions()) {
+      let initial = true;
+      effect(() => {
+        c.draft();
+        if (!initial) scheduleSave();
+        initial = false;
+      });
+    }
+  });
   let observing = false;
   effect(() => {
     if (!ready()) return;
@@ -335,7 +349,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.unread();
       c.dismissedFailure();
       c.updated();
-      c.draft();
       c.skills();
       c.quotes();
       c.reviews();
@@ -376,7 +389,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       !left() ||
       favorites().length
     ) {
-      timer = setTimeout(() => void flush(), 120);
+      scheduleSave();
     }
   });
   function select(c: Chat) {

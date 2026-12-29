@@ -437,6 +437,17 @@ test("recovery: clean switches persist only the ID, switching with a pending edi
   expect(app.value("message")).toBe(edited);
   expect(saves.length).toBe(1);
   expect(selections.at(-1)).toEqual({ current: "s", revision: 11 });
+  await app.type("message", "a");
+  await app.type("message", "b");
+  await app.wait(250);
+  expect(saves.length).toBe(2);
+  expect(saves[1].sessions[0].draft.text).toBe(edited + "ab");
+  expect(saves[1].sessions[1].draft.text).toBe("second");
+  await app.press("session-second");
+  await app.clear("message");
+  await app.wait(250);
+  expect(saves.length).toBe(3);
+  expect(saves[2].sessions[1].draft.text).toBe("");
 });
 
 test("recovery: a queued switch retries a failed save without skipping a revision", async () => {
