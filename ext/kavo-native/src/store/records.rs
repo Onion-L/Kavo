@@ -228,6 +228,8 @@ struct ReviewComment {
 enum ReviewSource {
     Worktree,
     Index,
+    Branch,
+    Commit,
     Turn,
 }
 
@@ -258,7 +260,10 @@ impl ReviewComment {
             || self.location.len() > 10_000
             || self.location.contains(['\n', '\r'])
             || self.version.len() > 128
-            || (self.source == ReviewSource::Turn && self.version.is_empty())
+            || (matches!(
+                self.source,
+                ReviewSource::Turn | ReviewSource::Branch | ReviewSource::Commit
+            ) && self.version.is_empty())
         {
             return false;
         }

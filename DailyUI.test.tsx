@@ -1220,9 +1220,9 @@ test("daily: the inspector reads the selected project only and distinguishes del
   expect(app.shows("文档内容 · /other")).toBe(false);
   await app.press("Changes");
   expect(app.shows("feature/new")).toBe(true);
-  expect(app.shows("id:change-docs/说明.md >> text:docs/")).toBe(true);
-  expect(app.shows("id:change-tests/说明.md >> text:tests/")).toBe(true);
-  expect(app.shows("id:change-新目录/foo.txt >> text:新目录/foo.txt")).toBe(true);
+  expect(app.shows("id:change-docs/说明.md >> text:说明.md")).toBe(true);
+  expect(app.shows("id:change-tests/说明.md >> text:说明.md")).toBe(true);
+  expect(app.shows("id:change-新目录/foo.txt >> text:foo.txt")).toBe(true);
   await app.press("change-docs/说明.md");
   await app.waitFor("git-diff");
   expect(app.layout("git-diff")!.height).toBeGreaterThan(100);

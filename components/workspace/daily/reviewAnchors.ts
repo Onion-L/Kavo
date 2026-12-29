@@ -3,11 +3,13 @@ import type { ReviewComment } from "../contracts";
 
 type Source = Pick<ReviewComment, "path" | "source"> & {
   patch: string;
+  revision?: string;
   saved?: { key: string; before: string; after: string };
 };
 
 export function reviewVersion(file: Source, side: ReviewComment["side"]) {
   if (file.saved) return file.saved.key;
+  if (file.revision) return file.revision;
   return /^index ([a-f0-9]+)\.\.([a-f0-9]+)/m.exec(file.patch)?.[side === "old" ? 1 : 2] ?? "";
 }
 
@@ -16,7 +18,7 @@ type Anchor = { review: ReviewComment; range?: DiffLineRange; changed: boolean }
 
 export function reviewAnchors(reviews: ReviewComment[], file: Source): Anchor[] {
   const relevant = reviews.filter((r) => r.path === file.path && r.source === file.source &&
-    (!file.saved || r.version === file.saved.key));
+    (!file.saved || r.version === file.saved.key) && (!file.revision || r.version === file.revision));
   if (!relevant.length) return [];
   const wanted = { old: new Set<number>(), new: new Set<number>() };
   const rows = { old: new Map<number, Row>(), new: new Map<number, Row>() };

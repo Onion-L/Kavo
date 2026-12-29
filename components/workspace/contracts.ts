@@ -28,7 +28,7 @@ export type QuoteRef = {
 export type ReviewComment = {
   id: string;
   path: string;
-  source: "worktree" | "index" | "turn";
+  source: "worktree" | "index" | "branch" | "commit" | "turn";
   version: string;
   side: "old" | "new";
   start: number;

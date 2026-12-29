@@ -15,7 +15,7 @@ function Preview() {
   void app.add("/work");
   return (
     <If when={app.chat()}>
-      <Inspector app={app} chat={app.chat()!} close={() => {}} onBranch={() => {}} />
+      <Inspector width={344} reviewing={() => {}} app={app} chat={app.chat()!} close={() => {}} onBranch={() => {}} />
     </If>
   );
 }

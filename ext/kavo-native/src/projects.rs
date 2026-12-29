@@ -127,6 +127,9 @@ pub struct Changes {
     branch: String,
     files: Vec<String>,
     originals: Vec<String>,
+    work: Vec<String>,
+    index: Vec<String>,
+    revision: String,
 }
 
 fn inspect(path: &str) -> Result<ProjectInfo, String> {
@@ -341,9 +344,9 @@ fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
 mod diff;
 pub(crate) mod edits;
 mod prompts;
+mod review;
 mod workspace;
 pub(crate) use diff::git;
-use diff::changes;
 use prompts::Prompt;
 pub(crate) use prompts::{SkillRef, append_skills};
 use workspace::Workspace;
@@ -400,7 +403,22 @@ impl Projects {
     }
 
     pub async fn changes(path: String, identity: String) -> Result<Changes, String> {
-        background(move || changes(&verify(&path, &identity)?)).await
+        background(move || review::overview(&path, &identity)).await
+    }
+
+    pub async fn review_targets(path: String, identity: String) -> Result<Vec<String>, String> {
+        background(move || review::targets(&path, &identity)).await
+    }
+
+    pub async fn comparison(
+        path: String,
+        identity: String,
+        target: String,
+        file: String,
+        original: String,
+        full: bool,
+    ) -> Result<Changes, String> {
+        background(move || review::compare(&path, &identity, &target, &file, &original, full)).await
     }
 
     pub async fn workspace(path: String, identity: String) -> Result<Workspace, String> {
@@ -635,7 +653,7 @@ mod tests {
         );
         fs::write(base.join("elsewhere"), "outside").unwrap();
         fs::write(root.join("新目录/one.md"), "inside").unwrap();
-        let delta = changes(&root).unwrap();
+        let delta = diff::changes(&root).unwrap();
         assert_eq!(delta.files, ["?? 新目录/one.md"]);
         fs::remove_dir_all(base).unwrap();
     }

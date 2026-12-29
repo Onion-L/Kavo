@@ -1404,6 +1404,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     patch: (c: Chat, file: string, staged: boolean, full: boolean) =>
       Projects.patch(c.project.path, c.project.identity, file, staged, full),
     changes: (c: Chat) => Projects.changes(c.project.path, c.project.identity),
+    reviewTargets: (c: Chat) => Projects.reviewTargets(c.project.path, c.project.identity),
+    comparison: (c: Chat, target: string, file = "", original = "", full = false) =>
+      Projects.comparison(c.project.path, c.project.identity, target, file, original, full),
     workspace: (c: Chat) => Projects.workspace(c.project.path, c.project.identity),
     openIn: (c: Chat, editor: string) => Projects.openIn(c.project.path, c.project.identity, editor),
     switchBranch,

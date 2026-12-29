@@ -2,9 +2,9 @@ import { expect, open, test } from "nsh/test";
 import { reviewAnchors } from "./components/workspace/daily/reviewAnchors";
 import type { ReviewComment } from "./components/workspace/contracts";
 
-async function review(patch?: () => string) {
+async function review(patch?: () => string, width = 1180) {
   const app = await open("./App.tsx", {
-    platform: "macos", width: 1180, height: 680, reducedMotion: true,
+    platform: "macos", width, height: 680, reducedMotion: true,
     modules: {
       "kavo-native": {
         ...(patch && { "Projects.patch": patch }),
@@ -377,4 +377,94 @@ test("review: queue review alone, edit it, send frozen code once, reopen and rew
   await draft.waitFor("review-edit-0");
   expect(draft.value("message")).toBe("");
   expect(draft.accessibility("send")?.disabled).toBe(false);
+});
+
+test("review: continuous Git patches keep navigation, selections and unread state per file", async () => {
+  const app = await review(undefined, 1560);
+  await app.waitFor("git-diff");
+  await app.waitFor("diff-header-change-both");
+  expect(app.layout("change-tree")!.x).toBeLessThan(app.layout("git-diff")!.x);
+  await app.press("change-long.txt");
+  await app.waitFor("diff-header-change-long.txt");
+  await app.press("复制补丁");
+  await app.waitUntil(() => !!app.clipboard()?.includes("+updated 2500"));
+  expect(app.clipboard()?.includes("<<<<<<<")).toBe(false);
+  await app.press("text:10 >> nth=1");
+  await app.waitFor("添加批注");
+  await app.press("添加批注");
+  await app.waitFor("diff-comment");
+  expect(app.texts().some((t) => t.includes("long.txt:10（未暂存 · 新"))).toBe(true);
+  expect(app.shows("updated 10")).toBe(true);
+  await app.paste("diff-comment", { text: "第二个文件" });
+  await app.press("加入草稿");
+  await app.waitFor("编辑行内批注");
+  await app.press("review-anchor-0");
+  await app.waitFor("已选 1 行");
+  await app.press("seen-change-long.txt");
+  await app.press("仅显示未阅文件");
+  await app.waitFor("change-long.txt", { state: "gone" });
+  await app.press("仅显示未阅文件");
+  await app.type("change-filter", "long");
+  await app.waitFor("change-both", { state: "gone" });
+  await app.waitFor("change-long.txt");
+  await app.press("打开文件标签页");
+  await app.waitFor("open-tab-change-both");
+  await app.press("open-tab-change-both");
+  await app.waitFor("pin-change-both");
+  await app.waitFor("Back");
+  await app.press("全部变更");
+  await app.waitFor("diff-header-change-both");
+  await app.press("pin-change-both");
+  await app.waitFor("Back");
+  await app.press("关闭 both");
+  await app.waitFor("pin-change-both", { state: "gone" });
+  await app.press("隐藏文件树");
+  await app.waitFor("change-tree", { state: "gone" });
+  await app.press("显示文件树");
+  await app.waitFor("change-tree");
+});
+
+test("review: compare Git branches and commits without changing the working tree", async () => {
+  const app = await review(undefined, 1560);
+  await app.press("审查范围");
+  await app.press("分支对比");
+  await app.waitFor("compare-refs/heads/incoming");
+  await app.press("compare-refs/heads/incoming");
+  await app.waitFor("change-both");
+  await app.waitFor("change-long.txt", { state: "gone" });
+  await app.press("复制补丁");
+  await app.waitUntil(() => !!app.clipboard()?.includes("-base\n+ours"));
+  await app.press("审查范围");
+  await app.press("单次提交");
+  await app.waitFor("modified");
+  await app.press("modified");
+  await app.waitFor("change-both");
+  await app.press("审查范围");
+  await app.press("Git 变更");
+  await app.waitFor("change-long.txt");
+});
+
+test("review: shared paths have independent staging, reading and copy targets", async () => {
+  const app = await review(undefined, 1560);
+  await app.type("change-filter", "shared.txt");
+  await app.waitFor("diff-header-change-shared.txt");
+  await app.waitFor("diff-header-staged-shared.txt");
+  await app.press("staged-shared.txt");
+  await app.press("复制补丁");
+  await app.waitUntil(() => !!app.clipboard()?.includes("+staged"));
+  expect(app.clipboard()?.includes("+working")).toBe(false);
+  await app.press("seen-staged-shared.txt");
+  await app.press("仅显示未阅文件");
+  await app.waitFor("staged-shared.txt", { state: "gone" });
+  await app.waitFor("change-shared.txt");
+  await app.press("Refresh");
+  await app.waitFor("diff-header-change-shared.txt");
+  await app.press("复制补丁");
+  await app.waitUntil(() => !!app.clipboard()?.includes("-staged\n+working"));
+  await app.press("Files");
+  await app.press("Changes");
+  await app.waitFor("change-shared.txt");
+  await app.press("仅显示未阅文件");
+  await app.waitFor("staged-shared.txt", { state: "gone" });
+  expect(app.shows("change-shared.txt")).toBe(true);
 });

@@ -4,6 +4,7 @@ export const minConversationWidth = 474;
 
 export function Resize(p: {
   value: Signal<number>;
+  id?: string;
   preview?: Signal<number | undefined>;
   size?: number;
   min: number;
@@ -44,7 +45,7 @@ export function Resize(p: {
   cleanup(end);
   return (
     <View
-      testID={"resize-" + p.edge}
+      testID={p.id ?? "resize-" + p.edge}
       hitSlop={3}
       class={
         "absolute " +

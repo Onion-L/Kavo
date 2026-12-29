@@ -173,6 +173,8 @@ function sessionView(chat: Chat, reader: object) {
     inspected: signal(false),
     revision: signal(0),
     rightPreview: signal<number>(),
+    reviewing: signal(false),
+    reviewWidth: signal(794),
     editingQuote: signal<EditingQuote | undefined>(),
     taskTabs: signal<string[]>([]),
     task: signal<string | undefined>(),
@@ -351,7 +353,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   const maxLeft = () => (compact() ? 358 : Math.min(358, available() - (right() ? 248 : 0)));
   const leftPreview = signal<number>();
   const leftWidth = () => Math.min(leftPreview() ?? app.leftWidth(), maxLeft());
-  const maxRight = () => Math.min(520, available() - (pinned() ? leftWidth() : 7));
+  const maxRight = () => Math.min(current()[0]?.reviewing() ? 1120 : 520, available() - (pinned() ? leftWidth() : 7));
   let previous: Chat | undefined;
   let reader = {};
   const current = computed(() => {
@@ -360,7 +362,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     previous = c;
     return c ? [sessionView(c, reader)] : [];
   });
-  const rightWidth = () => Math.min(current()[0]?.rightPreview() ?? app.rightWidth(), maxRight());
+  const panelWidth = () => current()[0]?.reviewing() ? current()[0].reviewWidth : app.rightWidth;
+  const rightWidth = () => Math.min(current()[0]?.rightPreview() ?? panelWidth()(), maxRight());
   effect(() => {
     if (right()) current()[0]?.inspected.set(true);
   });
@@ -569,6 +572,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   chat={c().chat}
                   close={toggleRight}
                   revision={c().revision()}
+                  width={rightWidth()}
+                  reviewing={c().reviewing.set}
                   requested={c().requested()}
                   onBranch={c().branch.set}
                   tasks={{
@@ -584,7 +589,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   }}
                 />
                 <Resize
-                  value={app.rightWidth}
+                  value={panelWidth()}
                   preview={c().rightPreview}
                   size={rightWidth()}
                   min={248}

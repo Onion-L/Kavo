@@ -1,11 +1,13 @@
-import { Clipboard, computed, linkedSignal, Scroll, signal, Text, View } from "nsh";
-import { Button, Dialog, DiffView, type DiffLineRange, type DiffViewRef } from "nsh/base";
+import { type JSX, Clipboard, computed, effect, linkedSignal, Scroll, signal, Text, View } from "nsh";
+import { Button, Dialog, DiffView, type DiffLineRange, type DiffVisibleRange, type DiffViewRef } from "nsh/base";
 import { Action, font, Label, muted, tc, tones, foreground } from "../controls";
 import { displayText, fontSizes } from "../themeBridge";
 import type { Chat } from "../daily";
 import { Body } from "../overlays";
 import type { ReviewComment } from "../contracts";
 import { reviewAnchors, reviewVersion } from "./reviewAnchors";
+import { diffColors } from "./ChangeTree";
+import type { Change, Collection } from "./changeSet";
 import { ReviewDialog } from "./ReviewCards";
 
 export function DiffReview(p: {
@@ -18,34 +20,84 @@ export function DiffReview(p: {
   context: () => void;
   stage: string;
   staged?: boolean;
+  source?: ReviewComment["source"];
+  revision?: string;
+  collection?: Collection;
+  navigate?: { id: string };
+  visible?: (id: string) => void;
+  header?: (file: Change) => JSX.Element;
+  toolbar?: () => JSX.Element;
   saved?: { key: string; before: string; after: string };
 }) {
   const split = signal(false);
+  const colors = computed(() => p.saved ? tones() : diffColors());
   const wide = signal(false);
   function reset() {
-    void p.path;
-    void p.patch;
-    void p.stage;
-    void p.staged;
+    if (p.collection) void p.collection.patch;
+    else {
+      void p.path;
+      void p.patch;
+      void p.stage;
+      void p.staged;
+      void p.revision;
+    }
     void p.saved?.key;
     void wide();
     return undefined;
   }
   const selected = linkedSignal<DiffLineRange | undefined>(reset);
   const excerpt = linkedSignal<ReviewComment | undefined>(reset);
-  const source = (): ReviewComment["source"] => p.saved ? "turn" : p.staged ? "index" : "worktree";
-  const file = () => ({ source: source(), path: p.path, saved: p.saved, patch: p.patch });
-  const anchors = computed(() => reviewAnchors(p.chat.reviews(), file()));
+  const source = (): ReviewComment["source"] => p.source ?? (p.saved ? "turn" : p.staged ? "index" : "worktree");
+  const file = () => ({ source: source(), path: p.path, saved: p.saved, patch: p.patch, revision: p.revision });
+  const anchors = computed(() => {
+    const notes = p.chat.reviews();
+    if (!notes.length) return [];
+    if (!p.collection) return reviewAnchors(notes, file());
+    return p.collection.files.flatMap((item) => reviewAnchors(notes, item).map((anchor) => {
+      const range = anchor.range;
+      if (!range) return anchor;
+      const offset = item.offset[range.side];
+      return { ...anchor, range: { ...range, start: range.start + offset, end: range.end + offset } };
+    }));
+  });
   const annotations = computed(() => anchors().flatMap(({ range, review }) =>
     range ? [{ id: review.id, side: range.side, line: range.end }] : []));
   const jumped = linkedSignal<number | undefined>(reset);
   const error = linkedSignal<string | undefined>(reset);
   const empty = { added: 0, deleted: 0, hunks: 0 };
   const measured = signal(empty);
-  const hasHunks = () => !!p.saved || /^@@ /m.test(p.patch);
+  const hasHunks = () => !!p.collection || !!p.saved || /^@@ /m.test(p.patch);
   const unresolved = () => p.patch.startsWith("* Unmerged path ") && !p.patch.includes("\ndiff --git ");
   const stats = () => hasHunks() ? measured() : empty;
   let view: DiffViewRef;
+  let requested: string | undefined;
+  const height = signal(0);
+  const marks = signal<{ top: number; height: number; added: boolean; deleted: boolean }[]>([]);
+  effect(() => {
+    const id = p.navigate?.id;
+    const target = p.collection?.files.find((item) => item.id === id);
+    if (!target) return;
+    const frame = requestAnimationFrame(() => {
+      requested = target.key;
+      view?.expandFile(target.key);
+      view?.scrollToFile(target.key);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  function visible(range: DiffVisibleRange) {
+    const files = p.collection?.files;
+    if (!files) return;
+    if (requested && (range.old.some((line) => line.path === requested) || range.new.some((line) => line.path === requested))) {
+      const target = files.find((item) => item.key === requested);
+      requested = undefined;
+      if (target) p.visible?.(target.id);
+      return;
+    }
+    const first = range.old[0]?.path;
+    const second = range.new[0]?.path;
+    const row = files.find((item) => item.key === first || item.key === second);
+    if (row) p.visible?.(row.id);
+  }
   async function jump(forward: boolean) {
     const screen = view;
     const patch = p.patch;
@@ -112,13 +164,19 @@ export function DiffReview(p: {
         return;
       }
       const lines = from.number + (end === start ? "" : "-" + to.number);
-      const version = reviewVersion(file(), side);
-      const label = [p.stage || "未暂存", side === "old" ? "旧" : "新", version].filter(Boolean).join(" · ");
-      const path = p.path.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
+      const item = p.collection?.files[from.file ?? 0];
+      if (p.collection && !item) {
+        error.set("无法确定选中文件，请重新选择");
+        return;
+      }
+      const origin = item ?? file();
+      const version = reviewVersion(origin, side);
+      const label = [item?.label || p.stage || "未暂存", side === "old" ? "旧" : "新", version].filter(Boolean).join(" · ");
+      const path = origin.path.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
       const location = path + ":" + lines + "（" + label + "）";
       if (comment) {
         excerpt.set({
-          id: replace?.id ?? "", path: p.path, source: source(), version, side, start: from.number, end: to.number,
+          id: replace?.id ?? "", path: origin.path, source: origin.source, version, side, start: from.number, end: to.number,
           location, code, comment: replace?.comment ?? "",
         });
       } else {
@@ -133,11 +191,21 @@ export function DiffReview(p: {
     return (
       <View class="flex-1 min-h-0">
         <View class="flex-row items-center px-2 h-9 gap-1">
-          <Label literal flex middle size={12} color={muted}>{wide() ? p.path : p.stage}</Label>
-          <Label color={tones().added} size={12}>{"+" + stats().added}</Label>
-          <Label color={tones().removed} size={12}>{"−" + stats().deleted}</Label>
+          <If when={p.toolbar && !wide()}>
+            {() => p.toolbar!()}
+          </If>
+          <If when={!p.toolbar || wide()}>
+            <Label literal flex middle size={12} color={muted}>{wide() ? p.path : p.stage}</Label>
+            <Label color={colors().added} size={12}>{"+" + stats().added}</Label>
+            <Label color={colors().removed} size={12}>{"−" + stats().deleted}</Label>
+          </If>
           <Action label="上一处变更" icon="up" disabled={!stats().hunks} onPress={() => void jump(false)} />
           <Action label="下一处变更" icon="bottom" disabled={!stats().hunks} onPress={() => void jump(true)} />
+          <If when={p.collection}>
+            <Action label="完整上下文" icon="document" pressed={p.full} onPress={p.context} />
+            <View class="h-4 w-px bg-line mx-1" />
+            <Action label="统一对比" icon="splitHorizontal" pressed={!split()} onPress={() => split.set(false)} />
+          </If>
           <Action label="并排对比" icon="split" disabled={!hasHunks()} pressed={split()} onPress={() => split.update((v) => !v)} />
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
@@ -156,7 +224,8 @@ export function DiffReview(p: {
                         onPress={() => {
                           const range = a().range;
                           if (!range) return excerpt.set(review());
-                          view.revealLine(range.side, review().start - 1, { path: review().path, vertical: "center" });
+                          const entry = p.collection?.files.find((f) => f.path === review().path && f.source === review().source);
+                          view.revealLine(range.side, review().start - 1, { path: entry?.key ?? review().path, vertical: "center" });
                           view.setSelectedLines(range);
                           error.set(undefined);
                           selected.set(range);
@@ -187,39 +256,81 @@ export function DiffReview(p: {
             </View>
           </Scroll>
         }>
-          <DiffView
-            testID="git-diff"
-            annotations={annotations()}
-            renderAnnotation={(a) => (
-              <If when={p.chat.reviews().find((r) => r.id === a.id)}>
-                {(item) => (
-                  <Button class="bg-elevated p-2 rounded-lg mx-2 my-1 hover:bg-hover"
-                    accessibilityLabel="编辑行内批注" onPress={() => excerpt.set(item())}>
-                    <Label literal size={12}>{displayText(item().comment)}</Label>
-                  </Button>
-                )}
-              </If>
-            )}
-            class="flex-1 min-h-0"
-            ref={(node) => (view = node)}
-            patch={p.saved ? undefined : p.patch}
-            oldValue={p.saved?.before}
-            newValue={p.saved?.after}
-            language={p.saved ? p.path : undefined}
-            expandAll={!!p.saved && p.full}
-            layout={split() ? "split" : "unified"}
-            inline="word"
-            softWrap={p.wrap ?? true}
-            indicators={(p.markers ?? "signs") === "color" ? "none" : "classic"}
-            fontFamily={font.code}
-            fontSize={fontSizes().code()}
-            lineHeight={20}
-            onStatsChange={(e) => measured.set(e.stats)}
-            onLineSelectionChange={(e) => {
-              selected.set(e.range ?? undefined);
-              error.set(undefined);
-            }}
-          />
+          <View class="flex-1 min-h-0">
+            <DiffView
+              testID="git-diff"
+              annotations={annotations()}
+              renderAnnotation={(a) => (
+                <If when={p.chat.reviews().find((r) => r.id === a.id)}>
+                  {(item) => (
+                    <Button class="bg-elevated p-2 rounded-lg mx-2 my-1 hover:bg-hover"
+                      accessibilityLabel="编辑行内批注" onPress={() => excerpt.set(item())}>
+                      <Label literal size={12}>{displayText(item().comment)}</Label>
+                    </Button>
+                  )}
+                </If>
+              )}
+              class="flex-1 min-h-0"
+              ref={(node) => (view = node)}
+              patch={p.saved ? undefined : p.collection?.patch ?? p.patch}
+              renderFileHeader={p.collection ? (f) => (
+                <If when={p.collection?.files[f.index]}>{(item) => p.header?.(item())}</If>
+              ) : undefined}
+              onVisibleRangeChange={({ visibleRange }) => visible(visibleRange)}
+              onScroll={p.collection ? (e) => height.set(e.contentSize.height) : undefined}
+              onHunkBoundsChange={p.collection ? async ({ hunkBounds }) => {
+                const screen = view;
+                const data = p.collection;
+                const hunks = await screen.hunks();
+                if (screen !== view || data !== p.collection) return;
+                const step = Math.max(1, Math.ceil(hunkBounds.length / 180));
+                marks.set(hunkBounds.filter((_, i) => i % step === 0).map(({ bounds, index }) => ({
+                  top: bounds.origin.y, height: bounds.size.height,
+                  added: !!hunks[index]?.newLines, deleted: !!hunks[index]?.oldLines,
+                })));
+              } : undefined}
+              styles={{
+                fileHeader: { backgroundColor: tones().inlineBg },
+                lineNumberAdded: { color: colors().added },
+                lineNumberDeleted: { color: colors().removed },
+                lineAdded: { backgroundColor: colors().addedBg },
+                lineDeleted: { backgroundColor: colors().removedBg },
+                wordAdded: { backgroundColor: colors().addedWord },
+                wordDeleted: { backgroundColor: colors().removedWord },
+                indicatorAdded: { color: colors().added },
+                indicatorDeleted: { color: colors().removed },
+              }}
+              oldValue={p.saved?.before}
+              newValue={p.saved?.after}
+              language={p.saved ? p.path : undefined}
+              expandAll={!!p.saved && p.full}
+              layout={split() ? "split" : "unified"}
+              inline="word"
+              softWrap={p.wrap ?? true}
+              indicators={(p.markers ?? "signs") === "color" ? "bars" : "classic"}
+              fontFamily={font.code}
+              fontSize={fontSizes().code()}
+              lineHeight={p.collection ? 24 : 20}
+              onStatsChange={(e) => measured.set(e.stats)}
+              onLineSelectionChange={(e) => {
+                selected.set(e.range ?? undefined);
+                error.set(undefined);
+              }}
+            />
+            <If when={p.collection && height() > 0}>
+              <View class="absolute top-0 bottom-0 right-0 w-[3px] overflow-hidden" style={{ pointerEvents: "none" }}>
+                <Each of={marks()} key="index">
+                  {(mark) => (
+                    <View class="absolute w-full min-h-[2px] opacity-60"
+                      style={{ top: `${mark().top / height() * 100}%`, height: `${mark().height / height() * 100}%` }}>
+                      <If when={mark().deleted}><View class="flex-1" style={{ backgroundColor: colors().removed }} /></If>
+                      <If when={mark().added}><View class="flex-1" style={{ backgroundColor: colors().added }} /></If>
+                    </View>
+                  )}
+                </Each>
+              </View>
+            </If>
+          </View>
         </If>
         <View class="flex-row items-center px-2 h-10 gap-1">
           <Label color={muted} flex size={12}>{hint()}</Label>
@@ -227,7 +338,9 @@ export function DiffReview(p: {
             <Action label="引用位置到草稿" icon="link" onPress={() => void quote(false)} />
             <Action label="添加批注" icon="pen" onPress={() => void quote(true)} />
           </If>
-          <Action label="完整上下文" icon="document" disabled={!hasHunks()} pressed={p.full} onPress={p.context} />
+          <If when={!p.collection}>
+            <Action label="完整上下文" icon="document" disabled={!hasHunks()} pressed={p.full} onPress={p.context} />
+          </If>
           <If when={!p.saved}>
             <Action label="复制补丁" icon="copy" disabled={!p.patch || unresolved()} onPress={() => void Clipboard.writeText(p.patch)} />
           </If>

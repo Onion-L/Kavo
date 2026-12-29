@@ -31,3 +31,6 @@ printf '\000updated' > logo
 echo append >> oversized
 awk '{ if (NR==10 || NR==2500 || NR==4995) $1="updated"; print }' long.txt > changed
 mv changed long.txt
+echo staged > shared.txt
+git add shared.txt
+echo working > shared.txt

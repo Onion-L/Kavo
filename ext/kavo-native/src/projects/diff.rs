@@ -5,7 +5,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-const LIMIT: u64 = 4 * 1024 * 1024;
+pub(super) const LIMIT: u64 = 4 * 1024 * 1024;
 
 pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut child = Command::new("git")
@@ -105,10 +105,13 @@ pub(super) fn changes(root: &Path) -> Result<Changes, String> {
         branch,
         files,
         originals,
+        work: Vec::new(),
+        index: Vec::new(),
+        revision: String::new(),
     })
 }
 
-fn relative(file: &str) -> bool {
+pub(super) fn relative(file: &str) -> bool {
     !file.is_empty()
         && !file.contains(['\r', '\n', '\0'])
         && Path::new(file)
@@ -133,6 +136,19 @@ pub(super) fn patch(
         .iter()
         .position(|s| &s[3..] == file)
         .ok_or("文件已无变更，请刷新列表。")?;
+    let text = read_patch(&root, &list, i, staged, full)?;
+    verify(path, identity)?;
+    Ok(text)
+}
+
+pub(super) fn read_patch(
+    root: &Path,
+    list: &Changes,
+    i: usize,
+    staged: bool,
+    full: bool,
+) -> Result<String, String> {
+    let file = &list.files[i][3..];
     let code = &list.files[i][..2];
     let context = if full { LIMIT } else { 3 };
     let unified = format!("--unified={context}");
@@ -157,7 +173,7 @@ pub(super) fn patch(
             || !item
                 .parent()
                 .and_then(|p| p.canonicalize().ok())
-                .is_some_and(|p| p.starts_with(&root))
+                .is_some_and(|p| p.starts_with(root))
         {
             return Err("无法预览项目外文件或特殊文件".into());
         }
@@ -174,9 +190,7 @@ pub(super) fn patch(
             args.push(&list.originals[i]);
         }
     }
-    let patch = git(&root, &args)?;
-    verify(path, identity)?;
-    Ok(patch)
+    git(root, &args)
 }
 
 #[cfg(test)]
