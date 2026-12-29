@@ -962,6 +962,40 @@ test("recovery: OpenCode resolves the old default for the draft without rewritin
   expect(lookups).toEqual([]);
 });
 
+test("new session settings: use the reopened chat over another provider's last choice", async () => {
+  const history = fixture("finished", "原稿");
+  const snapshot = history.snapshot!;
+  snapshot.preferences.lastHarness = "opencode";
+  const original = snapshot.sessions[0];
+  original.draft.settings = { ...settings, mode: "autoEdit" };
+  const { app, saves } = await boot(history);
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.value("message") === "");
+  await app.wait(250);
+  const saved = saves.at(-1)!;
+  const fresh = saved.sessions.find((row) => row.id === saved.current)!;
+  expect(fresh.draft.settings).toEqual(original.draft.settings);
+  expect(fresh.draft.harness).toBe("codex");
+  expect(fresh.bindings).toEqual([]);
+  expect(fresh.turns).toEqual([]);
+  expect(fresh.draft.files).toEqual([]);
+  expect(fresh.draft.id === original.draft.id).toBe(false);
+  expect(saved.sessions.find((row) => row.id === original.id)?.draft.text).toBe("原稿");
+});
+
+test("new session settings: pending review forces read-only even when inheriting an elevated choice", async () => {
+  const history = fixture("possible", "待核对草稿");
+  history.snapshot!.sessions[0].draft.settings = { ...settings, mode: "autoEdit" };
+  const { app, saves } = await boot(history);
+  await app.keyboard.press("mod+n");
+  await app.waitFor("只读");
+  await app.wait(250);
+  const saved = saves.at(-1)!;
+  expect(saved.sessions.find((row) => row.id === saved.current)?.draft.settings)
+    .toEqual({ ...settings, mode: "readOnly" });
+  expect(saved.sessions.find((row) => row.id === "s")?.needsReview).toBe(true);
+});
+
 test("recovery: new OpenCode project chats only reuse a valid choice from the same source", async () => {
   for (const variant of ["same", "other-cli", "removed", "other-project", "older-blank"]) {
     const history = fixture("finished", "original", "opencode");
@@ -969,6 +1003,7 @@ test("recovery: new OpenCode project chats only reuse a valid choice from the sa
     snapshot.preferences.lastHarness = "opencode";
     snapshot.preferences.opencodeCommand = variant === "other-cli" ? "/other/opencode" : "/missing/opencode";
     const row = snapshot.sessions[0];
+    if (variant === "other-cli") row.draft.settings = { ...settings, mode: "autoEdit" };
     if (variant === "removed") row.draft.settings = { ...settings, model: "removed" };
     if (variant === "older-blank") {
       snapshot.sessions.push({
@@ -991,7 +1026,11 @@ test("recovery: new OpenCode project chats only reuse a valid choice from the sa
     expect(app.accessibility("model-picker")?.name).toBe(
       variant === "same" || variant === "older-blank" ? "OpenCode · saved · High" : "OpenCode · 选择模型",
     );
-    expect(saves.at(-1)!.sessions[0].bindings).toEqual([]);
+    const saved = saves.at(-1)!;
+    const fresh = saved.sessions.find((s) => s.id === saved.current)!;
+    expect(fresh.bindings).toEqual([]);
+    if (variant === "other-cli") expect(fresh.draft.settings.mode).toBe("confirm");
+    if (variant === "older-blank") expect(saved.current).toBe("blank");
     expect(lookups).toEqual(variant === "other-cli" ? ["project", "source /other/opencode"] : ["project"]);
   }
 });
@@ -1409,15 +1448,19 @@ test("timeline: an unconfirmed outcome cannot be rewound", async () => {
 });
 
 test("timeline: opening an external prompt link needs consent and preserves the current draft", async () => {
-  const { app, lookups } = await boot(fixture("finished", "keep this"), undefined, "kavo://prompt?text=%2Ftest%20link");
+  const history = fixture("finished", "keep this");
+  history.snapshot!.sessions[0].draft.settings = { ...settings, mode: "autoEdit" };
+  const { app, lookups } = await boot(history, undefined, "kavo://prompt?text=%2Ftest%20link");
   await app.waitFor("填入草稿");
   expect(app.value("message")).toBe("keep this");
   await app.press("confirm");
   await app.waitUntil(() => app.value("message") === "/test link");
+  expect(app.shows("逐次确认")).toBe(true);
   expect(app.shows("recorded answer")).toBe(false);
   expect(lookups).toEqual([]);
   await app.press("Offline");
   await app.waitFor("recorded answer");
+  expect(app.shows("自动编辑")).toBe(true);
   expect(app.value("message")).toBe("keep this");
 });
 

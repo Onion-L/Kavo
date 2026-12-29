@@ -1349,6 +1349,90 @@ const pro = {
 };
 const catalog = () => JSON.stringify([pro, basic]);
 
+test("new session settings: use the active draft on creation and on reuse without changing other chats", async () => {
+  const alternate = { ...pro, id: "alternate", name: "Alternate", isDefault: false };
+  const app = await workspace(false, () => JSON.stringify([pro, alternate])).app;
+  await add(app, "/work");
+  await app.type("message", "原来草稿");
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.value("message") === "");
+  await app.press("原来草稿");
+  await app.press("model-picker");
+  await app.press("model-alternate");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.press("permissions");
+  await app.press("mode-autoEdit");
+  await app.press("allow-permission");
+  await app.hover("project-/work");
+  await app.press("在 /work 中新建会话");
+  expect(app.value("message")).toBe("");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Alternate · High");
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.type("message", "另一份草稿");
+  await app.press("permissions");
+  await app.press("mode-fullAccess");
+  await app.press("allow-permission");
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.value("message") === "");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Alternate · High");
+  expect(app.shows("完全访问")).toBe(true);
+  await app.press("model-picker");
+  await app.press("model-pro");
+  await app.keyboard.press("escape");
+  await app.press("permissions");
+  await app.press("mode-confirm");
+  await app.press("原来草稿");
+  expect(app.value("message")).toBe("原来草稿");
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.keyboard.press("mod+n");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Alternate · High");
+  expect(app.shows("自动编辑")).toBe(true);
+  await app.press("另一份草稿");
+  expect(app.value("message")).toBe("另一份草稿");
+  expect(app.shows("完全访问")).toBe(true);
+});
+
+test("new session settings: carry model and permissions to a standalone draft without a cached catalog", async () => {
+  const app = await workspace(false, () => JSON.stringify([pro, { ...basic, name: "Local Basic" }])).app;
+  await add(app, "/work");
+  await app.press("model-picker");
+  await app.press("model-basic");
+  await app.keyboard.press("escape");
+  await app.press("permissions");
+  await app.press("mode-fullAccess");
+  await app.press("allow-permission");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitFor("greeting");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Local Basic");
+  expect(app.shows("完全访问")).toBe(true);
+  await app.press("model-picker");
+  await app.waitFor("model-basic");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Local Basic");
+});
+
+test("new session settings: a reused blank checks the refreshed catalog before rejecting a choice", async () => {
+  const extra = { ...basic, id: "extra", name: "Extra" };
+  const app = await workspace(false, () => JSON.stringify([pro, extra]), false, catalog()).app;
+  await add(app, "/work");
+  await app.type("message", "保留这个草稿");
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.value("message") === "");
+  await app.press("保留这个草稿");
+  await app.press("model-picker");
+  await app.press("Refresh Codex models");
+  await app.waitFor("model-extra");
+  await app.press("model-extra");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+n");
+  await app.waitUntil(() => app.value("message") === "");
+  expect(app.shows("原模型或推理强度不可用，请重新选择。")).toBe(false);
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Extra");
+  await app.press("model-picker");
+  await app.waitFor("model-extra");
+  expect(app.shows("model-basic")).toBe(false);
+});
+
 test("daily: editor menus anchor to their toolbar buttons with tall drafts and small panes", async () => {
   const efforts = ["low", "high", "xhigh", "extra"].map((id) => ({ id, description: id }));
   const app = await workspace(false, () => JSON.stringify([{ ...pro, efforts }, basic])).app;
@@ -1426,7 +1510,7 @@ test("daily models: use saved options until an explicit provider refresh, includ
   await app.keyboard.press("alt+m");
   expect(app.shows("model-pro")).toBe(true);
   expect(app.shows("model-basic")).toBe(false);
-  expect(app.accessibility("effort-low")?.selected).toBe(true);
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
   await app.keyboard.press("escape");
   await add(app, "/project");
   await app.waitFor("Pro");
@@ -1471,7 +1555,7 @@ test("daily standalone: each shortcut opens an empty chat, the picker and inspec
   expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
   await app.keyboard.press("mod+n");
   expect(app.value("message")).toBe("");
-  expect(app.accessibility("model-picker")?.name).toBe("Codex");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
   await app.keyboard.press("mod+alt+b");
   await app.waitFor("inspector-content");
   expect(app.shows("变更")).toBe(false);
@@ -1886,6 +1970,7 @@ async function localProject() {
         "LocalStore.save": () => {},
         "LocalStore.select": () => {},
         "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
+        "CodexModels.cached": () => "",
         "OpenCodeModels.list": catalog,
       },
     },
@@ -1955,12 +2040,14 @@ test("daily models: a delayed first catalog cannot follow the active chat", asyn
   await app.type("message", "甲");
   await openLocal(app, "ext");
   await app.type("message", "乙");
-  await app.waitFor("other-folder");
-  await app.wait(300);
   await app.press("model-picker");
+  await app.waitFor("model-other-folder");
   expect(app.shows("model-only-here")).toBe(false);
-  expect(app.shows("model-other-folder")).toBe(true);
+  await app.press("model-other-folder");
   await app.keyboard.press("escape");
+  await app.wait(300);
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · other-folder · Low");
+  expect(app.value("message")).toBe("乙");
   await app.keyboard.press("mod+k");
   await app.type("session-search", "/tests");
   await app.submit("session-search");

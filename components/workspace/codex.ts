@@ -125,6 +125,7 @@ function modelCatalog(harness: Harness) {
   const options = signal<ModelOption[]>([]);
   const catalog = signal<string[]>([]);
   const selected = signal("");
+  const inheritedName = signal<string>();
   const effort = signal("");
   const loading = signal(false);
   const error = signal("");
@@ -132,9 +133,11 @@ function modelCatalog(harness: Harness) {
   type Discovery = { cli: string; version: string | null };
   const discovery = signal<Discovery>();
   const choices = () => stale() ? [] : options();
+  const selectedName = () => choices().find((option) => option.id === selected())?.name ?? inheritedName();
   let lookup: { cwd: string; command: string } | undefined;
   function reset(keepChoice = false) {
     lookup = undefined;
+    inheritedName.set(undefined);
     discovery.set(undefined);
     if (!keepChoice) {
       selected.set("");
@@ -149,6 +152,7 @@ function modelCatalog(harness: Harness) {
   function setModels(available: ModelOption[], live?: Discovery) {
     discovery.set(live);
     options.set(available);
+    inheritedName.set(undefined);
     catalog.set(available.map((option) => option.id));
     stale.set(false);
   }
@@ -187,7 +191,7 @@ function modelCatalog(harness: Harness) {
     }
   }
   return {
-    options, choices, catalog, selected, effort, loading, error, stale, discovery, reset, setModels, cached, load,
+    options, choices, catalog, selected, selectedName, inheritedName, effort, loading, error, stale, discovery, reset, setModels, cached, load,
     source: (command: string) => api.source(command),
   };
 }

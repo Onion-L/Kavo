@@ -71,6 +71,8 @@ async function openCodeDraft(failFirst = false, compact = false) {
 
 test("daily settings: new provider applies only to new chats and keeps the draft and last selection", async () => {
   const { app, saved, queries } = await openCodeDraft();
+  await app.press("permissions");
+  await app.press("mode-autoEdit");
   await app.press("Settings");
   await app.press("preference-newChat");
   await app.press("Codex");
@@ -80,6 +82,8 @@ test("daily settings: new provider applies only to new chats and keeps the draft
   await app.keyboard.press("mod+alt+n");
   await app.waitUntil(() => app.accessibility("model-picker")?.name === "Codex");
   await app.wait(200);
+  expect(app.shows("逐次确认")).toBe(true);
+  expect(saved().sessions[1].draft.settings.mode).toBe("autoEdit");
   expect(saved().preferences.lastHarness).toBe("opencode");
   expect(queries).toEqual([]);
 });
@@ -179,6 +183,8 @@ test("daily providers: a new chat shows the last explicit OpenCode model and eff
   await app.press("effort-high");
   await app.keyboard.press("escape");
   expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
+  await app.press("permissions");
+  await app.press("mode-autoEdit");
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.wait(250);
@@ -187,7 +193,7 @@ test("daily providers: a new chat shows the last explicit OpenCode model and eff
   expect(app.shows("id:model-picker >> text:Shared")).toBe(true);
   expect(app.accessibility("model-picker")?.name).toBe("OpenCode · Shared · High");
   const [fresh, original] = saved().sessions;
-  expect(fresh.draft.settings).toEqual({ model: "shared", effort: "high", mode: "confirm" });
+  expect(fresh.draft.settings).toEqual({ model: "shared", effort: "high", mode: "autoEdit" });
   expect(fresh.bindings).toEqual([]);
   expect(original.draft.text).toBe("未发草稿");
   expect(queries).toEqual(["/tools with space/opencode"]);
@@ -216,6 +222,7 @@ async function setup() {
   });
   await app.waitFor("ready");
   await app.type("root", project);
+  await app.press("clear-selection");
   await app.press("add");
   await app.waitFor("only-here/low");
   return app;
@@ -230,6 +237,7 @@ async function standalone(list?: (cwd: string, command: string) => string) {
   });
   await app.waitFor("ready");
   await app.type("root", project);
+  await app.press("clear-selection");
   await app.press("standalone");
   await app.waitFor("independent");
   return app;
@@ -412,6 +420,22 @@ test("daily context: live window, hover, manual compaction and unsent draft", as
   await app.waitFor("final5");
 });
 
+test("new session settings: the first turn uses the inherited effort on a fresh thread", async () => {
+  const app = await setup();
+  await app.press("high");
+  await app.press("submit");
+  await app.waitFor("messages=expect-high|final3");
+  await app.waitFor("idle");
+  await app.press("B");
+  await app.waitFor("messages=");
+  await app.waitFor("only-here/high");
+  await app.press("submit");
+  await app.waitFor("messages=expect-high|final3");
+  expect(app.shows("only-here requested high")).toBe(true);
+  await app.press("A");
+  await app.waitFor("messages=expect-high|final3");
+});
+
 test("daily bridge: model and effort follow each send, not the latest selection", async () => {
   const app = await setup();
   expect(app.shows("only-here,no-effort")).toBe(true);
@@ -584,6 +608,11 @@ test("daily bridge: a pending approval and an interrupt stay in the sending chat
   await app.waitFor("independent");
   expect(app.shows("approval-bar")).toBe(false);
   expect(app.shows("pending=1")).toBe(true);
+  await app.press("slow");
+  await app.waitFor("原模型或推理强度不可用，请重新选择。");
+  expect(app.shows("draft=slow-reply")).toBe(true);
+  expect(app.shows("unbound")).toBe(true);
+  await app.press("default");
   await app.press("slow");
   await app.waitFor("B-start");
   await app.press("first");
@@ -2570,7 +2599,10 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
 });
 
 async function claudeTaskWindow() {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const app = await open("./App.tsx", {
+    platform: "macos", width: 1120, height: 740,
+    storage: { "kavo.device.v1": JSON.stringify({ newChat: "codex" }) },
+  });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -2691,6 +2723,9 @@ async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers
   await app.waitFor("model-other-folder");
   await app.press("model-other-folder");
   await app.keyboard.press("escape");
+  await app.press("permissions");
+  await app.waitFor("mode-confirm");
+  await app.press("mode-confirm");
 }
 
 test("daily commands: Escape closes suggestions before it can stop an active turn", async () => {

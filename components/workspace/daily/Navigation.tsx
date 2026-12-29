@@ -191,6 +191,7 @@ export function navigation(
     chooseProject,
     newSession,
     standalone,
+    linkedPrompt: () => start(() => app.standalone("linked")),
     create,
   };
 }

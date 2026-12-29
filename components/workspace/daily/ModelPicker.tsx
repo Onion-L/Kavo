@@ -521,11 +521,10 @@ export function ModelPicker(p: Props) {
   let trigger!: ViewRef;
   const models = () => p.chat.codex.models(p.chat.nextHarness());
   const provider = () => title(p.chat.nextHarness());
-  const selectedModel = () => models().choices().find((o) => o.id === models().selected());
   const emptyLabel = () =>
     p.loading ? t("Loading models…") : p.chat.nextHarness() === "opencode" ? t("Choose a model") : provider();
-  const label = () => shortModelLabel(models().selected(), selectedModel()?.name) || emptyLabel();
-  const fullLabel = () => modelLabel(models().selected(), selectedModel()?.name) || emptyLabel();
+  const label = () => shortModelLabel(models().selected(), models().selectedName()) || emptyLabel();
+  const fullLabel = () => modelLabel(models().selected(), models().selectedName()) || emptyLabel();
   const summary = () =>
     [label() === provider() ? "" : provider(), label(), effortLabel(models().effort())]
       .filter(Boolean)

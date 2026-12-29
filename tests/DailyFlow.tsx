@@ -54,6 +54,7 @@ function Flow() {
       <Text>{app.error() || app.unsaved() || (app.ready() ? "ready" : "loading")}</Text>
       <View class="flex-row gap-2">
         {command("open-existing", () => fresh.set(!!app.chat()))}
+        {command("clear-selection", () => app.chat.set(undefined))}
         {command("project-switch", async () => {
           const chat = c();
           chat.codex.quotaPlan.set("Previous");

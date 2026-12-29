@@ -114,8 +114,7 @@ export function isBlankSession(c: Chat) {
   return !c.pinned() && !c.unread() && c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
     !c.quotes().length && !c.reviews().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
-    !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
-    (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly") && !c.terminal.groups().length;
+    !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length && !c.terminal.groups().length;
 }
 
 function reason(error: unknown) {
@@ -446,14 +445,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const generation = ++c.lookup[h];
     const { path, identity } = c.project;
     const source = sourceOf(c, h);
-    const empty = !c.command && !c.log.turns.length && !c.draft() && !c.files().length && !c.quotes().length && !c.reviews().length && !c.attachments().length;
-    let choice = h === "opencode" && empty && !models.selected()
-      ? lastOpenCode.get(openCodeScope(c.project)) : undefined;
     const options = await models.cached(path, source, identity).catch(() => undefined);
-    if (options?.length && choice?.command && choice.command !== source) {
-      const resolved = await models.source(source).catch(() => undefined);
-      if (resolved !== choice.command) choice = undefined;
-    }
     if (disposed || generation !== c.lookup[h] || models.loading()) return;
     if (!options?.length) {
       if (discoverIfMissing && c.codex.harness() === h) await loadProvider(c, h);
@@ -461,13 +453,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     batch(() => {
       models.setModels(options);
-      if (choice && c.codex.harness() === h && !models.selected()) {
-        const effort = resolveEffort(c, h, choice.model, choice.effort);
-        if (valid(c, choice.model, effort, h)) {
-          models.selected.set(choice.model);
-          models.effort.set(effort);
-        }
-      }
       reconcileModels(c, h);
     });
   }
@@ -577,22 +562,69 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function newChatHarness() {
     const choice = device.values().newChat;
-    return harnesses.find((h) => h === choice) ?? lastHarness();
+    return harnesses.find((h) => h === choice) ?? chat()?.nextHarness() ?? lastHarness();
   }
   function concurrent(c: Chat) {
     return !!c.writerId() || sessions().some((peer) =>
       peer !== c && peer.project === c.project && (peer.busy() || peer.codex.needsReview()));
   }
-  function prepareBlank(c: Chat) {
-    if (concurrent(c) && c.codex.mode() === "confirm") c.codex.mode.set("readOnly");
+  function newChatSettings(project: Project, harness: Harness, current: Chat | undefined, linked: boolean) {
+    const mode = current?.handoff()?.settings.mode ?? current?.codex.mode();
+    const fallback: Settings = { model: "", effort: "", mode: mode === "readOnly" ? "readOnly" : "confirm" };
+    if (current?.nextHarness() !== harness) {
+      const previous = harness === "opencode" && lastOpenCode.get(openCodeScope(project));
+      if (!previous) return { settings: fallback, fallback };
+      const { model, effort, command } = previous;
+      return { settings: { model, effort, mode: fallback.mode }, command, fallback };
+    }
+    const models = current.codex.models(harness);
+    const model = models.selected();
+    const effort = models.effort();
+    const unavailable = harness === "opencode" && models.options().length && !valid(current, model, effort, harness);
+    const settings = {
+      model: unavailable ? "" : model,
+      effort: unavailable ? "" : effort,
+      mode: linked || harness === "claude" ? fallback.mode : mode ?? fallback.mode,
+    };
+    return { settings, command: pinnedSource(current, harness), name: models.selectedName(), fallback };
   }
-  function start(project: Project, harness = newChatHarness()) {
-    const c = conversation(project, harness);
-    prepareBlank(c);
-    sessions.update((list) => [c, ...list]);
-    chat.set(c);
-    void restoreModels(c, !isStandalone(project) && c.codex.harness() === "codex");
+  async function start(project: Project, kind: "new" | "register" | "linked" = "new") {
+    const current = chat();
+    const harness = newChatHarness();
+    const source = providerCommand(harness)();
+    const choice = newChatSettings(project, harness, current, kind === "linked");
+    let settings = choice.settings;
+    if (choice.command && choice.command !== source) {
+      const resolved = await current?.codex.models(harness).source(source).catch(() => undefined);
+      if (resolved !== choice.command) settings = choice.fallback;
+    }
+    if (disposed || current !== chat() || harness !== newChatHarness() || source !== providerCommand(harness)()) return false;
+    if (managing() && (current || kind !== "register")) return false;
+    if (kind === "new" && !projects().includes(project)) return false;
+    const blank = visibleSessions().find((c) =>
+      c.project === project && c.codex.harness() === harness && isBlankSession(c));
+    const c = blank ?? conversation(project, harness);
+    const models = c.codex.models(harness);
+    batch(() => {
+      c.codex.mode.set(concurrent(c) ? "readOnly" : settings.mode);
+      if (blank && settings.model && !valid(c, settings.model, settings.effort)) models.reset(true);
+      models.selected.set(settings.model);
+      models.effort.set(settings.effort);
+      models.error.set("");
+      if (models.choices().length) reconcileModels(c, harness);
+      else models.inheritedName.set(settings.model ? choice.name : undefined);
+      if (blank) return;
+      if (kind !== "new") roots.update((list) => [project, ...list]);
+      sessions.update((list) => [c, ...list]);
+      chat.set(c);
+    });
+    if (blank) {
+      select(blank);
+      return true;
+    }
+    void restoreModels(c, !isStandalone(project) && harness === "codex");
     void flush();
+    return true;
   }
   function canFork(c: Chat, turn: DisplayTurn) {
     if (!turn.user || !turn.answer || c.codex.needsReview()) return false;
@@ -610,8 +642,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     branch.title.set(c.title() + " 的分叉");
     branch.codex.selected.set(origin?.request.model ?? c.codex.selected());
     branch.codex.effort.set(origin?.request.effort ?? c.codex.effort());
-    if (c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");
-    prepareBlank(branch);
+    if (concurrent(branch) || c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");
     const messages: Fork["messages"] = [];
     let include = false;
     for (let i = 0; i <= turn.answerIndex; i++) {
@@ -642,13 +673,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       managing.set(false);
     }
   }
-  function register(project: Project) {
-    batch(() => {
-      roots.update((list) => [project, ...list]);
-      start(project);
-    });
-  }
-  async function standalone() {
+  async function standalone(kind: "register" | "linked" = "register") {
     if (!ready() || disposed) return false;
     error.set("");
     try {
@@ -656,8 +681,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (disposed) return false;
       if (roots().some((p) => p.path === root.path))
         throw new Error("工作目录已存在，请重新创建会话。");
-      register({ ...root, id: "solo:" + key(), name: "No project" });
-      return true;
+      return await start({ ...root, id: "solo:" + key(), name: "No project" }, kind);
     } catch (e) {
       error.set(reason(e));
       return false;
@@ -667,27 +691,15 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (isStandalone(project)) return standalone();
     if (!ready() || disposed || managing()) return false;
     error.set("");
-    const harness = newChatHarness();
-    function reusable(c: Chat) {
-      if (c.project !== project || c.codex.harness() !== harness || !isBlankSession(c)) return false;
-      if (harness !== "opencode" || !c.codex.selected()) return true;
-      const choice = lastOpenCode.get(openCodeScope(project));
-      return choice?.model === c.codex.selected() && choice.effort === c.codex.effort();
-    }
     const current = chat();
-    if (current && reusable(current)) {
-      prepareBlank(current);
+    if (current && current.project === project && current.codex.harness() === newChatHarness() && isBlankSession(current)) {
+      if (concurrent(current)) current.codex.mode.set("readOnly");
       return true;
     }
     try {
       await Projects.validate(project.path, project.identity, []);
       if (!projects().includes(project) || managing() || disposed) return false;
-      const blank = visibleSessions().find(reusable);
-      if (blank) {
-        prepareBlank(blank);
-        select(blank);
-      } else start(project, harness);
-      return true;
+      return await start(project);
     } catch (e) {
       error.set(reason(e));
       return false;
@@ -721,9 +733,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
         const previous = visibleSessions().find((c) => c.project === match);
         if (previous) select(previous);
-        else start(match);
+        else return await start(match);
       } else {
-        register({ ...info, name: info.path.split("/").at(-1) || "/", id: key() });
+        return await start({ ...info, name: info.path.split("/").at(-1) || "/", id: key() }, "register");
       }
       return true;
     } catch (e) {

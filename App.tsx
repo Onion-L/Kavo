@@ -509,6 +509,9 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     resume();
     return true;
   }
+  function canFillPrompt(c: Chat) {
+    return isStandalone(c.project) && isBlankSession(c) && (c.codex.mode() === "confirm" || c.codex.mode() === "readOnly");
+  }
   effect(() => {
     if (!app.ready() || !app.chat() || app.managing() || nav.creating() || quit.pending() ||
         nav.modal() || captured() || quoteOpen() || overlay()) return;
@@ -521,11 +524,11 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         action: "填入草稿",
         accept: async () => {
           const current = app.chat();
-          if (!current || !isStandalone(current.project) || !isBlankSession(current)) {
-            if (!await nav.standalone()) return;
+          if (!current || !canFillPrompt(current)) {
+            if (!await nav.linkedPrompt()) return;
           }
           const chat = app.chat();
-          if (chat && isStandalone(chat.project) && isBlankSession(chat)) chat.editDraft(text, []);
+          if (chat && canFillPrompt(chat)) chat.editDraft(text, []);
         },
       });
     });

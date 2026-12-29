@@ -42,7 +42,7 @@ function permissionHint(mode: SelectableMode, source: Harness) {
     case "confirm":
       return source !== "codex" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
     case "autoEdit":
-      return source === "opencode" ? "自动编辑项目文件，执行命令前询问" : "可自动编辑项目文件并在沙箱内执行命令";
+      return source === "opencode" ? "自动编辑项目文件，执行命令前询问。新会话沿用" : "可自动编辑项目文件并在沙箱内执行命令";
     case "fullAccess":
       return "可修改项目外文件、执行命令，无需确认";
   }
@@ -58,9 +58,10 @@ function PermissionDialog(p: {
 }) {
   const full = p.mode === "fullAccess";
   const action = "允许" + permissions[p.mode].label;
-  const message = full
-    ? "从下一轮起，" + harnessLabel(p.source) + " 在本会话中可直接修改项目外的文件、执行命令和联网，无需再次确认。"
-    : "从下一轮起，Codex 在本会话中可直接修改项目文件，并在沙箱内执行命令。";
+  const message = (full
+    ? "从下一轮起，" + harnessLabel(p.source) + " 可直接修改项目外的文件、执行命令和联网，无需再次确认。"
+    : "从下一轮起，Codex 可直接修改项目文件，并在沙箱内执行命令。")
+    + "从这里新建的会话会沿用此权限，包括其他项目。";
   return (
     <Dialog
       open
