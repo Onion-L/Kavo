@@ -230,7 +230,7 @@ cargo test --locked --offline --manifest-path ext/kavo-native/Cargo.toml codex::
 | `resolved_token_cannot_authorize_a_reused_request_id` | 旧请求已解决，数字 ID 被另一请求复用。旧按钮没有新权限。汇总视图必须回到当前有效交互 |
 | `interrupt_targets_the_bound_turn_and_waits_for_confirmation` | 只中断指定线程和轮次，收到匹配终态再报告结果。群组停止需逐个呈现结果 |
 
-[App.test.tsx](../../../App.test.tsx) 中的 `permission prompts and queued messages do not cross sessions` 可以定位界面预览场景。仅靠它和上述 11 项，不能声称真实 Codex 与 Kimi 在切换、审批、冷启动后已共同通过验收。本次未调用真实模型，也未运行 Swarm 性能实验。
+[App.test.tsx](../../../tests/App.test.tsx) 中的 `permission prompts and queued messages do not cross sessions` 可以定位界面预览场景。仅靠它和上述 11 项，不能声称真实 Codex 与 Kimi 在切换、审批、冷启动后已共同通过验收。本次未调用真实模型，也未运行 Swarm 性能实验。
 
 <a id="implementation"></a>
 ## 7. 怎样沿现有工程往前走

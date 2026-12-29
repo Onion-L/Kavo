@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 async function changes(path: string, overrides = {}) {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1180, height: 680, reducedMotion: true, storage: {},
     modules: { "kavo-native": {
       "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),

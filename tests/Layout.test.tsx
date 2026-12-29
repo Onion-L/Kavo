@@ -2,7 +2,7 @@ import { expect, open, test } from "nsh/test";
 
 function layout(reducedMotion = false) {
   const widths: number[][] = [];
-  const app = open("./App.tsx", {
+  const app = open("../App.tsx", {
     platform: "macos",
     width: 1512,
     height: 949,

@@ -64,11 +64,11 @@
 
 | 项目 | 本轮证据 |
 | --- | --- |
-| D01、D02 | 在含空格项目中打开 v1 合成草稿。升级为 v2，原副本保留 v1，均通过完整性检查。在新独立对话打开真实 Codex 列表，使用默认模型和 Medium。不同档位、空列表、拒绝与项目切换见 [Daily](../../Daily.test.tsx) 和 [DailyUI](../../DailyUI.test.tsx) |
+| D01、D02 | 在含空格项目中打开 v1 合成草稿。升级为 v2，原副本保留 v1，均通过完整性检查。在新独立对话打开真实 Codex 列表，使用默认模型和 Medium。不同档位、空列表、拒绝与项目切换见 [Daily](../../tests/Daily.test.tsx) 和 [DailyUI](../../tests/DailyUI.test.tsx) |
 | D03、D04 | 迁移前的中文草稿在切换、完全退出及改另一端配置后不变。两侧面板、滚动、引用、输入法与项目校验由原生宿主自动测试复跑 |
 | D05、D06 | 迁移后的同一项目开两条真实 Codex 会话。只读未修改。A 等待审批时 B 读到 orange，拒绝后逐字节未变。A 再申请、允许一次后 B 读到 apple，A 第三次请求改 pear 时停止。外部比较文件为 apple 加换行，脚本通过。新加 `equal model` 用例在同一工作区界面同时让两端返回模型 local/basic、线程 a、工具 c、请求 42。过期选择无效，停止 OpenCode 后 Codex 仍能拒绝，Codex 断线冻结后 OpenCode 原线程仍能继续。两端替身测试意外启动计数为 0 |
 | D07 | 旧库副本内两条真实 Codex 线程各记不同随机短语。彻底退出，重开核对草稿，在设置把 OpenCode 指向缺失路径，两条 Codex 线程均精确答对，ID 不变。另开会话确认缺失提示，回到旧库草稿仍可编辑 |
-| D08 | [恢复测试](../../Recovery.test.tsx)、[事务测试](../../ext/kavo-native/src/store/tests/receipts.rs)和[迁移测试](../../ext/kavo-native/src/store/tests/migration.rs)覆盖两端的未派发与可能已发、终态写失败、待答断线、原目录替换、线程不可用、旧库未决回执及迁移回滚。真实模型实例退出后检查三个测试库完整性，无遗留派发回执，未知轮仍需人工核对 |
+| D08 | [恢复测试](../../tests/Recovery.test.tsx)、[事务测试](../../ext/kavo-native/src/store/tests/receipts.rs)和[迁移测试](../../ext/kavo-native/src/store/tests/migration.rs)覆盖两端的未派发与可能已发、终态写失败、待答断线、原目录替换、线程不可用、旧库未决回执及迁移回滚。真实模型实例退出后检查三个测试库完整性，无遗留派发回执，未知轮仍需人工核对 |
 
 ### 复验和停用
 

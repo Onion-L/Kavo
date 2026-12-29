@@ -1,11 +1,11 @@
 import { expect, open, test } from "nsh/test";
-import type { Snapshot } from "./components/workspace/contracts";
+import type { Snapshot } from "../components/workspace/contracts";
 
 async function workspace() {
   const saves: Snapshot[] = [];
   const calls: string[] = [];
   const hold = { fail: false };
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     width: 800,
     height: 600,
@@ -51,7 +51,7 @@ async function workspace() {
 }
 
 function delayed() {
-  return open("./tests/QuitFlow.tsx", { platform: "macos", width: 800, height: 600, clock: {} });
+  return open("./QuitFlow.tsx", { platform: "macos", width: 800, height: 600, clock: {} });
 }
 
 test("quit: closing and reopening the last window preserves the draft", async () => {

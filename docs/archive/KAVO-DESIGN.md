@@ -110,7 +110,7 @@ Kavo 可以从这三条开始，发生冲突时从上往下判断。
 | 收到明确结果 | 就地更新该工具记录，若有新请求，再展示新的队首 | 工具、整轮与文件结果分别核对。回到 A 仍有原草稿 |
 | 中途断线 | 保留可读记录，显式标注「结果未知」 | 不能推测成功、失败或已停止。旧请求不可操作，不自动补发 |
 
-边界依据是[验收 AC-03 至 AC-09](../PRODUCT.md)与[审批和未知结果的决策](../ARCHITECTURE.md#架构决策)。[现有测试](../../App.test.tsx)中可查 `desktop layout keeps`、`drafts with their chats`、`do not cross sessions`、`without leaking Enter`。这些是基线，覆盖布局、草稿、预览审批隔离和菜单回车。真实审批、中文输入法与读屏另验，参照[开发与测试](../DEVELOPMENT.md)。区分真实与预置会话看 [live()](../../components/workspace/preview.ts)。
+边界依据是[验收 AC-03 至 AC-09](../PRODUCT.md)与[审批和未知结果的决策](../ARCHITECTURE.md#架构决策)。[现有测试](../../tests/App.test.tsx)中可查 `desktop layout keeps`、`drafts with their chats`、`do not cross sessions`、`without leaking Enter`。这些是基线，覆盖布局、草稿、预览审批隔离和菜单回车。真实审批、中文输入法与读屏另验，参照[开发与测试](../DEVELOPMENT.md)。区分真实与预置会话看 [live()](../../components/workspace/preview.ts)。
 
 ## 怎样练习发现界面问题
 

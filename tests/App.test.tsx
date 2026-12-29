@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 const workspace = () =>
-  open("./tests/WorkspacePreview.tsx", { platform: "macos", width: 1512, height: 949, clock: {} });
+  open("./WorkspacePreview.tsx", { platform: "macos", width: 1512, height: 949, clock: {} });
 
 test("desktop layout keeps the conversation and compact composer aligned", async () => {
   const app = await workspace();
@@ -376,7 +376,7 @@ function folderWorkspace() {
     "/sample/bin": [],
     "/sample/sbin": [],
   };
-  return open("./tests/WorkspacePreview.tsx", {
+  return open("./WorkspacePreview.tsx", {
     platform: "macos",
     width: 1512,
     height: 949,
@@ -1070,7 +1070,7 @@ test("permission prompts and queued messages do not cross sessions", async () =>
 });
 
 test("each Codex approval requires an explicit choice and accepts only one submission", async () => {
-  const app = await open("./tests/ApprovalFlow.tsx", {
+  const app = await open("./ApprovalFlow.tsx", {
     platform: "macos",
     width: 800,
     height: 600,
@@ -1257,7 +1257,7 @@ test("transcript: request paths align and hover leaves room for copy in a narrow
 });
 
 const toolFlow = () =>
-  open("./tests/ToolFlow.tsx", {
+  open("./ToolFlow.tsx", {
     platform: "macos",
     width: 680,
     height: 560,
@@ -1706,7 +1706,7 @@ test("project identity requires checking an example path before a lookup or send
   expect(app.shows("Stop")).toBe(false);
 });
 
-const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
+const root = decodeURIComponent(new URL("..", import.meta.url).pathname);
 const localFolder = root + "tests";
 const peer = localFolder + "/app-server.sh";
 const probe = localFolder + "/no-launch.sh";
@@ -1811,7 +1811,7 @@ test("Codex output reports native truncation after the command completes", async
 });
 
 test("Codex source ignores a slower project lookup after switching folders", async () => {
-  const app = await open("./tests/WorkspacePreview.tsx", { platform: "macos", width: 1512, height: 949 });
+  const app = await open("./WorkspacePreview.tsx", { platform: "macos", width: 1512, height: 949 });
   await configureCli(app, peer);
   await addFolder(app, root + "ext");
   await addFolder(app, localFolder);
@@ -1915,7 +1915,7 @@ test("pickers: an invalid path is not a missing folder even with misleading text
 });
 
 test("Codex stop stays disabled while waiting for confirmation", async () => {
-  const app = await open("./tests/ApprovalFlow.tsx", {
+  const app = await open("./ApprovalFlow.tsx", {
     platform: "macos",
     width: 800,
     height: 600,

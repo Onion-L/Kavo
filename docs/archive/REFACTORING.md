@@ -52,14 +52,14 @@ R1–R15 已完成。以下保留当时的问题和验收条件，源码链接�
 | --- | --- | --- |
 | R12 状态依赖文案 | **静查**　[审批与停止](../../components/workspace/codex.ts)比较 `Working…` 和 `Stopping…`，[输入区](../../components/workspace/Composer.tsx)重复判断。[目录错误](../../components/workspace/Sidebar.tsx)靠匹配 Rust 英文句子分类 | 随 R5 把状态和错误种类改为稳定标识，显示层负责文案。改提示文本、切换语言后，可用操作和错误分类保持不变 |
 | R13 预览与真实发送耦合 | **复现**　从 Codex 草稿新建[定时任务](../../components/workspace/Pages.tsx)，表单显示 Codex，运行时因找不到模型而选取[首个示例](../../components/workspace/preview.ts) Kimi K3.2 Flash，仍为预览。队列、定时任务和真实会话共用[发送分支](../../components/workspace/preview.ts) | 随 R9 分出仅接受预览模型的入口，任务创建时明确显示可用选项。模型失效时要求重新选择。预览、计时器、恢复队列测试都断言真实进程启动次数为 0 |
-| R14 原生接口与测试耦合 | **静查**　[协议层](../../ext/kavo-native/src/codex.rs)直接构造 [NSH 对象](../../ext/kavo-native/src/lib.rs)。[协议用例](../../ext/kavo-native/src/codex/tests.rs)直接测 Server、依赖 Unix shell，审查时未穿过 `serve` 的复用与恢复，R1 已补[目录回归测试](../../ext/kavo-native/src/codex/tests.rs)。[目录用例](../../App.test.tsx)依赖本机目录结构 | 先为 R1–R6 补足覆盖。抽 Core 时把 JS 转换留在入口，普通 Rust 值能驱动状态测试，保留少量真实管道测试。声明支持新平台前改用临时目录，按平台核对测试实际执行数 |
+| R14 原生接口与测试耦合 | **静查**　[协议层](../../ext/kavo-native/src/codex.rs)直接构造 [NSH 对象](../../ext/kavo-native/src/lib.rs)。[协议用例](../../ext/kavo-native/src/codex/tests.rs)直接测 Server、依赖 Unix shell，审查时未穿过 `serve` 的复用与恢复，R1 已补[目录回归测试](../../ext/kavo-native/src/codex/tests.rs)。[目录用例](../../tests/App.test.tsx)依赖本机目录结构 | 先为 R1–R6 补足覆盖。抽 Core 时把 JS 转换留在入口，普通 Rust 值能驱动状态测试，保留少量真实管道测试。声明支持新平台前改用临时目录，按平台核对测试实际执行数 |
 | R15 发布资料缺口 | **静查**　[依赖与发布](../DEVELOPMENT.md#依赖与发布)要求核对来源。[资源说明](../../assets/NOTICE.md)中部分手绘图标、编辑器及提供商标志只追溯到本地 Holt 集合，未逐组说明许可依据。仓库也不足以证明独立归档可恢复 | 首次分发前补来源、版本和使用依据，无法核实的资源替换或移除。按[发布与交接](../DEVELOPMENT.md#发布与交接)从独立副本重建，记录归档校验结果。此项不构成对授权状态的判断 |
 
 ### P2 回归入口
 
 | 编号 | 验证 |
 | --- | --- |
-| R12 | [界面用例](../../App.test.tsx)检查超长路径、切换语言后答复原请求及等待停止时禁止重复点击。目录提示不解析英文错误信息 |
+| R12 | [界面用例](../../tests/App.test.tsx)检查超长路径、切换语言后答复原请求及等待停止时禁止重复点击。目录提示不解析英文错误信息 |
 | R13 | 用 `sh tests/test.sh App.test.tsx` 跑 `Scheduled:`、`preview sends` 和 `queue resume` 所在套件。核对可用模型、模型停用后重选以及 CLI 意外启动次数 |
 | R14 | [状态用例](../../ext/kavo-native/src/codex/state_tests.rs)直接传入 Rust 值，[管道测试](../../ext/kavo-native/src/codex/tests.rs)覆盖连接复用、恢复与阻塞写入。[临时目录用例](../../ext/kavo-native/src/projects.rs)验证目录列表和错误分类 |
 | R15 | [资源清单](../../assets/SHA256SUMS)和[反例](../../tests/check-assets.sh)纳入全量检查。源码归档和恢复记录另存，分发前仍须对实际发布提交和安装包复验 |

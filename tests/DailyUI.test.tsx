@@ -1,12 +1,12 @@
 import { expect, open, test } from "nsh/test";
-import { mention } from "./components/workspace/daily/mention";
+import { mention } from "../components/workspace/daily/mention";
 
 function workspace(
   missing = true,
   models?: (path: string, refresh: boolean) => string,
   failFirst = false,
   saved = "",
-  { entry = "./App.tsx", reducedMotion = false, storage = {} as Record<string, string> } = {},
+  { entry = "../App.tsx", reducedMotion = false, storage = {} as Record<string, string> } = {},
 ) {
   let solo = 0;
   const calls: string[] = [];
@@ -868,7 +868,7 @@ test("daily providers: cached models are not a live version or login check", asy
 
 test("daily providers: choose OpenCode directly from setup without probing the default CLI", async () => {
   const queries: string[] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1080, height: 790, clock: {},
     modules: {
       "kavo-native": {
@@ -904,8 +904,8 @@ test("daily providers: choose OpenCode directly from setup without probing the d
 });
 
 test("daily providers: an explicitly refreshed CLI reports its version and only its bound replies", async () => {
-  const folder = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 790 });
+  const folder = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 790 });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -934,7 +934,7 @@ test("daily providers: an explicitly refreshed CLI reports its version and only 
 test("daily providers: settings keep CLI paths and refresh failures separate in a narrow window", async () => {
   const calls: string[] = [];
   let attempt = 0;
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     width: 780,
     height: 520,
@@ -1092,7 +1092,7 @@ test("daily: narrow file preview highlights source and can render Markdown witho
 });
 
 test("daily: refreshing the same file keeps its content until a result arrives", async () => {
-  const app = await workspace(false, undefined, false, "", { entry: "./tests/InspectorMotion.tsx" }).app;
+  const app = await workspace(false, undefined, false, "", { entry: "./InspectorMotion.tsx" }).app;
   await app.waitFor("file-api.ts");
   await app.press("file-api.ts");
   await app.wait(150);
@@ -1958,9 +1958,9 @@ test("daily models: failed and empty catalogs retry without stale choices or los
   expect(setup.commands.length).toBe(3);
 });
 
-const root = decodeURIComponent(new URL(".", import.meta.url).pathname);
+const root = decodeURIComponent(new URL("..", import.meta.url).pathname);
 async function localProject() {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     width: 1512,
     height: 949,

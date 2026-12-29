@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import type { Snapshot } from "./components/workspace/contracts";
+import type { Snapshot } from "../components/workspace/contracts";
 import { TextView } from "nsh/base";
 import {
   BUILTIN_THEMES,
@@ -23,10 +23,10 @@ import {
   uniqueThemeId,
   uniqueThemeName,
   withCodeWrap,
-} from "./components/workspace/appearanceTheme";
-import { CODEX_PRESETS, codexSwatch } from "./components/workspace/codexThemes";
-import { maskSensitiveText } from "./components/workspace/redaction";
-import { defaults, sanitizePreferences } from "./components/workspace/daily/preferences";
+} from "../components/workspace/appearanceTheme";
+import { CODEX_PRESETS, codexSwatch } from "../components/workspace/codexThemes";
+import { maskSensitiveText } from "../components/workspace/redaction";
+import { defaults, sanitizePreferences } from "../components/workspace/daily/preferences";
 
 const tick = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -58,7 +58,7 @@ function launch(opts: { snapshot?: Snapshot; storage?: Record<string, string>; w
         },
       ])
     : JSON.stringify([{ id: "test", name: "Test", isDefault: true, efforts: [], defaultEffort: "" }]);
-  return open("./App.tsx", {
+  return open("../App.tsx", {
     platform: "macos",
     width: 1512,
     height: 949,
@@ -514,7 +514,7 @@ test("theme import conflicts and export current theme JSON", async () => {
 });
 
 test("theme import keeps typed JSON quotes and double hyphens literal", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1140, height: 810 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1140, height: 810 });
   await openAppearance(app);
   await app.press("add-theme");
   await app.waitFor("theme-import-json");

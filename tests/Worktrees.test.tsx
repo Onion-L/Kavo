@@ -1,11 +1,11 @@
 import { expect, open, test } from "nsh/test";
-import type { Project, Snapshot } from "./components/workspace/contracts";
-import type { Daily } from "./components/workspace/daily";
-import { suggestedCommands } from "./components/workspace/daily/WorktreeEnvironment";
+import type { Project, Snapshot } from "../components/workspace/contracts";
+import type { Daily } from "../components/workspace/daily";
+import { suggestedCommands } from "../components/workspace/daily/WorktreeEnvironment";
 
 async function setup(failedOpens?: string[], check?: () => Awaited<ReturnType<Daily["worktreeIssues"]>>) {
   let projects: Project[] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1180, height: 700, reducedMotion: true, storage: {},
     modules: { "kavo-native": {
       ...(check && { "Projects.worktreeIssues": check }),

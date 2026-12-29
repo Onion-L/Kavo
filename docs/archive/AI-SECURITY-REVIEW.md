@@ -57,7 +57,7 @@
 
 | 证据 | 能确认什么 | 还差什么 |
 | --- | --- | --- |
-| [界面测试](../../App.test.tsx) 的 `permission prompts and queued messages do not cross sessions` | 切换会话时提示框的可见性 | 先查 [`live()`](../../components/workspace/preview.ts)，仅凭界面无法确认 CLI 收到了什么 |
+| [界面测试](../../tests/App.test.tsx) 的 `permission prompts and queued messages do not cross sessions` | 切换会话时提示框的可见性 | 先查 [`live()`](../../components/workspace/preview.ts)，仅凭界面无法确认 CLI 收到了什么 |
 | [Rust 测试](../../ext/kavo-native/src/codex/tests.rs) 的 `resolved_token_cannot_authorize_a_reused_request_id` | 同一连接中，旧请求解决后编号复用，旧标识不能批准新请求 | 另测真实的连接更替，观察两端答复数 |
 | 建议新增的跨连接替身测试 | 连接 A 断开，B 用同一编号发请求。送入旧选择后 B 收到 0 条答复，再用新选择拒绝，B 恰好收到 1 条拒绝 | 发布前在可丢弃项目里验执行端的实际文件结果 |
 

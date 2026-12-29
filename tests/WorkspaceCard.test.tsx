@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import type { Recovery, StoredTool, Turn } from "./components/workspace/contracts";
+import type { Recovery, StoredTool, Turn } from "../components/workspace/contracts";
 
 const settings = { model: "saved", effort: "high", mode: "confirm" as const };
 const agent = (id: string, target: string, invocation: string, states: object): StoredTool => ({
@@ -37,7 +37,7 @@ function history(calls: StoredTool[], needsReview = false): Recovery {
 async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
   const calls: string[] = [];
   const state = { branch: "main", failOpen: false, failHook: false };
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width, height, reducedMotion: true, storage: {},
     modules: { "kavo-native": {
       "LocalStore.load": () => JSON.stringify(record),
@@ -321,7 +321,7 @@ test("workspace card: an unresolved turn in the repository blocks branch changes
 });
 
 test("workspace card: scripts run in the chat's terminal on the smallest window", async () => {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1180, height: 680, reducedMotion: true, storage: {},
     modules: { "kavo-native": {
       "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),

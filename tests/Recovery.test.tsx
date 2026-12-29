@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
-import { contextFor, handoffOptions } from "./components/workspace/handoff";
-import { writer } from "./components/workspace/history";
-import { fileLink } from "./components/workspace/daily/findText";
+import { contextFor, handoffOptions } from "../components/workspace/handoff";
+import { writer } from "../components/workspace/history";
+import { fileLink } from "../components/workspace/daily/findText";
 import type {
   Draft,
   Harness,
@@ -9,7 +9,7 @@ import type {
   Recovery,
   Settings,
   Snapshot,
-} from "./components/workspace/contracts";
+} from "../components/workspace/contracts";
 
 const settings: Settings = { model: "saved", effort: "high", mode: "confirm" };
 function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", harness: Harness = "codex"): Recovery {
@@ -99,7 +99,7 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
   const saves: Snapshot[] = [];
   const selections: { current: string; revision: number }[] = [];
   let fail = fault === "write";
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     width: 1060,
     height: 720,
@@ -1157,7 +1157,7 @@ test("recovery: the same native ID on another harness cannot settle a pending tu
   const record = fixture("possible");
   record.receipts[0].harness = "opencode";
   let writes = 0;
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     clock: {},
     modules: {

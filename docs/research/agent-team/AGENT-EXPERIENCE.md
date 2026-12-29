@@ -49,7 +49,7 @@ depends_on:
 source: 2390046
 ```
 
-这是示意记录。现有[恢复测试](../../../Recovery.test.tsx)覆盖第一种情况，第二种是按[圆环计算逻辑](../../../components/workspace/daily/ContextMeter.tsx)设计的补充输入。实际保存要分别标明验证范围，不能把尚未运行的补充例也算进已验证部分。
+这是示意记录。现有[恢复测试](../../../tests/Recovery.test.tsx)覆盖第一种情况，第二种是按[圆环计算逻辑](../../../components/workspace/daily/ContextMeter.tsx)设计的补充输入。实际保存要分别标明验证范围，不能把尚未运行的补充例也算进已验证部分。
 
 | 层次 | 保存在本机的内容 | 什么时候进模型 |
 | --- | --- | --- |
@@ -229,7 +229,7 @@ source: 2390046
 
 - 同一项目从 10 条增长到一万条时，没有命中的轮次额外正文为零，候选目录、工具说明和索引不随条数进模型。跟踪检索耗时、单轮新增量的中位数和第 95 百分位、长线程累计量。
 - 一条方法被十个成员复述只占一个候选。乱序到达的旧版本不能取代新版。同名不同项目、已删除来源、独立复核答案都不得出现在结果里。
-- 切换模型、压缩、重开和跨端同号时不借用错误读数，已发记录不丢。对照[原生用量测试](../../../ext/kavo-native/src/codex/tests.rs)、[恢复测试](../../../Recovery.test.tsx)和[同号交接测试](../../../Daily.test.tsx)。
+- 切换模型、压缩、重开和跨端同号时不借用错误读数，已发记录不丢。对照[原生用量测试](../../../ext/kavo-native/src/codex/tests.rs)、[恢复测试](../../../tests/Recovery.test.tsx)和[同号交接测试](../../../tests/Daily.test.tsx)。
 - 名称、正文、关键排除条件或引用包装超过限额时整条降级。检查工具回包、附件和交接复述，不能只看界面上显示的几个字。
 - 预留后保存失败、派发前取消、结果未知、删除、恢复时记账一致。审批只回原请求，浏览历史零 CLI 启动。可在[回执测试](../../../ext/kavo-native/src/store/tests/receipts.rs)中覆盖。
 - 按接收组合比较检索命中、误送、资料已正确到达仍误判、关键漏检、人工返工分钟和总调用费。**省 token 但增加漏检的组合先停用**，继续保留经验证的检查。
@@ -290,7 +290,7 @@ source: 2390046
 <details>
 <summary>模型实验的全部材料、题目和逐题结果</summary>
 
-前 16 行每行左侧既是经验库的一条材料，也是该题的指定依据。后四题故意无对应材料。依据来自[交接与技能](../../subsystems/APP-SERVER.md#跨端交接)、[交接函数](../../../components/workspace/handoff.ts)、[技能处理](../../../ext/kavo-native/src/projects/prompts.rs)、[项目恢复](../../subsystems/PROJECTS.md#保存与重开)、[离线测试](../../../Recovery.test.tsx)和[用量约定](../../subsystems/APP-SERVER.md#上下文与压缩)。
+前 16 行每行左侧既是经验库的一条材料，也是该题的指定依据。后四题故意无对应材料。依据来自[交接与技能](../../subsystems/APP-SERVER.md#跨端交接)、[交接函数](../../../components/workspace/handoff.ts)、[技能处理](../../../ext/kavo-native/src/projects/prompts.rs)、[项目恢复](../../subsystems/PROJECTS.md#保存与重开)、[离线测试](../../../tests/Recovery.test.tsx)和[用量约定](../../subsystems/APP-SERVER.md#上下文与压缩)。
 
 | 题 | 主题 | 对应条目 | 问题 | 期望 | 自动取到的编号 |
 | ---: | --- | --- | --- | --- | ---: |

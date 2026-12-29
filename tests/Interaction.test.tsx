@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
-const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
 
 async function openQuestions(prompt = "structured-input", source = "codex") {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -69,7 +69,7 @@ test("daily Codex input: narrow window keeps stop available and invalidates the 
 async function restart(app: Awaited<ReturnType<typeof open>>) {
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  return open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  return open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
 }
 
 test("Codex async question survives completion and restart, sends once without consuming draft", async () => {

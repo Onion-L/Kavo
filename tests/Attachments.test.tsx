@@ -1,11 +1,11 @@
 import { expect, open, test } from "nsh/test";
 
-const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
 const png = project + "/pixel.png";
 const window = { platform: "macos" as const, width: 1120, height: 740 };
 
 async function editor(source: "codex" | "opencode" | "claude", model: string) {
-  const app = await open("./App.tsx", window);
+  const app = await open("../App.tsx", window);
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -66,7 +66,7 @@ test("daily attachments: paste, preview, remove and persist only the original dr
   await app.waitFor("attachment-draft-0");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const again = await open("./App.tsx", window);
+  const again = await open("../App.tsx", window);
   await again.waitFor("attachment-draft-0");
   expect(again.value("message")).toBe("mixed paste");
   await again.waitUntil(() => again.accessibility("attachment-draft-0")?.disabled === false);
@@ -97,7 +97,7 @@ test("daily attachments: Codex receives the selected text and image only on thei
   await app.waitFor("send");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const again = await open("./App.tsx", window);
+  const again = await open("../App.tsx", window);
   await again.waitFor("attachment-sent-1");
   await again.waitUntil(() => again.accessibility("attachment-sent-0")?.disabled === false);
   await again.press("attachment-sent-0");
@@ -214,7 +214,7 @@ test("queue attachments: reopen mid-edit and keep files of both messages and ind
   await app.waitFor("send");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const again = await open("./App.tsx", window);
+  const again = await open("../App.tsx", window);
   await again.waitFor("queue-editing");
   expect(again.value("message")).toBe("queued B changed");
   expect(again.shows("attachment-draft-0")).toBe(true);

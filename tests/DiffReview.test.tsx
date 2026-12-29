@@ -1,9 +1,9 @@
 import { expect, open, test } from "nsh/test";
-import { reviewAnchors } from "./components/workspace/daily/reviewAnchors";
-import type { ReviewComment } from "./components/workspace/contracts";
+import { reviewAnchors } from "../components/workspace/daily/reviewAnchors";
+import type { ReviewComment } from "../components/workspace/contracts";
 
 async function review(patch?: () => string, width = 1180) {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width, height: 680, reducedMotion: true,
     modules: {
       "kavo-native": {
@@ -130,7 +130,7 @@ async function historyReview(payload: string, direct = false) {
     }, receipts: [],
   };
   const reads: string[] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1180, height: 680, reducedMotion: true,
     modules: {
       "kavo-native": {
@@ -306,8 +306,8 @@ test("review: refresh flags changed code and only moves the anchor after explici
 const config = { platform: "macos" as const, width: 1250, height: 900 };
 
 async function queueReview(name: string) {
-  const app = await open("./App.tsx", config);
-  const command = decodeURIComponent(new URL("./tests/app-server.sh", import.meta.url).pathname);
+  const app = await open("../App.tsx", config);
+  const command = decodeURIComponent(new URL("./app-server.sh", import.meta.url).pathname);
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -405,7 +405,7 @@ test("review: queue review alone, edit it, send frozen code once, reopen and rew
   await app.waitFor("send");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const restored = await open("./App.tsx", config);
+  const restored = await open("../App.tsx", config);
   await restored.waitFor("review-view-0");
   await restored.press("review-view-0");
   expect(restored.shows("updated 10")).toBe(true);
@@ -421,7 +421,7 @@ test("review: queue review alone, edit it, send frozen code once, reopen and rew
   await restored.keyboard.press("escape");
   await restored.quitRequest();
   await restored.waitUntil(() => restored.quit());
-  const draft = await open("./App.tsx", config);
+  const draft = await open("../App.tsx", config);
   await draft.waitFor("review-edit-0");
   expect(draft.value("message")).toBe("");
   expect(draft.accessibility("send")?.disabled).toBe(false);

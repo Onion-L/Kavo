@@ -6,7 +6,7 @@ async function line(app: Awaited<ReturnType<typeof open>>, text: string) {
 }
 
 async function openTerminal(draft = "原会话") {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1120, height: 740,
     modules: { "kavo-native": {
       "LocalStore.save": () => {},
@@ -154,7 +154,7 @@ test("terminal: closing a background row preserves the selected shell, exiting t
 
 test("terminal: PTY input, resize, view recovery and shutdown stay with the original chat", async () => {
   const writes: string[] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1120, height: 740,
     modules: {
       "kavo-native": {
@@ -224,7 +224,7 @@ test("terminal: PTY input, resize, view recovery and shutdown stay with the orig
 }, 30000);
 
 test("terminal: a stale project prevents startup and leaves the draft intact", async () => {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     modules: {
       "kavo-native": {

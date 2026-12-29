@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
-import { formatReset } from "./components/workspace/daily/ContextMeter";
+import { formatReset } from "../components/workspace/daily/ContextMeter";
 
-const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
 
 test("quota reset formatting matches relative and absolute windows", () => {
   const now = new Date(2026, 11, 28, 0, 0, 0).getTime();
@@ -14,7 +14,7 @@ test("quota reset formatting matches relative and absolute windows", () => {
 });
 
 test("daily context: OpenCode without usage can compact the bound thread and keep the slash draft", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");

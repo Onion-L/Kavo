@@ -9,7 +9,7 @@ import {
   mergeUsage,
   type UsageBucket,
   type UsageSummary,
-} from "./components/workspace/daily/usageData";
+} from "../components/workspace/daily/usageData";
 
 const LITELLM_URL =
   "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
@@ -130,7 +130,7 @@ async function workspace(options: {
   const savedPricing: string[] = [];
   let cacheWrites = 0;
   const pricingDoc = { "gpt-6.3-astra": { input_cost_per_token: 1e-6, output_cost_per_token: 2e-6 } };
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos",
     width: options.width ?? 1512,
     height: options.height ?? 949,

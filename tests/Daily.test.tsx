@@ -1,27 +1,27 @@
 import { expect, open, test } from "nsh/test";
-import { replyDocuments } from "./components/workspace/Conversation";
-import { projectTurns, withMessage } from "./components/workspace/turns";
-import { replyTime } from "./components/workspace/daily/timeline";
-import { messageReader, requiredCharacters } from "./components/workspace/daily/findText";
-import { editorExcerpts, excerptLabel, terminalSource } from "./components/workspace/daily/excerpts";
+import { replyDocuments } from "../components/workspace/Conversation";
+import { projectTurns, withMessage } from "../components/workspace/turns";
+import { replyTime } from "../components/workspace/daily/timeline";
+import { messageReader, requiredCharacters } from "../components/workspace/daily/findText";
+import { editorExcerpts, excerptLabel, terminalSource } from "../components/workspace/daily/excerpts";
 import {
   annotateDocument, commentTooLong, quoteError, formatQuotes, locateQuoteRange, quoteContext, quotePreview, selectionQuote, type QuoteRef,
-} from "./components/workspace/daily/quoteState";
-import { defaultPalette } from "./components/workspace/appearanceTheme";
-import { parsePlanText, parseTodos, todoProgress } from "./components/workspace/daily/progress";
+} from "../components/workspace/daily/quoteState";
+import { defaultPalette } from "../components/workspace/appearanceTheme";
+import { parsePlanText, parseTodos, todoProgress } from "../components/workspace/daily/progress";
 import {
   minimapCenter, minimapHitStrip, minimapIndexAt, minimapMark, minimapMarkCount, minimapPreview,
   minimapRailHeight, minimapScale,
-} from "./components/workspace/daily/Minimap";
-import { conversationGutter } from "./components/workspace/daily/layout";
+} from "../components/workspace/daily/Minimap";
+import { conversationGutter } from "../components/workspace/daily/layout";
 import {
   backgroundRecords, taskCommand, taskDuration, taskElapsed, taskState, taskStatusLabel, taskTitle,
-} from "./components/workspace/daily/tasks";
-import { restoreTools, type ToolState } from "./components/workspace/codex";
-import { goalControls, goalStatusLabel, goalTokens, parseGoalCommand, readGoal } from "./components/workspace/daily/goal";
-import type { Message } from "./components/workspace/preview";
-import type { Snapshot, StoredTool } from "./components/workspace/contracts";
-const project = decodeURIComponent(new URL("./tests", import.meta.url).pathname);
+} from "../components/workspace/daily/tasks";
+import { restoreTools, type ToolState } from "../components/workspace/codex";
+import { goalControls, goalStatusLabel, goalTokens, parseGoalCommand, readGoal } from "../components/workspace/daily/goal";
+import type { Message } from "../components/workspace/preview";
+import type { Snapshot, StoredTool } from "../components/workspace/contracts";
+const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
 
 async function openCodeDraft(failFirst = false, compact = false) {
   let solo = 0;
@@ -37,7 +37,7 @@ async function openCodeDraft(failFirst = false, compact = false) {
       favorites: ["shared"], opencodeFavorites: [],
     },
   };
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: compact ? 780 : 1060, height: compact ? 520 : 720, clock: {},
     modules: {
       "kavo-native": {
@@ -214,7 +214,7 @@ test("daily providers: a rejected OpenCode lookup preserves the draft and retrie
 });
 
 async function setup() {
-  const app = await open("./tests/DailyFlow.tsx", {
+  const app = await open("./DailyFlow.tsx", {
     platform: "macos",
     width: 720,
     height: 640,
@@ -229,7 +229,7 @@ async function setup() {
 }
 
 async function standalone(list?: (cwd: string, command: string) => string) {
-  const app = await open("./tests/DailyFlow.tsx", {
+  const app = await open("./DailyFlow.tsx", {
     platform: "macos",
     width: 920,
     height: 820,
@@ -337,7 +337,7 @@ test("daily standalone: no default keeps the first message for explicit model se
 });
 
 test("daily settings: a foreground notice returns to the completed chat without losing another draft", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("preference-inApp");
@@ -371,7 +371,7 @@ test("daily settings: a foreground notice returns to the completed chat without 
 });
 
 test("daily context: live window, hover, manual compaction and unsent draft", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
@@ -463,7 +463,7 @@ test("daily bridge: fork and reply continue at the selected answer after reopeni
   await source.quitRequest();
   await source.waitUntil(() => source.quit());
 
-  const openChat = () => open("./App.tsx", { platform: "macos", width: 1080, height: 760 });
+  const openChat = () => open("../App.tsx", { platform: "macos", width: 1080, height: 760 });
   const chat = await openChat();
   await chat.waitFor("final4");
   await chat.hover("message-1");
@@ -503,7 +503,7 @@ test("daily bridge: OpenCode forks into a new session and receives the quoted hi
   await source.quitRequest();
   await source.waitUntil(() => source.quit());
 
-  const chat = await open("./App.tsx", { platform: "macos", width: 1080, height: 760 });
+  const chat = await open("../App.tsx", { platform: "macos", width: 1080, height: 760 });
   await chat.waitFor("text:echo:你好");
   await chat.hover("message-1");
   await chat.press("从这条回复分叉");
@@ -670,7 +670,7 @@ test("daily reading: deltas reuse completed turns and recover from replacements 
 });
 
 function reader(reducedMotion = false) {
-  return open("./tests/Reader.tsx", {
+  return open("./Reader.tsx", {
     platform: "macos",
     reducedMotion,
     width: 800,
@@ -867,7 +867,7 @@ async function readingWindow({ privateMode = false, reducedMotion = true, platfo
     }],
   });
   configure?.(snapshot);
-  return open("./App.tsx", {
+  return open("../App.tsx", {
     width: 1250, height: 760, platform, clock: {}, reducedMotion,
     storage: { "kavo.device.v1": JSON.stringify({ streamerMode: privateMode }) },
     modules: {
@@ -1449,7 +1449,7 @@ async function taskWindow(privateMode = false) {
     }],
   };
   const validations: unknown[][] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     width: 1250, height: 760, platform: "macos", clock: { time: taskNow }, reducedMotion: true,
     storage: { "kavo.device.v1": JSON.stringify({ streamerMode: privateMode }) },
     modules: {
@@ -1512,7 +1512,7 @@ test("daily tasks: the card lists background commands apart from the tool summar
 });
 
 test("daily tasks: goal, task and inspector surfaces follow appearance changes", async () => {
-  const app = await open("./tests/TaskAppearance.tsx", { platform: "macos", width: 740, height: 720 });
+  const app = await open("./TaskAppearance.tsx", { platform: "macos", width: 740, height: 720 });
   await app.waitFor("goal-card");
   const surfaces = () => ["goal-card", "background-tasks", "chip-goal", "task-output"]
     .map((id) => app.viewStyle(id)?.backgroundColor);
@@ -1819,7 +1819,7 @@ async function quoteWindow() {
     })),
   };
   const saves: Snapshot[] = [];
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     width: 1250, height: 760, platform: "macos", clock: {}, reducedMotion: true, clipboard: "初始剪贴板",
     modules: {
       "kavo-native": {
@@ -2068,7 +2068,7 @@ test("daily bridge: truncating a long tool result keeps complete Unicode charact
 });
 
 async function openCodeBridge(kind: "standalone" | "project") {
-  const app = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 1000, height: 900 });
+  const app = await open("./DailyFlow.tsx", { platform: "macos", width: 1000, height: 900 });
   await app.waitFor("ready");
   await app.type("root", project);
   await app.press("acp-" + kind);
@@ -2153,7 +2153,7 @@ test("daily handoff: two native threads with the same ID share only the approved
   await app.waitFor("target=codex");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const restored = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 1700, height: 1120 });
+  const restored = await open("./DailyFlow.tsx", { platform: "macos", width: 1700, height: 1120 });
   await restored.waitFor("ready");
   await restored.press("open-existing");
   await restored.waitFor("target=codex");
@@ -2179,7 +2179,7 @@ test("daily handoff: a project can start OpenCode from Codex with only the edite
 });
 
 test("sidebar reminders: a new failure in the same session shows again after reading the first", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 800 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 800 });
   await app.waitUntil(() => app.enabled("Settings"));
   await startCommandChat(app);
   const session = "id:sidebar >> label:fail-turn";
@@ -2196,7 +2196,7 @@ test("sidebar reminders: a new failure in the same session shows again after rea
 });
 
 test("daily handoff: interrupted and failed work reaches the next CLI without raw command details", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 800 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 800 });
   await startCommandChat(app);
   await app.type("message", "wait-for-stop");
   await app.press("send");
@@ -2519,7 +2519,7 @@ test("daily OpenCode: equal model, thread, tool and approval IDs stay with their
 });
 
 test("quit: OpenCode stops only the selected approval and saves both interrupted turns before exit", async () => {
-  const launch = () => open("./tests/DailyFlow.tsx", { platform: "macos", width: 1000, height: 1060 });
+  const launch = () => open("./DailyFlow.tsx", { platform: "macos", width: 1000, height: 1060 });
   const app = await launch();
   await app.waitFor("ready");
   await app.setViewport(1000, 1060);
@@ -2592,7 +2592,7 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
   await app.waitFor("idle");
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const restored = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 1900, height: 1120 });
+  const restored = await open("./DailyFlow.tsx", { platform: "macos", width: 1900, height: 1120 });
   await restored.waitFor("ready");
   await restored.press("open-existing");
   await restored.waitFor("local/basic/high");
@@ -2602,7 +2602,7 @@ test("daily Claude: three bound providers keep edited excerpts private and resum
 });
 
 async function claudeTaskWindow() {
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 1120, height: 740,
     storage: { "kavo.device.v1": JSON.stringify({ newChat: "codex" }) },
   });
@@ -2664,7 +2664,7 @@ test("daily Claude: pending edits and commands keep their own one-time decisions
 
 test("daily Claude: narrow model picker, favorites, supported permissions and unsupported compression", async () => {
   let save: Snapshot | undefined;
-  const app = await open("./App.tsx", {
+  const app = await open("../App.tsx", {
     platform: "macos", width: 780, height: 520, clock: {},
     modules: {
       "kavo-native": {
@@ -2732,7 +2732,7 @@ async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers
 }
 
 test("daily commands: Escape closes suggestions before it can stop an active turn", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await startCommandChat(app);
   await app.type("message", "wait-for-stop");
   await app.press("send");
@@ -2751,7 +2751,7 @@ test("daily commands: Escape closes suggestions before it can stop an active tur
 });
 
 test("daily commands: only a short skill mention is saved, reopened and sent", async () => {
-  const launch = () => open("./App.tsx", {
+  const launch = () => open("../App.tsx", {
     platform: "macos", width: 1120, height: 740,
     modules: { "kavo-native": {
       "Projects.prompts": () => [
@@ -2784,7 +2784,7 @@ test("daily commands: only a short skill mention is saved, reopened and sent", a
 
 for (const harness of ["opencode", "claude"]) {
   test("daily commands: " + harness + " sends a selected skill privately and reopens the short message", async () => {
-    const launch = () => open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+    const launch = () => open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
     const app = await launch();
     await app.waitFor("Settings");
     await app.press("Settings");
@@ -2841,7 +2841,7 @@ test("daily progress: plan snapshots parse into todo rows", () => {
 });
 
 test("daily progress: dock shows completed todos and a running background command", async () => {
-  const app = await open("./tests/DailyFlow.tsx", { platform: "macos", width: 920, height: 820 });
+  const app = await open("./DailyFlow.tsx", { platform: "macos", width: 920, height: 820 });
   await app.waitFor("ready");
   await app.type("root", project);
   await app.press("add");
@@ -2886,14 +2886,14 @@ test("daily timeline: rewind the second message, resend on a fresh thread and re
   expect(final.length).toBe(2);
   await app.quitRequest();
   await app.waitUntil(() => app.quit());
-  const restored = await open("./App.tsx", { platform: "macos", width: 1120, height: 740 });
+  const restored = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await restored.waitFor("edited prompt");
   expect(restored.shows("removed prompt")).toBe(false);
   expect(restored.texts().filter((text) => /^(工作了|Worked for) /.test(text))).toEqual(final);
 });
 
 test("daily send preserves code indentation and final newlines but rejects blank text", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 850 });
   await startCommandChat(app);
   await app.paste("message", { text: "   \n " });
   expect(app.accessibility("send")?.disabled).toBe(true);
@@ -2912,7 +2912,7 @@ test("daily send preserves code indentation and final newlines but rejects blank
 });
 
 test("queue live: consume once after completion and leave a newer draft in the editor", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 850 });
   await startCommandChat(app);
   await app.type("message", "ask-before-completing");
   await app.press("send");
@@ -2935,7 +2935,7 @@ test("queue live: consume once after completion and leave a newer draft in the e
 });
 
 test("queue live: edit, remove and pause on stop without submitting a queued message", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 850 });
   await startCommandChat(app);
   await app.type("message", "wait-for-stop");
   await app.press("send");
@@ -2960,7 +2960,7 @@ test("queue live: edit, remove and pause on stop without submitting a queued mes
 
 for (const confirmed of [true, false]) {
   test("queue live: immediate addition " + (confirmed ? "is acknowledged" : "without delivery pauses the queue"), async () => {
-    const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+    const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 850 });
     await startCommandChat(app);
     await app.type("message", confirmed ? "steer-check-indented" : "steer-check-unconfirmed");
     await app.press("send");
@@ -2984,7 +2984,7 @@ for (const confirmed of [true, false]) {
 
 for (const scenario of ["drop", "fail", "permissions"]) {
   test("queue live: pause on " + scenario + " even when the draft is ready", async () => {
-    const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+    const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 850 });
     await startCommandChat(app);
     await app.type("message", "ask-before-completing queue-" + scenario);
     await app.press("send");
@@ -3008,7 +3008,7 @@ for (const scenario of ["drop", "fail", "permissions"]) {
 }
 
 async function queueWindow(prompt = "ask-before-completing") {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 900 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 900 });
   await startCommandChat(app);
   await app.type("message", prompt);
   await app.press("send");
@@ -3034,7 +3034,7 @@ test("queue keys: Enter steers the running turn and Cmd+Enter waits for the next
 });
 
 test("queue keys: Cmd+Enter holds the first draft until resumed without consuming the editor", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 850 });
   await startCommandChat(app);
   await app.type("message", "hold this");
   await app.keyboard.press("mod+enter");
@@ -3050,7 +3050,7 @@ test("queue keys: Cmd+Enter holds the first draft until resumed without consumin
 });
 
 test("queue keys: a first queued message can start on its chosen provider", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 900 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 900 });
   await startCommandChat(app, true);
   await app.type("message", "queue-without-context");
   await app.keyboard.press("mod+enter");
@@ -3327,7 +3327,7 @@ for (const prior of [false, true]) {
 }
 
 async function routedQueue() {
-  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 900 });
+  const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 900 });
   await startCommandChat(app, true);
   await app.type("message", "ask-before-completing");
   await app.press("send");

@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-const preview = () => open("./UiPreview.tsx", { platform: "macos", width: 680, height: 600 });
+const preview = () => open("../UiPreview.tsx", { platform: "macos", width: 680, height: 600 });
 
 test("form values, disabled button and dialog follow the same signals", async () => {
   const app = await preview();
