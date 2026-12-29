@@ -14,11 +14,11 @@
 | `providers/claude.svg` | [Claude Code 文档](https://code.claude.com/docs/en/overview)的[横排标志](https://mintcdn.com/claude-code/c5r9_6tjPMzFdDDT/logo/light.svg) | 取首个独立星形 path，保留原色与坐标，画布为左侧 28×28 的图形区域 |
 | `providers/antigravity.svg` | [Google Antigravity](https://antigravity.google/) IDE 2.9.0 | 与应用内 `Contents/Resources/app/out/media/antigravity-gradient-logo.svg` 逐字节核对 |
 
-Kimi Code 和 Antigravity 作为模型提供方仅在预览夹具中展示。正式工作区见[当前支持范围](../docs/PRODUCT.md#当前支持范围)。
+Kimi Code 和 Antigravity 的提供商标志仅用于预览。
 
 ## 工作区打开方式
 
-SVG 图标取自 [Dashboard Icons](https://dashboardicons.com/) 官方目录（通过其公共目录接口的 `get_icon`、`get_icon_svg` 核对条目、原始 SVG 与许可信息），仅用于标识已安装应用，商标权利归各自品牌所有者。运行时不访问网络。Apache-2.0 与 LobeHub MIT 的许可全文及版权行见 [`Icons-LICENSE.txt`](Icons-LICENSE.txt)。
+SVG 来自 [Dashboard Icons](https://dashboardicons.com/)，通过 `get_icon`、`get_icon_svg` 核对条目、原图与许可。图标仅标识检测到的应用，商标归各品牌所有。Apache-2.0 与 LobeHub MIT 声明见 [Icons-LICENSE.txt](Icons-LICENSE.txt)。
 
 | 文件 | Dashboard Icons 条目与上游来源 | 许可、核对与着色 |
 | --- | --- | --- |
@@ -30,25 +30,25 @@ SVG 图标取自 [Dashboard Icons](https://dashboardicons.com/) 官方目录（�
 
 ## 通用图标和字体
 
-第三方资源路径相对于上游 npm 包的 `package/` 目录。文件按原字节保存，程序不依赖这些 npm 包。
+Lucide 和 Geist 路径相对各自 npm 包的 `package/`，运行时不依赖这些包。Nerd Font 来自独立发布包。
 
 | 文件 | 作者与固定来源 | 使用依据 |
 | --- | --- | --- |
 | `kavo/folder-dashed.svg` | 下列 Lucide 的 `folder.svg`，轮廓改为虚线 | No project 分组 |
 | `kavo/split-horizontal.svg`、`kavo/split-vertical.svg` | Kavo 原创，按 24 点画布绘制 | 终端左右、上下分屏 |
 | `kavo/link.svg` | Kavo 原创，按 24 点画布绘制 | 复制提示词链接 |
-| `kavo/star.svg`、`kavo/star-filled.svg` | Kavo 三栏联选原型中的 i-star、i-filled 路径，补齐 SVG 画布和线条样式 | 项目内收藏状态图形 |
+| `kavo/star.svg`、`kavo/star-filled.svg` | Kavo 三栏联选原型中的 i-star、i-filled 路径，补齐 SVG 画布和线条样式 | 按执行端收藏和筛选模型 |
 | `kavo/commands/*.svg` | Kavo 原创，按 16 点画布绘制 | 指令、模板和技能补全菜单 |
 | `kavo/progress-list.svg`、`kavo/progress-done.svg` | Kavo 原创，按进度卡片参考绘制 | 当前进度标题与胶囊图标 |
 | `icons/circle-check.svg` | Kavo 按参考图圆周与勾线重绘 | 已完成待办 |
-| `icons/*.svg` | Lucide Contributors 与 Cole Bemis。[lucide-static 0.541.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.541.0.tgz) 的 `icons/` 同名文件 | 按 [Lucide 许可](https://lucide.dev/license)保留 [ISC 及 Feather 部分的 MIT 声明](Lucide-LICENSE.txt) |
+| `icons/*.svg`（不含 `circle-check.svg`） | Lucide Contributors 与 Cole Bemis。[lucide-static 0.541.0](https://registry.npmjs.org/lucide-static/-/lucide-static-0.541.0.tgz) 的 `icons/` 同名文件 | 按 [Lucide 许可](https://lucide.dev/license)保留 [ISC 及 Feather 部分的 MIT 声明](Lucide-LICENSE.txt) |
 | `fonts/Geist.ttf`、`Geist-Medium.ttf`、`Geist-SemiBold.ttf` | Vercel 与 basement.studio。[geist 1.10.0](https://registry.npmjs.org/geist/-/geist-1.10.0.tgz) 的 `dist/fonts/geist-sans/`，Regular 文件本地名省略 `-Regular` | 按 [Geist 项目](https://github.com/vercel/geist-font)说明随附 [SIL OFL 1.1](fonts/Geist-OFL.txt) |
 | `fonts/GeistMono.ttf` | 同一 Geist 包的 `dist/fonts/geist-mono/GeistMono-Regular.ttf` | 同上 |
 | `fonts/SymbolsNerdFontMono-Regular.ttf` | [ryanoasis/nerd-fonts v3.5.1](https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.5.1) 的 `NerdFontsSymbolsOnly.tar.xz` | 终端 Nerd Font / Powerline 图标回退；随附 [MIT 许可](fonts/NerdFonts-LICENSE.txt)，各图标集上游许可详见 nerd-fonts 审计记录 |
 
 ## 重新核对
 
-下载对应版本并对照注册表元数据的 `dist.integrity`，同时检查原压缩包的 SHA-256。解包后逐个用 `cmp` 核对上表第三方资源、Lucide 的 `LICENSE` 和 Geist 的 `LICENSE.txt`。更换版本先复核许可，再更新本页和校验表。分发时一并携带上述许可文件及本页。
+核对下表 SHA-256，npm 包另验 `dist.integrity`。解包后用 `cmp` 核对原件、Lucide 的 `LICENSE` 和 Geist 的 `LICENSE.txt`。改绘和提取件按表中说明核对。升级先复核许可，再更新本页和校验表。分发时附许可和本页。
 
 | 压缩包 | SHA-256 |
 | --- | --- |
