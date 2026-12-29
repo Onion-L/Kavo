@@ -678,6 +678,31 @@ fn v12_upgrade_backs_up_ordered_messages_before_storing_queue_targets() {
 }
 
 #[test]
+fn v13_keeps_history_and_saves_session_markers_without_editing_drafts() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    commit(&dir.0, &data).unwrap();
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 13)
+        .unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v13").join(DATABASE).is_file());
+    data["revision"] = json!(2);
+    data["sessions"][0]["pinned"] = json!(true);
+    data["sessions"][0]["unread"] = json!(true);
+    data["sessions"][1]["dismissedFailure"] = json!(true);
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    open(&dir.0)
+        .unwrap()
+        .pragma_update(None, "user_version", 13)
+        .unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+    assert!(!dir.0.join("daily-v13-1").exists());
+}
+
+#[test]
 fn v12_rejects_new_inbox_and_review_data_before_migration() {
     for inbox in [false, true] {
         let dir = Temp::new();

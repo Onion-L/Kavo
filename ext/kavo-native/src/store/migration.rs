@@ -104,6 +104,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     {
         return Err(StoreError::Incompatible);
     }
+    if version < 14 && data.as_ref().is_some_and(Snapshot::has_session_markers) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -202,6 +205,12 @@ fn convert(
     if version < 12 {
         tx.pragma_update(None, "user_version", 12)?;
         if &contents(tx, 12)? != expected {
+            return Err(StoreError::Incompatible);
+        }
+    }
+    if version < 13 {
+        tx.pragma_update(None, "user_version", 13)?;
+        if &contents(tx, 13)? != expected {
             return Err(StoreError::Incompatible);
         }
     }

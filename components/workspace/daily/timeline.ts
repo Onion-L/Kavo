@@ -80,6 +80,8 @@ export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidde
   row.turns = row.turns.slice(0, index);
   row.retained = index || undefined;
   row.pendingQuestions = undefined;
+  row.unread = undefined;
+  row.dismissedFailure = undefined;
   const summaries = row.turns.flatMap((t) =>
     t.items.filter((item) => hidden.has(item)).map((item): [string, string] => [t.key, item.id]));
   row.retainedSummaries = summaries.length ? summaries : undefined;

@@ -17,20 +17,24 @@ import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { RewindDialog, type RewindTarget } from "./Rewind";
 import { workspacePanel } from "./WorkspaceCard";
+import { SessionInbox, sessionInbox, sessionTitle, taskOf, UnreadDot } from "./SessionInbox";
 import { panelHeader, titleBarHeight } from "./layout";
 
-const filters = ["All", "Running", "Pending", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
+const filters = ["All", "Pending", "Unread", "Pinned", "Running", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
 type SessionFilter = (typeof filters)[number];
 
 function matchesFilter(c: Chat, filter: SessionFilter) {
   if (filter === "All") return true;
+  if (filter === "Pending") return !!taskOf(c);
+  if (filter === "Unread") return c.unread();
+  if (filter === "Pinned") return c.pinned();
   if (filter === "Drafts") return hasDraft(c);
   if (filter === "Blank sessions") return !isStandalone(c.project) && isBlankSession(c);
   return status(c)?.filter === filter;
 }
 
 export function navigation(app: Daily, resume: () => void) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "settings" | "projectSettings" | "usage" | Chat | Prompt | RewindTarget | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | Chat | Prompt | RewindTarget | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
   function configure(h: Harness) {
@@ -47,13 +51,15 @@ export function navigation(app: Daily, resume: () => void) {
     const blanks = new Set<Project>();
     if (current && isBlankSession(current)) blanks.add(current.project);
     const list = app.sessions().filter((c) => {
-      if (isStandalone(c.project)) return hasContent(c);
+      if (isStandalone(c.project)) return c.pinned() || c.unread() || hasContent(c);
       if (c === current || !isBlankSession(c)) return true;
       if (blanks.has(c.project)) return false;
       blanks.add(c.project);
       return true;
     });
-    if (app.device.values().runningFirst) list.sort((a, b) => Number(b.busy()) - Number(a.busy()));
+    const runningFirst = app.device.values().runningFirst;
+    list.sort((a, b) => Number(b.pinned()) - Number(a.pinned()) ||
+      (runningFirst ? Number(b.busy()) - Number(a.busy()) : 0));
     return list;
   });
   const filter = signal<SessionFilter>("All");
@@ -63,8 +69,11 @@ export function navigation(app: Daily, resume: () => void) {
     if (selected === "Blank sessions") return app.sessions().filter((c) => matchesFilter(c, selected));
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
-  const waiting = computed(() => app.sessions().filter((c) => c.codex.waiting()));
-  const pending = () => waiting().filter((c) => c !== app.chat());
+  const inbox = sessionInbox(app);
+  function nextTask() {
+    const next = inbox.next();
+    if (next) select(next);
+  }
   function close() {
     modal.set(undefined);
     configuring.set(undefined);
@@ -151,7 +160,8 @@ export function navigation(app: Daily, resume: () => void) {
     filter,
     visible,
     history,
-    pending,
+    inbox,
+    nextTask,
     close,
     select,
     add,
@@ -184,12 +194,6 @@ function ProjectIcon(p: { project: Project }) {
   );
 }
 
-function sessionTitle(c: Chat) {
-  if (c.title() !== "新建会话" || c.messages().length) return displayText(c.title());
-  const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text || c.reviews()[0]?.comment;
-  return draft ? Array.from(displayText(draft)).slice(0, 36).join("") : c.title();
-}
-
 function hasDraft(c: Chat) {
   return !!(c.queued().length || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length || c.reviews().length);
 }
@@ -214,9 +218,9 @@ function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; l
   if (c.codex.needsReview())
     return { icon: "review", color: tones().waiting, filter: "Needs review" };
   if (c.busy()) return { icon: "refresh", color: tones().running, filter: "Running" };
-  if (c.terminal.running()) return { icon: "terminal", color: tones().running, filter: "Running", label: "终端运行" };
-  if (c.error() || c.modelError() || c.messages().at(-1)?.kind === "error")
+  if (c.log.turns.at(-1)?.status === "failed" || c.error() || c.modelError() || c.messages().at(-1)?.kind === "error")
     return { icon: "info", color: tones().error, filter: "Failed" };
+  if (c.terminal.running()) return { icon: "terminal", color: tones().running, filter: "Running", label: "终端运行" };
 }
 
 type SidebarPopup = { target: Project | Chat; kind: "info" | "menu" };
@@ -241,6 +245,8 @@ function sessionActions(nav: Navigation, chat: Chat) {
   const actions: { title: string; icon: Glyph; run: () => void }[] = chat.archived()
     ? [{ title: "恢复会话", icon: "unarchive", run: () => nav.manage("restore", chat) }]
     : [
+        { title: chat.pinned() ? "取消置顶" : "置顶会话", icon: "pin", run: () => chat.pinned.update((v) => !v) },
+        { title: chat.unread() ? "标为已读" : "标为未读", icon: "inbox", run: () => chat.unread.update((v) => !v) },
         { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat) },
         { title: "归档会话", icon: "archive", run: () => nav.manage("archive", chat) },
       ];
@@ -260,7 +266,8 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
     return s && (s.label ?? t(s.filter));
   };
   const iconOnly = () => !nav.app.device.values().sidebarStatusText;
-  const hint = computed(() => [clipped() && title(), iconOnly() && statusText()].filter(Boolean).join(" · "));
+  const description = () => [chat.pinned() && "已置顶", chat.unread() && "未读", statusText()].filter(Boolean).join(" · ");
+  const hint = computed(() => [clipped() && title(), iconOnly() && description()].filter(Boolean).join(" · "));
   return (
     <View
       class="group"
@@ -282,15 +289,19 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
           </Tooltip>
         }
         accessibilityLabel={title()}
-        accessibilityDescription={statusText()}
+        accessibilityDescription={description() || undefined}
         selected={nav.app.chat() === chat}
         selectedStyle={{ backgroundColor: tc("#222222") }}
         onPress={() => nav.select(chat)}
       >
+        <View class="absolute left-2 w-[22px] flex-row items-center justify-end gap-0.5">
+          <If when={chat.pinned()}><Icon name="pin" size={13} color={muted} /></If>
+          <If when={chat.unread()}><UnreadDot /></If>
+        </View>
         <Text
           style={{
             flex: 1, fontFamily: font.regular, fontSize: 13, numberOfLines: 1, textOverflow: "ellipsis",
-            color: nav.app.chat() === chat ? tc("#F5F5F5") : tc("#AAAAAA"),
+            color: nav.app.chat() === chat || chat.unread() ? tc("#F5F5F5") : tc("#AAAAAA"),
           }}
           onTextLayout={({ lines }) => clipped.set(lines[0]?.text !== title())}
         >
@@ -397,7 +408,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   const collapsed = () => nav.collapsed().includes(project.id);
   const color = () => collapsed() ? themePalette().muted : themePalette().inkSoft;
   const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
-  const pending = () => chats().filter((c) => c.codex.waiting()).length;
+  const pending = () => nav.inbox.pending().filter(({ chat }) => chat.project.id === project.id).length;
   const duplicate = () =>
     nav.app.projects().some((other) => other.id !== project.id && other.name === project.name);
   function toggle() {
@@ -521,7 +532,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
   const unassigned = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
   const expanded = () => !nav.collapsed().includes(null) && unassigned().length > 0;
   const color = () => expanded() ? themePalette().inkSoft : themePalette().muted;
-  const pending = () => unassigned().filter((c) => c.codex.waiting()).length;
+  const pending = () => nav.inbox.pending().filter(({ chat }) => isStandalone(chat.project)).length;
   const projects = computed(() => {
     if (nav.filter() === "All") return app.projects();
     const ids = new Set(nav.visible().map((c) => c.project.id));
@@ -803,18 +814,17 @@ export function Header(p: {
                 <Icon name="down" size={14} />
               </NavigationMenu>
             </View>
-            <If when={nav.pending().length}>
-              <Button
-                class={row + " h-7 gap-1 px-2 " + pressClass}
-                style={pressTransition}
-                testID="Pending approvals"
-                onPress={() => nav.select(nav.pending()[0])}
-              >
-                <Icon name={nav.pending()[0]?.codex.approvals().length ? "shield" : "chat"} color={tones().waiting} />
-                <Label color={tones().waiting} size={12}>
-                  {t("{n} pending").replace("{n}", String(nav.pending().length))}
-                </Label>
-              </Button>
+            <Button class={row + " h-7 gap-1 px-1.5 " + pressClass} style={pressTransition}
+              testID="session-inbox" accessibilityLabel="待处理任务"
+              tooltip={<Tooltip>{"待处理任务  " + keymap.label("mod+shift+i")}</Tooltip>}
+              onPress={() => nav.modal.set("inbox")}>
+              <Icon name="inbox" size={16} color={nav.inbox.pending().length ? tones().waiting : muted} />
+              <If when={nav.inbox.pending().length}>
+                <Label color={tones().waiting} size={12}>{String(nav.inbox.pending().length)}</Label>
+              </If>
+            </Button>
+            <If when={nav.inbox.next()}>
+              <Action id="Pending approvals" label="下一条待处理任务" icon="right" size={22} glyphSize={14} onPress={nav.nextTask} />
             </If>
             <View class="flex-row gap-1" ref={(node) => { nav.card.anchor = node; }}>
               <Button
@@ -1134,6 +1144,9 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       </If>
       <If when={nav.modal() === "search"}>
         <Search nav={nav} height={p.height} />
+      </If>
+      <If when={nav.modal() === "inbox"}>
+        <SessionInbox nav={nav} height={p.height} />
       </If>
       <If when={nav.modal() === "settings" || nav.modal() === "projectSettings"}>
         <Settings nav={nav} width={p.width} height={p.height} />

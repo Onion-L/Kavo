@@ -145,6 +145,9 @@ export type MessageQuestion = {
 export type RecordRow = {
   pendingQuestions?: MessageQuestion[];
   archived?: boolean;
+  pinned?: boolean;
+  unread?: boolean;
+  dismissedFailure?: boolean;
   fork?: Fork;
   id: string;
   projectId: string;

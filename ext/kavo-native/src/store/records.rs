@@ -67,6 +67,12 @@ struct Preferences {
 struct Session {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     archived: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unread: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    dismissed_failure: bool,
     id: String,
     project_id: String,
     identity: String,
@@ -550,6 +556,12 @@ fn is_zero(value: &usize) -> bool {
 }
 
 impl Snapshot {
+    pub(super) fn has_session_markers(&self) -> bool {
+        self.sessions
+            .iter()
+            .any(|s| s.pinned || s.unread || s.dismissed_failure)
+    }
+
     pub(super) fn has_queue(&self) -> bool {
         self.sessions.iter().any(|s| s.queued.is_some())
     }

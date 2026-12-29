@@ -46,6 +46,9 @@ impl Snapshot {
             }
             sessions.push(Session {
                 archived: false,
+                pinned: false,
+                unread: false,
+                dismissed_failure: false,
                 fork: None,
                 id: session.id,
                 project_id: session.project_id,

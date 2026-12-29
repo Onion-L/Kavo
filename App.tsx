@@ -378,14 +378,17 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   }
   cleanup(() => cancelAnimationFrame(frame));
   const nav = navigation(app, resume);
-  currentWindow().on("focusChange", ({ focused }) => {
+  const win = currentWindow();
+  app.visibility.reading = () => !!win.state()?.focused && quit.open() && !nav.modal() && !overlay() && !quit.pending();
+  cleanup(() => { app.visibility.reading = () => false; });
+  win.on("focusChange", ({ focused }) => {
+    if (focused && app.visibility.reading()) app.chat()?.unread.set(false);
     if (focused && app.chat() && !app.chat()?.terminal.focused() && !nav.modal() && !overlay() && !captured() && !quit.pending())
       editor?.focus();
   });
   void app.initialized.then(() => {
     if (app.ready() && !app.chat() && !quit.pending()) void nav.standalone();
   });
-  const win = currentWindow();
   effect(() => {
     const attrs = app.appearance.windowAttributes();
     try {
@@ -451,6 +454,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       "mod+b": () => toggleLeft(false),
       "mod+alt+b": () => toggleRight(false),
       "mod+k": () => nav.modal.set("search"),
+      "mod+shift+i": () => nav.modal.set("inbox"),
       "mod+,": () => nav.modal.set("settings"),
       ...(app.chat()?.terminal.focused() ? {} : { "mod+n": () => void nav.create() }),
       "mod+alt+n": () => void nav.standalone(),

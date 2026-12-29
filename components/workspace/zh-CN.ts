@@ -116,6 +116,8 @@ export const translations: Record<string, string> = {
   "Show less": "收起",
   "Show {n} more": "再显示 {n} 条",
   Pending: "待处理",
+  Pinned: "已置顶",
+  Unread: "未读",
   "{n} pending": "待处理 {n}",
   "Pending approvals": "待审批会话",
   "Chat details": "会话详情",

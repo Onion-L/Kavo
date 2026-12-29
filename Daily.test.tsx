@@ -342,9 +342,17 @@ test("daily settings: a foreground notice returns to the completed chat without 
   await app.waitFor("send");
   await app.type("message", "留在这里");
   await app.waitFor("session-notice");
+  await app.press("session-inbox");
+  await app.press("未读");
+  expect(app.shows("id:inbox-list >> text:slow-reply")).toBe(true);
+  await app.keyboard.press("escape");
   await app.press("session-notice");
   await app.waitFor("final3");
   expect(app.shows("session-notice")).toBe(false);
+  await app.press("session-inbox");
+  await app.press("未读");
+  expect(app.shows("id:inbox-list >> text:slow-reply")).toBe(false);
+  await app.keyboard.press("escape");
   await app.press("留在这里");
   expect(app.value("message")).toBe("留在这里");
 });

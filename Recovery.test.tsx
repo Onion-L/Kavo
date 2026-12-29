@@ -165,6 +165,128 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
   };
 }
 
+function inboxFixture() {
+  const history = fixture("finished", "保留这份草稿");
+  const { sessions, projects } = history.snapshot!;
+  projects.push(
+    { id: "second", path: "/second/project", name: "project", identity: "2:3" },
+    { id: "solo:third", path: "/third", name: "solo", identity: "solo:3:4" },
+  );
+  for (const [i, id] of ["unread", "failed", "review", "ask", "archived"].entries()) {
+    const c = fixture("finished", id + " draft").snapshot!.sessions[0];
+    const project = projects[i % projects.length];
+    c.projectId = project.id;
+    c.identity = project.identity;
+    c.id = id;
+    c.title = "任务 " + id;
+    c.draft.id = "draft-" + id;
+    if (id === "unread") c.unread = true;
+    if (id === "archived") c.archived = c.pinned = c.unread = true;
+    if (id === "failed") c.turns[0].status = "failed";
+    if (id === "review") {
+      c.needsReview = true;
+      c.turns[0].status = "unknown";
+    }
+    if (id === "ask") c.pendingQuestions = [{
+      turnKey: "k", nativeId: "answer", threadId: "orig", bindingId: "b", prompts: [{ question: "Where?" }],
+    }];
+    sessions.push(c);
+  }
+  return history;
+}
+
+test("session inbox: pending tasks cross projects without acknowledging requests or changing drafts", async () => {
+  const { app, saves, lookups } = await boot(inboxFixture());
+  await app.press("project-/missing/project");
+  await app.keyboard.press("mod+shift+i");
+  await app.waitFor("inbox-list");
+  expect(app.shows("inbox-session-archived")).toBe(false);
+  expect(app.shows("inbox-session-s")).toBe(false);
+  const positions = ["ask", "review", "failed", "unread"].map((id) => app.layout("inbox-session-" + id)!.y);
+  expect(positions.every((y, i) => !i || y > positions[i - 1])).toBe(true);
+  expect(app.shows("id:inbox-list >> text:结果待核对")).toBe(true);
+  await app.press("inbox-next");
+  await app.waitFor("codex-question");
+  expect(app.value("message")).toBe("ask draft");
+  await app.press("Pending approvals");
+  await app.waitUntil(() => app.value("message") === "review draft");
+  await app.press("Pending approvals");
+  await app.waitUntil(() => app.value("message") === "failed draft");
+  await app.press("session-inbox");
+  await app.press("inbox-dismiss-failed");
+  expect(app.shows("inbox-session-failed")).toBe(false);
+  await app.press("inbox-session-unread");
+  await app.waitUntil(() => app.value("message") === "unread draft");
+  await app.press("session-s");
+  expect(app.value("message")).toBe("保留这份草稿");
+  await app.wait(300);
+  const rows = saves.at(-1)!.sessions;
+  expect(rows.find((c) => c.id === "review")!.needsReview).toBe(true);
+  expect(rows.find((c) => c.id === "ask")!.pendingQuestions?.[0].nativeId).toBe("answer");
+  expect(rows.find((c) => c.id === "failed")!.dismissedFailure).toBe(true);
+  expect(rows.find((c) => c.id === "unread")!.unread).toBe(undefined);
+  expect(lookups).toEqual([]);
+  await app.press("筛选会话");
+  await app.press("失败");
+  expect(app.shows("session-failed")).toBe(true);
+});
+
+test("session inbox: pinning, marking unread, and clearing unread survive reopening without touching hidden chats", async () => {
+  const { app, saves } = await boot(inboxFixture());
+  expect(app.layout("session-s")!.y).toBeLessThan(app.layout("session-unread")!.y);
+  await app.rightClick("session-unread");
+  await app.press("置顶会话");
+  expect(app.layout("session-unread")!.y).toBeLessThan(app.layout("session-s")!.y);
+  await app.press("Session menu");
+  await app.press("标为未读");
+  await app.wait(300);
+  const snapshot = saves.at(-1)!;
+  expect(snapshot.current).toBe("s");
+  expect(snapshot.sessions[0].draft.revision).toBe(2);
+  const reopened = await boot({ snapshot, receipts: [] });
+  const next = reopened.app;
+  expect(next.accessibility("session-unread")?.description).toBe("已置顶 · 未读");
+  await next.press("筛选会话");
+  await next.press("未读");
+  expect(next.shows("未读 · 2")).toBe(true);
+  await next.press("session-inbox");
+  await next.press("已置顶");
+  expect(next.shows("inbox-session-unread")).toBe(true);
+  expect(next.shows("inbox-session-archived")).toBe(false);
+  await next.press("inbox-pin-unread");
+  expect(next.shows("inbox-session-unread")).toBe(false);
+  await next.press("未读");
+  await next.press("inbox-read-all");
+  expect(next.shows("没有未读会话")).toBe(true);
+  await next.keyboard.press("escape");
+  await next.wait(300);
+  expect(next.shows("未读 · 0")).toBe(true);
+  const rows = reopened.saves.at(-1)!.sessions;
+  expect(rows.filter((c) => c.pinned || c.unread).map((c) => c.id)).toEqual(["archived"]);
+  expect(rows.find((c) => c.id === "review")!.needsReview).toBe(true);
+});
+
+test("session inbox: retrying a failed save keeps the latest selection, draft and markers together", async () => {
+  const { app, saves, repair, lookups } = await boot(inboxFixture(), "write");
+  await app.rightClick("session-unread");
+  await app.press("置顶会话");
+  await app.press("session-unread");
+  await app.waitFor("save-retry");
+  await app.type("message", " 保留编辑");
+  await app.wait(250);
+  expect(saves.length).toBe(0);
+  repair();
+  await app.press("save-retry");
+  await app.waitUntil(() => saves.length > 0);
+  const snapshot = saves.at(-1)!;
+  const c = snapshot.sessions.find((row) => row.id === snapshot.current)!;
+  expect(c.id).toBe("unread");
+  expect(c.unread).toBe(undefined);
+  expect(c.pinned).toBe(true);
+  expect(c.draft.text).toBe("unread draft 保留编辑");
+  expect(lookups).toEqual([]);
+});
+
 test("recovery: only the latest completed Claude plan is restored, including an empty replacement", async () => {
   const history = fixture("finished", "", "claude");
   const row = history.snapshot!.sessions[0];

@@ -61,6 +61,9 @@ function conversation(project: Project, initial: Harness = "codex") {
     },
     project,
     archived: signal(false),
+    pinned: signal(false),
+    unread: signal(false),
+    dismissedFailure: signal(false),
     terminal: createTerminal(project),
     title: signal("新建会话"),
     updated: signal(Date.now()),
@@ -105,7 +108,7 @@ export type Chat = ReturnType<typeof conversation>;
 export type Daily = ReturnType<typeof createDaily>;
 
 export function isBlankSession(c: Chat) {
-  return c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
+  return !c.pinned() && !c.unread() && c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
     !c.quotes().length && !c.reviews().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
     !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length &&
@@ -159,6 +162,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return list;
   });
   const chat = signal<Chat>();
+  const visibility = { reading: () => true };
   const left = signal(true),
     right = signal(false),
     leftWidth = signal(254),
@@ -326,6 +330,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     roots();
     for (const c of sessions()) {
       c.title();
+      c.pinned();
+      c.unread();
+      c.dismissedFailure();
       c.updated();
       c.draft();
       c.skills();
@@ -372,11 +379,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
   });
   function select(c: Chat) {
-    if (!managing() && chat() !== c && visibleSessions().includes(c)) {
-      chat.set(c);
-      void restoreModels(c);
-      void flush(timer === undefined ? { current: c.id } : undefined);
-    }
+    if (managing() || !visibleSessions().includes(c)) return;
+    const unread = c.unread();
+    if (unread) c.unread.set(false);
+    if (chat() === c) return;
+    chat.set(c);
+    void restoreModels(c);
+    void flush(!unread && timer === undefined ? { current: c.id } : undefined);
   }
   function writerConflict(c: Chat) {
     const id = c.writerId();
@@ -738,7 +747,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           if (isStandalone(project) && !data.sessions.some((s) => s.projectId === project.id))
             data.projects = data.projects.filter((p) => p !== project);
         } else {
-          data.sessions.find((s) => s.id === target.id)!.archived = action === "archive";
+          const row = data.sessions.find((s) => s.id === target.id)!;
+          row.archived = action === "archive";
+          if (action === "restore") row.unread = undefined;
         }
         return () => batch(() => {
           for (const c of affected) c.codex.detach();
@@ -749,7 +760,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           } else if (action === "delete") {
             sessions.update((list) => list.filter((c) => c !== target));
             if (isStandalone(project)) roots.set(data.projects);
-          } else affected[0].archived.set(action === "archive");
+          } else {
+            affected[0].archived.set(action === "archive");
+            if (action === "restore") affected[0].unread.set(false);
+          }
           chat.set(next);
         });
       });
@@ -1139,6 +1153,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
         const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, follow?.item, transfer);
+        row.dismissedFailure = undefined;
+        row.unread = undefined;
         if (response?.message) {
           row.pendingQuestions = row.pendingQuestions?.map((q) =>
             q === response.message ? { ...q, respondingTurn: turn.key } : q);
@@ -1159,6 +1175,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             }
             c.log.offset = offset;
             c.log.turns.push(turn);
+            c.dismissedFailure.set(false);
+            c.unread.set(false);
             c.log.draft = row.draft;
             c.log.bindings = row.bindings;
             if (transfer) {
@@ -1203,6 +1221,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             });
       c.runningSince.set(undefined);
       turn.status = result;
+      if (result === "completed" || result === "failed")
+        c.unread.set(chat() !== c || !visibility.reading());
       if (response?.message) {
         if (result === "notSent") response.message.respondingTurn = undefined;
         else thread.inbox.update((list) => list.filter((q) => q !== response));
@@ -1340,6 +1360,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     unsaved,
     projects,
     sessions: visibleSessions,
+    visibility,
     concurrent,
     archives,
     manage,
