@@ -289,6 +289,7 @@ function Session(
             height={p.height}
             branch={branch()}
             configure={nav.configure}
+            worktrees={() => nav.worktrees(chat.project, true)}
             onJumpToReply={(start) => jumpToReply?.(start)}
             finding={!!p.session.finder.request()}
             onEditQuote={(id, anchor) => p.session.editingQuote.set({ id, anchor })}
@@ -532,6 +533,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           <WorkspaceCanvas
             app={app}
             panel={nav.card}
+            worktrees={nav.worktrees}
             height={height() - (app.chat() ? terminalHeight(app.chat()!) : 0)}
             showChanges={() => {
               const session = current()[0];

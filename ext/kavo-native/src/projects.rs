@@ -257,7 +257,7 @@ pub fn validate_files(path: &str, identity: &str, files: &[String]) -> Result<()
     Ok(())
 }
 
-async fn background<T: Send + 'static>(
+pub(crate) async fn background<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
@@ -349,10 +349,13 @@ pub(crate) mod edits;
 mod prompts;
 mod review;
 mod workspace;
+mod worktrees;
 pub(crate) use diff::git;
 use prompts::Prompt;
 pub(crate) use prompts::{SkillRef, append_skills};
 use workspace::Workspace;
+pub(crate) use worktrees::verify_checkout;
+use worktrees::{WorktreeIssue, Worktrees};
 
 #[module]
 pub struct Projects;
@@ -426,6 +429,43 @@ impl Projects {
 
     pub async fn workspace(path: String, identity: String) -> Result<Workspace, String> {
         background(move || workspace::describe(&path, &identity)).await
+    }
+
+    pub async fn worktrees(path: String, identity: String) -> Result<Worktrees, String> {
+        background(move || worktrees::list(&path, &identity)).await
+    }
+
+    pub async fn create_worktree(
+        path: String,
+        identity: String,
+        target: String,
+        branch: String,
+        base: String,
+        commit: String,
+    ) -> Result<ProjectInfo, String> {
+        background(move || worktrees::create(&path, &identity, &target, &branch, &base, &commit)).await
+    }
+
+    pub async fn remove_worktree(
+        path: String,
+        identity: String,
+        target: String,
+        expected: String,
+        branch: String,
+        commit: String,
+    ) -> Result<(), String> {
+        background(move || worktrees::remove(&path, &identity, &target, &expected, &branch, &commit)).await
+    }
+
+    pub async fn worktree_issues(
+        path: String,
+        identity: String,
+        target: String,
+        expected: String,
+        branch: String,
+        commit: String,
+    ) -> Result<Vec<WorktreeIssue>, String> {
+        background(move || worktrees::issues(&path, &identity, &target, &expected, &branch, &commit)).await
     }
 
     pub async fn open_in(path: String, identity: String, editor: String) -> Result<(), String> {

@@ -202,6 +202,7 @@ export function Composer(p: {
   height: number;
   branch: string;
   configure: (h: Harness) => void;
+  worktrees: () => void;
   onEditQuote?: (id: string, anchor: Bounds) => void;
   onJumpToReply?: (start: number) => void;
   finding?: boolean;
@@ -461,6 +462,9 @@ export function Composer(p: {
               disabled={loading()}
               onPress={retry}
             />
+          </If>
+          <If when={conflict() && !solo}>
+            <Pill id="conflict-worktree" label="新建工作树" disabled={p.blocked} onPress={p.worktrees} />
           </If>
           <If when={conflict()?.owner}>
             <Pill id="open-writer" label="查看占用会话" onPress={openWriter} />

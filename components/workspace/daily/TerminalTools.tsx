@@ -32,7 +32,7 @@ function Tool(p: { label: string; icon: Glyph; keys: string; disabled: boolean; 
 function PaneRow(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean; close: () => void }) {
   const { term, pane } = p;
   const active = () => pane === term.active();
-  const name = "终端 " + pane.number;
+  const name = pane.action ? pane.action.name + " " + pane.number : "终端 " + pane.number;
   let row: ViewRef;
   effect(() => {
     if (!active()) return;
@@ -51,7 +51,8 @@ function PaneRow(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean; clos
         class="absolute left-0 top-0 size-6 items-center justify-center rounded hover:bg-hover"
         onPress={p.close}>
         <View class="group-hover:opacity-0 group-focus-within:opacity-0">
-          <Icon name="terminal" size={12} color={!pane.running() ? tones().error : active() ? tones().ink : tones().muted} />
+          <Icon name={pane.result() === 0 ? "check" : "terminal"} size={12}
+            color={pane.result() === 0 ? tones().added : !pane.running() ? tones().error : active() ? tones().ink : tones().muted} />
         </View>
         <View class="absolute opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
           <Icon name="close" size={12} />

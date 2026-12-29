@@ -17,6 +17,7 @@ import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { RewindDialog, type RewindTarget } from "./Rewind";
 import { workspacePanel } from "./WorkspaceCard";
+import { WorktreeDialog } from "./WorktreeDialog";
 import { SessionInbox, sessionInbox, sessionTitle, taskOf, UnreadDot } from "./SessionInbox";
 import { panelHeader, titleBarHeight } from "./layout";
 import type { MessageTarget } from "./FindBar";
@@ -37,8 +38,14 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
 }
 
 export function navigation(app: Daily, resume: () => void, locate?: (query: string, target: MessageTarget) => void) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | Chat | Prompt | RewindTarget | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "worktrees" | Chat | Prompt | RewindTarget | undefined>();
   const creating = signal(false);
+  const treeSource = signal<{ project: Project; create: boolean }>();
+  function worktrees(project: Project, create = false) {
+    if (creating() || app.managing() || isStandalone(project)) return;
+    treeSource.set({ project, create });
+    modal.set("worktrees");
+  }
   const configuring = signal<Harness>();
   function configure(h: Harness) {
     if (!app.ready() || creating() || modal()) return;
@@ -153,6 +160,17 @@ export function navigation(app: Daily, resume: () => void, locate?: (query: stri
   return {
     app,
     card: workspacePanel(app),
+    treeSource,
+    worktrees,
+    openedTree() {
+      filter.set("All");
+      const current = app.chat();
+      if (current) reveal(current.project);
+      if (current?.terminal.open()) {
+        modal.set(undefined);
+        current.terminal.active()?.focus();
+      } else close();
+    },
     modal,
     manage,
     creating,
@@ -494,6 +512,10 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
           <MenuItem class={sidebarItem} onSelect={settings}>
             <Icon name="settings" size={14} color={themePalette().inkSoft} />
             <Label>项目导航设置</Label>
+          </MenuItem>
+          <MenuItem class={sidebarItem} onSelect={() => nav.worktrees(project)}>
+            <Icon name="fork" size={14} color={themePalette().inkSoft} />
+            <Label>Git 工作树</Label>
           </MenuItem>
           <MenuItem class={sidebarItem} onSelect={copyPath}>
             <Icon name="copy" size={14} color={themePalette().inkSoft} />
@@ -953,6 +975,10 @@ function Projects(p: { nav: Navigation; height: number }) {
         </View>
       </Scroll>
       <View class="p-1.5 border-t border-line">
+        <If when={fresh && nav.app.chat() && !isStandalone(nav.app.chat()!.project)}>
+          <Item id="new-worktree" icon="fork" name="新建工作树" path={nav.app.chat()?.project.path}
+            onPress={() => nav.worktrees(nav.app.chat()!.project, true)} />
+        </If>
         <Item
           id="browse-project"
           icon="dashed"
@@ -1149,6 +1175,10 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
   };
   return (
     <>
+      <If when={nav.modal() === "worktrees" ? nav.treeSource() : undefined}>
+        {(source) => <WorktreeDialog app={nav.app} project={source().project} create={source().create}
+          close={nav.close} opened={nav.openedTree} height={p.height} />}
+      </If>
       <If when={nav.modal() === "folders"}>
         <FolderBrowser
           height={p.height}

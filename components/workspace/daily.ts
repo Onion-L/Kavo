@@ -677,10 +677,11 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       return false;
     }
   }
-  async function add(path: string) {
+  async function add(path: string, expected?: string) {
     error.set("");
     try {
       const info = await Projects.inspect(path);
+      if (expected && (info.path !== path || info.identity !== expected)) throw new Error("工作树目录已改变，请刷新后核对。");
       if (roots().some((p) => isStandalone(p) && p.path === info.path)) {
         error.set("这是会话专用的工作目录，请从 No project 中打开原会话。");
         return false;
@@ -815,10 +816,87 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       managing.set(false);
     }
   }
+  type Tree = Awaited<ReturnType<typeof Projects.worktrees>>["items"][number];
+  function checkSource(project: Project) {
+    if (!ready() || disposed || managing() || !projects().includes(project))
+      throw new Error("项目已变化或有操作尚未完成，请重新打开工作树列表。");
+  }
+  function worktrees(project: Project) {
+    checkSource(project);
+    return Projects.worktrees(project.path, project.identity);
+  }
+  async function openWorktree(project: Project, target: Pick<Tree, "path" | "identity"> | Tree) {
+    checkSource(project);
+    const current = chat();
+    const result = await Projects.worktrees(target.path, target.identity);
+    if (chat() !== current || !result.items.some((item) =>
+      item.path === project.path && item.identity === project.identity && !item.missing)) {
+      throw new Error("工作树或当前会话已变化，请重新打开列表。");
+    }
+    checkSource(project);
+    if ("commit" in target && !result.items.some((t) => !t.missing && t.path === target.path && t.identity === target.identity &&
+      t.branch === target.branch && t.commit === target.commit)) {
+      throw new Error("工作树分支或提交已改变，请刷新后重新确认。");
+    }
+    const matches = (c?: Chat) => c?.project.path === target.path && c.project.identity === target.identity;
+    if (!matches(current) && !await add(target.path, target.identity)) throw new Error(error() || "打开项目失败，请重新选择。");
+    const opened = chat();
+    if (disposed || !opened || !matches(opened)) throw new Error("当前会话已变化，请重新打开工作树。");
+    return opened;
+  }
+  async function createWorktree(project: Project, target: string, branch: string, base: string, commit: string) {
+    checkSource(project);
+    managing.set(true);
+    try {
+      return await Projects.createWorktree(project.path, project.identity, target, branch, base, commit);
+    } finally {
+      managing.set(false);
+    }
+  }
+  function worktreeUsage(target: Tree) {
+    const overlap = (project: Project) => project.identity.replace(/^solo:/, "") === target.identity ||
+      (project.path + "/").startsWith(target.path + "/") || (target.path + "/").startsWith(project.path + "/");
+    const current = chat();
+    return sessions().filter((other) => overlap(other.project)).flatMap((other) => {
+      const reasons: string[] = [];
+      if (current === other) reasons.push("当前会话");
+      if (other.terminal.running()) reasons.push("终端运行中");
+      if (other.busy() || other.codex.needsReview() || other.codex.approvals().length || other.importing() ||
+          other.queued().length || other.dequeueing() || other.handoff()) reasons.push("有进行中或待处理的任务");
+      return reasons.length ? [{ chat: other, reason: reasons.join(" · ") }] : [];
+    });
+  }
+  function worktreeBlock(target: Tree) {
+    const first = worktreeUsage(target)[0];
+    return first ? "请先处理「" + first.chat.title() + "」的占用（" + first.reason + "）。" : "";
+  }
+  function worktreeIssues(project: Project, target: Tree) {
+    checkSource(project);
+    return Projects.worktreeIssues(project.path, project.identity, target.path, target.identity, target.branch, target.commit);
+  }
+  async function worktreeManifest(target: Tree) {
+    const files = (await Projects.entries(target.path, target.identity, "")).filter((entry) => !entry.directory).map((entry) => entry.name);
+    const manifest = files.includes("package.json") ? await Projects.read(target.path, target.identity, "package.json") : "";
+    return { files, manifest };
+  }
+  async function removeWorktree(project: Project, target: Tree) {
+    checkSource(project);
+    const blocked = worktreeBlock(target);
+    if (blocked) throw new Error(blocked);
+    managing.set(true);
+    try {
+      if (!await flush()) throw new Error(unsaved() || "请先保存本地会话。");
+      const current = worktreeBlock(target);
+      if (disposed || current) throw new Error(current || "操作已取消。");
+      await Projects.removeWorktree(project.path, project.identity, target.path, target.identity, target.branch, target.commit);
+    } finally {
+      managing.set(false);
+    }
+  }
   async function switchBranch(c: Chat, repository: string, branch: string) {
     if (!ready() || disposed || managing() || c !== chat()) throw new Error("请等待当前操作完成。");
     const within = (path: string, root: string) => (path + "/").startsWith(root.replace(/\/$/, "") + "/");
-    const holder = sessions().find((s) => (s.busy() || s.codex.needsReview()) &&
+    const holder = sessions().find((s) => (s.busy() || s.codex.needsReview() || s.terminal.all().some((pane) => pane.action && pane.running())) &&
       (within(s.project.path, repository) || within(repository, s.project.path)));
     if (holder) throw new Error("工作区正在被「" + holder.title() + "」使用，请等待完成或核对结果。");
     managing.set(true);
@@ -1431,6 +1509,14 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       Projects.comparison(c.project.path, c.project.identity, target, file, original, full),
     workspace: (c: Chat) => Projects.workspace(c.project.path, c.project.identity),
     openIn: (c: Chat, editor: string) => Projects.openIn(c.project.path, c.project.identity, editor),
+    worktrees,
+    createWorktree,
+    openWorktree,
+    removeWorktree,
+    worktreeUsage,
+    worktreeIssues,
+    worktreeManifest,
+    revealWorktree: (target: Tree) => Projects.openIn(target.path, target.identity, "finder"),
     switchBranch,
   };
 }

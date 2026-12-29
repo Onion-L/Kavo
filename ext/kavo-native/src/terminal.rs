@@ -1,3 +1,4 @@
+mod ports;
 mod pty;
 
 use nsh_core::prelude::*;
@@ -5,7 +6,7 @@ use std::{
     io,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
     },
     time::Duration,
@@ -21,6 +22,13 @@ struct Worker {
     incoming: Receiver<Operation>,
     outgoing: output::Sender<String>,
     stop: Arc<AtomicBool>,
+    pid: Arc<AtomicU32>,
+}
+
+struct Action {
+    command: String,
+    branch: String,
+    commit: String,
 }
 
 fn size(rows: i32, cols: i32) -> (u16, u16) {
@@ -50,9 +58,29 @@ fn decode(buf: &mut Vec<u8>, eof: bool) -> String {
 }
 
 impl Worker {
-    fn run(self, cwd: &str, identity: &str, rows: i32, cols: i32) -> io::Result<String> {
+    fn run(
+        self,
+        cwd: &str,
+        identity: &str,
+        rows: i32,
+        cols: i32,
+        action: Option<Action>,
+    ) -> io::Result<i32> {
         let (rows, cols) = size(rows, cols);
-        let mut shell = pty::Pty::start(cwd, identity, rows, cols, &self.stop)?;
+        let mut shell = if let Some(action) = action {
+            if action.command.trim().is_empty()
+                || action.command.len() > 16384
+                || action.command.contains('\0')
+            {
+                return Err(io::Error::other("请输入有效的工作树命令。"));
+            }
+            crate::projects::verify_checkout(cwd, identity, &action.branch, &action.commit)
+                .map_err(io::Error::other)?;
+            pty::Pty::action(&action.command, cwd, identity, rows, cols, &self.stop)?
+        } else {
+            pty::Pty::start(cwd, identity, rows, cols, &self.stop)?
+        };
+        self.pid.store(shell.id(), Ordering::Release);
         let mut buf = [0; 16384];
         let mut pending = Vec::new();
         let mut input = Vec::new();
@@ -95,12 +123,10 @@ impl Worker {
                 if !pending.is_empty() {
                     slot.send(decode(&mut pending, true));
                 }
-                return Ok(status
-                    .code()
-                    .map_or_else(|| "进程已结束".into(), |c| format!("退出码 {c}")));
+                return Ok(status.code().unwrap_or(-1));
             }
         }
-        Ok("已结束".into())
+        Ok(-1)
     }
 }
 
@@ -111,6 +137,7 @@ pub struct LocalTerminal {
     sender: SyncSender<Operation>,
     incoming: Option<Receiver<Operation>>,
     stop: Arc<AtomicBool>,
+    pid: Arc<AtomicU32>,
 }
 
 impl LocalTerminal {
@@ -129,6 +156,7 @@ impl LocalTerminal {
             sender,
             incoming: Some(incoming),
             stop: Arc::new(AtomicBool::new(false)),
+            pid: Arc::new(AtomicU32::new(0)),
         }
     }
 
@@ -136,26 +164,43 @@ impl LocalTerminal {
         this: Instance<Self>,
         rows: i32,
         cols: i32,
+        command: String,
+        branch: String,
+        commit: String,
         on_data: Callback<String>,
-    ) -> Result<String, String> {
+    ) -> Result<i32, String> {
+        let action = (!command.is_empty() || !commit.is_empty()).then_some(Action {
+            command,
+            branch,
+            commit,
+        });
         let (outgoing, mut updates) = output::channel(4);
         let (done, status) = oneshot::channel();
-        let (cwd, identity, stop, incoming) = this.with_mut(|s| {
+        let (cwd, identity, stop, incoming, pid) = this.with_mut(|s| {
             if s.stop.load(Ordering::Acquire) {
                 return Err("该终端无法再次启动。");
             }
             let incoming = s.incoming.take().ok_or("该终端无法再次启动。")?;
-            Ok((s.cwd.clone(), s.identity.clone(), s.stop.clone(), incoming))
+            Ok((
+                s.cwd.clone(),
+                s.identity.clone(),
+                s.stop.clone(),
+                incoming,
+                s.pid.clone(),
+            ))
         })?;
         let worker = Worker {
             incoming,
             outgoing,
             stop: stop.clone(),
+            pid: pid.clone(),
         };
         std::thread::Builder::new()
             .name("kavo-terminal".into())
             .spawn(move || {
-                let _ = done.send(worker.run(&cwd, &identity, rows, cols));
+                let result = worker.run(&cwd, &identity, rows, cols, action);
+                pid.store(0, Ordering::Release);
+                let _ = done.send(result);
             })
             .map_err(|e| e.to_string())?;
         while let Some(text) = updates.recv().await {
@@ -168,6 +213,23 @@ impl LocalTerminal {
             .await
             .map_err(|_| "终端连接已断开。")?
             .map_err(|e| e.to_string())
+    }
+
+    pub async fn ports(this: Instance<Self>) -> Result<Vec<i32>, String> {
+        let pid = this.with_mut(|s| s.pid.clone());
+        crate::projects::background(move || {
+            let root = pid.load(Ordering::Acquire);
+            if root == 0 {
+                return Err("终端进程尚未就绪。".into());
+            }
+            let ports = ports::listening(root)?;
+            Ok(if pid.load(Ordering::Acquire) == root {
+                ports
+            } else {
+                vec![]
+            })
+        })
+        .await
     }
 
     pub fn input(&self, text: String) -> bool {
@@ -236,10 +298,11 @@ mod tests {
             incoming,
             outgoing,
             stop: stop.clone(),
+            pid: Arc::new(AtomicU32::new(0)),
         };
         let (done, status) = mpsc::channel();
         let thread = std::thread::spawn(move || {
-            let _ = done.send(worker.run(dir.to_str().unwrap(), &identity, 10, 60));
+            let _ = done.send(worker.run(dir.to_str().unwrap(), &identity, 10, 60, None));
         });
         for _ in 0..20 {
             tx.send(Operation::Input("line\r".repeat(100))).unwrap();
@@ -258,7 +321,7 @@ mod tests {
                 .recv_timeout(Duration::from_secs(2))
                 .unwrap()
                 .unwrap(),
-            "已结束"
+            -1
         );
         thread.join().unwrap();
     }

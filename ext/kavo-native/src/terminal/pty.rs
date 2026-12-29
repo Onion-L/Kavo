@@ -50,6 +50,31 @@ fn shell() -> Command {
     command
 }
 
+fn action_command(text: &str) -> Command {
+    let mut command = Command::new("/bin/sh");
+    let mut paths: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
+        .filter(|path| path.is_absolute())
+        .collect();
+    if let Some(home) = env::home_dir() {
+        paths.extend([
+            home.join(".bun/bin"),
+            home.join(".cargo/bin"),
+            home.join(".local/bin"),
+        ]);
+    }
+    paths.extend([
+        "/opt/homebrew/bin".into(),
+        "/usr/local/bin".into(),
+        "/usr/bin".into(),
+        "/bin".into(),
+    ]);
+    if let Ok(path) = env::join_paths(paths) {
+        command.env("PATH", path);
+    }
+    command.args(["-c", text]);
+    command
+}
+
 fn size(rows: u16, cols: u16) -> libc::winsize {
     libc::winsize {
         ws_row: rows,
@@ -92,6 +117,33 @@ pub(super) struct Pty {
 }
 
 impl Pty {
+    pub(super) fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    pub(super) fn action(
+        text: &str,
+        cwd: &str,
+        identity: &str,
+        rows: u16,
+        cols: u16,
+        stop: &AtomicBool,
+    ) -> io::Result<Self> {
+        let command = if isolation::active() {
+            let mut peer = Command::new("/bin/sh");
+            peer.env_clear().args([
+                "-c",
+                r#"printf 'action [%s]\n' "$1"; case "$1" in false) exit 1 ;; wait) read -r line ;; esac"#,
+                "test-action",
+                text,
+            ]);
+            peer
+        } else {
+            action_command(text)
+        };
+        Self::spawn(command, cwd, identity, rows, cols, stop)
+    }
+
     pub(super) fn start(
         cwd: &str,
         identity: &str,
@@ -190,7 +242,7 @@ impl Drop for Pty {
             if owns_job() {
                 libc::killpg(group, libc::SIGHUP);
             }
-            libc::kill(shell, libc::SIGHUP);
+            libc::killpg(shell, libc::SIGHUP);
         }
         drop(self.file.take());
         for _ in 0..15 {
@@ -203,6 +255,9 @@ impl Drop for Pty {
             unsafe {
                 libc::killpg(group, libc::SIGKILL);
             }
+        }
+        if matches!(self.child.try_wait(), Ok(None)) {
+            unsafe { libc::killpg(shell, libc::SIGKILL) };
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -273,6 +328,25 @@ mod tests {
         }
         assert!(out.contains(marker), "missing {marker:?}: {out:?}");
         out
+    }
+
+    #[test]
+    fn environment_action_uses_a_dedicated_tty_and_reports_the_actual_exit_code() {
+        let root = Root::new("environment");
+        let mut command =
+            action_command("test -t 0 && test -t 1 && pwd && printf 'complete\\n'; exit 17");
+        command.env_clear().env("PATH", "/usr/bin:/bin");
+        let mut action = Pty::spawn(
+            command,
+            root.path(),
+            &root.identity,
+            12,
+            92,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(until(&mut action, "complete").contains(root.path()));
+        assert_eq!(action.child.wait().unwrap().code(), Some(17));
     }
 
     #[test]

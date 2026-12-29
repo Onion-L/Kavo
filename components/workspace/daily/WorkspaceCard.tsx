@@ -51,6 +51,7 @@ type CardProps = {
   app: Daily;
   panel: Panel;
   height: number;
+  worktrees: (project: Chat["project"]) => void;
   showChanges: () => void;
   onSwitch: (branch: string) => void;
 };
@@ -95,7 +96,7 @@ export function WorkspaceCanvas(p: CardProps & { children: JSX.Element }) {
       <Each of={panel.open() && app.chat() ? [app.chat()!] : []}>
         {(chat) => (
           <WorkspaceCard app={app} panel={panel} chat={chat()} height={p.height}
-            showChanges={p.showChanges} onSwitch={p.onSwitch} />
+            worktrees={p.worktrees} showChanges={p.showChanges} onSwitch={p.onSwitch} />
         )}
       </Each>
     </View>
@@ -470,6 +471,10 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
                   </If>
                 </View>
               </If>
+              <Row id="workspace-worktrees" icon="fork" label="Git 工作树" hint="创建工作树、配置运行环境或检查清理条件"
+                onPress={() => { close(); p.worktrees(chat.project); }}>
+                <Icon name="right" size={13} />
+              </Row>
               <Row
                 id="workspace-changes"
                 icon="diff"

@@ -8,14 +8,18 @@ const limit = 128 * 1024;
 export const maxPanes = 4;
 type Direction = "horizontal" | "vertical";
 export type Pane = ReturnType<typeof createPane>;
+export type TreeAction = { name: string; command: string; branch: string; commit: string };
 type Group = { id: number; direction: Direction; panes: Pane[] };
 
-function createPane(project: Project, id: number, number: number, exited: () => void) {
+function createPane(project: Project, id: number, number: number, exited: () => void, action?: TreeAction) {
   const running = signal(false);
   const stopping = signal(false);
   const status = signal("");
+  const result = signal<number>();
+  const portInfo = signal("");
+  const checking = signal(false);
   let client: LocalTerminal | undefined;
-  let completion: Promise<void> | undefined;
+  let completion: Promise<boolean> | undefined;
   let sink: TerminalRef | undefined;
   let focusView: (() => void) | undefined;
   let focusRequested = false;
@@ -61,21 +65,41 @@ function createPane(project: Project, id: number, number: number, exited: () => 
     status.set(client.input(data) ? "" : "输入过长或终端繁忙，未发送。");
   }
 
+  async function ports() {
+    const current = client;
+    if (!current || checking() || stopping()) return;
+    checking.set(true);
+    try {
+      const values = await current.ports();
+      if (client === current) portInfo.set(values.length ? "TCP " + values.join(", ") : "未发现监听端口");
+    } catch (e) {
+      if (client === current) portInfo.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (client === current) checking.set(false);
+    }
+  }
+
   async function run() {
     let failed = false;
     try {
       client = new LocalTerminal(project.path, project.identity);
-      await client.run(rows, cols, output);
+      const code = await client.run(rows, cols, action?.command ?? "", action?.branch ?? "", action?.commit ?? "", output);
+      status.set("");
+      result.set(code);
+      return !stopping() && code === 0;
     } catch (e) {
       if (!stopping()) {
         failed = true;
         status.set(e instanceof Error ? e.message : String(e));
       }
+      return false;
     } finally {
       client?.dispose();
       client = undefined;
       batch(() => {
-        if (!failed) exited();
+        if (stopping() || (!action && !failed)) exited();
+        checking.set(false);
+        portInfo.set("");
         stopping.set(false);
         running.set(false);
       });
@@ -85,6 +109,7 @@ function createPane(project: Project, id: number, number: number, exited: () => 
   function start() {
     if (running()) return;
     status.set("");
+    result.set(undefined);
     chunks = [];
     length = 0;
     sink?.reset();
@@ -100,7 +125,19 @@ function createPane(project: Project, id: number, number: number, exited: () => 
     return completion;
   }
 
-  return { id, number, running, stopping, status, attach, resize, input, start, stop, focus, text: () => sink?.text() };
+  function state() {
+    if (stopping()) return "正在结束终端…";
+    if (status()) return status();
+    if (running()) return "运行中";
+    const code = result();
+    return code === 0 ? "已完成 · 退出码 0" : code === undefined || code < 0 ? "已中断" : "失败 · 退出码 " + code;
+  }
+
+  return {
+    id, number, action, directory: project.path, running, stopping, status, state, result,
+    portInfo, checking, ports, attach, resize, input, start, stop, focus,
+    text: () => sink?.text(), finished: () => completion,
+  };
 }
 
 export function createTerminal(project: Project) {
@@ -156,13 +193,13 @@ export function createTerminal(project: Project) {
     } else if (open() && refocus) next.focus();
   }
 
-  function add(direction?: Direction) {
+  function add(direction?: Direction, action?: TreeAction, reveal = true) {
     const current = group();
     if (direction && (!current || !canSplit())) return;
     const taken = new Set(all().map((p) => p.number));
     let number = 1;
     while (taken.has(number)) number++;
-    const pane = createPane(project, ++sequence, number, () => remove(pane));
+    const pane = createPane(project, ++sequence, number, () => remove(pane), action);
     batch(() => {
       if (direction && current) {
         const panes = [...current.panes];
@@ -172,10 +209,21 @@ export function createTerminal(project: Project) {
         groups.set([...groups(), { id: pane.id, direction: "horizontal", panes: [pane] }]);
       }
       pane.start();
-      open.set(true);
-      select(pane);
+      if (reveal) {
+        open.set(true);
+        select(pane);
+      }
     });
     return pane;
+  }
+
+  async function launch(actions: TreeAction[]) {
+    let previous: Pane | undefined;
+    for (const action of actions) {
+      const pane = add(undefined, action, !previous || (open() && active() === previous));
+      if (!pane || !await pane.finished() || !groupOf(pane)) return;
+      previous = pane;
+    }
   }
 
   function toggle() {
@@ -190,7 +238,7 @@ export function createTerminal(project: Project) {
 
   function execute(command: string) {
     const pane = active();
-    if (!pane || pane.stopping()) {
+    if (!pane || pane.stopping() || pane.action) {
       add()?.input(command + "\r");
       return;
     }
@@ -210,5 +258,5 @@ export function createTerminal(project: Project) {
     return Promise.all(all().map((pane) => pane.stop()));
   }
 
-  return { open, height, groups, group, all, active, running, focused, focusChanged, canSplit, add, select, cycle, close, toggle, execute, stop };
+  return { open, height, groups, group, all, active, running, focused, focusChanged, canSplit, add, select, cycle, close, toggle, execute, launch, stop };
 }

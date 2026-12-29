@@ -7,8 +7,9 @@ use std::{
 
 pub(super) const LIMIT: u64 = 4 * 1024 * 1024;
 
-pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
-    let mut child = Command::new("git")
+pub(super) fn git_command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
         .current_dir(root)
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
@@ -27,8 +28,15 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
             "-c",
             "diff.suppressBlankEmpty=false",
         ])
+        .env_remove("GIT_COMMON_DIR")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null());
+    command
+}
+
+pub(crate) fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let mut child = git_command(root)
         .args(args)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

@@ -3,7 +3,7 @@ import { Terminal, type TerminalRef } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Label, themePalette, tones } from "../controls";
 import symbols from "../../../assets/fonts/SymbolsNerdFontMono-Regular.ttf";
-import { fontSizes } from "../themeBridge";
+import { displayText, fontSizes } from "../themeBridge";
 import type { Chat } from "../daily";
 import { Pill } from "../overlays";
 import { Resize } from "./Resize";
@@ -22,6 +22,7 @@ export function terminalRoom(chat: Chat, height: number) {
 function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean; onExcerpt: (parts: Excerpt[]) => boolean }) {
   const { pane, term } = p;
   const selection = signal<Excerpt>();
+  const action = pane.action;
   const enabled = () => pane.running() && !pane.stopping() && !p.blocked;
   let view: TerminalRef | undefined;
   let attached: (() => void) | undefined;
@@ -75,7 +76,36 @@ function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean; onExc
           view?.node.clearSelection();
         }} />
       </If>
-      <If when={pane.status() || pane.stopping()}>
+      <If when={action}>
+        {(task) => (
+          <View testID={"terminal-action-" + pane.id} class="flex-row h-8 items-center px-2 gap-2 border-t border-line bg-surface">
+            <Label size={12} weight={500}>{task().name}</Label>
+            <View class="flex-1 min-w-0" tooltip={<Tooltip>{displayText(pane.directory + "\n" + task().command)}</Tooltip>}>
+              <Label literal middle color={tones().muted} size={11.5}>
+                {displayText(pane.directory.split("/").at(-1) + " · " + task().command)}
+              </Label>
+            </View>
+            <View class="max-w-[36%]" tooltip={<Tooltip>{displayText(pane.state())}</Tooltip>}>
+              <Label literal size={12} color={pane.running() ? tones().running : pane.result() === 0 ? tones().added : tones().error}>
+                {displayText(pane.state())}
+              </Label>
+            </View>
+            <If when={pane.running()} else={
+              <Action label={pane.result() === 0 ? "再次运行" : "重试" + task().name} id={"terminal-retry-" + pane.id}
+                icon="refresh" disabled={p.blocked} onPress={() => { pane.start(); term.select(pane); }} />
+            }>
+              <If when={pane.portInfo()}>
+                <View class="max-w-[30%]" tooltip={<Tooltip>{pane.portInfo()}</Tooltip>}>
+                  <Label literal color={tones().muted} size={11.5}>{pane.portInfo()}</Label>
+                </View>
+              </If>
+              <Pill id={"terminal-ports-" + pane.id} label={pane.checking() ? "查询中" : "端口"}
+                disabled={p.blocked || pane.checking() || pane.stopping()} onPress={() => void pane.ports()} />
+            </If>
+          </View>
+        )}
+      </If>
+      <If when={!action && (pane.status() || pane.stopping())}>
         <View class="absolute bottom-0 inset-x-0 h-7 px-1 flex-row items-center bg-surface">
           <View class="flex-1 min-w-0 px-1" tooltip={<Tooltip>{pane.status()}</Tooltip>}>
             <Label literal middle size={12} color={tones().waiting}>
