@@ -19,6 +19,8 @@ import { RewindDialog, type RewindTarget } from "./Rewind";
 import { workspacePanel } from "./WorkspaceCard";
 import { SessionInbox, sessionInbox, sessionTitle, taskOf, UnreadDot } from "./SessionInbox";
 import { panelHeader, titleBarHeight } from "./layout";
+import type { MessageTarget } from "./FindBar";
+import { literal, messageReader, requiredCharacter } from "./findText";
 
 const filters = ["All", "Pending", "Unread", "Pinned", "Running", "Needs review", "Failed", "Drafts", "Blank sessions", "Archived"] as const;
 type SessionFilter = (typeof filters)[number];
@@ -33,7 +35,7 @@ function matchesFilter(c: Chat, filter: SessionFilter) {
   return status(c)?.filter === filter;
 }
 
-export function navigation(app: Daily, resume: () => void) {
+export function navigation(app: Daily, resume: () => void, locate?: (query: string, target: MessageTarget) => void) {
   const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | Chat | Prompt | RewindTarget | undefined>();
   const creating = signal(false);
   const configuring = signal<Harness>();
@@ -160,6 +162,7 @@ export function navigation(app: Daily, resume: () => void) {
     filter,
     visible,
     history,
+    locate,
     inbox,
     nextTask,
     close,
@@ -960,15 +963,18 @@ function Projects(p: { nav: Navigation; height: number }) {
   );
 }
 
-function contentMatch(chat: Chat, term: string) {
-  function excerpt(raw: string, source: string) {
-    const text = displayText(raw);
-    const at = text.toLowerCase().indexOf(term);
-    if (at < 0) return;
-    const end = at + term.length;
+function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messageReader>, math: boolean, required?: RegExp) {
+  function excerpt(raw: string, source: string, index?: number) {
+    const text = index === undefined ? displayText(raw) : raw;
+    pattern.lastIndex = 0;
+    const hit = pattern.exec(text);
+    if (!hit) return;
+    const at = hit.index;
+    const end = at + hit[0].length;
     const before = Array.from(text.slice(Math.max(0, at - 24), at)).slice(-12).join("");
     return {
       source,
+      target: index === undefined ? undefined : { index, start: at },
       before: (at > before.length ? "…" : "") + before.replace(/\s+/g, " "),
       hit: text.slice(at, end),
       after: text.slice(end, end + 96).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+/g, " "),
@@ -992,7 +998,8 @@ function contentMatch(chat: Chat, term: string) {
     const hit = excerpt(file, "Reference");
     if (hit) return hit;
   }
-  for (const message of chat.messages()) {
+  const messages = chat.messages();
+  for (const [index, message] of messages.entries()) {
     if (message.kind !== "user" && message.kind !== "reply") continue;
     for (const file of message.attachments ?? []) {
       const hit = excerpt(file.name, "附件");
@@ -1004,14 +1011,16 @@ function contentMatch(chat: Chat, term: string) {
         if (hit) return hit;
       }
     }
-    const hit = excerpt(message.text, "Message");
+    const hit = excerpt(read(message, math, index === messages.length - 1 && chat.codex.busy(), required), "Message", index);
     if (hit) return hit;
   }
 }
 
-function searchSessions(chats: Chat[], query: string) {
+function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof messageReader>, math: boolean) {
   type Result = { chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
   const term = query.trim().toLowerCase();
+  const pattern = literal(query.trim());
+  const required = requiredCharacter(query);
   const first: Result[] = [], rest: Result[] = [];
   for (const chat of chats) {
     const title = sessionTitle(chat);
@@ -1020,7 +1029,7 @@ function searchSessions(chats: Chat[], query: string) {
     const start = title.toLowerCase().indexOf(term);
     const visible = start >= 0 || path.toLowerCase().includes(term) ||
       (!solo && chat.project.name.toLowerCase().includes(term));
-    const snippet = visible ? undefined : contentMatch(chat, term);
+    const snippet = term ? contentMatch(chat, pattern, read, math, required) : undefined;
     if (visible || snippet) {
       (start === 0 ? first : rest).push({ chat, title, path, snippet });
     }
@@ -1031,12 +1040,21 @@ function searchSessions(chats: Chat[], query: string) {
 function Search(p: { nav: Navigation; height: number }) {
   const { nav } = p;
   const query = signal("");
-  const matches = computed(() => searchSessions(nav.history(), query()));
+  const read = messageReader();
+  const matches = computed(() => searchSessions(nav.history(), query(), read, nav.app.device.values().mathRendering));
+  function submit(index: number) {
+    const result = matches()[index];
+    if (!result) return;
+    const target = result.snippet?.target;
+    const term = query().trim();
+    nav.select(result.chat);
+    if (target && nav.app.chat() === result.chat && !nav.modal()) nav.locate?.(term, target);
+  }
   const cursor = menuCursor(
     () => true,
     () => matches().length,
     () => 0,
-    (i) => nav.select(matches()[i].chat),
+    submit,
   );
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
   return (
@@ -1069,7 +1087,7 @@ function Search(p: { nav: Navigation; height: number }) {
                 selected={cursor.active() === i()}
                 selectedStyle={{ backgroundColor: tc("#FFFFFF16") }}
                 onMouseEnter={() => cursor.active.set(i())}
-                onPress={() => nav.select(result().chat)}
+                onPress={() => submit(i())}
               >
                 <View class="flex-1 gap-0.5">
                   <View class="flex-row items-center gap-2">

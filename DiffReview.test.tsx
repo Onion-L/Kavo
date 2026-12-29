@@ -493,3 +493,68 @@ test("review: shared paths have independent staging, reading and copy targets", 
   await app.waitFor("staged-shared.txt", { state: "gone" });
   expect(app.shows("change-shared.txt")).toBe(true);
 });
+
+test("find: loaded Git changes include both sides, count context once and reveal a folded file", async () => {
+  const app = await review(undefined, 1560);
+  await app.waitFor("git-diff");
+  await app.press("change-long.txt");
+  await app.waitFor("diff-header-change-long.txt");
+  await app.press("fold-change-long.txt");
+  await app.waitFor("updated 10", { state: "gone" });
+  await app.keyboard.press("mod+f");
+  await app.type("find-input", "updated");
+  await app.waitFor("1 / 3");
+  await app.waitFor("updated 10");
+  await app.submit("find-input");
+  await app.waitFor("2 / 3");
+  await app.waitFor("updated 2500");
+  await app.clear("find-input");
+  await app.type("find-input", "line 2499");
+  await app.waitFor("1 / 1");
+  await app.clear("find-input");
+  await app.type("find-input", "line 4995");
+  await app.waitFor("1 / 1");
+  await app.waitFor("line 4995");
+  await app.clear("find-input");
+  await app.type("find-input", "line 1100");
+  await app.waitFor("无匹配");
+  expect(app.shows("仅查找已加载的差异")).toBe(true);
+  expect(app.shows("添加批注")).toBe(false);
+  await app.keyboard.press("escape");
+  expect(app.shows("find-input")).toBe(false);
+  expect(app.shows("git-diff")).toBe(true);
+});
+
+test("find: single-file Git search navigates repeated keywords with shift enter", async () => {
+  const app = await review();
+  await app.press("change-long.txt");
+  await app.waitFor("git-diff");
+  await app.press("查找差异内容");
+  await app.type("find-input", "UPDATED");
+  await app.waitFor("1 / 3");
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("3 / 3");
+  await app.waitFor("updated 4995");
+  await app.press("Back");
+  expect(app.shows("find-input")).toBe(false);
+});
+
+test("find: turn snapshots reveal collapsed context once and include deleted lines", async () => {
+  const common = Array.from({ length: 120 }, (_, i) => "same-row-" + i + "\n").join("");
+  const app = await historyReview(JSON.stringify({
+    files: [{ path: "one.ts", before: "old-key\n" + common, after: "new-key\n" + common, oldMode: 420, newMode: 420 }],
+    omitted: 0,
+  }));
+  await app.press("history-file-one.ts");
+  await app.waitFor("git-diff");
+  await app.keyboard.press("mod+f");
+  await app.type("find-input", "-key");
+  await app.waitFor("1 / 2");
+  await app.clear("find-input");
+  await app.paste("find-input", { text: "same-row-80" });
+  await app.waitFor("1 / 1");
+  await app.waitFor("same-row-80");
+  await app.keyboard.press("escape");
+  expect(app.shows("git-diff")).toBe(true);
+  expect(app.value("message")).toBe("已有内容");
+});

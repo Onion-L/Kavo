@@ -1,5 +1,5 @@
 import { type JSX, Clipboard, computed, effect, linkedSignal, Scroll, signal, Text, View } from "nsh";
-import { Button, Dialog, DiffView, type DiffLineRange, type DiffVisibleRange, type DiffViewRef } from "nsh/base";
+import { Button, Dialog, DiffView, type DiffHunk, type DiffLineRange, type DiffVisibleRange, type DiffViewRef } from "nsh/base";
 import { Action, font, Label, muted, tc, tones, foreground } from "../controls";
 import { displayText, fontSizes } from "../themeBridge";
 import type { Chat } from "../daily";
@@ -9,8 +9,12 @@ import { reviewAnchors, reviewVersion } from "./reviewAnchors";
 import { diffColors } from "./ChangeTree";
 import type { Change, Collection } from "./changeSet";
 import { ReviewDialog } from "./ReviewCards";
+import { FindBar, findIn, panelSearch, type Finder } from "./FindBar";
+import { literal, matchStyle } from "./findText";
+import { patchHits, savedHits, type DiffHit } from "./findDiff";
 
 export function DiffReview(p: {
+  finder?: Finder;
   chat: Chat;
   wrap?: boolean;
   markers?: string;
@@ -25,7 +29,7 @@ export function DiffReview(p: {
   collection?: Collection;
   navigate?: { id: string };
   visible?: (id: string) => void;
-  header?: (file: Change) => JSX.Element;
+  header?: (file: Change, collapsed: boolean, toggle: () => void) => JSX.Element;
   toolbar?: () => JSX.Element;
   saved?: { key: string; before: string; after: string };
 }) {
@@ -71,6 +75,47 @@ export function DiffReview(p: {
   const stats = () => hasHunks() ? measured() : empty;
   let view: DiffViewRef;
   let requested: string | undefined;
+  const track = panelSearch(p.finder, computed(hasHunks), (point) => view?.setScrollOffset(point));
+  const hunks = signal<DiffHunk[]>([]);
+  const searchingSaved = computed(() => p.finder?.request()?.scope === "panel" && p.saved?.key);
+  effect(() => {
+    if (!searchingSaved()) return;
+    void p.path;
+    void wide();
+    let current = true;
+    const frame = requestAnimationFrame(async () => {
+      const data = await view.hunks();
+      if (current) hunks.set(data);
+    });
+    return () => { current = false; cancelAnimationFrame(frame); };
+  });
+  const search = findIn(() => p.finder, "panel", (query) => {
+    const pattern = literal(query);
+    if (p.saved) return savedHits(p.saved, hunks(), pattern);
+    const hits: DiffHit[] = [];
+    if (p.collection) {
+      for (const file of p.collection.files) patchHits(file.patch, file.key, pattern, hits);
+    } else patchHits(p.patch, p.path, pattern, hits);
+    return hits;
+  });
+  const decorations = computed(() => {
+    const hits = search.hits();
+    const at = search.at();
+    return hits.slice(Math.max(0, at - 500), at + 501).map((hit) => ({
+      ...hit, style: matchStyle(hit === hits[at]),
+    }));
+  });
+  effect(() => {
+    const hit = search.current();
+    if (!hit) return;
+    void wide();
+    void split();
+    const frame = requestAnimationFrame(() => {
+      requested = hit.path;
+      view.revealLine(hit.side, hit.range.start.line, { path: hit.path, vertical: "center", animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   const height = signal(0);
   const marks = signal<{ top: number; height: number; added: boolean; deleted: boolean }[]>([]);
   effect(() => {
@@ -210,6 +255,9 @@ export function DiffReview(p: {
           <Action label={wide() ? "退出大图" : "放大差异"} icon={wide() ? "close" : "expand"}
             onPress={() => wide.update((v) => !v)} />
         </View>
+        <If when={search.request()}>
+          <FindBar search={search} label="查找已加载的差异" />
+        </If>
         <If when={anchors().length}>
           <Scroll class="max-h-[72px]">
             <View class="px-2">
@@ -259,6 +307,7 @@ export function DiffReview(p: {
           <View class="flex-1 min-h-0">
             <DiffView
               testID="git-diff"
+              decorations={decorations()}
               annotations={annotations()}
               renderAnnotation={(a) => (
                 <If when={p.chat.reviews().find((r) => r.id === a.id)}>
@@ -274,10 +323,13 @@ export function DiffReview(p: {
               ref={(node) => (view = node)}
               patch={p.saved ? undefined : p.collection?.patch ?? p.patch}
               renderFileHeader={p.collection ? (f) => (
-                <If when={p.collection?.files[f.index]}>{(item) => p.header?.(item())}</If>
+                <If when={p.collection?.files[f.index]}>{(item) => p.header?.(item(), f.collapsed, () => view.toggleFile(f.path))}</If>
               ) : undefined}
               onVisibleRangeChange={({ visibleRange }) => visible(visibleRange)}
-              onScroll={p.collection ? (e) => height.set(e.contentSize.height) : undefined}
+              onScroll={(e) => {
+                track(e);
+                if (p.collection) height.set(e.contentSize.height);
+              }}
               onHunkBoundsChange={p.collection ? async ({ hunkBounds }) => {
                 const screen = view;
                 const data = p.collection;
@@ -333,7 +385,10 @@ export function DiffReview(p: {
           </View>
         </If>
         <View class="flex-row items-center px-2 h-10 gap-1">
-          <Label color={muted} flex size={12}>{hint()}</Label>
+          <Label color={muted} flex size={12}>{search.request() && !selected() ? "仅查找已加载的差异" : hint()}</Label>
+          <If when={p.finder && hasHunks()}>
+            <Action label="查找差异内容" icon="search" onPress={() => p.finder?.open("panel")} />
+          </If>
           <If when={selected()}>
             <Action label="引用位置到草稿" icon="link" onPress={() => void quote(false)} />
             <Action label="添加批注" icon="pen" onPress={() => void quote(true)} />

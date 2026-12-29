@@ -173,9 +173,11 @@ function inlinePlain(nodes: TextViewInline[]): string {
   return out;
 }
 
+type Pin = { offset: number; id: string; node: TextViewInline };
+
 function insertPinsInInline(
   nodes: TextViewInline[],
-  targets: { offset: number; quote: QuoteRef; number: number }[],
+  targets: Pin[],
   cursor: { pos: number },
   placed: Set<string>,
 ): TextViewInline[] {
@@ -183,23 +185,20 @@ function insertPinsInInline(
   const result: TextViewInline[] = [];
   const flushPins = () => {
     for (const t of sorted) {
-      if (!placed.has(t.quote.id) && cursor.pos >= t.offset) {
-        placed.add(t.quote.id);
-        result.push({
-          type: "custom",
-          name: "quotePin",
-          data: { id: t.quote.id, number: t.number, comment: t.quote.comment },
-        });
+      if (!placed.has(t.id) && cursor.pos >= t.offset) {
+        placed.add(t.id);
+        result.push(t.node);
       }
     }
   };
+  flushPins();
   for (const node of nodes) {
     if (node.type === "text") {
       const text = node.text;
       const start = cursor.pos;
       const end = start + text.length;
       const splits = sorted.filter(
-        (t) => !placed.has(t.quote.id) && t.offset > start && t.offset < end,
+        (t) => !placed.has(t.id) && t.offset > start && t.offset < end,
       );
       if (!splits.length) {
         result.push(node);
@@ -213,12 +212,8 @@ function insertPinsInInline(
             result.push({ type: "text", text: text.slice(local, cut) });
             local = cut;
           }
-          placed.add(t.quote.id);
-          result.push({
-            type: "custom",
-            name: "quotePin",
-            data: { id: t.quote.id, number: t.number, comment: t.quote.comment },
-          });
+          placed.add(t.id);
+          result.push(t.node);
         }
         if (local < text.length) result.push({ type: "text", text: text.slice(local) });
         cursor.pos = end;
@@ -264,10 +259,11 @@ export function annotateDocument(
   doc: TextViewDocument,
   matches: MatchedQuote[],
   plain: string,
+  anchor?: number,
 ): { doc: TextViewDocument; ranges: TextViewRange[]; placedIds: Set<string> } {
   const placedIds = new Set<string>();
   const ranges = matches.map((m) => m.range);
-  if (!matches.length) return { doc, ranges, placedIds };
+  if (!matches.length && anchor === undefined) return { doc, ranges, placedIds };
 
   let cursor = 0;
   const handleInline = (nodes: TextViewInline[]): TextViewInline[] => {
@@ -276,11 +272,16 @@ export function annotateDocument(
     const start = plain.indexOf(text, cursor);
     if (start < 0) return nodes;
     cursor = start + text.length;
-    const targets: { offset: number; quote: QuoteRef; number: number }[] = [];
+    const targets: Pin[] = [];
+    if (anchor !== undefined && anchor >= start && anchor < cursor) {
+      targets.push({ offset: anchor - start, id: "", node: { type: "custom", name: "findAnchor", data: anchor } });
+    }
     for (const m of matches) {
       if (placedIds.has(m.quote.id)) continue;
       if (m.range.start >= start && m.range.end <= cursor) {
-        targets.push({ offset: m.range.end - start, quote: m.quote, number: m.number });
+        targets.push({ offset: m.range.end - start, id: m.quote.id, node: {
+          type: "custom", name: "quotePin", data: { id: m.quote.id, number: m.number, comment: m.quote.comment },
+        } });
       }
     }
     if (!targets.length) return nodes;
@@ -288,6 +289,17 @@ export function annotateDocument(
   };
 
   const handleBlock = (block: TextViewBlock): TextViewBlock => {
+    if (block.type === "codeBlock") {
+      const start = plain.indexOf(block.code, cursor);
+      if (start < 0) return block;
+      cursor = start + block.code.length;
+      if (anchor === undefined || anchor < start || anchor >= cursor) return block;
+      const offset = anchor - start;
+      const content = insertPinsInInline(block.content ?? [{ type: "text", text: block.code }], [
+        { offset, id: "", node: { type: "custom", name: "findAnchor", data: anchor } },
+      ], { pos: 0 }, placedIds);
+      return { ...block, content };
+    }
     if (block.type === "paragraph" || block.type === "heading") {
       return { ...block, content: handleInline(block.content) };
     }

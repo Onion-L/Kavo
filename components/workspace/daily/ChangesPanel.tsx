@@ -8,6 +8,7 @@ import { Body, Find, Pill } from "../overlays";
 import { ChangeIcon, ChangeTree, Counts } from "./ChangeTree";
 import { changeRows, combine, patchCounts, refName, workspaceHint, type Change } from "./changeSet";
 import { DiffReview } from "./DiffReview";
+import type { Finder } from "./FindBar";
 import { Resize } from "./Resize";
 
 function message(e: unknown) {
@@ -20,6 +21,7 @@ function version(file: Change) {
 }
 
 export function ChangesPanel(p: {
+  finder?: Finder;
   app: Daily;
   chat: Chat;
   width: number;
@@ -315,10 +317,12 @@ export function ChangesPanel(p: {
       </>
     );
   }
-  function header(f: Change) {
+  function header(f: Change, collapsed: boolean, toggle: () => void) {
     return (
       <View class="flex-row items-center gap-[6px] px-2 h-6 border-y border-line" testID={"diff-header-" + f.id}
         tooltip={<Tooltip delay={700}>{f.original ? f.original + " → " + f.path : f.path + " · " + f.label}</Tooltip>}>
+        <Action id={"fold-" + f.id} label={collapsed ? "展开文件" : "折叠文件"} icon={collapsed ? "right" : "down"}
+          size={18} glyphSize={12} onPress={toggle} />
         <Label size={11} weight={600} color={f.status === "D" ? tones().removed : f.status === "A" ? tones().added : tones().running}>
           {f.status}
         </Label>
@@ -432,7 +436,7 @@ export function ChangesPanel(p: {
               </View>
               <If when={patch() !== undefined}>
                 <DiffReview chat={chat} markers={app.device.values().diffMarkers} wrap={app.device.values().wordWrap}
-                  patch={patch() ?? ""} path={file().path} staged={file().staged} stage={file().label}
+                  finder={p.finder} patch={patch() ?? ""} path={file().path} staged={file().staged} stage={file().label}
                   source={file().source} revision={file().revision} full={full()} context={() => void single(file(), !full())} />
               </If>
               <If when={patch() === undefined}>
@@ -449,7 +453,7 @@ export function ChangesPanel(p: {
         <If when={dual() && !focus() && current()}>
           <View class="flex-1 min-h-0 min-w-0">
             <DiffReview chat={chat} markers={app.device.values().diffMarkers} wrap={app.device.values().wordWrap}
-              collection={collection()} navigate={navigate()} visible={active.set} header={header} toolbar={toolbar}
+              finder={p.finder} collection={collection()} navigate={navigate()} visible={active.set} header={header} toolbar={toolbar}
               patch={current().patch} path={current().path} stage={current().label} staged={current().staged}
               full={false} context={() => void single(current(), true)} />
           </View>

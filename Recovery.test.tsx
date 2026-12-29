@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { contextFor, handoffOptions } from "./components/workspace/handoff";
 import { writer } from "./components/workspace/history";
+import { fileLink } from "./components/workspace/daily/findText";
 import type {
   Draft,
   Harness,
@@ -93,7 +94,7 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", h
   };
 }
 
-async function boot(history: Recovery, fault?: "write" | "directory" | "writer", urlScheme?: string) {
+async function boot(history: Recovery, fault?: "write" | "directory" | "writer", urlScheme?: string, fileText?: string) {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
   const selections: { current: string; revision: number }[] = [];
@@ -107,6 +108,7 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify(history),
+        ...(fileText && { "Projects.read": () => fileText, "Projects.entries": () => [] }),
         "Projects.standalone": () => ({ path: "/example", identity: "solo:3:7" }),
         "LocalStore.select": (current: string, revision: number) => {
           if (fail) throw new Error("store.readOnly");
@@ -1660,3 +1662,153 @@ for (const phase of ["bound", "possible"] as const) {
     expect(lookups).toEqual([]);
   });
 }
+
+test("find: session snippet reveals repeated rendered hits and returns to the previous reading position", async () => {
+  const history = fixture("finished", "untouched draft");
+  const gap = Array.from({ length: 55 }, (_, i) => "Paragraph " + i).join("\n\n");
+  Object.assign(history.snapshot!.sessions[0].turns[0].items[1], {
+    text: "**Find**.me\n\n" + gap + "\n\nFind.me\n\n" + gap + "\n\nFIND.me\n\n" + gap,
+  });
+  const { app, lookups } = await boot(history);
+  await app.wait(160);
+  const y = () => app.layout("message-1")!.y;
+  const before = y();
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "find.me");
+  await app.submit("session-search");
+  await app.waitFor("find-input");
+  await app.wait(160);
+  expect(app.value("find-input")).toBe("find.me");
+  expect(app.shows("1 / 3")).toBe(true);
+  expect(y()).toBeGreaterThan(before + 1000);
+  const first = y();
+  await app.keyboard.press("enter");
+  await app.wait(160);
+  expect(app.shows("2 / 3")).toBe(true);
+  expect(y()).toBeLessThan(first - 600);
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("1 / 3");
+  await app.press("上一处匹配");
+  await app.waitFor("3 / 3");
+  await app.keyboard.press("escape");
+  await app.wait(160);
+  expect(app.shows("find-input")).toBe(false);
+  expect(y()).toBe(before);
+  expect(app.value("message")).toBe("untouched draft");
+  expect(lookups).toEqual([]);
+});
+
+test("find: local search includes the user and every reply but leaves the draft alone", async () => {
+  const { app } = await boot(twoReplies());
+  await app.keyboard.press("mod+f");
+  await app.type("find-input", "second");
+  await app.waitFor("1 / 2");
+  await app.submit("find-input");
+  await app.waitFor("2 / 2");
+  await app.type("find-input", "???");
+  await app.waitFor("无匹配");
+  await app.press("关闭查找");
+  expect(app.value("message")).toBe("");
+});
+
+test("find: project links keep UTF-16 columns and line ranges inside the project", () => {
+  expect(fileLink("App.tsx:529:12", "/p")).toEqual({ path: "App.tsx", location: { line: 529, end: 529, column: 12 } });
+  expect(fileLink("file:///p/src/hello%20world.ts#L529-L532", "/p")).toEqual({
+    path: "src/hello world.ts", location: { line: 529, end: 532 },
+  });
+  expect(fileLink("./src/file.ts:8", "/p")).toEqual({ path: "src/file.ts", location: { line: 8, end: 8 } });
+  expect(fileLink("/pp/App.tsx:15", "/p")).toBe(undefined);
+  expect(fileLink("src/%2e%2e/file:1", "/p")).toBe(undefined);
+  expect(fileLink("https://example.org/file#L5", "/p")).toEqual({ external: true });
+});
+
+test("find: opening a code link centers the requested source line and Back preserves the draft", async () => {
+  const history = fixture("finished", "draft");
+  Object.assign(history.snapshot!.sessions[0].turns[0].items[1], {
+    text: "[Open source](App.tsx#L529-L532)\n\n" + "long text in a long reply ".repeat(550),
+  });
+  const source = Array.from({ length: 600 }, (_, i) => "row" + (i + 1)).join("\n");
+  const { app } = await boot(history, undefined, undefined, source);
+  await app.scroll("transcript", -20000);
+  await app.wait(160);
+  const top = app.layout("message-1")!.y;
+  await app.press("text:Open source", { position: { x: 10, y: 10 } });
+  await app.waitFor("file-source");
+  await app.waitFor("text:row529");
+  expect(app.shows("text:row1")).toBe(false);
+  await app.keyboard.press("mod+f");
+  await app.paste("find-input", { text: "row123" });
+  await app.waitFor("text:row123");
+  await app.keyboard.press("escape");
+  await app.waitFor("text:row529");
+  await app.press("Back");
+  await app.wait(200);
+  expect(app.layout("message-1")!.y).toBe(top);
+  expect(app.value("message")).toBe("draft");
+});
+
+test("find: selecting a different session mounts only the matching turn and returns to the tail", async () => {
+  const history = fixture("finished", "old draft");
+  const snapshot = history.snapshot!;
+  const session = snapshot.sessions[0];
+  const first = session.turns[0];
+  session.turns = Array.from({ length: 80 }, (_, i) => ({
+    ...first, key: "t" + i, turnId: "t" + i,
+    items: [
+      { kind: "user", id: i + "/0", nativeId: "", text: "prompt " + i },
+      { kind: "reply", id: i + "/1", nativeId: "r" + i, text: i === 8 ? "target hit" : "reply " + i },
+    ],
+  }));
+  snapshot.sessions.push({
+    ...session, id: "other", title: "Other", bindings: [], activeBindingId: null, turns: [],
+    draft: { ...session.draft, id: "other/draft", text: "elsewhere" },
+  });
+  snapshot.current = "other";
+  const { app } = await boot(history);
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "target hit");
+  await app.press("id:session-results >> Offline");
+  await app.waitFor("find-input");
+  await app.wait(220);
+  const viewport = app.layout("transcript")!;
+  const reply = app.layout("message-17")!;
+  expect(reply.y).toBeGreaterThan(viewport.y - 1);
+  expect(reply.y).toBeLessThan(viewport.y + viewport.height);
+  await app.keyboard.press("escape");
+  await app.waitFor("message-159");
+  expect(app.value("message")).toBe("old draft");
+  await app.press("session-other");
+  expect(app.value("message")).toBe("elsewhere");
+  expect(app.shows("find-input")).toBe(false);
+});
+
+test("find: first match deep inside a code block is visible even in a virtual list", async () => {
+  const history = fixture("finished");
+  Object.assign(history.snapshot!.sessions[0].turns[0].items[1], {
+    text: "```ts\n" + "const x = 1;\n".repeat(80) + "const target = 1;\n" + "const y = 2;\n".repeat(80) + "```",
+  });
+  const { app } = await boot(history);
+  await app.keyboard.press("mod+f");
+  await app.type("find-input", "target");
+  await app.waitFor("1 / 1");
+  await app.wait(200);
+  const reply = app.layout("message-1")!;
+  expect(reply.y).toBeLessThan(-900);
+  expect(reply.y).toBeGreaterThan(-2000);
+});
+
+test("find: temporarily reveal a matching intermediate answer without changing the fold", async () => {
+  const history = fixture("finished");
+  const turn = history.snapshot!.sessions[0].turns[0];
+  turn.durationMs = 5600;
+  turn.items.splice(1, 0, { id: "k/intermediate", nativeId: "middle", kind: "reply", text: "intermediate detail" });
+  const { app } = await boot(history);
+  expect(app.shows("intermediate detail")).toBe(false);
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "detail");
+  await app.submit("session-search");
+  await app.waitFor("intermediate detail");
+  expect(app.shows("recorded answer")).toBe(true);
+  await app.keyboard.press("escape");
+  expect(app.shows("intermediate detail")).toBe(false);
+});

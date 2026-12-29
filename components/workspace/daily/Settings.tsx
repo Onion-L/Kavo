@@ -247,6 +247,7 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
 const shortcuts = [
   ["工作区", [
     ["新建会话", "mod+n"], [t("New chat in No project"), "mod+alt+n"], ["搜索会话", "mod+k"],
+    ["查找会话、文件或差异", "mod+f"], ["下一处匹配", "enter"], ["上一处匹配", "shift+enter"],
     ["切换左侧栏", "mod+b"], ["切换右侧栏", "mod+alt+b"], ["切换终端", "ctrl+`"], ["打开设置", "mod+,"],
     ["在默认编辑器中打开项目", "mod+o"],
   ]],

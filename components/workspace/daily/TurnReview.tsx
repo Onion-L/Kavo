@@ -6,6 +6,7 @@ import type { Chat, Daily } from "../daily";
 import { Body, Pill } from "../overlays";
 import { displayText } from "../themeBridge";
 import { DiffReview } from "./DiffReview";
+import type { Finder } from "./FindBar";
 
 type File = {
   path: string;
@@ -45,7 +46,7 @@ function details(file: File) {
   }
 }
 
-export function TurnReview(p: { app: Daily; chat: Chat; initial?: string }) {
+export function TurnReview(p: { app: Daily; chat: Chat; initial?: string; finder?: Finder }) {
   const { app, chat } = p;
   const turns = computed(() => {
     void chat.busy();
@@ -140,7 +141,7 @@ export function TurnReview(p: { app: Daily; chat: Chat; initial?: string }) {
           }>
             {(item) => (
               <If when={details(item())} else={
-                <DiffReview chat={chat} markers={app.device.values().diffMarkers} wrap={app.device.values().wordWrap}
+                <DiffReview chat={chat} finder={p.finder} markers={app.device.values().diffMarkers} wrap={app.device.values().wordWrap}
                   path={item().path} patch="" stage={turn()?.title + " · " + status(item())}
                   saved={{ key: turn()!.key, before: item().before!, after: item().after! }}
                   full={full()} context={() => full.update((v) => !v)} />

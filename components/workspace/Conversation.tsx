@@ -1,8 +1,8 @@
 import {
-  Clipboard, cleanup, computed, effect, List, Overlay, reduceMotion, Scroll, signal, Text, View,
+  Clipboard, cleanup, computed, effect, linkedSignal, List, Overlay, reduceMotion, Scroll, signal, Text, View,
   type Bounds, type ListRef, type ViewRef,
 } from "nsh";
-import { Button, TextView } from "nsh/base";
+import { Button, TextView, type TextViewRange, type TextViewRef } from "nsh/base";
 import { Tooltip } from "../ui";
 import { Action, appearance, font, Icon, Label, muted, t, themePalette, tones, tc, foreground } from "./controls";
 import { projectTurns, type Turn } from "./turns";
@@ -22,6 +22,8 @@ import { QuotePin, type EditingQuote } from "./daily/Quotes";
 import { withCodeWrap } from "./appearanceTheme";
 import { displayText, fontSizes, fontWeights, fontSmoothing } from "./themeBridge";
 import { TimelineMinimap, minimapTargetOffset } from "./daily/Minimap";
+import { FindBar, findIn, type Finder } from "./daily/FindBar";
+import { fileLink, literal, messageReader, requiredCharacter, textHits, type FileLocation } from "./daily/findText";
 import { compactionTime, type Approval } from "./codex";
 import { ChangedFiles, Tools } from "./Tools";
 import { Questions } from "./daily/Questions";
@@ -36,7 +38,8 @@ type Props = {
   app: Daily;
   chat: Chat;
   height?: number;
-  onFile?: (path: string, changes?: boolean, turnKey?: string) => void;
+  finder?: Finder;
+  onFile?: (path: string, changes?: boolean, turnKey?: string, location?: FileLocation) => void;
   onEditQuote?: (editing: EditingQuote | undefined) => void;
   onReply?: () => void;
   jumpRef?: (jump: (start: number) => void) => void;
@@ -71,33 +74,32 @@ function statusText(text: string, turn: Turn) {
 }
 
 function link(p: Props, url: string) {
-  const prefix = p.chat.project.path + "/";
   try {
-    const path = decodeURIComponent(url.replace(/^file:\/\//, "").split("#")[0]);
-    if (/^[a-z]+:/i.test(path)) {
+    const file = fileLink(url, p.chat.project.path);
+    if (file && "external" in file) {
       void Clipboard.writeText(url);
       p.chat.error.set("外部链接已复制");
       return;
     }
-    const file = (path.startsWith(prefix) ? path.slice(prefix.length) : path)
-      .replace(/^\.\//, "")
-      .replace(/:\d+(:\d+)?$/, "");
-    if (file && !file.startsWith("/") && !file.split("/").includes("..")) p.onFile?.(file);
+    if (file) p.onFile?.(file.path, false, undefined, file.location);
     else p.chat.error.set("请在项目内选择文件");
   } catch {
     p.chat.error.set("无法解析文件路径");
   }
 }
 
-function answerMatches(parsed: ReturnType<typeof TextView.parse>, items: { quote: QuoteRef; number: number }[]) {
-  if (!items.length) return { doc: parsed, ranges: [], placedIds: new Set<string>() };
+type NumberedQuote = { quote: QuoteRef; number: number };
+type Hit = TextViewRange & { index: number; turn: number };
+
+function answerMatches(parsed: ReturnType<typeof TextView.parse>, items: NumberedQuote[], anchor?: number) {
+  if (!items.length && anchor === undefined) return { doc: parsed, ranges: [], placedIds: new Set<string>() };
   const plain = TextView.plainText(parsed);
   const matches: MatchedQuote[] = [];
   for (const item of items) {
     const range = locateQuoteRange(plain, item.quote);
     if (range) matches.push({ quote: item.quote, number: item.number, range });
   }
-  return annotateDocument(parsed, matches, plain);
+  return annotateDocument(parsed, matches, plain, anchor);
 }
 
 function Answer(p: {
@@ -106,26 +108,50 @@ function Answer(p: {
   text: string;
   size: number;
   streaming: boolean;
-  quotes: { quote: QuoteRef; number: number }[];
+  user?: boolean;
+  hits: Hit[];
+  current?: Hit;
+  onFind: (view: ViewRef, hit: Hit) => Promise<void>;
+  quotes: NumberedQuote[];
   onPin: (id: string, bounds: Bounds) => void;
   onLink: (url: string) => void;
 }) {
   const prefs = p.app.device.values;
   const parsed = computed(() => withCodeWrap(
-    TextView.parse(p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
+    p.user ? { blocks: [{ type: "paragraph", content: [{ type: "text", text: p.text }] }] }
+      : TextView.parse(p.text, { html: false, images: false, math: prefs().mathRendering, streaming: p.streaming }),
     prefs().wordWrap,
   ));
-  const annotated = computed(() => answerMatches(parsed(), p.quotes));
+  let view: TextViewRef;
+  const active = computed(() => p.current?.index === p.index ? p.current : undefined);
+  const pending = linkedSignal(active);
+  const annotated = computed(() => answerMatches(parsed(), p.quotes, pending()?.start));
+  effect(() => {
+    const hit = active();
+    if (!hit) return;
+    const frame = requestAnimationFrame(() => view.revealRange(hit));
+    return () => cancelAnimationFrame(frame);
+  });
   return (
     <TextView
-      testID={"message-" + p.index}
+      ref={(node) => (view = node)}
+      testID={p.user ? undefined : "message-" + p.index}
       document={annotated().doc}
-      searchMatches={annotated().ranges}
+      searchMatches={p.hits.length ? p.hits : annotated().ranges}
+      currentSearchMatch={active() ? p.hits.findIndex((hit) => hit.start === active()?.start) : undefined}
       selectable
       links="report"
       onLinkPress={({ url }) => p.onLink(url)}
       codeBlockActions={[{ id: "copy", label: "复制代码" }]}
       renderCustom={(node) => {
+        if (node.name === "findAnchor") {
+          return <View class="size-px" ref={(ref) => {
+            const hit = pending();
+            if (hit && hit.start === node.data) void p.onFind(ref, hit).then(() => {
+              if (pending() === hit) pending.set(undefined);
+            });
+          }} />;
+        }
         if (node.name !== "quotePin" || !node.data || typeof node.data !== "object") return <></>;
         const data = node.data as { id: string; number: number; comment?: string };
         return (
@@ -142,8 +168,8 @@ function Answer(p: {
           fontFamily: font.content,
           fontWeight: fontWeights().content(),
           fontSize: p.size,
-          lineHeight: p.size + 11,
-          color: themePalette().inkSoft,
+          lineHeight: p.size + (p.user ? 10 : 11),
+          color: p.user ? themePalette().bubbleInk : themePalette().inkSoft,
           fontSmoothing: prefs().fontSmoothing ? "antialiased" : undefined,
         },
         strong: { color: themePalette().ink, fontWeight: 600 },
@@ -157,7 +183,8 @@ function Answer(p: {
           color: themePalette().codeInk,
         },
         link: { color: themePalette().link },
-        searchMatch: { backgroundColor: "#2554A8" },
+        searchMatch: { backgroundColor: p.hits.length ? "#DF9D394D" : "#2554A8" },
+        currentSearchMatch: { backgroundColor: "#EBA335", color: "#241703" },
       }}
     />
   );
@@ -296,6 +323,41 @@ export function Conversation(p: Props) {
   const textSize = () => prefs().textSize;
   const turnsOf = projectTurns();
   const turns = computed(() => turnsOf(p.chat.messages()));
+  const read = messageReader();
+  const search = findIn(() => p.finder, "chat", (query) => {
+    const pattern = literal(query);
+    const required = requiredCharacter(query);
+    const messages = p.chat.messages();
+    const math = prefs().mathRendering;
+    const hits: Hit[] = [];
+    let turn = 0;
+    const list = turns();
+    for (const [index, message] of messages.entries()) {
+      if (index === list[turn + 1]?.start) turn++;
+      const plain = read(message, math, index === messages.length - 1 && p.chat.codex.busy(), required);
+      if (!plain) continue;
+      for (const range of textHits(plain, pattern)) hits.push({ ...range, index, turn });
+    }
+    return hits;
+  }, (item, target) => item.index === target.index && item.start === target.start);
+  const byMessage = computed(() => {
+    const result = new Map<number, Hit[]>();
+    for (const hit of search.hits()) {
+      if (!result.has(hit.index)) result.set(hit.index, []);
+      result.get(hit.index)!.push(hit);
+    }
+    return result;
+  });
+  const none: Hit[] = [];
+  const hitsFor = (index: number) => byMessage().get(index) ?? none;
+  let previousHit: Hit | undefined;
+  const selectedHit = computed(() => {
+    const hit = search.current();
+    if (hit && previousHit && hit.index === previousHit.index && hit.turn === previousHit.turn &&
+      hit.start === previousHit.start && hit.end === previousHit.end) return previousHit;
+    previousHit = hit;
+    return hit;
+  });
   const goalCard = () => p.chat.codex.harness() === "codex" && !!p.chat.codex.goal();
   const closingCard = () => {
     const last = turns().at(-1);
@@ -330,7 +392,8 @@ export function Conversation(p: Props) {
     if (!turn.intermediate) return turn.body;
     const details = fold(turn);
     if (!details || (details.expanded() ?? prefs().expandTools)) return turn.body;
-    return turn.body.filter(({ index, message }) => message.kind !== "reply" || index === turn.answerIndex);
+    return turn.body.filter(({ index, message }) =>
+      message.kind !== "reply" || index === turn.answerIndex || index === selectedHit()?.index);
   }
   const fading = signal<number>();
   effect(() => {
@@ -572,6 +635,63 @@ export function Conversation(p: Props) {
       if (position && ticket === reading && !p.chat.follow) anchors.set(p.chat, position);
     });
   }
+  function positionOf(chat: Chat) {
+    return { chat, y: chat.scrollY, follow: chat.follow, anchor: anchors.get(chat) };
+  }
+  function restore(previous: ReturnType<typeof positionOf>) {
+    const frame = requestAnimationFrame(() => {
+      if (previous.chat !== p.chat) return;
+      if (previous.follow) scroll.scrollToEnd({ animated: false });
+      else if (previous.anchor && previous.anchor.index < turns().length) {
+        scroll.scrollToIndex({ index: previous.anchor.index, viewOffset: -previous.anchor.offset, animated: false });
+      } else scroll.scrollTo({ y: previous.y, animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  }
+  let linkOrigin: ReturnType<typeof positionOf> | undefined;
+  function openLink(url: string) {
+    const before = !p.app.right() ? positionOf(p.chat) : undefined;
+    link(p, url);
+    if (before && p.app.right()) linkOrigin = before;
+  }
+  effect(() => {
+    if (p.app.right() || !linkOrigin) return;
+    const previous = linkOrigin;
+    linkOrigin = undefined;
+    return restore(previous);
+  });
+  let bookmark: ReturnType<typeof positionOf> | undefined;
+  effect(() => {
+    const chat = p.chat;
+    if (search.request()) {
+      if (bookmark?.chat !== chat) bookmark = positionOf(chat);
+      return;
+    }
+    const previous = bookmark;
+    bookmark = undefined;
+    if (!previous || previous.chat !== chat) return;
+    return restore(previous);
+  });
+  let centered: Hit | undefined;
+  async function centerHit(node: ViewRef, hit: Hit) {
+    if (centered === hit) return;
+    const [mark, viewport, position] = await Promise.all([node.measure(), scroll.measure(), scroll.measureScrollPosition()]);
+    if (!mark || !viewport || !position || hit !== selectedHit()) return;
+    centered = hit;
+    const dy = mark.pagePosition.y - viewport.pagePosition.y - viewport.bounds.size.height / 2;
+    scroll.scrollToIndex({ index: position.index, viewOffset: -position.offset - dy, animated: false });
+  }
+  effect(() => {
+    const hit = selectedHit();
+    centered = undefined;
+    if (!hit) return;
+    returning = false;
+    restoring = false;
+    const frame = requestAnimationFrame(() => {
+      if (centered !== hit) scroll.scrollToIndex({ index: hit.turn, animated: false });
+    });
+    return () => cancelAnimationFrame(frame);
+  });
   return (
     <View
       class="flex-1 min-h-0"
@@ -584,6 +704,9 @@ export function Conversation(p: Props) {
         });
       }}
     >
+      <If when={search.request()}>
+        <FindBar search={search} label="查找当前会话" />
+      </If>
       <View class="flex-1 min-h-0" selectable onSelectionChange={onSelectionChange}>
         <List
           each={turns()}
@@ -610,8 +733,8 @@ export function Conversation(p: Props) {
               scroll.scrollToIndex({ index: saved.index, viewOffset: -saved.offset, animated: false });
             } else scroll.scrollTo({ y: p.chat.scrollY, animated: false });
           }}
-          onWheel={() => { userScrolling = true; }}
-          onScrollDragStart={() => { returning = false; userScrolling = true; }}
+          onWheel={() => { userScrolling = true; linkOrigin = undefined; }}
+          onScrollDragStart={() => { returning = false; userScrolling = true; linkOrigin = undefined; }}
           onScrollEnd={() => { returning = false; userScrolling = false; }}
           onScroll={({ offset, contentSize, size }) => {
             liveY = offset.y;
@@ -622,6 +745,10 @@ export function Conversation(p: Props) {
               p.onEditQuote?.(undefined);
             }
             if (restoring) return;
+            if (search.request()) {
+              following.set(contentSize.height - offset.y - size.height < followDistance);
+              return;
+            }
             if (offset.y < p.chat.scrollY) returning = false;
             p.chat.scrollY = offset.y;
             p.chat.follow = returning || contentSize.height - offset.y - size.height < followDistance;
@@ -678,13 +805,17 @@ export function Conversation(p: Props) {
                         {(reviews) => <ReviewCards reviews={reviews()} />}
                       </If>
                       <Attachments app={p.app} files={user().attachments ?? []} />
-                      <UserText
+                      <If when={hitsFor(turn().start).length} else={<UserText
                         text={displayText(user().text)}
                         skills={user().skills ?? []}
                         size={textSize()}
                         quotes={quotesForMessage(turn().start)}
                         onPin={openComment}
-                      />
+                      />}>
+                        <Answer app={p.app} user index={turn().start} text={displayText(user().text)} size={textSize()}
+                          streaming={false} hits={hitsFor(turn().start)} current={selectedHit()} onFind={centerHit}
+                          quotes={quotesForMessage(turn().start)} onPin={openComment} onLink={openLink} />
+                      </If>
                     </View>
                     <View class="select-none h-6 flex-row items-center gap-0.5 mr-1">
                       <If when={userHover() === turn && !p.blocked}>
@@ -754,11 +885,14 @@ export function Conversation(p: Props) {
                           app={p.app}
                           size={textSize()}
                           index={item().index}
+                          hits={hitsFor(item().index)}
+                          current={selectedHit()}
+                          onFind={centerHit}
                           text={displayText(item().message.text)}
                           streaming={p.chat.codex.busy() && item().index === p.chat.messages().length - 1}
                           quotes={quotesForMessage(item().index)}
                           onPin={openComment}
-                          onLink={(url) => link(p, url)}
+                          onLink={openLink}
                         />
                       </If>
                       <If when={item().message.kind === "status" && compactionTime(item().message.text) !== undefined}>

@@ -1,9 +1,11 @@
-import { Scroll, View, computed } from "nsh";
-import { Editor, TextView, type EditorDecoration } from "nsh/base";
+import { Scroll, View, computed, effect, type ScrollRef } from "nsh";
+import { Editor, TextView, type EditorDecoration, type EditorRange, type EditorRef, type TextViewRange, type TextViewRef } from "nsh/base";
 import { font, themePalette } from "../controls";
 import { withCodeWrap } from "../appearanceTheme";
 import { fontSizes, fontWeights } from "../themeBridge";
 import { Body } from "../overlays";
+import { FindBar, findIn, panelSearch, type Finder } from "./FindBar";
+import { lineHits, literal, matchStyle, textHits, type FileLocation } from "./findText";
 
 export const isMarkdown = (path: string) => /\.(md|mdx|markdown|mdown|mkd|mkdn)$/i.test(path);
 
@@ -31,23 +33,84 @@ function markdownMarks(text: string) {
   return marks;
 }
 
-export function FilePreview(p: { path: string; text: string; rendered: boolean; wrap?: boolean; math?: boolean }) {
+export function FilePreview(p: {
+  path: string; text: string; rendered: boolean; wrap?: boolean; math?: boolean; location?: FileLocation; finder?: Finder;
+}) {
   const wrap = () => p.wrap ?? true;
+  const rendered = () => isMarkdown(p.path) && p.rendered;
+  let editor: EditorRef;
+  let markdown: TextViewRef;
+  let scroll: ScrollRef;
+  const track = panelSearch(p.finder, () => true, (point) => {
+    if (rendered()) scroll?.scrollTo({ ...point, animated: false });
+    else editor?.setScrollOffset(point);
+  });
   const doc = computed(() => withCodeWrap(
     TextView.parse(p.text, { html: false, images: false, math: p.math ?? true }),
     wrap(),
   ));
+  const plain = computed(() => TextView.plainText(doc()));
+  const search = findIn<EditorRange | TextViewRange>(() => p.finder, "panel", (query) => {
+    const pattern = literal(query);
+    if (rendered()) return textHits(plain(), pattern);
+    const ranges: EditorRange[] = [];
+    lineHits(p.text, pattern, (range) => ranges.push(range));
+    return ranges;
+  });
+  const target = computed(() => {
+    const loc = p.location;
+    if (!loc || !p.text) return;
+    const lines = p.text.split(/\r?\n/);
+    if (loc.line > lines.length) return;
+    const line = loc.line - 1;
+    const column = Math.min((loc.column ?? 1) - 1, lines[line].length);
+    const last = Math.min(loc.end, lines.length) - 1;
+    return { start: { line, column }, end: { line: last, column: loc.column ? column + 1 : lines[last].length } };
+  });
+  const syntax = computed(() => isMarkdown(p.path) ? markdownMarks(p.text) : []);
+  const marks = computed(() => {
+    const result = syntax().slice();
+    const range = target();
+    if (range) result.push({ range, lineStyle: { backgroundColor: "#6897FA28" }, style: { backgroundColor: "#6897FA46" } });
+    if (!rendered()) {
+      const hits = search.hits() as EditorRange[];
+      const at = search.at();
+      for (let i = Math.max(0, at - 500); i < Math.min(hits.length, at + 501); i++) {
+        result.push({ range: hits[i], style: matchStyle(i === at) });
+      }
+    }
+    return result;
+  });
+  effect(() => {
+    const hit = search.current();
+    if (!hit) return;
+    const frame = requestAnimationFrame(() => {
+      if (typeof hit.start === "number") markdown?.revealRange({ start: hit.start, end: Number(hit.end) });
+      else editor?.revealPosition(hit.start, true);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+  effect(() => {
+    const range = target();
+    if (!range || rendered()) return;
+    const frame = requestAnimationFrame(() => editor?.revealPosition(range.start, true));
+    return () => cancelAnimationFrame(frame);
+  });
   return (
     <View testID="file-preview" class="flex-1 min-h-0">
+      <If when={search.request()}><FindBar search={search} label="查找文件内容" /></If>
+      <If when={p.location && !target()}><View class="px-3 py-1"><Body>目标行超出文件范围</Body></View></If>
       <If when={p.text} else={<View class="p-4"><Body>Empty file</Body></View>}>
-        <If when={isMarkdown(p.path) && p.rendered} else={
+        <If when={rendered()} else={
           <Editor
             testID="file-source"
+            ref={(node) => (editor = node)}
+            onScroll={track}
             class="flex-1 min-h-0 bg-canvas text-code-ink"
             accessibilityLabel={p.path}
             value={p.text}
             language={p.path}
-            decorations={isMarkdown(p.path) ? markdownMarks(p.text) : undefined}
+            decorations={marks()}
             readOnly
             highlighting
             lineNumbers
@@ -65,9 +128,12 @@ export function FilePreview(p: { path: string; text: string; rendered: boolean; 
             }}
           />
         }>
-          <Scroll class="flex-1" contentClass="w-full px-4 pb-4">
+          <Scroll ref={(node) => (scroll = node)} onScroll={track} class="flex-1" contentClass="w-full px-4 pb-4">
             <TextView
               testID="file-markdown"
+              ref={(node) => (markdown = node)}
+              searchMatches={rendered() ? search.hits() as TextViewRange[] : []}
+              currentSearchMatch={search.at() < 0 ? undefined : search.at()}
               document={doc()}
               selectable
               links="report"

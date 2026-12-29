@@ -2358,3 +2358,28 @@ test("daily motion: model catalog honors reduced motion and click entrance", asy
     expect(app.shows("model-catalog")).toBe(false);
   }
 });
+
+test("find: read-only source and Markdown use their own text without a second read", async () => {
+  const setup = workspace(false);
+  const app = await setup.app;
+  const path = "read me.md";
+  setup.files.set(path, "# Result\n\n[Result](result.md)\n\n" + "filler\n\n".repeat(60) + "Another **Result**");
+  await add(app, "/work");
+  await app.press("Toggle right sidebar");
+  await app.press("file-" + path);
+  await app.waitFor("file-source");
+  await app.keyboard.press("mod+f");
+  await app.type("find-input", "Result");
+  await app.waitFor("1 / 4");
+  await app.press("上一处匹配");
+  await app.waitFor("4 / 4");
+  await app.press("预览 Markdown");
+  await app.waitFor("file-markdown");
+  await app.waitFor("3 / 3");
+  await app.press("下一处匹配");
+  await app.waitFor("1 / 3");
+  await app.keyboard.press("escape");
+  expect(app.shows("find-input")).toBe(false);
+  expect(app.shows("file-markdown")).toBe(true);
+  expect(setup.calls.filter((s) => s.startsWith("read "))).toEqual(["read /work/" + path]);
+});

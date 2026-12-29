@@ -2867,3 +2867,37 @@ test("queue routing: async questions survive later queued turns without blocking
   expect(app.value("message")).toBe("independent");
   expect(app.shows("codex-question")).toBe(false);
 });
+
+test("find: exiting a user-message match restores the original partially read turn", async () => {
+  const app = await readingWindow();
+  await app.waitFor("message-199");
+  await app.scroll("transcript", -870);
+  await app.wait(150);
+  const id = "message-193";
+  const top = app.layout(id)!.y;
+  await app.keyboard.press("mod+f");
+  await app.paste("find-input", { text: "question 40" });
+  await app.waitFor("1 / 1");
+  await app.waitFor("message-80");
+  await app.wait(150);
+  const viewport = app.layout("transcript")!;
+  expect(app.layout("message-80")!.y).toBeGreaterThan(viewport.y - 1);
+  expect(app.layout("message-80")!.y).toBeLessThan(viewport.y + viewport.height);
+  await app.keyboard.press("escape");
+  await app.wait(160);
+  expect(Math.abs(app.layout(id)!.y - top)).toBeLessThan(2);
+});
+
+test("find: private searches use only the redacted text in both scopes", async () => {
+  const app = await readingWindow(true);
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "example.org");
+  await app.waitFor("没有匹配的会话");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+f");
+  await app.type("find-input", "example.org");
+  await app.waitFor("无匹配");
+  await app.clear("find-input");
+  await app.type("find-input", "邮箱已隐藏");
+  await app.waitFor("1 / 200");
+});

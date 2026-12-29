@@ -30,6 +30,8 @@ import { ProgressDock } from "./components/workspace/daily/ProgressDock";
 import { QuoteCommentPopover, type EditingQuote } from "./components/workspace/daily/Quotes";
 import { WorkspaceCanvas } from "./components/workspace/daily/WorkspaceCard";
 import { Inspector, type InspectorRequest } from "./components/workspace/daily/Inspector";
+import { createFinder, type Finder } from "./components/workspace/daily/FindBar";
+import type { FileLocation } from "./components/workspace/daily/findText";
 import { conversationColumn, titleBarHeight } from "./components/workspace/daily/layout";
 import { Dialogs, Header, navigation, Sidebar, SidebarControls } from "./components/workspace/daily/Navigation";
 import { createQuit, QuitDialog } from "./components/workspace/daily/Quit";
@@ -129,6 +131,7 @@ type Shell = {
 
 function Main(p: Shell & {
   children: JSX.Element;
+  finder?: Finder;
   rightInset?: number;
 }) {
   const { app } = p.nav;
@@ -136,6 +139,8 @@ function Main(p: Shell & {
     <View
       class="flex-1 min-w-0 bg-canvas border border-line-strong rounded-[13px] overflow-hidden"
       testID="workspace"
+      onMouseUp={() => p.finder?.activate("chat")}
+      onFocusIn={() => p.finder?.activate("chat")}
       style={{ marginRight: p.rightInset ?? 0 }}
     >
       <Header
@@ -167,6 +172,7 @@ function sessionView(chat: Chat, reader: object) {
   return {
     reader,
     chat,
+    finder: createFinder(),
     tasks: computed(() => backgroundRecords(chat.messages())),
     branch: signal(""),
     requested: signal<InspectorRequest>(),
@@ -204,8 +210,9 @@ function Session(
     const item = p.session.chat.quotes().find((q) => q.id === active.id);
     return item ? { item, anchor: active.anchor } : undefined;
   };
-  function showFile(path: string, changes = false, turnKey?: string) {
-    p.session.requested.set({ path, changes, turnKey });
+  function showFile(path: string, changes = false, turnKey?: string, location?: FileLocation) {
+    p.session.task.set(undefined);
+    p.session.requested.set({ path, changes, turnKey, location, returnToChat: !!location && !app.right() });
     if (!app.right()) p.toggleRight();
   }
   function showTask(record: ToolRecord) {
@@ -281,6 +288,7 @@ function Session(
             branch={branch()}
             configure={nav.configure}
             onJumpToReply={(start) => jumpToReply?.(start)}
+            finding={!!p.session.finder.request()}
             onEditQuote={(id, anchor) => p.session.editingQuote.set({ id, anchor })}
             blocked={p.blocked || chat.terminal.focused()}
             capture={p.capture}
@@ -298,6 +306,7 @@ function Session(
         <Conversation
           app={app}
           chat={p.session.chat}
+          finder={p.session.finder}
           height={p.height}
           onFile={showFile}
           onReply={p.onQuote}
@@ -363,9 +372,11 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     return c ? [sessionView(c, reader)] : [];
   });
   const panelWidth = () => current()[0]?.reviewing() ? current()[0].reviewWidth : app.rightWidth;
+  const finder = () => current()[0]?.finder;
   const rightWidth = () => Math.min(current()[0]?.rightPreview() ?? panelWidth()(), maxRight());
   effect(() => {
     if (right()) current()[0]?.inspected.set(true);
+    else if (finder()?.request()?.scope === "panel") finder()?.close();
   });
   let editor: ComposerRef | undefined;
   let frame = 0;
@@ -373,17 +384,17 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     drawer.set(false);
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      if (app.chat() && !nav.modal() && !overlay() && !quit.pending()) editor?.focus();
+      if (app.chat() && !nav.modal() && !overlay() && !quit.pending() && !finder()?.request()) editor?.focus();
     });
   }
   cleanup(() => cancelAnimationFrame(frame));
-  const nav = navigation(app, resume);
+  const nav = navigation(app, resume, (query, target) => finder()?.open("chat", query, target));
   const win = currentWindow();
   app.visibility.reading = () => !!win.state()?.focused && quit.open() && !nav.modal() && !overlay() && !quit.pending();
   cleanup(() => { app.visibility.reading = () => false; });
   win.on("focusChange", ({ focused }) => {
     if (focused && app.visibility.reading()) app.chat()?.unread.set(false);
-    if (focused && app.chat() && !app.chat()?.terminal.focused() && !nav.modal() && !overlay() && !captured() && !quit.pending())
+    if (focused && app.chat() && !finder()?.request() && !app.chat()?.terminal.focused() && !nav.modal() && !overlay() && !captured() && !quit.pending())
       editor?.focus();
   });
   void app.initialized.then(() => {
@@ -456,13 +467,27 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       "mod+k": () => nav.modal.set("search"),
       "mod+shift+i": () => nav.modal.set("inbox"),
       "mod+,": () => nav.modal.set("settings"),
-      ...(app.chat()?.terminal.focused() ? {} : { "mod+n": () => void nav.create() }),
+      ...(app.chat()?.terminal.focused() ? {} : {
+        "mod+n": () => void nav.create(),
+        "mod+f": () => {
+          const search = finder();
+          if (overlay() || !search) return;
+          if (!right()) search.activate("chat");
+          if (right() || app.chat()?.messages().length) search.start(!!app.chat()?.messages().length);
+        },
+      }),
       "mod+alt+n": () => void nav.standalone(),
     });
   });
   effect(() => {
     if (quit.pending() || nav.modal() || captured() || quoteOpen() || app.chat()?.terminal.focused()) return;
     if (overlay()) return keymap.bind("escape", resume, { when: "always", overFocused: true });
+    const search = finder();
+    if (search?.request()) return keymap.bind("escape", () => {
+      const chat = search.request()?.scope === "chat";
+      search.close();
+      if (chat) resume();
+    }, { when: "always", overFocused: true });
     const chat = app.chat();
     const edit = chat?.queueEdit();
     if (chat && edit) {
@@ -488,6 +513,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       >
         <Main
           nav={nav}
+          finder={finder()}
           left={pinned()}
           toggleRight={toggleRight}
           toggleTerminal={toggleTerminal}
@@ -569,12 +595,15 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
             <If when={c().inspected()}>
               <View
                 testID="right-panel"
+                onMouseUp={() => c().finder.activate("panel")}
+                onFocusIn={() => c().finder.activate("panel")}
                 class="absolute top-0 bottom-0 right-0"
                 accessibilityElementsHidden={!app.right()}
                 style={rightPanel.style(rightWidth())}
               >
                 <Inspector
                   app={app}
+                  finder={c().finder}
                   chat={c().chat}
                   close={toggleRight}
                   revision={c().revision()}

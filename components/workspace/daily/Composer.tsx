@@ -204,6 +204,7 @@ export function Composer(p: {
   configure: (h: Harness) => void;
   onEditQuote?: (id: string, anchor: Bounds) => void;
   onJumpToReply?: (start: number) => void;
+  finding?: boolean;
   blocked: boolean;
   capture: (active: boolean) => void;
 }) {
@@ -347,7 +348,7 @@ export function Composer(p: {
     }, { when: "always" });
   });
   effect(() => {
-    if (p.blocked || menu() || composing() || files.active() || slash.active() || app.right()) return;
+    if (p.blocked || p.finding || menu() || composing() || files.active() || slash.active() || app.right()) return;
     if (chat.busy() && !chat.queueEdit()) return keymap.bind("escape", () => app.cancel(chat), { when: "always" });
   });
   effect(() => {

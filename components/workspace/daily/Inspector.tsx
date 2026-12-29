@@ -14,14 +14,19 @@ import { ChangesPanel } from "./ChangesPanel";
 import { FilePreview, isMarkdown } from "./FilePreview";
 import { fileTree } from "./FileTree";
 import { panelHeader } from "./layout";
+import type { FileLocation } from "./findText";
+import type { Finder } from "./FindBar";
 
-export type InspectorRequest = { path: string; changes: boolean; turnKey?: string; workspace?: boolean };
+export type InspectorRequest = {
+  path: string; changes: boolean; turnKey?: string; workspace?: boolean; location?: FileLocation; returnToChat?: boolean;
+};
 
 export function Inspector(p: {
   app: Daily;
   chat: Chat;
   close: () => void;
   requested?: InspectorRequest;
+  finder?: Finder;
   revision?: number;
   width: number;
   reviewing: (active: boolean) => void;
@@ -40,7 +45,9 @@ export function Inspector(p: {
   const tab = signal<"Files" | "Changes" | "逐轮">(!standalone && app.device.values().changesFirst ? "Changes" : "Files");
   const file = signal(""),
     content = signal("");
+  const location = signal<FileLocation>();
   const tree = fileTree(app, chat, (path) => {
+    location.set(undefined);
     file.set(path);
     void load();
   });
@@ -90,6 +97,8 @@ export function Inspector(p: {
     }
   }
   function back() {
+    if (location() && p.requested?.returnToChat) p.close();
+    location.set(undefined);
     file.set("");
     void load();
   }
@@ -97,6 +106,8 @@ export function Inspector(p: {
     const request = p.requested;
     untracked(() => {
       if (request) {
+        location.set(request.location);
+        if (request.location) rendered.set(false);
         turnKey.set(request.turnKey);
         tab.set(request.turnKey && !standalone ? "逐轮" : request.changes && !standalone ? "Changes" : "Files");
         if (tab() === "Files") tree.select(request.path);
@@ -218,10 +229,10 @@ export function Inspector(p: {
       <If when={!taskMode()}>
         <If when={tab() !== "Changes"}>{() => header()}</If>
       <If when={tab() === "逐轮"}>
-        <TurnReview app={app} chat={chat} initial={turnKey()} />
+        <TurnReview app={app} chat={chat} initial={turnKey()} finder={p.finder} />
       </If>
       <If when={tab() === "Changes"}>
-        <ChangesPanel app={app} chat={chat} width={p.width} requested={requestChange()}
+        <ChangesPanel app={app} chat={chat} width={p.width} requested={requestChange()} finder={p.finder}
           revision={refresh() + (p.revision ?? 0)} onBranch={p.onBranch} header={header}
           turns={() => { turnKey.set(undefined); tab.set("逐轮"); }} />
       </If>
@@ -234,6 +245,9 @@ export function Inspector(p: {
               {file()}
             </Label>
           </View>
+          <If when={previewing() && p.finder}>
+            <Action label="查找文件内容" icon="search" onPress={() => p.finder?.open("panel")} />
+          </If>
           <If when={markdown()}>
             <Button
               class={row + " size-7 justify-center " + pressClass}
@@ -251,7 +265,8 @@ export function Inspector(p: {
         <tree.Browser />
       </If>
       <If when={previewing()}>
-        <FilePreview path={file()} text={content()} rendered={rendered()} wrap={app.device.values().wordWrap} math={app.device.values().mathRendering} />
+        <FilePreview path={file()} text={content()} rendered={rendered()} location={location()} finder={p.finder}
+          wrap={app.device.values().wordWrap} math={app.device.values().mathRendering} />
       </If>
       <Scroll class="flex-1" testID={browsing() ? undefined : "inspector-content"}
         style={{ display: ready() ? "none" : "flex" }}>
