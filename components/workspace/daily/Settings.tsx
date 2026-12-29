@@ -12,6 +12,7 @@ import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./p
 import { AppearanceSettings, appearanceHasMatches } from "./AppearanceSettings";
 import { ThemeStudio, type StudioMode } from "./ThemeStudio";
 import { nextKey, previousKey } from "./TerminalTools";
+import { composerKeys } from "./followUp";
 
 function Provider(p: {
   app: Daily;
@@ -225,7 +226,7 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
   },
   {
     page: "Chat", title: "输入", rows: [
-      ["commandEnter", "使用 " + keymap.label("mod+enter") + " 发送", "开启后，单按 Enter 换行。"],
+      ["commandEnter", "使用 " + keymap.label("mod+enter") + " 发送", "开启后，Enter 换行，" + keymap.label("mod+shift+enter") + " 加入队列。"],
       ["hints", "输入提示", "在空白输入框内显示引用文件和选择模型的快捷键。"],
     ],
   },
@@ -244,7 +245,7 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
     ],
   },
 ];
-const shortcuts = [
+const shortcuts = (keys: ReturnType<typeof composerKeys>) => [
   ["工作区", [
     ["新建会话", "mod+n"], [t("New chat in No project"), "mod+alt+n"], ["搜索会话", "mod+k"],
     ["查找会话、文件或差异", "mod+f"], ["下一处匹配", "enter"], ["上一处匹配", "shift+enter"],
@@ -252,9 +253,9 @@ const shortcuts = [
     ["在默认编辑器中打开项目", "mod+o"],
   ]],
   ["输入与对话", [
-    ["发送消息", "enter"], ["插入换行", "shift+enter"], ["选择模型", "alt+m"], ["引用文件", "@"],
+    ["发送消息或立即补充", keys.send], ["加入队列", keys.queue], ["插入换行", keys.newline], ["选择模型", "alt+m"], ["引用文件", "@"],
     ["选择权限", "alt+p"], ["添加本机附件", "mod+shift+o"],
-    ["编辑最后一条待发消息", "alt+up"], ["立即发送队首消息", "mod+shift+enter"],
+    ["编辑最后一条待发消息", "alt+up"], ["立即发送队首消息", keys.first],
   ]],
   ["终端聚焦时", [
     ["左右分屏", "mod+d"], ["上下分屏", "mod+shift+d"], ["新建终端", "mod+n"],
@@ -371,7 +372,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
     page, title, rows: rows.filter(([id, label, text]) => matches(page, title, id, label, text,
       id in choices ? Object.values(choices[id as keyof typeof choices]).join(" ") : "")),
   })).filter((g) => g.rows.length));
-  const keys = computed(() => shortcuts.map(([title, entries]) => ({
+  const keys = computed(() => shortcuts(composerKeys(device.values().commandEnter)).map(([title, entries]) => ({
     title, rows: entries.filter(([label, combo]) => matches("Shortcuts", title, label, combo)),
   })).filter((g) => g.rows.length));
   const sources = computed(() => app.device.values().streamerMode ? [] : harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录 认证 版本 权限", harnessLabel(h))));
@@ -379,10 +380,6 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const keyboardLabel = (combo: string) => {
     if (combo === "@") return combo;
     if (combo === "alt+1…9") return keymap.label("alt+1") + " – " + keymap.label("alt+9");
-    if (device.values().commandEnter) {
-      if (combo === "enter") return keymap.label("mod+enter");
-      if (combo === "shift+enter") return keymap.label("enter");
-    }
     return keymap.label(combo);
   };
   function apply() {

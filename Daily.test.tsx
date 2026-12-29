@@ -2744,7 +2744,7 @@ test("queue live: edit, remove and pause on stop without submitting a queued mes
   await app.press("send");
   await app.waitFor("waiting-for-stop");
   await app.type("message", "旧版");
-  await app.keyboard.press("enter");
+  await app.keyboard.press("mod+enter");
   await app.waitFor("queue-active");
   await app.press("queue-edit");
   expect(app.value("message")).toBe("旧版");
@@ -2818,6 +2818,77 @@ async function queueWindow(prompt = "ask-before-completing") {
   await app.waitFor(prompt === "ask-before-completing" ? "decide-allow" : "stop");
   return app;
 }
+
+test("queue keys: Enter steers the running turn and Cmd+Enter waits for the next one", async () => {
+  const app = await queueWindow("steer-check");
+  await app.type("message", "next task");
+  await app.waitFor("steer-send");
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("queue-active");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("id:queue-list >> text:next task")).toBe(true);
+  await app.type("message", "more");
+  await app.keyboard.press("enter");
+  await app.waitFor("final5");
+  await app.waitFor("send");
+  expect(app.texts().join("")).toContain("已补充到本轮");
+  expect(app.shows("queue-list")).toBe(false);
+  expect(app.texts().filter((text) => text === "next task")).toEqual(["next task"]);
+});
+
+test("queue keys: Cmd+Enter holds the first draft until resumed without consuming the editor", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 850 });
+  await startCommandChat(app);
+  await app.type("message", "hold this");
+  await app.keyboard.press("mod+enter");
+  await app.waitFor("queue-paused");
+  expect(app.shows("stop")).toBe(false);
+  expect(app.value("message")).toBe("");
+  await app.type("message", "next draft");
+  await app.press("queue-resume");
+  await app.waitFor("final3");
+  await app.waitFor("send");
+  expect(app.value("message")).toBe("next draft");
+  expect(app.shows("queue-list")).toBe(false);
+});
+
+test("queue keys: a first queued message can start on its chosen provider", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1120, height: 900 });
+  await startCommandChat(app, true);
+  await app.type("message", "queue-without-context");
+  await app.keyboard.press("mod+enter");
+  await app.press("queue-model");
+  await app.press("claude-filter");
+  await app.waitFor("model-local/basic");
+  await app.press("model-local/basic");
+  await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.type("message", "another draft");
+  await app.press("queue-resume");
+  await app.waitFor("Claude first high");
+  await app.waitFor("send");
+  expect(app.shows("queue-list")).toBe(false);
+  expect(app.value("message")).toBe("another draft");
+});
+
+test("queue keys: Enter sends past a paused queue and Cmd+Enter appends without resuming", async () => {
+  const app = await queueWindow();
+  await addQueued(app, "first");
+  await app.press("queue-pause");
+  await app.press("decide-allow");
+  await app.waitFor("send");
+  await app.type("message", "second");
+  await app.keyboard.press("mod+enter");
+  expect(app.shows("id:queue-list >> text:second")).toBe(true);
+  await app.type("message", "immediate");
+  await app.keyboard.press("enter");
+  await app.waitFor("final4");
+  await app.waitFor("send");
+  expect(app.shows("queue-paused")).toBe(true);
+  expect(app.shows("id:queue-list >> text:first")).toBe(true);
+  expect(app.shows("id:queue-list >> text:second")).toBe(true);
+  expect(app.shows("final5")).toBe(false);
+});
 
 test("queue list: drain three distinct turns in order without consuming the next draft", async () => {
   const app = await queueWindow();

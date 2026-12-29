@@ -19,7 +19,7 @@ import { ReviewCards } from "./ReviewCards";
 import { QuoteChips, ReplyBanner } from "./Quotes";
 import { TaskChips } from "./BackgroundTasks";
 import { MessageQueue } from "./MessageQueue";
-import { canQueue } from "./followUp";
+import { canQueue, composerKeys } from "./followUp";
 import { GoalCard } from "./GoalCard";
 import { backgroundRecords, taskState } from "./tasks";
 import { linkedPrompt } from "./timeline";
@@ -235,6 +235,7 @@ export function Composer(p: {
     focus();
   }
   const solo = isStandalone(chat.project);
+  const keys = computed(() => composerKeys(app.device.values().commandEnter));
   const width = signal(736);
   const hint = () => {
     if (!app.device.values().hints) return "想问什么都可以。";
@@ -390,8 +391,8 @@ export function Composer(p: {
         const last = chat.queued().at(-1);
         if (last) app.manageQueue(chat, last, "edit");
       },
-      "mod+shift+enter": sendFirst,
-      "ctrl+enter": sendFirst,
+      [keys().first]: sendFirst,
+      ...(platform.os === "macos" ? { "ctrl+enter": sendFirst } : {}),
     }, { when: "always", overFocused: true });
   });
   const readyInput = () =>
@@ -410,11 +411,16 @@ export function Composer(p: {
     chat.queueEdit() ? (narrowBar() ? "保存" : "保存修改") : (narrowBar() ? "下一轮" : "下一轮发送");
   const queueActionFullLabel = () => !chat.busy() && !chat.queueEdit() ? "加入队列" :
     chat.queueEdit() ? "保存修改" : "下一轮发送";
-  const queueActionHint = () => narrowBar() ? "" : (app.device.values().commandEnter ? keymap.label("mod+enter") : "↵");
+  const queueActionHint = () => keymap.label(chat.queueEdit() ? keys().send : keys().queue);
   const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() : readyInput());
   const canSteer = () => !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
     !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
     !chat.attachments().length && !chat.skills().length && !chat.quotes().length && !chat.reviews().length;
+  const queueTooltip = () => chat.busy() && !chat.queueEdit() && !canSteer()
+    ? "当前轮无法补充，按 " + keymap.label(keys().send) + " 或 " + queueActionHint() + " 加入队列"
+    : queueActionFullLabel() + "  " + queueActionHint();
+  const sendTooltip = () => (chat.queueEdit() ? "保存修改" : t("Send")) + "  " + keymap.label(keys().send) +
+    (!chat.queueEdit() && canFollow() ? "    加入队列  " + keymap.label(keys().queue) : "");
   function steer() {
     if (!canSteer() || app.chat() !== chat || app.unsaved()) return;
     app.steer(chat);
@@ -438,12 +444,19 @@ export function Composer(p: {
       if (chat.draft() !== "/compact") return slash.cursor.submit();
       slash.close();
     }
-    if (chat.busy() || chat.queueEdit()) queue();
-    else send();
+    if (chat.queueEdit()) return queue();
+    if (!chat.busy()) return send();
+    if (canSteer()) return steer();
+    queue();
   }
   effect(() => {
-    if (!app.device.values().commandEnter || !focused() || p.blocked || menu() || composing() || files.active()) return;
-    return keymap.bind("mod+enter", submit, { when: "always", overFocused: true });
+    if (!focused() || p.blocked || menu() || composing() || files.active()) return;
+    return keymap.bind({
+      [keys().queue]: () => {
+        if (!slash.active() && Date.now() - committed >= 120) queue();
+      },
+      ...(app.device.values().commandEnter ? { "mod+enter": submit } : {}),
+    }, { when: "always", overFocused: true });
   });
   const retry = () => discover(true);
   async function discover(refresh: boolean) {
@@ -719,7 +732,7 @@ export function Composer(p: {
             <Button
               testID="steer-send"
               accessibilityLabel="立即补充"
-              tooltip={<Tooltip>立即补充到当前轮</Tooltip>}
+              tooltip={<Tooltip>{"立即补充到当前轮  " + keymap.label(keys().send)}</Tooltip>}
               disabled={!!app.unsaved()}
               class="h-7 px-2 rounded-md flex-row items-center justify-center shrink-0 hover:bg-hover disabled:opacity-40"
               onPress={steer}
@@ -727,16 +740,16 @@ export function Composer(p: {
               <Label size={12} color={tones().ink}>{narrowBar() ? "补充" : "立即补充"}</Label>
             </Button>
           </If>
-          <If when={canFollow()}>
+          <If when={(chat.busy() || chat.queued().length > 0) && canFollow()}>
             <Button
               testID="queue-send"
               accessibilityLabel={queueActionFullLabel()}
-              tooltip={<Tooltip>{queueActionFullLabel() + (app.device.values().commandEnter ? "  " + keymap.label("mod+enter") : "")}</Tooltip>}
+              tooltip={<Tooltip>{queueTooltip()}</Tooltip>}
               class="h-7 px-2.5 rounded-lg flex-row items-center justify-center gap-1.5 shrink-0 bg-hover hover:bg-active"
               onPress={queue}
             >
               <Label size={12} weight={500} color={tones().ink}>{queueActionLabel()}</Label>
-              <If when={queueActionHint()}>
+              <If when={!narrowBar()}>
                 <Label size={11} color={tones().muted}>{queueActionHint()}</Label>
               </If>
             </Button>
@@ -747,6 +760,7 @@ export function Composer(p: {
               <Button
                 testID="send"
                 accessibilityLabel={chat.queueEdit() ? "保存修改" : t("Send")}
+                tooltip={<Tooltip>{sendTooltip()}</Tooltip>}
                 disabled={!canSend()}
                 class={"size-8 items-center justify-center rounded-full active:opacity-80 " + (canSend() ? "bg-primary" : "bg-[#808080]") + " " + pressClass}
                 style={{

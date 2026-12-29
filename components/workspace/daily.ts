@@ -2,7 +2,7 @@ import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat, type QuestionRequest } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type ReviewComment, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type ReviewComment, type Settings, type SkillRef, type Snapshot, type Turn } from "./contracts";
 import {
   canPromote, changeQueue, destinationOf, enqueue, matches, ownsQueue, putBack, scopeFor, targetsCurrentTurn,
   type FollowUp, type QueueAction, type QueueScope,
@@ -1072,19 +1072,19 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const turn = c.log.turns.at(-1);
     const t = c.codex;
     if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.dequeueing() ||
-        c.queueEdit() || c.handoff() || t.needsReview() || c.importing() || !turn ||
+        c.queueEdit() || c.handoff() || t.needsReview() || c.importing() ||
         !item || !c.queued().includes(item) || t.stopping()) return;
     if (item.draft.settings.mode !== t.mode()) {
       c.error.set("权限已变化。请切回原权限，或编辑这条消息并按当前权限保存。");
       return;
     }
-    if (!t.threadId() || !c.command || !ownsQueue(c, turn)) {
+    if (!ownsQueue(c, turn)) {
       c.error.set("无法确认原线程，请先核对会话。");
       return;
     }
     const scope = scopeFor(c, turn);
     if (c.busy()) {
-      if (c.cancelled || turn.status !== "pending" || t.steerUnconfirmed()) return;
+      if (c.cancelled || turn?.status !== "pending" || t.steerUnconfirmed()) return;
       if (selected) return track(promote(c, item));
       c.queueAfter.set(scope);
       return;
@@ -1119,10 +1119,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const thread = c.codex;
     const route = follow && destinationOf(follow.item);
     const harness = route?.harness ?? c.nextHarness();
-    const transfer: Handoff | undefined = route && harness !== thread.harness() ? {
+    const providerSwitch: Settings | undefined = route && harness !== thread.harness() ? {
+      model: route.model, effort: route.effort,
+      mode: concurrent(c) || thread.mode() === "readOnly" ? "readOnly" : "confirm",
+    } : undefined;
+    const transfer: Handoff | undefined = providerSwitch && c.log.bindings.length ? {
       target: harness,
-      settings: { model: route.model, effort: route.effort,
-        mode: concurrent(c) || thread.mode() === "readOnly" ? "readOnly" : "confirm" },
+      settings: providerSwitch,
       context: follow?.item.target?.history ? contextFor(c.log, harness) : "",
     } : c.handoff();
     const models = thread.models(harness);
@@ -1134,8 +1137,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     const destination = c.log.bindings.find((b) => b.harness === harness);
     const bindingId = transfer ? destination?.id ?? key() : c.bindingId;
-    const settings = transfer ? { ...transfer.settings }
-      : { model: route?.model ?? thread.selected(), effort: route?.effort ?? thread.effort(), mode: thread.mode() };
+    const settings = providerSwitch ?? (transfer ? { ...transfer.settings }
+      : { model: route?.model ?? thread.selected(), effort: route?.effort ?? thread.effort(), mode: thread.mode() });
     const sourceChanged = () => {
       const unchanged = follow ? matches(c, follow) && !unsaved() && !disposed :
         transfer === c.handoff() && harness === c.nextHarness();
@@ -1218,7 +1221,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (!models.choices().length && !models.loading()) await loadProvider(c, harness);
       if (c.cancelled || sourceChanged()) return;
       if (!settings.model && !settings.effort && !c.log.turns.length) {
-        const option = defaultModel(c);
+        const option = defaultModel(c, harness);
         if (option) {
           settings.model = option.id;
           settings.effort = option.defaultEffort;
@@ -1262,6 +1265,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
           return;
         }
         const row = snapshot.sessions.find((s) => s.id === c.id)!;
+        if (providerSwitch && !transfer) row.draft = { ...row.draft, harness, settings };
         const turn = prepare(row, turnKey, bindingId, harness, executable, text, settings, keepDraft, follow?.item, transfer);
         row.dismissedFailure = undefined;
         row.unread = undefined;
@@ -1289,7 +1293,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
             c.unread.set(false);
             c.log.draft = row.draft;
             c.log.bindings = row.bindings;
-            if (transfer) {
+            if (transfer || providerSwitch) {
               activate(c, row.bindings.find((b) => b.id === bindingId)!, settings);
               c.handoff.set(undefined);
             }

@@ -4,7 +4,7 @@ import type { Draft, QueueItem, Turn } from "../contracts";
 import { draftOf } from "../history";
 
 export type QueueScope = {
-  turn: Turn;
+  turn: Turn | undefined;
   path: string;
   identity: string;
   command: string;
@@ -13,7 +13,13 @@ export type QueueScope = {
 export type FollowUp = { scope: QueueScope; item: QueueItem; drain: boolean };
 export type QueueAction = "up" | "down" | "remove" | "edit" | "cancel";
 
-export function scopeFor(c: Chat, turn: Turn): QueueScope {
+export function composerKeys(commandEnter: boolean) {
+  return commandEnter
+    ? { send: "mod+enter", queue: "mod+shift+enter", newline: "enter", first: "mod+alt+enter" }
+    : { send: "enter", queue: "mod+enter", newline: "shift+enter", first: "mod+shift+enter" };
+}
+
+export function scopeFor(c: Chat, turn: Turn | undefined): QueueScope {
   return { turn, path: c.project.path, identity: c.project.identity,
     command: c.command, threadId: c.codex.threadId() };
 }
@@ -23,7 +29,12 @@ export function destinationOf(item: QueueItem) {
   return target ?? { harness: draft.harness ?? "codex", ...draft.settings };
 }
 
-export function ownsQueue(c: Chat, turn: Turn) {
+export function ownsQueue(c: Chat, turn: Turn | undefined) {
+  if (!c.codex.threadId()) {
+    return !c.command && !c.log.retained && c.log.bindings.every((b) => !b.threadId) &&
+      c.log.turns.every((t) => t.status === "notSent");
+  }
+  if (!turn || !c.command) return false;
   if (c.bindingId === turn.bindingId) return true;
   return (turn.status === "notSent" || turn.status === "failed") && !!turn.consumed.handoff &&
     turn.consumed.harness === c.codex.harness() && c.log.bindings.some((b) =>
@@ -38,7 +49,7 @@ export function matches(c: Chat, job: FollowUp) {
     !t.stopping() && !t.blocking() && c.queued().includes(item) && item.draft.settings.mode === t.mode() &&
     c.log.turns.at(-1) === scope.turn && ownsQueue(c, scope.turn) &&
     c.project.path === scope.path && c.project.identity === scope.identity &&
-    c.command === scope.command && !!scope.threadId && t.threadId() === scope.threadId;
+    c.command === scope.command && t.threadId() === scope.threadId;
 }
 
 export function canQueue(c: Chat) {
@@ -46,7 +57,7 @@ export function canQueue(c: Chat) {
   if (c.dequeueing() || c.importing() || c.handoff() || c.draft().trimStart().startsWith("/") ||
       !(c.draft().trim() || c.files().length || c.quotes().some((q) => !q.reply) || c.reviews().length || c.attachments().length)) return false;
   if (c.queueEdit()) return true;
-  if (!t.busy()) return !c.busy() && !!c.queued().length && !t.needsReview();
+  if (!t.busy()) return !c.busy() && !t.needsReview() && ownsQueue(c, c.log.turns.at(-1));
   return !!t.threadId() && !t.stopping() && !t.needsReview() && !c.cancelled &&
     !!c.command && c.log.turns.at(-1)?.status === "pending";
 }
@@ -69,7 +80,7 @@ export function enqueue(c: Chat, key: string) {
       c.queueEdit.set(undefined);
       putEditor(c, edit.draft);
     } else {
-      if (!c.queued().length) c.queueAfter.set(scopeFor(c, c.log.turns.at(-1)!));
+      if (c.busy() && !c.queued().length) c.queueAfter.set(scopeFor(c, c.log.turns.at(-1)));
       c.queued.update((list) => [...list, { key, draft }]);
       putEditor(c);
     }

@@ -764,6 +764,12 @@ test("daily settings: send shortcut follows chat preference and keeps Enter avai
   await app.press("settings-Chat");
   await app.press("preference-commandEnter");
   await app.keyboard.press("escape");
+  await app.type("message", "稍后发送");
+  await app.keyboard.press("mod+shift+enter");
+  await app.waitFor("queue-paused");
+  expect(app.value("message")).toBe("");
+  expect(setup.commands).toEqual([]);
+  await app.press("queue-remove");
   await app.type("message", "第一行");
   await app.keyboard.press("enter");
   await app.keyboard.press("x");
