@@ -454,6 +454,37 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "run with bun run perf:score"]
+    fn perf_score_project() {
+        use std::time::Instant;
+        let (outer, repo, source, sha) = fixture("score");
+        let (path, id) = (&source.path, &source.identity);
+        let sibling = outer.0.join("checkout");
+        let folder = repo.0.join("fixtures");
+        fs::create_dir(&folder).unwrap();
+        for i in 0..200 {
+            fs::write(folder.join(format!("note-{i}")), "content").unwrap();
+        }
+        fs::write(repo.0.join("file"), "updated\n").unwrap();
+        for _ in 0..23 {
+            let start = Instant::now();
+            let files = crate::projects::entries(path, id, "fixtures").unwrap();
+            println!("KAVO_PERF files {}", start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(files.len(), 200);
+            let start = Instant::now();
+            let patch = crate::projects::diff::patch(path, id, "file", false, false).unwrap();
+            println!("KAVO_PERF diff {}", start.elapsed().as_secs_f64() * 1000.0);
+            assert!(patch.contains("+updated"));
+            let start = Instant::now();
+            let tree = create(path, id, sibling.to_str().unwrap(), "available", "", &sha).unwrap();
+            println!("KAVO_PERF checkout {}", start.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(fs::read_to_string(sibling.join("file")).unwrap(), "base\n");
+            remove(path, id, &tree.path, &tree.identity, "available", &sha).unwrap();
+            assert!(!sibling.exists());
+        }
+    }
+
+    #[test]
     fn independent_checkout_uses_pinned_commit_and_preserves_branches() {
         let (outer, repo, source, sha) = fixture("trees-create");
         let (path, id) = (&source.path, &source.identity);

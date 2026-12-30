@@ -6,10 +6,11 @@
     "setup:grok": "sh tools/grok-build/install.sh",
     "login:grok": "node \"$HOME/.local/share/kavo/grok-build/kavo-grok.mjs\" login",
     "perf": "bun tests/perf/run.mjs",
+    "perf:score": "bun tests/perf/rate.mjs",
     "perf:native": "bun tests/perf/native.mjs",
     "perf:memory": "sh tests/perf/memory.sh",
     "check:source": "cargo test --quiet --locked --manifest-path scripts/source-check/Cargo.toml",
-    "check": "cargo tree --locked --manifest-path ext/kavo-native/Cargo.toml --depth 1 && python3 -I scripts/git-identity.py && sh tests/check-git-identity.sh && bun run check:source && nsh check && bun run lint && cargo clippy --locked --manifest-path ext/kavo-native/Cargo.toml --all-targets -- -D warnings && sh tests/check-lock.sh && sh tests/check-assets.sh && bun test ./tests/perf/report.test.mjs ./tests/GrokSdk.test.mjs && sh tests/test.sh",
+    "check": "cargo tree --locked --manifest-path ext/kavo-native/Cargo.toml --depth 1 && python3 -I scripts/git-identity.py && sh tests/check-git-identity.sh && bun run check:source && nsh check && bun run lint && cargo clippy --locked --manifest-path ext/kavo-native/Cargo.toml --all-targets -- -D warnings && sh tests/check-lock.sh && sh tests/check-assets.sh && bun test ./tests/perf/report.test.mjs ./tests/perf/rating.test.mjs ./tests/GrokSdk.test.mjs && sh tests/test.sh",
     "lint": "oxlint --deny-warnings .",
     "lint:fix": "oxlint --fix ."
   },

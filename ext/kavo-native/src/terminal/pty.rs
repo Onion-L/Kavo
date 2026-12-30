@@ -331,6 +331,28 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "run with bun run perf:score"]
+    fn perf_score_terminal() {
+        let root = Root::new("score");
+        for _ in 0..23 {
+            let start = Instant::now();
+            let mut terminal = root.interactive();
+            println!("KAVO_PERF terminal {}", start.elapsed().as_secs_f64() * 1000.0);
+            terminal.write(b"exit 0\r").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                terminal.read(&mut [0; 1024]).unwrap();
+                if let Some(status) = terminal.status().unwrap() {
+                    assert!(status.success());
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    #[test]
     fn environment_action_uses_a_dedicated_tty_and_reports_the_actual_exit_code() {
         let root = Root::new("environment");
         let mut command =

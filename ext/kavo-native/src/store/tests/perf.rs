@@ -144,3 +144,26 @@ fn perf_store_draft() {
         assert_eq!(read(&dir.0).unwrap()["revision"], 1);
     }
 }
+
+#[test]
+#[ignore = "run with bun run perf:score"]
+fn perf_score_migration() {
+    let data = fixture(200);
+    for _ in 0..23 {
+        let dir = Temp::new();
+        commit(&dir.0, &data).unwrap();
+        open(&dir.0)
+            .unwrap()
+            .execute_batch("DROP TABLE draft_text; PRAGMA user_version=16;")
+            .unwrap();
+        let start = Instant::now();
+        let db = open(&dir.0).unwrap();
+        println!(
+            "KAVO_PERF migrate {}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        drop(db);
+        assert!(dir.0.join("daily-v16").join(DATABASE).is_file());
+        assert!(persisted(&dir.0)["snapshot"] == data);
+    }
+}

@@ -142,6 +142,9 @@ elif text=="auth":
     frame("assistant", error="authentication_failed", message=dict(model="<synthetic>"))
     frame("result",user_message_uuid=uid,subtype="success",is_error=True,terminal_reason="api_error")
 elif text.endswith("interrupt"):
+    if text == "kavo-perf-interrupt":
+        frame("stream_event", api_message_id="m", event=dict(type="content_block_delta", index=0,
+              delta=dict(type="text_delta", text="partial")))
     stop = json.loads(input())
     assert stop["request"]["subtype"] == "interrupt"
     emit(type="control_response",response=dict(request_id=stop["request_id"],subtype="success",response=dict(still_queued=[])))
