@@ -256,14 +256,6 @@ function hasContent(c: Chat) {
   return c.title() !== "新建会话" || !!c.messages().length || hasDraft(c) || c.terminal.running();
 }
 
-function timestamp(ms: number) {
-  const date = new Date(ms);
-  if (date.toDateString() !== new Date().toDateString())
-    return date.getMonth() + 1 + "/" + date.getDate();
-  const two = (n: number) => String(n).padStart(2, "0");
-  return two(date.getHours()) + ":" + two(date.getMinutes());
-}
-
 function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; label?: string; notice?: string } | undefined {
   if (c.codex.approvals().length)
     return { icon: "shield", color: tones().waiting, filter: "Pending", label: "待审批" };
@@ -334,7 +326,8 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
       onContextMenu={() => change("menu", true)}
     >
       <Button
-        class="flex-row items-center rounded-[9px] group-hover:bg-hover active:bg-selected h-full pl-[34px] pr-2.5 gap-2"
+        class={"flex-row items-center rounded-[9px] group-hover:bg-hover active:bg-selected h-full pl-[34px] gap-2 " +
+          (state() ? "pr-2.5" : "pr-[38px]")}
         style={{ backgroundColor: active() ? tc("#181818") : undefined }}
         testID={"session-" + chat.id}
         tooltip={
@@ -366,18 +359,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
         >
           {title()}
         </Text>
-        <If
-          when={state()}
-          else={
-            <View class={"min-w-6 items-end " + (active() ? "opacity-0" : "group-hover:opacity-0 group-focus-within:opacity-0")}>
-              <If when={hasDraft(chat) || nav.app.device.values().timestamps}>
-                <Text style={{ fontFamily: font.regular, fontVariant: ["tabular-nums"], fontSize: 12, color: foreground("#929292") }}>
-                  {hasDraft(chat) ? t("Draft") : timestamp(chat.updated())}
-                </Text>
-              </If>
-            </View>
-          }
-        >
+        <If when={state()}>
           {(s) => (
             <View
               testID={"session-status-" + chat.id}
@@ -610,7 +592,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
     <View class="flex-1 px-[11px] pb-2 bg-chrome" testID="sidebar">
       <View class="flex-row items-center justify-end" desktop={{ windowDrag: true }} style={{ height: titleBarHeight }}>
         <Button
-          class={row + " h-7 gap-1 px-1.5 " + pressClass}
+          class={row + " size-7 justify-center " + pressClass}
           style={pressTransition}
           testID="session-inbox"
           accessibilityLabel="待处理任务"
@@ -619,9 +601,13 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
           disabled={!app.ready()}
           onPress={() => nav.modal.set("inbox")}
         >
-          <Icon name="inbox" color={nav.inbox.pending().length ? tones().waiting : muted} />
+          <Icon name="inbox" color={themePalette().scheme === "dark" ? "#FFFFFF" : themePalette().ink} />
           <If when={nav.inbox.pending().length}>
-            <Label color={tones().waiting} size={12}>{String(nav.inbox.pending().length)}</Label>
+            <View
+              testID="session-inbox-dot"
+              class="absolute right-[3px] top-[3px] size-2 rounded-full border pointer-events-none"
+              style={{ backgroundColor: themePalette().accent, borderColor: themePalette().sidebarSolid }}
+            />
           </If>
         </Button>
       </View>

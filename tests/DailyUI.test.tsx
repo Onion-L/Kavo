@@ -637,7 +637,7 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   await add(app, "/other/work");
   await app.type("message", "乙的草稿");
   expect(app.shows("甲的草稿")).toBe(true);
-  expect(app.shows("草稿")).toBe(true);
+  expect(app.shows("id:sidebar >> text:草稿")).toBe(false);
   const before = setup.calls.length;
   await app.press("choose-project");
   await app.type("project-search", "first");
@@ -666,11 +666,12 @@ test("daily settings: search across pages, keep device preferences on restart an
   const app = await setup.app;
   await app.type("message", "保留草稿");
   await app.keyboard.press("mod+,");
-  expect(app.shows("preference-timestamps")).toBe(true);
-  expect(app.shows("codex-command")).toBe(false);
-  await app.press("preference-timestamps");
-  await app.type("settings-search", "字号");
   expect(app.shows("preference-timestamps")).toBe(false);
+  expect(app.shows("preference-runningFirst")).toBe(true);
+  expect(app.shows("codex-command")).toBe(false);
+  await app.press("preference-runningFirst");
+  await app.type("settings-search", "字号");
+  expect(app.shows("preference-runningFirst")).toBe(false);
   expect(app.shows("reset-settings")).toBe(false);
   await app.clear("preference-textSize");
   await app.type("preference-textSize", "17");
@@ -697,7 +698,7 @@ test("daily settings: search across pages, keep device preferences on restart an
   await again.press("reset-settings");
   expect(again.value("preference-textSize")).toBe("15");
   await again.press("settings-General");
-  expect(again.accessibility("preference-timestamps")?.checked).toBe("false");
+  expect(again.accessibility("preference-runningFirst")?.checked).toBe("true");
   await again.keyboard.press("escape");
   expect(again.layout("composer")?.width).toBe(736);
 });

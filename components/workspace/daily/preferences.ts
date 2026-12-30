@@ -13,7 +13,6 @@ export type ProjectScript = { name: string; command: string };
 export const defaults = {
   notifications: false,
   inApp: false,
-  timestamps: true,
   runningFirst: false,
   projectOrder: "added",
   textSize: 15,

@@ -206,10 +206,16 @@ function inboxFixture() {
 test("session inbox: a single global entry sits above search and the shortcut works with the sidebar closed", async () => {
   const { app } = await boot(inboxFixture());
   expect(app.count("session-inbox")).toBe(1);
-  expect(app.shows("id:sidebar >> id:session-inbox >> text:4")).toBe(true);
+  expect(app.texts("session-inbox").join("")).toBe("");
+  expect(app.count("id:sidebar >> id:session-inbox >> id:session-inbox-dot")).toBe(1);
   expect(app.shows("id:workspace >> id:session-inbox")).toBe(false);
   expect(app.shows("下一条待处理任务")).toBe(false);
   const inbox = app.layout("session-inbox")!;
+  const dot = app.layout("session-inbox-dot")!;
+  expect(dot.x).toBeGreaterThan(inbox.x + inbox.width / 2);
+  expect(dot.y + dot.height).toBeLessThan(inbox.y + inbox.height / 2);
+  expect(dot.clipped).toBe(false);
+  expect(app.viewStyle("session-inbox-dot")?.backgroundColor).toBe("#397af6ff");
   const toggle = app.layout("Toggle left sidebar")!;
   expect(inbox.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
   expect(inbox.y + inbox.height).toBeLessThanOrEqual(app.layout("Search sessions")!.y);
@@ -223,7 +229,41 @@ test("session inbox: a single global entry sits above search and the shortcut wo
   expect(app.shows("sidebar")).toBe(false);
 });
 
-test("sidebar reminders: opening a result restores the timestamp or draft without clearing pending tasks", async () => {
+test("session inbox: the dot appears and clears without moving the button", async () => {
+  const { app } = await boot(fixture("finished"));
+  const inbox = app.layout("session-inbox")!;
+  expect(app.shows("session-inbox-dot")).toBe(false);
+  await app.press("Session menu");
+  await app.press("标为未读");
+  await app.waitFor("session-inbox-dot");
+  expect(app.layout("session-inbox")).toEqual(inbox);
+  await app.press("session-inbox");
+  await app.press("inbox-read-s");
+  await app.keyboard.press("escape");
+  expect(app.shows("session-inbox-dot")).toBe(false);
+  expect(app.layout("session-inbox")).toEqual(inbox);
+});
+
+test("sidebar: idle rows show only the title and reveal the menu on hover without moving it", async () => {
+  const history = fixture("finished", "保留草稿");
+  const title = "一个很长的会话标题".repeat(4);
+  history.snapshot!.sessions[0].title = title;
+  const { app } = await boot(history);
+  const heading = "id:session-s >> text:" + title;
+  const menu = "session-menu-s";
+  const before = app.layout(heading)!;
+  expect(app.shows("id:session-s >> text:草稿")).toBe(false);
+  expect(app.viewStyle(menu)?.opacity).toBe(0);
+  await app.hover("session-s");
+  expect(app.viewStyle(menu)?.opacity).toBe(1);
+  expect(app.layout(heading)).toEqual(before);
+  expect(before.x + before.width).toBeLessThanOrEqual(app.layout(menu)!.x);
+  await app.hover("message");
+  expect(app.viewStyle(menu)?.opacity).toBe(0);
+  expect(app.value("message")).toBe("保留草稿");
+});
+
+test("sidebar reminders: opening a result clears the reminder without showing a date or draft label", async () => {
   const history = inboxFixture();
   const failed = history.snapshot!.sessions.find((row) => row.id === "failed")!;
   failed.draft.text = "";
@@ -233,10 +273,10 @@ test("sidebar reminders: opening a result restores the timestamp or draft withou
   expect(app.shows("id:session-review >> text:待核对")).toBe(true);
   await app.press("session-failed");
   expect(app.shows("session-status-failed")).toBe(false);
-  expect(app.shows("id:session-failed >> text:1/2")).toBe(true);
+  expect(app.texts("session-failed")).toEqual(["任务 failed"]);
   expect(app.shows("session-status-review")).toBe(true);
   await app.press("session-review");
-  expect(app.shows("id:session-review >> text:草稿")).toBe(true);
+  expect(app.texts("session-review")).toEqual(["任务 review"]);
   expect(app.value("message")).toBe("review draft");
   await app.press("session-ask");
   expect(app.shows("id:session-ask >> text:待回答")).toBe(true);

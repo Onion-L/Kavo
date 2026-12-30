@@ -233,7 +233,6 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
     page: "General", title: "侧边栏", rows: [
       ["projectOrder", "项目排序", "同时用于侧边栏和新建会话时的项目列表。"],
       ["runningFirst", "执行中的会话优先", "在各自的分组内，将运行中和等待审批的会话排在前面。"],
-      ["timestamps", "会话时间", "在会话标题右侧显示最近更新时间。"],
     ],
   },
   {

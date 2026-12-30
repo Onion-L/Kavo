@@ -403,7 +403,7 @@ test("color mode tiles, preset dropdown, color overrides and high contrast apply
   expect(app.spanStyle("text:让颜色较淡的文本、图标和控件更清晰易辨").color).not.toBe(mutedBefore);
 
   await app.press("settings-General");
-  await app.press("preference-timestamps");
+  await app.press("preference-runningFirst");
   await app.press("settings-Appearance");
   await app.press("reset-settings");
   await tick(90);
@@ -411,7 +411,7 @@ test("color mode tiles, preset dropdown, color overrides and high contrast apply
   expect(reset.darkTheme).toBe("graphite");
   expect(reset.highContrast).toBe(false);
   expect(reset.appearanceMode).toBe("dark");
-  expect(reset.timestamps).toBe(false);
+  expect(reset.runningFirst).toBe(true);
   expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
 });
 
