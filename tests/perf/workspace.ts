@@ -44,7 +44,12 @@ const empty = JSON.stringify({ snapshot: null, receipts: [] });
 
 const realNow = performance.now.bind(performance);
 
-function boot(data: string, save: (raw: string) => void = () => {}, select: (id: string, revision: number) => void = () => {}) {
+function boot(
+  data: string,
+  save: (raw: string) => void = () => {},
+  select: (id: string, revision: number) => void = () => {},
+  saveDraft: (session: string, id: string, revision: number, draftRevision: number, text: string) => void = () => {},
+) {
   return open("../../App.tsx", {
     platform: "macos", width: 1512, height: 949, locale: "zh-CN", colorScheme: "dark",
     clock: { time: 1_800_000_000_000 },
@@ -52,6 +57,7 @@ function boot(data: string, save: (raw: string) => void = () => {}, select: (id:
       "kavo-native": {
         "LocalStore.load": () => data,
         "LocalStore.save": save,
+        "LocalStore.saveDraft": saveDraft,
         "LocalStore.select": select,
         "Projects.standalone": () => ({ path: "/perf/solo", identity: "solo:1:3" }),
         "CodexModels.cached": () => "",
@@ -75,10 +81,14 @@ export function suite(samples: number) {
       let saved = "";
       let selected = "";
       let received = 0;
+      let edit: unknown[] = [];
       const app = await measure("restore", () => boot(history, (raw) => {
         received = realNow();
         saved = raw;
-      }, (id, revision) => { selected = id + "/" + revision; }));
+      }, (id, revision) => { selected = id + "/" + revision; }, (...args) => {
+        received = realNow();
+        edit = args;
+      }));
       expect(app.shows("message-19")).toBe(true);
       await measure("search", () => app.keyboard.press("mod+k"));
       expect(app.shows("session-search")).toBe(true);
@@ -96,11 +106,8 @@ export function suite(samples: number) {
       const start = realNow();
       await app.clock!.fastForward(120);
       console.log("KAVO_PERF flush " + (received - start));
-      const data: Snapshot = JSON.parse(saved);
-      expect(data.current).toBe("s100");
-      expect(data.revision).toBe(3);
-      expect(data.sessions.length).toBe(101);
-      expect(data.sessions.find((s) => s.id === "s100")?.draft.text).toBe("a");
+      expect(saved).toBe("");
+      expect(edit).toEqual(["s100", "d100", 3, 201, "a"]);
     });
   }
 }

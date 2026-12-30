@@ -63,8 +63,10 @@ export function sends(log) {
 }
 
 function reportSend(mode) {
-  const rows = sends(run(mode));
+  const log = run(mode);
+  const rows = sends(log);
   console.log(`\n### ${mode} · ms\n`);
+  console.log(log.match(/Local CLI starts: .+/)?.[0] + "\n");
   console.log("| 场景 | n | 发送准备 | 至 started | started 至正文 | 正文至返回 | 保存收尾 | 发送至正文 | 本地两段 | 替身至正文 | 替身全程 | 混合 | 总计 |");
   console.log("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const [stage, label, p] of [["new","首轮",0.5],["next","续轮 p50",0.5],["next","续轮 p95",0.95],
