@@ -134,6 +134,7 @@ export function ActionMenu(p: {
   width: number;
   end?: boolean;
   above?: boolean;
+  fitHeight?: boolean;
   anchor?: ViewRef;
   trigger: JSX.Element;
   children: JSX.Element;
@@ -141,6 +142,7 @@ export function ActionMenu(p: {
   change: (value: boolean) => void;
 }) {
   let trigger!: ViewRef;
+  const availableHeight = signal<number>();
   const focus = returnToComposer();
   function dismiss() {
     p.change(false);
@@ -170,10 +172,11 @@ export function ActionMenu(p: {
           margin={10}
           testID={p.label + "-menu"}
           accessibilityLabel={p.hint ?? p.label}
+          onPosition={p.fitHeight ? ({ available }) => availableHeight.set(available.height) : undefined}
           onPressOutside={dismiss}
           onCancel={dismiss}
           class="gap-0.5 rounded-xl border border-line bg-surface p-1 shadow-xl"
-          style={{ width: p.width }}
+          style={{ width: p.width, maxHeight: availableHeight() }}
         >
           {p.children}
         </Overlay>

@@ -737,6 +737,10 @@ test("streamer mode masks titles, quoted drafts and search snippets before trunc
     expect(app.texts(id).join("")).toContain("[邮箱已隐藏]");
     expect(app.texts(id).join("").includes(email)).toBe(false);
   }
+  await app.press("quote-actions");
+  expect(app.texts("quote-detail-1").join("")).toContain("contact [邮箱已隐藏]");
+  expect(app.texts("quote-detail-1").join("").includes(email)).toBe(false);
+  await app.keyboard.press("escape");
   await app.keyboard.press("mod+k");
   await app.type("session-search", "contact");
   expect(app.texts("session-results").join("")).toContain("contact");

@@ -2261,6 +2261,111 @@ test("find: temporarily reveal a matching intermediate answer without changing t
   expect(app.shows("intermediate detail")).toBe(false);
 });
 
+function commentedDraft() {
+  const history = twoReplies();
+  const { draft } = history.snapshot!.sessions[0];
+  draft.text = "保留草稿";
+  draft.quotes = [
+    { id: "a", turnStart: 0, messageIndex: 0, text: "first message", comment: "核对问题" },
+    { id: "b", turnStart: 0, messageIndex: 1, text: "recorded answer", comment: "补充依据" },
+    { id: "reply", turnStart: 2, messageIndex: 3, text: "second answer", comment: "", reply: true },
+  ];
+  return history;
+}
+
+test("quote cards: hovering reveals only that card's close button without moving the draft", async () => {
+  const { app, saves } = await boot(commentedDraft());
+  expect(app.texts("quote-chip-1")).toEqual(["核对问题“first message”"]);
+  expect(app.viewStyle("quote-chip-1")?.backgroundColor).toBe("#191919ff");
+  const card = app.layout("quote-chip-1");
+  const editor = app.layout("message");
+  expect(app.viewStyle("quote-close-1")?.effectiveOpacity).toBe(0);
+  await app.hover("quote-chip-1");
+  expect(app.viewStyle("quote-close-1")?.effectiveOpacity).toBe(1);
+  expect(app.viewStyle("quote-close-2")?.effectiveOpacity).toBe(0);
+  expect(app.layout("quote-chip-1")).toEqual(card);
+  expect(app.layout("message")).toEqual(editor);
+  await app.hover("quote-chip-2");
+  expect(app.viewStyle("quote-close-1")?.effectiveOpacity).toBe(0);
+  await app.hover("quote-chip-1");
+  await app.press("quote-close-1");
+  expect(app.shows("quote-comment-popover")).toBe(false);
+  expect(app.texts("quote-chip-1")).toEqual(["补充依据“recorded answer”"]);
+  expect(app.shows("quote-pin-1")).toBe(true);
+  expect(app.shows("quote-pin-2")).toBe(false);
+  expect(app.shows("reply-banner")).toBe(true);
+  expect(app.value("message")).toBe("保留草稿");
+  await app.wait(250);
+  expect(saves.at(-1)?.sessions[0].draft.quotes?.map((q) => q.id)).toEqual(["b", "reply"]);
+});
+
+test("quote cards: keyboard focus reveals the close button for the focused card", async () => {
+  const { app } = await boot(commentedDraft());
+  for (let i = 0; i < 6 && !app.viewStyle("quote-close-2")?.effectiveOpacity; i++) {
+    await app.keyboard.press("shift+tab");
+  }
+  expect(app.viewStyle("quote-close-1")?.effectiveOpacity).toBe(0);
+  expect(app.viewStyle("quote-close-2")?.effectiveOpacity).toBe(1);
+  await app.keyboard.press("enter");
+  expect(app.shows("quote-chip-2")).toBe(false);
+  expect(app.value("message")).toBe("保留草稿");
+});
+
+test("quote cards: the numbered list edits and removes individual quotes and leaves the reply intact", async () => {
+  const { app } = await boot(commentedDraft());
+  await app.press("quote-actions");
+  const card = app.layout("quote-chip-2")!;
+  const actions = app.layout("quote-actions")!;
+  const menu = app.layout("quote-actions-menu")!;
+  expect(actions.x).toBeGreaterThanOrEqual(card.x + card.width);
+  expect(menu.x + menu.width).toBe(actions.x + actions.width);
+  expect(menu.y + menu.height).toBeLessThan(actions.y);
+  expect(app.texts("quote-detail-1").join("")).toContain("first message");
+  expect(app.texts("quote-detail-2").join("")).toContain("补充依据");
+  expect(app.shows("quote-detail-3")).toBe(false);
+  expect(app.shows("id:quote-actions-menu >> text:全部移除")).toBe(true);
+  await app.press("quote-edit-2");
+  expect(app.shows("quote-actions-menu")).toBe(false);
+  expect(app.value("quote-comment-input")).toBe("补充依据");
+  await app.clear("quote-comment-input");
+  await app.type("quote-comment-input", "已确认");
+  await app.press("quote-comment-save");
+  expect(app.texts("quote-chip-2")).toEqual(["已确认“recorded answer”"]);
+  await app.press("quote-actions");
+  await app.press("quote-remove-1");
+  expect(app.texts("quote-chip-1")).toEqual(["已确认“recorded answer”"]);
+  await app.press("quote-actions");
+  await app.press("quote-clear-all");
+  expect(app.shows("quote-chip-1")).toBe(false);
+  expect(app.shows("quote-actions")).toBe(false);
+  expect(app.shows("reply-banner")).toBe(true);
+  expect(app.value("message")).toBe("保留草稿");
+});
+
+test("quote cards: long quotes leave the menu and clear action reachable in a small window", async () => {
+  const history = commentedDraft();
+  const { draft } = history.snapshot!.sessions[0];
+  draft.quotes = Array.from({ length: 8 }, (_, index) => ({
+    id: "q" + index, turnStart: -1, messageIndex: -1,
+    text: "选中的内容".repeat(24), comment: "进一步核对这段话".repeat(8),
+  }));
+  const { app, saves } = await boot(history);
+  await app.setViewport(780, 520);
+  await app.paste("message", { text: "长草稿\n".repeat(20) });
+  const draftText = app.value("message");
+  await app.press("quote-actions");
+  expect(app.layout("quote-actions")?.clipped).toBe(false);
+  const menu = app.layout("quote-actions-menu")!;
+  expect(menu.clipped).toBe(false);
+  expect(menu.y + menu.height).toBeLessThan(app.layout("quote-actions")!.y);
+  expect(app.layout("quote-clear-all")?.clipped).toBe(false);
+  await app.scroll("quote-list", 5000);
+  await app.press("quote-remove-8");
+  expect(app.value("message")).toBe(draftText);
+  await app.wait(250);
+  expect(saves.at(-1)?.sessions[0].draft.quotes?.map((q) => q.id)).toEqual(["q0", "q1", "q2", "q3", "q4", "q5", "q6"]);
+});
+
 test("excerpt: offline drafts keep frozen code, terminal lines and ordinary quote pins across a restart", async () => {
   const data = fixture("finished", "保留我的草稿");
   const { draft } = data.snapshot!.sessions[0];
@@ -2280,7 +2385,7 @@ test("excerpt: offline drafts keep frozen code, terminal lines and ordinary quot
   await app.wait(250);
   expect(lookups).toEqual([]);
   const restored = await boot({ snapshot: saves.at(-1)!, receipts: [] });
-  expect(restored.app.texts("quote-chip-1")).toEqual(["old.ts:3-4"]);
+  expect(restored.app.texts("quote-chip-1")).toEqual(["保留评论old.ts:3-4"]);
   expect(restored.app.texts("quote-chip-2")).toEqual(["终端 2 · 第 15 行"]);
   expect(restored.app.value("message")).toBe("保留我的草稿");
   await restored.app.press("quote-chip-1");

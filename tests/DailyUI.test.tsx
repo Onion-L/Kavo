@@ -2540,7 +2540,7 @@ test("excerpt: select code, keep only part, refresh and remove independently", a
   expect(app.value("excerpt-text")).toBe("  beta\n");
   await app.type("quote-comment-input", "看看这里");
   await app.press("quote-comment-save");
-  expect(app.texts("quote-chip-1")).toEqual(["api.ts:3"]);
+  expect(app.texts("quote-chip-1")).toEqual(["看看这里api.ts:3"]);
   await app.press("quote-chip-2");
   await app.waitFor("excerpt-remove");
   await app.press("excerpt-remove");

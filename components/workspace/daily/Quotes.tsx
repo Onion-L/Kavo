@@ -1,9 +1,9 @@
 import { computed, keymap, Overlay, Scroll, signal, View, type Bounds, type ViewRef } from "nsh";
 import { Button, Dialog, Editor, type EditorSelection } from "nsh/base";
 import { Tooltip } from "../../ui";
-import { Action, font, foreground, Icon, Label, muted, tones } from "../controls";
+import { Action, font, foreground, Icon, ink, Label, muted, tones } from "../controls";
 import { pressClass, pressTransition } from "../motion";
-import { ActionMenu, Item, LiteralInput, Pill } from "../overlays";
+import { ActionMenu, Body, LiteralInput, Pill } from "../overlays";
 import type { Chat } from "../daily";
 import { displayText, fontSizes } from "../themeBridge";
 import { commentTooLong, quotePreview, type QuoteRef } from "./quoteState";
@@ -236,6 +236,87 @@ export function ReplyBanner(p: { chat: Chat; focus: () => void; onJump?: (start:
   );
 }
 
+function QuoteCard(p: {
+  quote: QuoteRef;
+  number: number;
+  edit: (node: ViewRef) => void;
+  remove: () => void;
+}) {
+  let node!: ViewRef;
+  const comment = computed(() => quotePreview(displayText(p.quote.comment)));
+  const preview = computed(() => {
+    const { source, text } = p.quote;
+    return source ? displayText(excerptLabel(source, text, true)) : "“" + quotePreview(displayText(text)) + "”";
+  });
+  const tip = () => {
+    const { source, text, comment } = p.quote;
+    const detail = displayText(text + (comment ? "\n评论：" + comment : ""));
+    const snippet = detail.length > 240 ? detail.slice(0, 240) + "…" : detail;
+    return source ? displayText(excerptLabel(source, text)) + "\n" + snippet : snippet;
+  };
+  return (
+    <View class="group shrink-0">
+      <Button
+        ref={(el) => { node = el; }}
+        testID={"quote-chip-" + p.number}
+        accessibilityLabel={"引用 " + p.number + "：" + (comment() ? comment() + " · " : "") + preview()}
+        tooltip={<Tooltip>{tip()}</Tooltip>}
+        class="flex-row items-center gap-1.5 h-12 pl-2.5 pr-6 min-w-[108px] max-w-[224px] rounded-[10px] bg-surface border border-line group-hover:border-line-strong focus-visible:ring-2 focus-visible:ring-focus"
+        onPress={() => p.edit(node)}
+      >
+        <View class={comment() ? "self-start mt-2.5" : ""}>
+          <Icon name={p.quote.source?.kind === "terminal" ? "terminal" : p.quote.source ? "document" : "chat"} size={13} />
+        </View>
+        <View class="shrink min-w-0 gap-0.5">
+          <If when={comment()}>
+            <Label literal size={13} weight={500}>{comment()}</Label>
+          </If>
+          <Label literal middle={!!p.quote.source} size={comment() ? 12 : 13} color={comment() ? muted : ink}>
+            {preview()}
+          </Label>
+        </View>
+      </Button>
+      <Button
+        testID={"quote-close-" + p.number}
+        accessibilityLabel={"移除引用 " + p.number}
+        class="absolute top-1 right-1 size-5 rounded-full items-center justify-center hover:bg-active focus-visible:bg-active opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto"
+        onPress={p.remove}
+      >
+        <Icon name="close" size={13} color={ink} />
+      </Button>
+    </View>
+  );
+}
+
+function QuoteDetail(p: { quote: QuoteRef; number: number; edit: () => void; remove: () => void }) {
+  return (
+    <View testID={"quote-detail-" + p.number} class="flex-row items-start gap-2 p-2.5 border-b border-line">
+      <View class="w-5">
+        <Label size={12} color={muted}>{p.number + "."}</Label>
+      </View>
+      <View class="flex-1 min-w-0 gap-2">
+        <View class="gap-0.5">
+          <Label size={12} color={muted}>所选文本</Label>
+          <If when={p.quote.source}>
+            {(source) => <Label literal middle size={12} color={muted}>{displayText(excerptLabel(source(), p.quote.text))}</Label>}
+          </If>
+          <Body color={ink} size={13}>{displayText(p.quote.text)}</Body>
+        </View>
+        <If when={p.quote.comment}>
+          <View class="gap-0.5">
+            <Label size={12} color={muted}>用户评论</Label>
+            <Body color={ink} size={13}>{displayText(p.quote.comment)}</Body>
+          </View>
+        </If>
+      </View>
+      <View class="flex-row">
+        <Action id={"quote-edit-" + p.number} label={"编辑引用 " + p.number} icon="pen" size={24} glyphSize={14} onPress={p.edit} />
+        <Action id={"quote-remove-" + p.number} label={"移除引用 " + p.number} icon="trash" size={24} glyphSize={14} onPress={p.remove} />
+      </View>
+    </View>
+  );
+}
+
 export function QuoteChips(p: {
   chat: Chat;
   blocked: boolean;
@@ -244,114 +325,59 @@ export function QuoteChips(p: {
 }) {
   const menuOpen = signal(false);
   const quotes = computed(() => p.chat.quotes().filter((q) => !q.reply));
-  let activeChipNode: ViewRef | undefined;
-  function editNode(id: string, node?: ViewRef) {
-    if (!node) return;
+  let row!: ViewRef;
+  function edit(id: string, node: ViewRef) {
+    menuOpen.set(false);
     void node.measure().then((measured) => {
-      if (measured && !p.blocked) {
+      if (measured && !p.blocked && quotes().some((q) => q.id === id)) {
         p.onEdit(id, { origin: measured.pagePosition, size: measured.bounds.size });
       }
     });
   }
-  function remove(id: string) {
-    p.chat.quotes.update((list) => list.filter((item) => item.id !== id));
+  function remove(id?: string) {
     menuOpen.set(false);
-    p.focus();
-  }
-  function clearAll() {
-    p.chat.quotes.update((list) => list.filter((q) => q.reply));
-    menuOpen.set(false);
+    p.chat.quotes.update((list) => list.filter((q) => q.reply || (id !== undefined && q.id !== id)));
     p.focus();
   }
   return (
     <If when={quotes().length}>
-      <Scroll horizontal class="mb-2 px-1">
-        <View class="flex-row items-center gap-1.5">
-          <Each of={quotes()} key={(q) => q.id}>
-            {(q, i) => {
-              let node: ViewRef | undefined;
-              const preview = () => {
-                const { source, text } = q();
-                return source ? displayText(excerptLabel(source, text, true)) : quotePreview(displayText(text));
-              };
-              const tip = () => {
-                const { source, text, comment } = q();
-                const detail = displayText(text + (comment ? "\n评论：" + comment : ""));
-                if (!source) return detail;
-                const preview = detail.length > 240 ? detail.slice(0, 240) + "…" : detail;
-                return displayText(excerptLabel(source, text)) + "\n" + preview;
-              };
-              return (
-                <Button
-                  ref={(el) => {
-                    node = el;
-                    if (i() === 0) activeChipNode = el;
-                  }}
-                  testID={"quote-chip-" + (i() + 1)}
-                  accessibilityLabel={"引用 " + (i() + 1) + "：" + preview()}
-                  tooltip={<Tooltip>{tip()}</Tooltip>}
-                  class={"flex-row items-center gap-1.5 h-7 px-2 rounded-[8px] bg-[#30281F] hover:bg-[#3B3126] border border-[#D8B47C24] max-w-[240px] " + pressClass}
-                  style={pressTransition}
-                  onPress={() => editNode(q().id, node)}
-                >
-                  <Icon name={q().source?.kind === "terminal" ? "terminal" : q().source ? "document" : "chat"} size={13} color="#D8C3A3" />
-                  <View class="shrink">
-                    <Label literal size={12.5} color="#E9DAC2">
-                      {preview()}
-                    </Label>
-                  </View>
-                  <If when={q().comment}>
-                    <View class="size-1.5 rounded-full bg-[#2F7DF6]" />
-                  </If>
-                </Button>
-              );
-            }}
-          </Each>
-          <ActionMenu
-            label="quote-actions"
-            hint="引用操作"
-            above
-            width={196}
-            class="size-7 justify-center rounded-lg"
-            open={menuOpen() && !p.blocked}
-            change={menuOpen.set}
-            trigger={<Icon name="dots" size={15} color={muted} />}
-          >
-            <If when={quotes().length === 1}>
-              <Item
-                id="quote-edit-comment"
-                name={quotes()[0]?.source ? "核对引用" : "编辑评论"}
-                icon="pen"
-                onPress={() => {
-                  const first = quotes()[0];
-                  menuOpen.set(false);
-                  if (first) editNode(first.id, activeChipNode);
-                }}
-              />
-            </If>
+      <View ref={(node) => { row = node; }} class="flex-row items-center gap-2 mb-2 px-1">
+        <Scroll horizontal class="shrink min-w-0 h-12">
+          <View class="flex-row items-center gap-2">
             <Each of={quotes()} key={(q) => q.id}>
               {(q, i) => (
-                <Item
-                  id={"quote-remove-" + (i() + 1)}
-                  name={"移除引用 " + (i() + 1)}
-                  icon="close"
-                  danger
-                  onPress={() => remove(q().id)}
-                />
+                <QuoteCard quote={q()} number={i() + 1} edit={(node) => edit(q().id, node)} remove={() => remove(q().id)} />
               )}
             </Each>
-            <If when={quotes().length > 1}>
-              <Item
-                id="quote-clear-all"
-                name="清空全部引用"
-                icon="trash"
-                danger
-                onPress={clearAll}
-              />
-            </If>
-          </ActionMenu>
-        </View>
-      </Scroll>
+          </View>
+        </Scroll>
+        <ActionMenu
+          label="quote-actions"
+          hint="管理引用"
+          above
+          end
+          fitHeight
+          width={384}
+          class="size-7 justify-center rounded-full bg-hover"
+          open={menuOpen() && !p.blocked}
+          change={menuOpen.set}
+          trigger={<Icon name="dots" size={15} color={muted} />}
+        >
+          <Scroll class="shrink max-h-[300px]" testID="quote-list">
+            <Each of={quotes()} key={(q) => q.id}>
+              {(q, i) => (
+                <QuoteDetail quote={q()} number={i() + 1} edit={() => edit(q().id, row)} remove={() => remove(q().id)} />
+              )}
+            </Each>
+          </Scroll>
+          <View class="flex-row justify-end">
+            <Button testID="quote-clear-all" accessibilityLabel="全部移除" class="h-7 px-3 justify-center rounded-lg hover:bg-hover"
+              onPress={() => remove()}>
+              <Label size={12.5} weight={500}>全部移除</Label>
+            </Button>
+          </View>
+        </ActionMenu>
+      </View>
     </If>
   );
 }
