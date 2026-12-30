@@ -153,8 +153,10 @@ fn decode_name_string(platform: u16, encoding: u16, raw: &[u8]) -> Option<String
             return None;
         }
         let units: Vec<u16> = raw
-            .chunks_exact(2)
-            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_be_bytes(*b))
             .collect();
         String::from_utf16(&units).ok()
     } else if platform == 1 && encoding == 0 {

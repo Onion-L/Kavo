@@ -513,6 +513,7 @@ test("review: workspace without a remote compares to HEAD once and keeps index a
   await app.press("工作区总览");
   await app.waitFor("main · 未提交净变更");
   await app.press("仅显示未阅文件");
+  await app.waitFor("change-long.txt");
   await app.waitFor("change-shared.txt", { state: "gone" });
   expect(app.shows("change-long.txt")).toBe(true);
 });
