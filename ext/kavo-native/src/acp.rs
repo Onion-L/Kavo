@@ -12,6 +12,7 @@ mod agent;
 mod antigravity;
 pub(crate) use agent::agent_models;
 mod elicitation;
+mod idle;
 mod kimi;
 mod models;
 mod replay;
@@ -19,7 +20,7 @@ pub(crate) mod summary;
 mod tools;
 mod turn;
 pub(crate) use models::list_models;
-pub(crate) use turn::run;
+pub(crate) use turn::{Worker, run};
 
 type Result<T> = std::result::Result<T, String>;
 const FRAME: usize = crate::stdio::PROMPT_LIMIT;
@@ -118,7 +119,7 @@ pub(crate) async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>> {
     .map_err(|_| "OpenCode 启动超时。")?
 }
 
-async fn checked(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
+async fn verify_version(exe: &Path, home: &Path) -> Result<()> {
     let mut version = command(exe, home, Mode::ReadOnly)?;
     version.arg("--version");
     let raw = output(version, 256).await?;
@@ -126,8 +127,7 @@ async fn checked(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
         "OpenCode",
         std::str::from_utf8(raw.trim_ascii()).ok(),
         VERSION,
-    )?;
-    command(exe, home, mode)
+    )
 }
 
 fn response_error(msg: &Value) -> Result<Option<&Value>> {
@@ -180,6 +180,8 @@ struct Connection {
     sequence: u64,
     images: bool,
     resume: bool,
+    supports_close: bool,
+    reusable: bool,
     load: bool,
 }
 
@@ -195,15 +197,37 @@ impl Connection {
         mode: Mode,
         deadline: Duration,
     ) -> Result<Self> {
-        let mut c = checked(exe, home, mode).await?;
+        verify_version(exe, home).await?;
+        Self::launch(exe, home, cwd, mode)?
+            .initialize(deadline)
+            .await
+    }
+
+    async fn start_turn(exe: &Path, home: &Path, cwd: &str, mode: Mode) -> Result<Self> {
+        let (version, peer) = tokio::join!(
+            biased;
+            verify_version(exe, home),
+            async { Self::launch(exe, home, cwd, mode) },
+        );
+        if let Err(error) = version {
+            if let Ok(mut peer) = peer {
+                peer.pipe.kill().await;
+            }
+            return Err(error);
+        }
+        peer?.initialize(STARTUP).await
+    }
+
+    fn launch(exe: &Path, home: &Path, cwd: &str, mode: Mode) -> Result<Self> {
+        let mut c = command(exe, home, mode)?;
         c.args(["acp", "--pure"])
             .current_dir(cwd)
             .stdin(Stdio::piped());
-        Self::initialize(Harness::Opencode, &mut c, deadline).await
+        Self::open(Harness::Opencode, &mut c)
     }
 
-    async fn initialize(harness: Harness, c: &mut Command, deadline: Duration) -> Result<Self> {
-        let mut conn = Self {
+    fn open(harness: Harness, c: &mut Command) -> Result<Self> {
+        Ok(Self {
             pipe: Pipe::open(c, FRAME)?,
             harness,
             version: None,
@@ -211,20 +235,26 @@ impl Connection {
             sequence: 0,
             images: false,
             resume: false,
+            supports_close: false,
+            reusable: false,
             load: false,
-        };
+        })
+    }
+
+    async fn initialize(mut self, deadline: Duration) -> Result<Self> {
         let params = json!({"protocolVersion":1,"clientCapabilities":{"elicitation":{"form":{}}},"clientInfo":{"name":"Kavo","version":env!("CARGO_PKG_VERSION")}});
-        let init = match conn.rpc("initialize", params, deadline).await {
+        let init = match self.rpc("initialize", params, deadline).await {
             Ok(init) => init,
             Err(e) => {
-                conn.close().await;
+                self.close().await;
                 return Err(e);
             }
         };
         if init["protocolVersion"] != 1 || !init["agentCapabilities"].is_object() {
-            conn.close().await;
+            self.close().await;
             return Err("OpenCode ACP 版本不兼容。".into());
         }
+        let harness = self.harness;
         let name = &init["agentInfo"]["name"];
         let matches = match harness {
             Harness::Glm => name == "glm-acp-agent",
@@ -238,7 +268,7 @@ impl Connection {
             _ => false,
         };
         if !matches {
-            conn.close().await;
+            self.close().await;
             return Err(format!(
                 "CLI 与 {} 不匹配，请核对路径和版本。",
                 harness.label()
@@ -251,19 +281,20 @@ impl Connection {
             && env::var_os("Z_AI_API_KEY").is_none_or(|v| v.is_empty())
             && !env::home_dir().is_some_and(|home| crate::agents::glm_credentials(&home).is_file())
         {
-            conn.close().await;
+            self.close().await;
             return Err("GLM Agent 登录不可用，请在终端运行 glm-acp-agent --setup。".into());
         }
-        conn.version = init["agentInfo"]["version"]
+        self.version = init["agentInfo"]["version"]
             .as_str()
             .or_else(|| init["_meta"]["agentVersion"].as_str())
             .filter(|v| v.len() <= 32 && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
             .map(str::to_owned);
-        conn.initial_models = init["_meta"]["modelState"].clone();
-        conn.images = init["agentCapabilities"]["promptCapabilities"]["image"] == true;
-        conn.resume = init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object();
-        conn.load = init["agentCapabilities"]["loadSession"] == true;
-        Ok(conn)
+        self.initial_models = init["_meta"]["modelState"].clone();
+        self.images = init["agentCapabilities"]["promptCapabilities"]["image"] == true;
+        self.resume = init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object();
+        self.supports_close = init["agentCapabilities"]["sessionCapabilities"]["close"].is_object();
+        self.load = init["agentCapabilities"]["loadSession"] == true;
+        Ok(self)
     }
 
     async fn session(
@@ -417,6 +448,33 @@ mod tests {
             "当前 OpenCode 模型不可用，请切换模型或稍后再试。"
         );
         assert!(!authentication_error(&err));
+    }
+
+    #[tokio::test]
+    async fn turn_start_rechecks_version_before_any_protocol_input() {
+        let exe = executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
+        let home = env::temp_dir().join(format!("kavo startup gate {}", std::process::id()));
+        std::fs::create_dir(&home).unwrap();
+        for name in ["version-barrier", "bad-version"] {
+            std::fs::write(home.join(name), "").unwrap();
+        }
+        let cwd = home.to_str().unwrap();
+        let error = Connection::start_turn(&exe, &home, cwd, Mode::Confirm)
+            .await
+            .err()
+            .unwrap();
+        assert!(error.contains("1.19.7"));
+        assert!(!home.join("received").exists());
+        let pid = std::fs::read_to_string(home.join("peer-started")).unwrap();
+        assert!(
+            !std::process::Command::new("/bin/kill")
+                .args(["-0", pid.trim()])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[tokio::test]

@@ -30,6 +30,28 @@ impl Pipe {
         })
     }
 
+    pub(crate) fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+
+    pub(crate) fn running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    pub(crate) async fn wait_for_output(&mut self) {
+        let _ = self.out.fill_buf().await;
+    }
+
+    pub(crate) fn trim_frame(&mut self) {
+        if self.frame.capacity() > 64 * 1024 {
+            self.frame.shrink_to(8192);
+        }
+    }
+
+    pub(crate) async fn kill(&mut self) {
+        let _ = self.child.kill().await;
+    }
+
     pub(crate) async fn close(mut self) {
         drop(self.input);
         if timeout(Duration::from_secs(1), self.child.wait())

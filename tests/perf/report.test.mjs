@@ -37,6 +37,9 @@ test("reuse a comparison table and reject ambiguous or invalid baselines", () =>
   expect(delta(3, p50)).toBe("+50.0%");
   expect(delta(4, p95)).toBe("-20.0%");
   expect(() => reference(row, "search")).toThrow();
+  const legacy = row.replace("filter", "save200");
+  expect(reference(legacy, "draft200")).toEqual([2, 5]);
+  expect(() => reference(legacy + "\n" + row.replace("filter", "draft1"), "draft200")).toThrow();
   expect(() => reference(row + "\n" + row, "filter")).toThrow();
   expect(() => reference(row.replace("2.000", "0"), "filter")).toThrow();
 });

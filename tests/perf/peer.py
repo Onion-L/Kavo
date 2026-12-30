@@ -22,6 +22,10 @@ def codex():
     for line in sys.stdin:
         start = time.monotonic_ns()
         msg = json.loads(line)
+        if msg['method'] == 'thread/goal/get':
+            assert msg['params']['threadId'] == 'a'
+            print(json.dumps(dict(id=msg['id'], result=dict(goal=None))), flush=True)
+            continue
         assert msg['method'] == 'turn/start' and msg['params']['threadId'] == 'a'
         text = msg['params']['input'][0]['text']
         turn = 't' + str(msg['id'])

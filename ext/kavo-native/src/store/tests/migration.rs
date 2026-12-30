@@ -772,12 +772,7 @@ fn v12_rejects_new_inbox_and_review_data_before_migration() {
     }
 }
 
-#[test]
-fn v15_preserves_history_and_expands_the_receipt_constraint() {
-    let dir = Temp::new();
-    let mut data = history(&dir.0);
-    commit(&dir.0, &data).unwrap();
-    let db = open(&dir.0).unwrap();
+fn legacy_receipts(db: &Connection, version: i32) {
     db.execute_batch(
         "DROP TABLE receipts;
          CREATE TABLE receipts (
@@ -785,9 +780,19 @@ fn v15_preserves_history_and_expands_the_receipt_constraint() {
             identity TEXT NOT NULL, command TEXT NOT NULL, thread_id TEXT NOT NULL,
             phase TEXT NOT NULL CHECK(phase IN ('bound', 'possible')),
             harness TEXT NOT NULL CHECK(harness IN ('codex','opencode','claude')),
-            PRIMARY KEY(session_id,binding_id,turn_key));
-         PRAGMA user_version=15;",
-    ).unwrap();
+            PRIMARY KEY(session_id,binding_id,turn_key));",
+    )
+    .unwrap();
+    db.pragma_update(None, "user_version", version).unwrap();
+}
+
+#[test]
+fn v15_preserves_history_and_expands_the_receipt_constraint() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    commit(&dir.0, &data).unwrap();
+    let db = open(&dir.0).unwrap();
+    legacy_receipts(&db, 15);
     let insert = "INSERT INTO receipts VALUES ('s','b','t','i','cli','thread','bound',?1)";
     assert!(db.execute(insert, ["pi"]).is_err());
     drop(db);
@@ -807,4 +812,81 @@ fn v15_preserves_history_and_expands_the_receipt_constraint() {
     assert_eq!(persisted(&dir.0)["snapshot"], data);
     db.pragma_update(None, "user_version", 15).unwrap();
     assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+}
+
+#[test]
+fn v15_preserves_the_selected_session_and_indexes_existing_drafts() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    let mut db = open(dir).unwrap();
+    select(&mut db, "s2", 2).unwrap();
+    db.execute_batch("DROP TABLE draft_text; PRAGMA user_version = 15;")
+        .unwrap();
+    drop(db);
+    data["revision"] = json!(2);
+    data["current"] = json!("s2");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    drafts::save(&mut open(dir).unwrap(), "s2", "draft-s2", 3, 2, "新版").unwrap();
+    data["revision"] = json!(3);
+    data["sessions"][1]["draft"]["revision"] = json!(2);
+    data["sessions"][1]["draft"]["text"] = json!("新版");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let backup = database(&dir.join("daily-v15"), DATABASE, true).unwrap();
+    assert!(!backup.table_exists(None, "draft_text").unwrap());
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        15
+    );
+}
+
+#[test]
+fn v16_agent_preferences_survive_draft_index_creation() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    data["preferences"]["providers"] = json!({"pi":{"command":"/bin/pi","favorites":["local/x"]}});
+    data["preferences"]["lastHarness"] = json!("pi");
+    commit(dir, &data).unwrap();
+    open(dir)
+        .unwrap()
+        .execute_batch("DROP TABLE draft_text; PRAGMA user_version=16;")
+        .unwrap();
+    assert_eq!(persisted(dir)["snapshot"], data);
+    drafts::save(&mut open(dir).unwrap(), "s1", "draft-s1", 2, 3, "新草稿").unwrap();
+    data["revision"] = json!(2);
+    data["sessions"][0]["draft"]["revision"] = json!(3);
+    data["sessions"][0]["draft"]["text"] = json!("新草稿");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    assert!(dir.join("daily-v16").join(DATABASE).is_file());
+}
+
+#[test]
+fn v16_incremental_drafts_survive_agent_receipt_upgrade() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    let mut db = open(dir).unwrap();
+    drafts::save(&mut db, "s1", "draft-s1", 2, 3, "独立保存").unwrap();
+    select(&mut db, "s2", 3).unwrap();
+    legacy_receipts(&db, 16);
+    drop(db);
+    data["revision"] = json!(3);
+    data["current"] = json!("s2");
+    data["sessions"][0]["draft"]["revision"] = json!(3);
+    data["sessions"][0]["draft"]["text"] = json!("独立保存");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let mut db = open(dir).unwrap();
+    let tx = db.transaction().unwrap();
+    tx.execute(
+        "INSERT INTO receipts VALUES ('s','b','t','i','cli','thread','bound','pi')",
+        [],
+    )
+    .unwrap();
+    tx.rollback().unwrap();
+    assert!(dir.join("daily-v16").join(DATABASE).is_file());
 }

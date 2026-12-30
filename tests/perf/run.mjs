@@ -6,9 +6,11 @@ const warmup = 3;
 const samples = 20;
 const cases = {
   load1: "读取 1 条会话",
-  save1: "修改草稿并保存 1 条会话",
+  save1: "修改草稿并完整保存 1 条会话",
   load200: "读取 200 条会话",
-  save200: "修改一份草稿并保存 200 条会话",
+  save200: "修改一份草稿并完整保存 200 条会话",
+  draft1: "只更新草稿文字，1 条会话",
+  draft200: "只更新草稿文字，200 条会话",
   empty: "打开空工作区",
   restore: "打开 101 条会话的工作区",
   search: "⌘K 打开搜索",
@@ -16,7 +18,7 @@ const cases = {
   switch: "回车切换到 200 条消息的会话",
   scroll: "长会话上滚 480 点",
   input: "长会话输入一个字符",
-  flush: "草稿定时器触发后提交快照",
+  flush: "草稿定时器触发后提交文字",
 };
 
 function run(command, ...args) {
@@ -28,7 +30,7 @@ function run(command, ...args) {
 
 function measure() {
   const native = run("cargo", "test", "--locked", "--release", "--manifest-path",
-    "ext/kavo-native/Cargo.toml", "perf_store", "--", "--ignored", "--nocapture");
+    "ext/kavo-native/Cargo.toml", "perf_store", "--", "--ignored", "--nocapture", "--test-threads=1");
 
   mkdirSync("target", { recursive: true });
   const dir = mkdtempSync("target/perf-");
@@ -55,6 +57,8 @@ export function summarize(lines, id) {
 export function reference(text, id) {
   const rows = text.split("\n").map(line => line.split("|").map(s => s.trim()));
   const matches = rows.filter(row => row[1] === id);
+  if (!matches.length && (id === "draft1" || id === "draft200") && !rows.some(row => row[1]?.startsWith("draft")))
+    return reference(text, id.replace("draft", "save"));
   const pair = matches[0]?.slice(3, 5).map(Number);
   if (matches.length !== 1 || pair.length !== 2 || pair.some(n => !Number.isFinite(n) || n <= 0))
     throw new Error(`基线缺少可比较的唯一记录 ${id}`);
@@ -91,7 +95,7 @@ if (import.meta.main) {
 
   for (const line of lines) if (line.startsWith("KAVO_INFO ")) console.log("- " + line.slice(10));
   console.log(`- Rust Release 与 NSH 无界面测试串行，每项预热 ${warmup} 次，采样 ${samples} 次，耗时单位为 ms`);
-  if (path) console.log(`- 对比 ${path}，正数表示变慢`);
+  if (path) console.log(`- 对比 ${path}，正数表示变慢。旧报告没有独立文字保存项时，使用对应会话数的完整保存耗时对比。`);
   console.log("\n| ID | 操作 | p50 | p95 | 最大值 |" + (base ? " Δp50 | Δp95 |" : ""));
   console.log("| --- | --- | ---: | ---: | ---: |" + (base ? " ---: | ---: |" : ""));
   console.log(rows.join("\n"));

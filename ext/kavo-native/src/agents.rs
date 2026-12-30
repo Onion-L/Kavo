@@ -267,6 +267,20 @@ async fn run(
     command: &str,
     thread: &mut Option<String>,
 ) -> AgentResult<String> {
+    let (h, catalog) = prepare(req, cwd, command, thread)?;
+    if h == Harness::Pi {
+        crate::pi::run(req, cwd, command, thread, &catalog).await
+    } else {
+        crate::acp::run(req, cwd, command, thread, &catalog, h).await
+    }
+}
+
+pub(crate) fn prepare(
+    req: &mut Request,
+    cwd: &str,
+    command: &str,
+    thread: &mut Option<String>,
+) -> AgentResult<(Harness, Catalog)> {
     if req.cancellation_pending() {
         return Err(CANCELLED.into());
     }
@@ -287,11 +301,7 @@ async fn run(
     catalog
         .check(&req.model, &req.effort)
         .map_err(|_| format!("{} 模型列表已变更，请刷新后重新选择。", h.label()))?;
-    if h == Harness::Pi {
-        crate::pi::run(req, cwd, command, thread, &catalog).await
-    } else {
-        crate::acp::run(req, cwd, command, thread, &catalog, h).await
-    }
+    Ok((h, catalog))
 }
 
 pub(crate) fn bind(

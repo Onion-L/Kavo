@@ -84,6 +84,34 @@ export function navigation(
     if (selected === "Blank sessions") return app.sessions().filter((c) => matchesFilter(c, selected));
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
+  const groups = computed(() => {
+    const result = new Map<string | null, Chat[]>();
+    for (const chat of visible()) {
+      const id = isStandalone(chat.project) ? null : chat.project.id;
+      const group = result.get(id);
+      if (group) group.push(chat);
+      else result.set(id, [chat]);
+    }
+    return result;
+  });
+  const inbox = sessionInbox(app);
+  const counts = computed(() => {
+    const result = new Map<string | null, number>();
+    for (const { chat } of inbox.pending()) {
+      const id = isStandalone(chat.project) ? null : chat.project.id;
+      result.set(id, (result.get(id) ?? 0) + 1);
+    }
+    return result;
+  });
+  const duplicateNames = computed(() => {
+    const names = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const project of app.projects()) {
+      if (names.has(project.name)) duplicates.add(project.name);
+      names.add(project.name);
+    }
+    return duplicates;
+  });
   function close() {
     modal.set(undefined);
     configuring.set(undefined);
@@ -183,7 +211,10 @@ export function navigation(
     visible,
     history,
     locate,
-    inbox: sessionInbox(app),
+    inbox,
+    groups,
+    counts,
+    duplicateNames,
     close,
     select,
     add,
@@ -435,10 +466,9 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   const action = () => sidebarAction + " top-1" + (active() ? "" : revealAction);
   const collapsed = () => nav.collapsed().includes(project.id);
   const color = () => collapsed() ? themePalette().muted : themePalette().inkSoft;
-  const chats = computed(() => nav.visible().filter((c) => c.project.id === project.id));
-  const pending = () => nav.inbox.pending().filter(({ chat }) => chat.project.id === project.id).length;
-  const duplicate = () =>
-    nav.app.projects().some((other) => other.id !== project.id && other.name === project.name);
+  const chats = () => nav.groups().get(project.id) ?? [];
+  const pending = () => nav.counts().get(project.id) ?? 0;
+  const duplicate = () => nav.duplicateNames().has(project.name);
   function toggle() {
     popup.set(undefined);
     nav.toggleGroup(project.id);
@@ -561,14 +591,14 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
 export function Sidebar(p: { nav: Navigation; open: boolean }) {
   const { nav } = p;
   const app = nav.app;
-  const unassigned = computed(() => nav.visible().filter((c) => isStandalone(c.project)));
+  const unassigned = () => nav.groups().get(null) ?? [];
   const expanded = () => !nav.collapsed().includes(null) && unassigned().length > 0;
   const color = () => expanded() ? themePalette().inkSoft : themePalette().muted;
-  const pending = () => nav.inbox.pending().filter(({ chat }) => isStandalone(chat.project)).length;
+  const pending = () => nav.counts().get(null) ?? 0;
   const projects = computed(() => {
     if (nav.filter() === "All") return app.projects();
-    const ids = new Set(nav.visible().map((c) => c.project.id));
-    return app.projects().filter((project) => ids.has(project.id));
+    const groups = nav.groups();
+    return app.projects().filter((project) => groups.has(project.id));
   });
   const popup = linkedSignal<SidebarPopup | undefined>(() => {
     void p.open;
@@ -981,9 +1011,10 @@ function Projects(p: { nav: Navigation; height: number }) {
   );
 }
 
-function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messageReader>, math: boolean, required: RegExp[]) {
+function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messageReader>, math: boolean, required: ReturnType<typeof requiredCharacters>) {
   function excerpt(raw: string, source: string, index?: number) {
     const text = index === undefined ? displayText(raw) : raw;
+    if (!text) return;
     pattern.lastIndex = 0;
     const hit = pattern.exec(text);
     if (!hit) return;
@@ -1018,7 +1049,8 @@ function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messa
     if (hit) return hit;
   }
   const messages = chat.messages();
-  for (const [index, message] of messages.entries()) {
+  for (let index = 0; index < messages.length; index++) {
+    const message = messages[index];
     if (message.kind !== "user" && message.kind !== "reply") continue;
     for (const file of message.attachments ?? []) {
       const hit = excerpt(file.name, "附件");

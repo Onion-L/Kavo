@@ -1,5 +1,7 @@
 pub(super) mod checkpoints;
+pub(super) mod drafts;
 pub(super) mod receipts;
+mod item;
 mod rewind;
 mod v1;
 
@@ -417,7 +419,7 @@ enum Status {
     Unknown,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Item {
     id: String,
@@ -477,6 +479,20 @@ struct StoredBackground {
     completed_at: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     output_file: Option<String>,
+}
+
+impl Turn {
+    fn valid_item_ids(&self) -> bool {
+        if self.items.len() <= 4 {
+            return self.items.iter().enumerate().all(|(index, item)| {
+                !item.id.is_empty() && self.items[..index].iter().all(|prior| prior.id != item.id)
+            });
+        }
+        let mut ids = HashSet::with_capacity(self.items.len());
+        self.items
+            .iter()
+            .all(|item| !item.id.is_empty() && ids.insert(&item.id))
+    }
 }
 
 impl Draft {
@@ -895,7 +911,7 @@ impl Snapshot {
             {
                 return false;
             }
-            let mut turns = HashSet::new();
+            let mut turns = HashSet::with_capacity(s.turns.len());
             for (index, turn) in s.turns.iter().enumerate() {
                 if turn.status == Status::Pending
                     && (index + 1 != s.turns.len()
@@ -907,7 +923,6 @@ impl Snapshot {
                 {
                     return false;
                 }
-                let mut items = HashSet::new();
                 if turn.sent_at.is_some_and(|at| at > 8_640_000_000_000_000)
                     || turn.duration_ms.is_some_and(|ms| {
                         ms > MAX_REVISION
@@ -932,10 +947,7 @@ impl Snapshot {
                         }
                     })
                     || !turn.consumed.valid()
-                    || turn
-                        .items
-                        .iter()
-                        .any(|item| item.id.is_empty() || !items.insert(&item.id))
+                    || !turn.valid_item_ids()
                 {
                     return false;
                 }

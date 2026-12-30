@@ -207,7 +207,7 @@ impl Connection {
             }
             _ => return Err("执行端不支持 ACP。".into()),
         }
-        let conn = Self::initialize(h, &mut cmd, STARTUP).await?;
+        let conn = Self::open(h, &mut cmd)?.initialize(STARTUP).await?;
         if h == Harness::Glm {
             crate::cli_version::require(h.label(), conn.version.as_deref(), "1.21.1")?;
         }

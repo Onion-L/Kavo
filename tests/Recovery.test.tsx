@@ -97,6 +97,7 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", h
 async function boot(history: Recovery, fault?: "write" | "directory" | "writer", urlScheme?: string, fileText?: string) {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
+  const edits: unknown[][] = [];
   const selections: { current: string; revision: number }[] = [];
   let fail = fault === "write";
   const app = await open("../App.tsx", {
@@ -110,6 +111,10 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
         "LocalStore.load": () => JSON.stringify(history),
         ...(fileText && { "Projects.read": () => fileText, "Projects.entries": () => [] }),
         "Projects.standalone": () => ({ path: "/example", identity: "solo:3:7" }),
+        "LocalStore.saveDraft": (...args: unknown[]) => {
+          if (fail) throw new Error("store.readOnly");
+          edits.push(args);
+        },
         "LocalStore.select": (current: string, revision: number) => {
           if (fail) throw new Error("store.readOnly");
           selections.push({ current, revision });
@@ -160,6 +165,7 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
     app,
     saves,
     selections,
+    edits,
     lookups,
     repair: () => {
       fail = false;
@@ -465,7 +471,7 @@ test("recovery: clean switches persist only the ID, switching with a pending edi
     ...row, id: "second", bindings: [], activeBindingId: null, turns: [],
     draft: { ...row.draft, id: "d2", text: "second", files: [] },
   });
-  const { app, saves, selections } = await boot(history);
+  const { app, saves, selections, edits } = await boot(history);
   await app.press("session-second");
   await app.press("session-s");
   await app.wait(250);
@@ -486,14 +492,29 @@ test("recovery: clean switches persist only the ID, switching with a pending edi
   await app.type("message", "a");
   await app.type("message", "b");
   await app.wait(250);
-  expect(saves.length).toBe(2);
-  expect(saves[1].sessions[0].draft.text).toBe(edited + "ab");
-  expect(saves[1].sessions[1].draft.text).toBe("second");
+  expect(saves.length).toBe(1);
+  expect(edits).toEqual([["s", "d", 12, 4, edited + "ab"]]);
   await app.press("session-second");
   await app.clear("message");
   await app.wait(250);
-  expect(saves.length).toBe(3);
-  expect(saves[2].sessions[1].draft.text).toBe("");
+  expect(saves.length).toBe(1);
+  expect(edits[1]).toEqual(["second", "d2", 14, 3, ""]);
+});
+
+test("recovery: text and workspace changes within one autosave interval persist together in either order", async () => {
+  const { app, saves, edits } = await boot(fixture("finished"));
+  await app.clock!.pause();
+  await app.type("message", "a");
+  await app.keyboard.press("mod+b");
+  expect(saves.length).toBe(0);
+  await app.clock!.runFor(250);
+  await app.keyboard.press("mod+b");
+  await app.type("message", "b");
+  expect(saves.length).toBe(1);
+  await app.clock!.runFor(250);
+  expect(edits).toEqual([]);
+  expect(saves.map((s) => [s.revision, s.preferences.left, s.sessions[0].draft.text]))
+    .toEqual([[8, false, "a"], [9, true, "ab"]]);
 });
 
 test("recovery: a queued switch retries a failed save without skipping a revision", async () => {
@@ -877,10 +898,21 @@ test("recovery: a failed pre-dispatch write retains text and cannot create anoth
   expect(app.shows("message-2")).toBe(false);
 });
 
+async function editThenSaveWorkspace({ app, edits, saves }: Awaited<ReturnType<typeof boot>>, suffix: string) {
+  await app.type("message", suffix);
+  await app.wait(250);
+  expect(edits).toEqual([["s", "d", 8, 3, app.value("message")]]);
+  expect(saves).toEqual([]);
+  await app.keyboard.press("mod+b");
+  await app.wait(250);
+  expect(saves.at(-1)!.sessions[0].draft.text).toBe(app.value("message"));
+}
+
 test("recovery: OpenCode history stays with its own provider while offline", async () => {
   const history = fixture("finished", "pending question", "opencode");
   const row = history.snapshot!.sessions[0];
-  const { app, saves, lookups } = await boot(history);
+  const state = await boot(history);
+  const { app, saves, lookups } = state;
   expect(app.value("message")).toBe("pending question");
   expect(app.shows("recorded answer")).toBe(true);
   await app.press("context-meter");
@@ -888,8 +920,7 @@ test("recovery: OpenCode history stays with its own provider while offline", asy
   expect(app.shows("重新打开会话后，需等待新的用量报告")).toBe(true);
   expect(app.texts("context-panel").join("")).not.toContain("%");
   await app.keyboard.press("escape");
-  await app.type("message", " more");
-  await app.wait(250);
+  await editThenSaveWorkspace(state, " more");
   expect(lookups).toEqual([]);
   const saved = saves.at(-1)!.sessions[0];
   expect(saved.activeBindingId).toBe("b");
@@ -913,13 +944,13 @@ test("recovery: OpenCode hides legacy summaries without rewriting replies or lau
       { id: "m/2", nativeId: "", kind: "status", text: "Context compacted at 2026-01-01T10:00:00.000Z" },
     ],
   });
-  const { app, lookups, saves } = await boot(history);
+  const state = await boot(history);
+  const { app, lookups, saves } = state;
   expect(app.shows("recorded answer")).toBe(true);
   expect(app.shows("internal auto")).toBe(false);
   expect(app.shows("internal manual")).toBe(false);
   expect(app.count("context-compacted")).toBe(1);
-  await app.type("message", " more");
-  await app.wait(250);
+  await editThenSaveWorkspace(state, " more");
   expect(saves.at(-1)!.sessions[0].turns).toEqual(row.turns);
   expect(lookups).toEqual([]);
 });
@@ -1177,9 +1208,9 @@ test("recovery: editing a zero-turn bound draft preserves its original thread", 
   const history = fixture("finished", "prior draft");
   const row = history.snapshot!.sessions[0];
   row.turns = [];
-  const { app, saves, lookups } = await boot(history);
-  await app.type("message", " updated");
-  await app.wait(250);
+  const state = await boot(history);
+  const { saves, lookups } = state;
+  await editThenSaveWorkspace(state, " updated");
   const saved = saves.at(-1)!.sessions[0];
   expect(saved.activeBindingId).toBe("b");
   expect(saved.bindings).toEqual(row.bindings);
@@ -1943,4 +1974,18 @@ test("excerpt: offline drafts keep frozen code, terminal lines and ordinary quot
   await restored.app.waitFor("excerpt-text");
   expect(restored.app.value("excerpt-text")).toBe("error details");
   expect(restored.lookups).toEqual([]);
+});
+
+test("recovery: failed text autosave retries a full snapshot with the latest draft", async () => {
+  const { app, saves, edits, repair } = await boot(fixture("finished"), "write");
+  await app.type("message", "a");
+  await app.wait(250);
+  await app.waitFor("未保存 · 历史库只读，请检查目录权限。");
+  repair();
+  await app.type("message", "b");
+  await app.wait(250);
+  expect(edits.length).toBe(0);
+  expect(saves.length).toBe(1);
+  expect(saves[0].revision).toBe(8);
+  expect(saves[0].sessions[0].draft.text).toBe("ab");
 });

@@ -157,6 +157,7 @@ case "$request" in
     exit 0 ;;
 esac
 printf '{"id":2,"result":{"thread":{"id":"a"},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$model" "$(pwd -P)" "$policy"
+if [ "${KAVO_PERF_SEND:-}" = 1 ]; then exec python3 -I "$(dirname "$0")/perf/peer.py"; fi
 interrupt() {
   case "$1" in
     *'"method":"turn/interrupt"'*'"threadId":"a","turnId":"t'"$turn"'"'*) ;;

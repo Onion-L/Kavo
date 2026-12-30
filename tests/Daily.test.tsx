@@ -1135,6 +1135,15 @@ test("daily search: rendered words, entities and numbered footnotes survive filt
   expect(read("Note[^ref]\n\n[^ref]: Body", "[1]")).toContain("[1]");
 });
 
+test("daily search: Chinese characters, case folding and escaped entities stay searchable", () => {
+  const read = (text: string, query: string) =>
+    messageReader()({ kind: "reply", text }, false, false, requiredCharacters(query));
+  expect(read("**山**谷", "山谷")).toBe("山谷");
+  expect(read("山谷", "山顶")).toBe("");
+  expect(read("&#x5C71;谷", "山谷")).toBe("山谷");
+  expect(read("**K**avo", "Kavo")).toBe("Kavo");
+});
+
 test("daily search: opening a long list measures only nearby results and arrows wrap to distant rows", async () => {
   const app = await readingWindow({
     configure({ sessions }) {
@@ -1401,6 +1410,33 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBe(0);
   expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
+});
+
+test("daily tasks: restoring unopened tool history defers view state and keeps updates isolated", () => {
+  let reads = 0;
+  const stored: StoredTool = {
+    id: "first", action: "Read", target: "source", invocation: "", cwd: "/", state: "done",
+    get output() {
+      reads++;
+      return "a".repeat(65535) + "🌱";
+    },
+  };
+  const restored = restoreTools([stored]);
+  expect(restored.kind).toBe("tools");
+  expect(reads).toBe(0);
+  expect(restored.text).toBe("source");
+  const record = restored.calls()[0];
+  expect(record.value().output.length).toBe(65535);
+  expect(record.value().truncated).toBe(true);
+  record.expanded.set(true);
+  restored.expanded.set(true);
+  record.update({ ...record.value(), invocation: "read again" });
+  expect(restored.calls()[0]).toBe(record);
+  expect(restored.expanded()).toBe(true);
+  expect(restored.calls()[0].expanded()).toBe(true);
+  expect(restored.text).toBe("read again");
+  expect(stored.invocation).toBe("");
+  expect(reads).toBe(1);
 });
 
 test("daily tasks: state, title, duration and elapsed time follow the CLI's task record", () => {
@@ -2277,6 +2313,74 @@ test("daily handoff: rejected target restores the source and draft without repla
   await app.press("acp-next");
   await app.waitFor("text:echo:第二轮");
 });
+
+test("daily OpenCode: a warm peer resumes the original session and a permission change replaces it", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-probe");
+  await app.waitFor("text:echo:process-1-new");
+  await app.waitFor("idle");
+  await app.press("acp-probe");
+  await app.waitFor("text:echo:process-2-resume");
+  await app.waitFor("idle");
+  await app.press("full");
+  await app.waitFor("text:echo:full-access");
+  await app.waitFor("idle");
+  await app.press("acp-next");
+  await app.waitFor("text:echo:第二轮");
+  await app.waitFor("idle");
+  await app.press("acp-probe");
+  await app.waitFor("messages=process-probe|echo:process-1-new|process-probe|echo:process-2-resume|full-access|echo:full-access|第二轮|echo:第二轮|process-probe|echo:process-2-resume");
+});
+
+for (const refuseClose of [false, true]) {
+  test("daily OpenCode: switching threads reuses the process and isolates late events, refuseClose=" + refuseClose, async () => {
+    const app = await openCodeBridge("standalone");
+    await app.press("acp-alternate");
+    await app.waitFor("text:echo:alternate-session");
+    await app.waitFor("idle");
+    await app.press("acp-standalone");
+    await app.waitFor("text:echo:alternate-session", { state: "gone" });
+    await app.waitFor("local/basic/");
+    await app.press("acp-probe");
+    await app.waitFor("text:echo:process-1-new");
+    await app.waitFor("idle");
+    if (refuseClose) {
+      await app.press("acp-refuse-close");
+      await app.waitFor("text:echo:refuse-close");
+      await app.waitFor("idle");
+    }
+    await app.press("last");
+    await app.waitFor("text:echo:alternate-session");
+    await app.press("acp-probe");
+    const process = refuseClose ? 1 : 2;
+    await app.waitFor("messages=alternate-session|echo:alternate-session|process-probe|echo:process-" + process + "-resume");
+    await app.waitFor("idle");
+  });
+}
+
+for (const total of [2, 5]) {
+  test("daily OpenCode: only the latest idle peer stays warm and the other resumes its thread, sessions=" + total, async () => {
+    const app = await openCodeBridge("standalone");
+    for (let i = 0; i < total; i++) {
+      if (i) {
+        await app.press("acp-standalone");
+        await app.waitFor("text:echo:process-1-new", { state: "gone" });
+        await app.waitFor("local/basic/");
+      }
+      await app.press("acp-probe");
+      await app.waitFor("text:echo:process-1-new");
+      await app.waitFor("idle");
+    }
+    await app.press("acp-probe");
+    await app.waitFor("text:echo:process-2-resume");
+    await app.waitFor("idle");
+    await app.press("last");
+    await app.waitFor("text:echo:process-2-resume", { state: "gone" });
+    await app.press("acp-probe");
+    await app.waitFor("messages=process-probe|echo:process-1-new|process-probe|echo:process-1-resume");
+    await app.waitFor("idle");
+  });
+}
 
 test("daily OpenCode: two confirm turns keep the original binding and apply a new effort", async () => {
   const app = await openCodeBridge("standalone");

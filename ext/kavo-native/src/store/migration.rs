@@ -67,6 +67,8 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
             .map(Snapshot::from_v1)
             .transpose()?,
         2 => stored_snapshot(tx)?,
+        3..=15 => selected_snapshot(tx)?,
+        16 if !tx.table_exists(None, "draft_text")? => selected_snapshot(tx)?,
         _ => previous(tx)?,
     };
     if version < 4 && data.as_ref().is_some_and(|s| !s.legacy_bindings()) {
@@ -119,7 +121,7 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
         .map(serde_json::to_string)
         .transpose()
         .map_err(|_| StoreError::Incompatible)?;
-    Ok((encoded, json!(receipts).to_string()))
+    Ok((encoded, serde_json::json!(receipts).to_string()))
 }
 
 fn convert(
@@ -220,7 +222,8 @@ fn convert(
             return Err(StoreError::Incompatible);
         }
     }
-    if version < 16 {
+    let has_draft_index = version == 16 && tx.table_exists(None, "draft_text")?;
+    if version < 16 || has_draft_index {
         tx.execute_batch("ALTER TABLE receipts RENAME TO previous_receipts")?;
         create_receipts(tx)?;
         tx.execute_batch(
@@ -228,6 +231,12 @@ fn convert(
              thread_id, phase, harness FROM previous_receipts;
              DROP TABLE previous_receipts;",
         )?;
+    }
+    if !has_draft_index {
+        drafts::create(tx)?;
+        if let Some(encoded) = &expected.0 {
+            Snapshot::parse(encoded)?.index_drafts(tx)?;
+        }
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {
