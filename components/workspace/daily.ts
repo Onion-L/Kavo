@@ -186,6 +186,16 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     return list;
   });
   const chat = signal<Chat>();
+  const sideParents = computed(() => {
+    const byId = new Map(visibleSessions().map((c) => [c.id, c]));
+    const parents = new Map<Chat, Chat>();
+    for (const c of byId.values()) {
+      const parent = c.log.fork?.side && byId.get(c.log.fork.sessionId);
+      if (parent && !parent.log.fork?.side && parent.project === c.project) parents.set(c, parent);
+    }
+    return parents;
+  });
+  const sideParent = (c: Chat) => sideParents().get(c);
   const visibility = { reading: () => true };
   const left = signal(true),
     right = signal(false),
@@ -719,21 +729,32 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   }
   function canFork(c: Chat, turn: DisplayTurn) {
     if (!turn.user || !turn.answer || c.codex.needsReview()) return false;
-    if (turn.start < (c.log.fork?.messages.length ?? 0)) return true;
+    if (!c.log.fork?.side && turn.start < (c.log.fork?.messages.length ?? 0)) return true;
     return turn.user.turn?.status === "completed";
   }
-  function forkTitle(c: Chat) {
+  function canSide(c: Chat, turn?: DisplayTurn) {
+    const origin = turn?.user?.turn;
+    return !!turn && !!origin && canFork(c, turn) && !c.log.fork?.side && !c.fresh() &&
+      !c.queueEdit() && !c.handoff() && !cliPermissions(c.nextHarness()) &&
+      origin.bindingId === c.bindingId && !c.codex.blocking() && !c.codex.stopping();
+  }
+  function forkTitle(c: Chat, sidePrompt?: string) {
     const title = c.title();
-    const base = c.log.fork ? title.replace(/（\d+）$| 的分叉$/, "") || title : title;
+    const sideTitle = sidePrompt ? "旁支 · " + Array.from(sidePrompt.replace(/\s+/g, " ")).slice(0, 40).join("") : "旁支";
+    const base = sidePrompt !== undefined ? sideTitle : c.log.fork ? title.replace(/（\d+）$| 的分叉$/, "") || title : title;
     const standalone = isStandalone(c.project);
     const titles = new Set(sessions()
       .filter((s) => standalone ? isStandalone(s.project) : s.project === c.project)
       .map((s) => s.title()));
+    if (sidePrompt !== undefined && !titles.has(base)) return base;
     let number = 2;
     while (titles.has(`${base}（${number}）`)) number++;
     return `${base}（${number}）`;
   }
-  async function fork(c: Chat, turn: DisplayTurn, commandDraft?: string) {
+  async function fork(c: Chat, turn: DisplayTurn, command?: { draft: string; side?: string }) {
+    const side = command?.side !== undefined;
+    const commandDraft = command?.draft;
+    if (side && !canSide(c, turn)) return;
     if (disposed || !ready() || managing() || chat() !== c || !available(c) || !canFork(c, turn)) return;
     let source = c.messages();
     if (source[turn.start] !== turn.user || source[turn.answerIndex]?.text !== turn.answer) return;
@@ -748,28 +769,30 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     if (origin && !c.log.turns.includes(origin)) return;
     const harness = c.log.bindings.find((b) => b.id === origin?.bindingId)?.harness ?? c.codex.harness();
     const branch = conversation(c.project, harness);
-    branch.title.set(forkTitle(c));
-    branch.codex.selected.set(origin?.request.model ?? c.codex.selected());
-    branch.codex.effort.set(origin?.request.effort ?? c.codex.effort());
+    const prompt = command?.side ?? "";
+    branch.title.set(forkTitle(c, command?.side));
+    branch.codex.selected.set(side ? c.codex.selected() : origin?.request.model ?? c.codex.selected());
+    branch.codex.effort.set(side ? c.codex.effort() : origin?.request.effort ?? c.codex.effort());
     if (concurrent(branch) || c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");
-    const messages: Fork["messages"] = [];
+    const messages: Fork["messages"] = c.log.fork?.side ? [...c.log.fork.messages] : [];
     let include = false;
     for (let i = 0; i <= end; i++) {
       const m = source[i];
       if (m.kind === "user") {
         if (m.fresh) messages.length = 0;
-        include = m.text !== "/compact" && (m.turn?.status === "completed" || i < (c.log.fork?.messages.length ?? 0));
+        include = m.text !== "/compact" && (m.turn?.status === "completed" || (!c.log.fork?.side && i < (c.log.fork?.messages.length ?? 0)));
         if (include) messages.push({ kind: "user", text: m.text });
       } else if (include && m.kind === "reply" && m.text.trim()) {
         messages.push({ kind: "reply", text: m.text, updatedAt: m.updatedAt });
       }
     }
-    branch.log.fork = { sessionId: c.id, turnKey: origin?.key, messages };
-    branch.messages.set([...messages]);
+    branch.log.fork = { sessionId: c.id, turnKey: origin?.key, messages, side: side || undefined };
+    if (side) branch.editDraft(prompt);
+    else branch.messages.set([...messages]);
     managing.set(true);
     try {
       await flush((snapshot) => {
-        if (chat() !== c || !canFork(c, turn)) return;
+        if (chat() !== c || !canFork(c, turn) || (side && !canSide(c, turn))) return;
         const source = snapshot.sessions.find((s) => s.id === c.id)!;
         if (commandDraft !== undefined) {
           if (c.draft() !== commandDraft) return;
@@ -786,12 +809,13 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
             sessions.update((list) => [branch, ...list]);
             chat.set(branch);
           });
-          void restoreModels(branch);
+          if (!prompt) void restoreModels(branch);
         };
       });
     } finally {
       managing.set(false);
     }
+    if (prompt && !disposed && chat() === branch && branch.draft() === prompt) await send(branch);
   }
   async function standalone(kind: "register" | "linked" = "register") {
     if (!ready() || disposed) return false;
@@ -1450,6 +1474,14 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
         return;
       }
       const executable = await models.source(source);
+      if (c.log.fork?.side && !c.log.turns.length) {
+        const parent = sideParent(c);
+        const expected = parent?.log.bindings.find((b) => b.harness === harness)?.command;
+        if (expected && executable !== expected) {
+          c.error.set("执行端路径与主会话不一致，请检查设置。");
+          return;
+        }
+      }
       if (pinnedSource(c, harness) && executable !== source) {
         c.error.set("原 " + harnessLabel(harness) + " 路径不可用或已变更。");
         return;
@@ -1716,6 +1748,8 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     standalone,
     create,
     canFork,
+    canSide,
+    sideParent,
     fork,
     add,
     attach,

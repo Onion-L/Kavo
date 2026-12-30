@@ -18,6 +18,7 @@ const builtins = [
   builtin("compact", "compact", "#A9A1CD", "压缩当前线程的上下文"),
   builtin("goal", "goal", "#CCB18A", "设置或管理当前线程的目标"),
   builtin("fork", "fork", "#95B8CE", "从最近一次完成的回复分叉"),
+  builtin("side", "chat", "#A3BFAE", "从最近完成的回复开启旁支，共享工作目录"),
   builtin("usage-limits", "usage", "#88B8B4", "查看套餐用量限额"),
   builtin("clear", "refresh", "#B4ABCE", "下一条消息使用新上下文，保留历史记录"),
   builtin("model", "layers", "#9CB8DC", "选择提供商、模型和推理强度"),
@@ -45,6 +46,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       case "compact": return idle && !chat.fresh() && plain() && !!thread.threadId() && (h === "codex" || h === "opencode");
       case "goal": return h === "codex" && idle && plain();
       case "fork": return plain() && !chat.queueEdit() && !chat.handoff() && !!latest();
+      case "side": return plain() && app.canSide(chat, latest());
       case "usage-limits": return h === "codex" || (h === "claude" && !chat.handoff() && !!thread.quota().length);
       case "clear": return !chat.fresh() && !chat.queueEdit() && !chat.handoff() && !thread.needsReview() &&
         !thread.blocking() && !thread.inbox().length && !thread.stopping() && !!chat.messages().length;
@@ -107,7 +109,8 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     const end = editedEnd(before, text, selection);
     const match = text.match(/^(\/)([^\s/]*)(?: +([^\n]*))?$/) ??
       tokenWithBoundary(text, end, "$").match(/(?:^|\s)(\$)([^\s/$]*)$/);
-    if (!match || (match[1] === "/" && match[2] === "goal" && match[3] !== undefined && chat.nextHarness() === "codex")) return close();
+    if (!match || (match[1] === "/" && match[3] !== undefined &&
+        (match[2] === "side" || (match[2] === "goal" && chat.nextHarness() === "codex")))) return close();
     const first = !token();
     const skill = match[1] === "$";
     const prefix = skill ? text.slice(0, end - match[2].length - 1) : "";
@@ -115,10 +118,28 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     if (first) void load(++generation);
     cursor.reset(match[2]);
   }
+  const side = () => /^\/side(?:\s|$)/.test(chat.draft().trimStart());
+  function submitSide() {
+    if (!side() || app.chat() !== chat) return false;
+    close();
+    const turn = latest();
+    const draft = chat.draft();
+    const prompt = draft.trimStart().slice(5).trim();
+    if (chat.log.fork?.side || /^\/side(?:\s|$)/.test(prompt)) {
+      chat.error.set("旁支中不能再创建旁支，请返回主会话。");
+      return true;
+    }
+    if (!turn || !plain() || !app.canSide(chat, turn)) {
+      chat.error.set("请在主会话有已完成回复后，单独使用 /side 和问题正文。");
+      return true;
+    }
+    void app.fork(chat, turn, { draft, side: prompt });
+    return true;
+  }
   function runLocal(name = chat.draft().trim().slice(1), args = "") {
     if (!chat.draft().trim().startsWith("/") || app.chat() !== chat) return false;
     const entry = builtins.find((b) => b.name === name);
-    if (!entry || name === "goal" || name === "compact") return false;
+    if (!entry || name === "goal" || name === "side" || name === "compact") return false;
     close();
     if (!available(entry) || (name === "fork" && args)) {
       chat.error.set("当前无法使用 /" + name + "，请检查会话状态和输入内容。");
@@ -126,7 +147,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     }
     if (name === "fork") {
       const turn = latest();
-      if (turn) void app.fork(chat, turn, chat.draft());
+      if (turn) void app.fork(chat, turn, { draft: chat.draft() });
       return true;
     }
     chat.editDraft(args);
@@ -154,7 +175,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     if (!entry.key) {
       if (runLocal(entry.name, t.args) || !available(entry)) return;
       close();
-      const draft = entry.name === "goal" ? "/goal " + t.args : "/compact";
+      const draft = entry.name === "compact" ? "/compact" : "/" + entry.name + " " + t.args;
       chat.editDraft(draft);
       focus(draft.length);
       return;
@@ -181,7 +202,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     if (!active()) return;
     return keymap.bind({ escape: close, tab: cursor.submit }, { when: "always", overFocused: true });
   });
-  return { active, token, skills, rich, cursor, matches, edit, close, loading, error, choose, runLocal };
+  return { active, token, skills, rich, cursor, matches, edit, close, loading, error, choose, runLocal, side, submitSide };
 }
 
 const commandRowHeight = 34;

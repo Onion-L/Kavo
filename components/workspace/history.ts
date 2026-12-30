@@ -293,7 +293,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
   const prepending = turns.length < row.turns.length;
   if (binding && !c.log.before() && !binding.threadId && !row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent")) c.command = "";
   const t = c.codex;
-  const messages: Message[] = [...(row.fork?.messages ?? [])];
+  const messages: Message[] = row.fork?.side ? [] : [...(row.fork?.messages ?? [])];
   const retained = binding?.harness === "opencode" ? c.log.opencodeRetained || c.log.retained : c.log.retained;
   let applied: Turn | undefined;
   for (const [index, turn] of turns.entries()) {
@@ -342,7 +342,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
       messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });
   }
   if (prepending) {
-    const forkCount = row.fork?.messages.length ?? 0;
+    const forkCount = row.fork?.side ? 0 : row.fork?.messages.length ?? 0;
     if (row.turns.at(-1)?.status === "pending") c.log.offset += messages.length - forkCount;
     c.messages.set(messages.concat(c.messages().slice(forkCount)));
     if (c.error().startsWith("无法载入历史消息")) c.error.set("");

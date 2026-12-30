@@ -70,4 +70,11 @@ test("daily context: OpenCode without usage can compact the bound thread and kee
   await app.waitFor("text:echo:fresh-opencode");
   expect(app.shows("新上下文")).toBe(true);
   expect(app.shows("context-compacted")).toBe(true);
+  await app.waitFor("send");
+  await app.type("message", "/side side-opencode");
+  await app.keyboard.press("enter");
+  await app.waitFor("text:echo:side-quoted-ok");
+  await app.press("返回主会话");
+  await app.waitFor("text:echo:fresh-opencode");
+  expect(app.shows("text:echo:side-quoted-ok")).toBe(false);
 });

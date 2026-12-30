@@ -175,6 +175,8 @@ struct QueuePosition {
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Fork {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    side: bool,
     session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_key: Option<String>,

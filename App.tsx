@@ -67,6 +67,12 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
   const { nav, chat } = p;
   const solo = isStandalone(chat.project);
   const size = () => p.short ? 22 : 28;
+  if (chat.log.fork?.side) return (
+    <View class="items-center gap-1.5 mb-3 px-3">
+      <Label size={size()} weight={350}>开启旁支会话</Label>
+      <Label size={13} color={tones().muted}>沿用分叉前的上下文，共享工作目录</Label>
+    </View>
+  );
   const setup = () => !nav.app.device.values().streamerMode && !chat.codex.models(chat.nextHarness()).choices().length &&
     !nav.app.sessions().some((c) => c.log.turns.length || c.log.before());
   return (
@@ -131,7 +137,29 @@ type Shell = {
   height: number;
 };
 
+function ParentPreview(p: { app: Daily; chat: Chat; height: number; select: () => void }) {
+  effect(() => {
+    const c = p.chat;
+    if (c.log.before() && !c.log.turns.length) void p.app.loadEarlier(c);
+  });
+  return (
+    <View testID="side-parent-preview" class="flex-1 min-w-0 border-r border-line">
+      <Button class={row + " mx-3 px-2 h-8 rounded-lg gap-2 hover:bg-hover"} onPress={p.select}
+        accessibilityLabel="打开主会话">
+        <Icon name="chat" size={14} color={tones().muted} />
+        <Label literal flex size={13} weight={500}>{p.chat.title()}</Label>
+        <If when={p.chat.busy() || p.chat.codex.waiting()}>
+          <Label size={12} color={tones().muted}>{p.chat.codex.waiting() ? "等待处理" : "执行中"}</Label>
+        </If>
+        <Icon name="undo" size={14} color={tones().muted} />
+      </Button>
+      <Conversation app={p.app} chat={p.chat} blocked height={p.height} />
+    </View>
+  );
+}
+
 function Main(p: Shell & {
+  parent?: Chat;
   children: JSX.Element;
   finder?: Finder;
   rightInset?: number;
@@ -165,7 +193,12 @@ function Main(p: Shell & {
       <If when={app.error() && !p.nav.modal()}>
         <Notice text={app.error()} />
       </If>
-      {p.children}
+      <View class="flex-1 min-h-0 flex-row">
+        <If when={p.parent}>
+          {(parent) => <ParentPreview app={app} chat={parent()} height={p.height} select={() => p.nav.select(parent())} />}
+        </If>
+        <View class="flex-1 min-w-0">{p.children}</View>
+      </View>
     </View>
   );
 }
@@ -605,6 +638,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
           toggleTerminal={toggleTerminal}
           height={height()}
           rightInset={rightInset()}
+          parent={canvasWidth() >= 880 && app.chat() ? app.sideParent(app.chat()!) : undefined}
         >
           <WorkspaceCanvas
             app={app}

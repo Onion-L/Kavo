@@ -152,7 +152,11 @@ case "$request" in
     case "$goal" in *'"thread/goal/get"'*'"threadId":"child"'*) ;; *) exit 41 ;; esac
     echo '{"id":4,"result":{"goal":null}}'
     IFS= read -r msg
-    case "$msg" in *'"turn/start"'*'"text":"> final3\nfork-probe"'*'"threadId":"child"'*) ;; *) exit 42 ;; esac
+    case "$msg" in
+      *'"turn/start"'*'"text":"> final3\nfork-probe"'*'"threadId":"child"'*) ;;
+      *'"turn/start"'*'"text":"side-question"'*'"threadId":"child"'*) ;;
+      *) exit 42 ;;
+    esac
     echo '{"id":5,"result":{"turn":{"id":"next"}}}'
     echo '{"method":"item/completed","params":{"threadId":"child","turnId":"next","item":{"type":"agentMessage","id":"m","text":"child-reply"}}}'
     echo '{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"next","status":"completed"}}}'
@@ -244,6 +248,10 @@ while IFS= read -r msg; do
     *"ask-before-completing excerpt-queue"*) expect_excerpt=1 ;;
     *"review-followup"*)
       case "$msg" in *"review-probe"*|*"updated 10"*) exit 41 ;; esac ;;
+    *live-branch*)
+      case "$request" in *'"thread/start"'*'"sandbox":"read-only"'*) ;; *) exit 47 ;; esac
+      case "$msg" in *slow-reply*|*B-start*) exit 47 ;; esac
+      case "$msg" in *context-probe-live*final3*live-branch*) ;; *) exit 47 ;; esac ;;
     *fresh-probe*)
       case "$request" in *'"thread/start"'*) ;; *) exit 46 ;; esac
       case "$msg" in *'"text":"fresh-probe"'*) ;; *) exit 46 ;; esac ;;
@@ -372,7 +380,10 @@ while IFS= read -r msg; do
       exit 0 ;;
     *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"; exit 0 ;;
   esac
-  printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$((id - goal_rpcs))"
+  case "$msg" in
+    *live-branch*) printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"side-only"}}}\n' "$turn" ;;
+    *) printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$((id - goal_rpcs))" ;;
+  esac
   printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"tail"}}\n' "$turn"
   case "$msg" in *hold-terminal*) sleep 1.5 ;; esac
   printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"completed"}}}\n' "$turn"

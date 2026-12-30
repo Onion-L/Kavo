@@ -268,6 +268,10 @@ for line in sys.stdin:
                 text = 'image-received'
         if text == 'attachment-followup':
             assert len(p['prompt']) == 1 and resumed
+        if text.endswith('side-opencode'):
+            assert not resumed and 'echo:fresh-opencode' in text and 'empty-acp' not in text
+            assert text.endswith('Current user request:\nside-opencode')
+            text = 'side-quoted-ok'
         if text.endswith('fresh-opencode'):
             assert not resumed and text == 'fresh-opencode'
         if text.endswith('continue-moved-opencode'):

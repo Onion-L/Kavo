@@ -128,6 +128,7 @@ export type Turn = {
   items: Item[];
 };
 export type Fork = {
+  side?: boolean;
   sessionId: string;
   turnKey?: string;
   messages: ({ kind: "user"; text: string } | { kind: "reply"; text: string; updatedAt?: number })[];

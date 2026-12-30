@@ -450,6 +450,82 @@ test("daily commands: clear on a new fork skips inherited context even after edi
   expect(app.shows("新上下文")).toBe(true);
 });
 
+test("daily side: a native side reply stays out of the parent and reopens from its menu", async () => {
+  const app = await contextChat("context-probe-side");
+  await app.setViewport(1490, 860);
+  await app.type("message", "/si");
+  await app.keyboard.press("tab");
+  expect(app.value("message")).toBe("/side ");
+  await app.type("message", "side-question");
+  await app.keyboard.press("enter");
+  await app.waitFor("child-reply");
+  await app.waitFor("send");
+  expect(app.shows("side-parent-preview")).toBe(true);
+  expect(app.shows("id:side-parent-preview >> text:final3")).toBe(true);
+  expect(app.shows("id:message-0 >> text:side-question")).toBe(true);
+  await app.type("message", "/");
+  await app.waitFor("command-model");
+  expect(app.shows("command-side")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.clear("message");
+  await app.type("message", "旁支草稿");
+  await app.press("返回主会话");
+  await app.waitFor("id:chat-title >> text:context-probe-side");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("child-reply")).toBe(false);
+  await app.type("message", "主会话草稿");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("../App.tsx", { platform: "macos", width: 860, height: 740 });
+  await restored.waitFor("旁支会话");
+  expect(restored.value("message")).toBe("主会话草稿");
+  expect(restored.shows("旁支 · side-question")).toBe(false);
+  await restored.press("旁支会话");
+  await restored.press("旁支 · side-question");
+  await restored.waitFor("child-reply");
+  expect(restored.value("message")).toBe("旁支草稿");
+  expect(restored.shows("side-parent-preview")).toBe(false);
+  await restored.press("返回主会话");
+  await restored.waitUntil(() => restored.value("message") === "主会话草稿");
+});
+
+test("daily side: a blank side does not send, survives restart and refuses nested commands", async () => {
+  const app = await contextChat("context-probe-blank");
+  await app.type("message", "/side");
+  await app.keyboard.press("enter");
+  await app.waitFor("开启旁支会话");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("stop")).toBe(false);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("../App.tsx", { platform: "macos", width: 1480, height: 760 });
+  await restored.waitFor("开启旁支会话");
+  await restored.waitFor("id:side-parent-preview >> text:final3");
+  await restored.type("message", "/side nested");
+  await restored.keyboard.press("enter");
+  await restored.waitFor("旁支中不能再创建旁支，请返回主会话。");
+  expect(restored.value("message")).toBe("/side nested");
+  await restored.press("返回主会话");
+  await restored.waitFor("id:chat-title >> text:context-probe-blank");
+  expect(restored.value("message")).toBe("");
+});
+
+test("daily side: a running parent continues while its read-only side uses only the completed excerpt", async () => {
+  const app = await contextChat("context-probe-live");
+  await app.type("message", "slow-reply");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.type("message", "/side live-branch");
+  await app.keyboard.press("enter");
+  await app.waitFor("返回主会话");
+  await app.waitFor("只读");
+  await app.waitFor("side-only");
+  await app.press("返回主会话");
+  await app.waitFor("final4");
+  expect(app.shows("side-only")).toBe(false);
+  expect(app.value("message")).toBe("");
+});
+
 test("daily commands: clear during execution queues the new context without steering", async () => {
   const app = await contextChat();
   await app.type("message", "slow-reply");

@@ -2315,7 +2315,7 @@ test("daily commands: choose a skill or slash template without dispatching or re
   await app.clear("message");
   await app.type("message", "/");
   await app.waitFor("command-model");
-  for (const name of ["review", "plan", "test", "fork", "clear", "compact"]) {
+  for (const name of ["review", "plan", "test", "fork", "side", "clear", "compact"]) {
     expect(app.shows("command-" + name)).toBe(false);
   }
   expect(app.shows("command-goal")).toBe(true);

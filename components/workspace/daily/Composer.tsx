@@ -456,13 +456,14 @@ export function Composer(p: {
   function send() {
     if (!canSend() || app.chat() !== chat) return;
     if (chat.queueEdit()) return queue();
-    if (slash.runLocal()) return;
+    if (slash.submitSide() || slash.runLocal()) return;
     void app.send(chat);
     focus();
   }
   function submit() {
     if (!isCurrent() || composing() || Date.now() - committed < 120) return;
     if (files.active()) return files.cursor.submit();
+    if (!p.blocked && slash.submitSide()) return;
     if (slash.active()) {
       if (chat.draft() !== "/compact" && chat.draft() !== "/goal") return slash.cursor.submit();
       slash.close();
@@ -785,6 +786,9 @@ export function Composer(p: {
           />
           <If when={codex.steering()}>
             <Label size={11.5} color={tones().muted}>确认补充…</Label>
+          </If>
+          <If when={chat.busy() && slash.side() && !slash.active()}>
+            <Pill id="send-side" label="开启旁支" disabled={p.blocked || composing()} onPress={slash.submitSide} />
           </If>
           <If when={canSteer()}>
             <Button
