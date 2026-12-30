@@ -1220,10 +1220,11 @@ test("daily reading: minimap geometry follows the turn count, the room and the p
   expect([0, 48, 51, 52, 56, 112].map((y) => minimapIndexAt(y, 112, 15))).toEqual([0, 6, 6, 7, 7, 14]);
   expect(minimapIndexAt(3, 10, 1)).toBe(0);
   expect(minimapIndexAt(3, 0, 15)).toBeNull();
-  expect(minimapHitStrip(280)).toEqual({ left: 32, width: 40 });
-  expect(minimapHitStrip(60)).toEqual({ left: 32, width: 28 });
-  expect(minimapHitStrip(46)).toEqual({ left: 32, width: 14 });
-  expect(minimapHitStrip(45.9)).toEqual({ left: 0, width: 8 });
+  expect(minimapHitStrip(280)).toEqual({ left: 12, width: 40 });
+  expect(minimapHitStrip(60)).toEqual({ left: 12, width: 40 });
+  expect(minimapHitStrip(46)).toEqual({ left: 11, width: 35 });
+  expect(minimapHitStrip(31)).toEqual({ left: 7, width: 24 });
+  expect(minimapHitStrip(16)).toEqual({ left: 4, width: 12 });
   expect(minimapHitStrip(3)).toEqual({ left: 0, width: 3 });
   expect(minimapHitStrip(0)).toEqual({ left: 0, width: 0 });
   expect(minimapHitStrip(Number.NaN)).toEqual({ left: 0, width: 0 });
@@ -1264,40 +1265,34 @@ test("daily reading: minimap respects streamer mode for both sides of the turn",
   expect(app.texts("minimap-card-body")).toEqual(["[邮箱已隐藏]"]);
 });
 
-test("daily reading: minimap reuses marks through a reversed fade and discards them on a size change", async () => {
+test("daily reading: minimap stays visible on pointer leave, resize and session return", async () => {
   const app = await readingWindow({ reducedMotion: false });
-  const clock = app.clock!;
-  await clock.pause();
-  await app.hover("timeline-minimap");
-  await clock.runFor(200);
-  await app.hover("composer");
-  await clock.runFor(60);
   expect(app.count("minimap-marks")).toBe(1);
   await app.hover("timeline-minimap");
-  await clock.runFor(200);
-  expect(app.count("minimap-marks")).toBe(1);
+  await app.waitFor("minimap-card-title");
   await app.hover("composer");
-  await clock.runFor(200);
-  await clock.resume();
-  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
-  expect(app.count("minimap-marks")).toBe(1);
+  await app.wait(200);
+  expect(app.count("minimap-card-title")).toBe(0);
   expect(app.count("minimap-strip-50")).toBe(0);
-  await app.setViewport(1250, 620);
-  expect(app.count("minimap-marks")).toBe(0);
+  expect(app.count("minimap-marks")).toBe(1);
+  await app.setViewport(780, 620);
+  const marks = app.layout("minimap-marks")!;
+  expect(marks.x + marks.width <= app.layout("composer")!.x).toBe(true);
+  await app.setViewport(1250, 760);
+  await app.waitFor("session-short");
   await app.press("session-short");
-  await app.press("session-long");
-  expect(app.shows("timeline-minimap")).toBe(true);
   expect(app.count("minimap-marks")).toBe(0);
+  await app.press("session-long");
+  expect(app.count("minimap-marks")).toBe(1);
 });
 
-test("daily reading: keyboard focus reveals the minimap without hovering", async () => {
+test("daily reading: keyboard focus opens the minimap preview without hovering", async () => {
   const app = await readingWindow({ platform: "linux" });
-  for (let i = 0; i < 30 && !app.count("minimap-marks"); i++) await app.keyboard.press("tab");
-  expect(app.count("minimap-marks")).toBe(1);
+  for (let i = 0; i < 30 && !app.viewStyle("timeline-minimap")?.boxShadow?.length; i++) await app.keyboard.press("tab");
   await app.keyboard.press("home");
   expect(app.texts("minimap-card-title")).toEqual(["question 0"]);
   await app.keyboard.press("tab");
-  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(app.count("minimap-marks")).toBe(1);
   expect(app.count("minimap-card-title")).toBe(0);
 });
 
@@ -1322,10 +1317,12 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   const app = await readingWindow();
   const strip = app.layout("timeline-minimap")!;
   expect([strip.width, strip.height]).toEqual([40, 524]);
-  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(strip.x - app.layout("transcript")!.x).toBe(12);
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(1);
+  expect(app.count("minimap-card")).toBe(0);
   expect(app.count("minimap-strip-0")).toBe(0);
-  expect(app.count("minimap-strip-99")).toBe(0);
-  expect(app.count("minimap-marks")).toBe(0);
+  expect(app.count("minimap-strip-99")).toBe(1);
+  expect(app.count("minimap-marks")).toBe(1);
   await app.hover("timeline-minimap");
   await app.wait(200);
   const ticks = app.viewStyle("minimap-marks")!.boxShadow!;
@@ -1358,11 +1355,12 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   expect(app.shows("回到底部")).toBe(true);
   await app.hover("composer");
   await app.wait(200);
-  expect(app.viewStyle("minimap-rail")!.opacity).toBe(0);
+  expect(app.viewStyle("minimap-rail")!.opacity).toBe(1);
   expect(app.count("minimap-card-title")).toBe(0);
   await app.press("回到底部");
   await app.wait(200);
-  expect(app.count("minimap-inview-99")).toBe(0);
+  expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
+  expect(app.count("minimap-inview-50")).toBe(0);
   await app.hover("timeline-minimap");
   expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBe(0);
