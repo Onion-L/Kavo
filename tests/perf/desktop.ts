@@ -16,7 +16,7 @@ export function desktop() {
         const start = performance.now();
         await app.press("session-s2");
         await app.waitFor("message-39", { state: "gone" });
-        await app.waitFor("message-19");
+        if (!app.shows("message-19")) await app.waitFor("message-19");
         const back = performance.now();
         await app.press("session-s1");
         await app.waitFor("message-39");
