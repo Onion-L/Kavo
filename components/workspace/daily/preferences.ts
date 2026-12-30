@@ -41,7 +41,6 @@ export const defaults = {
   wordWrap: true,
   mathRendering: true,
   effortDisplay: "label",
-  sidebarStatusText: true,
   panelDurationMs: 200,
   fontSmoothing: true,
   composerAutoCorrect: false,
@@ -243,7 +242,7 @@ export function devicePreferences() {
 const appearanceKeys = [
   "textSize", "compactRows", "appearanceMode", "lightTheme", "darkTheme",
   "contrast", "highContrast", "glassEnabled", "glassOpacity", "windowMaterial", "sidebarTranslucent",
-  "chatWidth", "wordWrap", "mathRendering", "effortDisplay", "sidebarStatusText", "panelDurationMs",
+  "chatWidth", "wordWrap", "mathRendering", "effortDisplay", "panelDurationMs",
   "fontSmoothing", "composerAutoCorrect", "streamerMode", "diffMarkers", "pointerCursor",
   "uiFont", "uiFontSize", "uiFontWeight", "contentFont", "contentFontWeight",
   "monoFont", "codeFontSize", "codeFontWeight",

@@ -2248,19 +2248,42 @@ test("daily handoff: a project can start OpenCode from Codex with only the edite
   expect(app.shows("policy=confirm")).toBe(true);
 });
 
+test("sidebar: running shows a progress ring until stopped, including with reduced motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 800, reducedMotion });
+    await startCommandChat(app);
+    const title = reducedMotion ? "wait-for-stop static" : "wait-for-stop spin";
+    await app.type("message", title);
+    await app.press("send");
+    await app.waitFor("waiting-for-stop");
+    const session = "id:sidebar >> label:" + title;
+    const ring = session + " >> id:task-spinner";
+    expect(app.texts(session)).toEqual([title]);
+    expect(app.accessibility(session)?.description).toBe("执行中");
+    expect(app.viewStyle(ring)?.effectiveOpacity).toBe(1);
+    await app.hover(session);
+    expect(app.viewStyle(ring)?.effectiveOpacity).toBe(0);
+    await app.hover("message");
+    expect(app.viewStyle(ring)?.effectiveOpacity).toBe(1);
+    await app.press("stop");
+    await app.waitFor("send");
+    expect(app.shows(ring)).toBe(false);
+  }
+});
+
 test("sidebar reminders: a new failure in the same session shows again after reading the first", async () => {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 800 });
   await app.waitUntil(() => app.enabled("Settings"));
   await startCommandChat(app);
   const session = "id:sidebar >> label:fail-turn";
-  const failure = session + " >> text:失败";
   for (const text of ["fail-turn", "fail-turn again"]) {
     await app.type("message", text);
     await app.press("send");
-    await app.waitFor(failure);
+    await app.waitUntil(() => app.accessibility(session)?.description === "失败");
+    expect(app.texts(session)).toEqual(["fail-turn"]);
     await app.press(session);
     expect(app.shows(session)).toBe(true);
-    expect(app.shows(failure)).toBe(false);
+    expect(app.accessibility(session)?.description).toBeFalsy();
     expect(app.shows("failed normally")).toBe(true);
   }
 });

@@ -632,7 +632,7 @@ test("fonts, sizes, weights, automatic correction, diff markers, cursor, full wi
 async function reviewSidebar(preferences: Partial<typeof defaults> = {}) {
   const title = "优化侧边栏会话状态的显示与布局";
   const app = await launch({
-    storage: { "kavo.device.v1": JSON.stringify(preferences) },
+    storage: { "kavo.device.v1": JSON.stringify({ sidebarStatusText: true, ...preferences }) },
     snapshot: {
       revision: 1, current: "sample",
       preferences: { left: true, right: false, leftWidth: 216, rightWidth: 344, command: "codex", favorites: [] },
@@ -648,45 +648,51 @@ async function reviewSidebar(preferences: Partial<typeof defaults> = {}) {
   return { app, title };
 }
 
-test("sidebar: review stays readable next to the menu without moving the title", async () => {
+test("sidebar: the menu replaces the status icon on hover without moving the title", async () => {
   const { app, title } = await reviewSidebar();
   const heading = "id:session-sample >> text:" + title;
-  const label = "id:session-sample >> text:待核对";
+  const status = "session-status-sample";
   const menu = "session-menu-sample";
   const before = app.layout(heading)!;
-  const idle = app.layout(label);
+  const idle = app.layout(status)!;
+  expect(app.texts("session-sample")).toEqual([title]);
+  expect(app.accessibility("session-sample")?.description).toBe("待核对");
   expect(before.width).toBeGreaterThan(0);
+  expect(app.viewStyle(status)?.effectiveOpacity).toBe(1);
   expect(app.viewStyle(menu)?.opacity).toBe(0);
   for (const target of ["session-sample", menu]) {
     await app.hover(target);
     expect(app.viewStyle(menu)?.opacity).toBe(1);
-    expect(app.viewStyle(label)?.effectiveOpacity).toBe(1);
-    const status = app.layout(label)!;
-    const gap = app.layout(menu)!.x - status.x - status.width;
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThanOrEqual(6);
-    expect(before.x + before.width).toBeLessThan(status.x);
+    expect(app.viewStyle(status)?.effectiveOpacity).toBe(0);
+    const button = app.layout(menu)!;
+    expect(before.x + before.width).toBeLessThanOrEqual(button.x);
+    expect(idle.x + idle.width / 2).toBe(button.x + button.width / 2);
+    expect(idle.y + idle.height / 2).toBe(button.y + button.height / 2);
     expect(app.layout(heading)).toEqual(before);
   }
   await app.hover("message");
-  expect(app.layout(label)).toEqual(idle);
+  expect(app.layout(status)).toEqual(idle);
+  expect(app.viewStyle(status)?.effectiveOpacity).toBe(1);
   expect(app.viewStyle(menu)?.opacity).toBe(0);
   await app.rightClick("session-sample");
+  await app.hover("重命名会话");
+  expect(app.viewStyle(status)?.effectiveOpacity).toBe(0);
   await app.press("重命名会话");
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("原稿");
 });
 
-test("sidebar: compact review icons have a readable status and clear the menu on keyboard focus", async () => {
-  const { app } = await reviewSidebar({ compactRows: true, sidebarStatusText: false });
+test("sidebar: the menu replaces compact status icons on keyboard focus", async () => {
+  const { app } = await reviewSidebar({ compactRows: true });
   expect(app.shows("id:session-sample >> text:待核对")).toBe(false);
   expect(app.accessibility("session-sample")?.description).toBe("待核对");
   const menu = "session-menu-sample";
+  expect(app.viewStyle("session-status-sample")?.effectiveOpacity).toBe(1);
   for (let i = 0; i < 24 && !app.viewStyle(menu)?.opacity; i++) await app.keyboard.press("tab");
   expect(app.viewStyle(menu)?.opacity).toBe(1);
-  const status = app.layout("session-status-sample")!;
-  expect(status.x + status.width).toBeLessThanOrEqual(app.layout(menu)!.x);
+  expect(app.viewStyle("session-status-sample")?.effectiveOpacity).toBe(0);
   await app.hover("session-sample");
+  expect(app.viewStyle("session-status-sample")?.effectiveOpacity).toBe(0);
   await app.waitUntil(() => app.texts().some((text) => text.endsWith("待核对")));
   await app.press("筛选会话");
   await app.press("待核对");

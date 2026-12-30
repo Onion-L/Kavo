@@ -18,6 +18,7 @@ import { UsageDialog } from "./Usage";
 import { RewindDialog, type RewindTarget } from "./Rewind";
 import { workspacePanel } from "./WorkspaceCard";
 import { WorktreeDialog } from "./WorktreeDialog";
+import { TaskGlyph } from "./BackgroundTasks";
 import { SessionInbox, sessionInbox, sessionTitle, taskOf, UnreadDot } from "./SessionInbox";
 import { panelHeader, titleBarHeight } from "./layout";
 import type { MessageTarget } from "./FindBar";
@@ -85,19 +86,25 @@ export function navigation(
     return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
   });
   const groups = computed(() => {
-    const result = new Map<string | null, Chat[]>();
+    const pinned: Chat[] = [];
+    const byProject = new Map<string | null, Chat[]>();
     for (const chat of visible()) {
+      if (chat.pinned() && !chat.archived()) {
+        pinned.push(chat);
+        continue;
+      }
       const id = isStandalone(chat.project) ? null : chat.project.id;
-      const group = result.get(id);
+      const group = byProject.get(id);
       if (group) group.push(chat);
-      else result.set(id, [chat]);
+      else byProject.set(id, [chat]);
     }
-    return result;
+    return { pinned, byProject };
   });
   const inbox = sessionInbox(app);
   const counts = computed(() => {
     const result = new Map<string | null, number>();
     for (const { chat } of inbox.pending()) {
+      if (chat.pinned()) continue;
       const id = isStandalone(chat.project) ? null : chat.project.id;
       result.set(id, (result.get(id) ?? 0) + 1);
     }
@@ -117,7 +124,9 @@ export function navigation(
     configuring.set(undefined);
     resume();
   }
-  function reveal(project: Project) {
+  function reveal(chat: Chat) {
+    if (chat.pinned()) return;
+    const project = chat.project;
     const group = isStandalone(project) ? null : project.id;
     collapsed.update((list) => list.filter((id) => id !== group));
   }
@@ -136,7 +145,7 @@ export function navigation(
       accept: async () => {
         if (!await app.manage(action, target)) return;
         if (action === "restore" || action === "remove") filter.set("All");
-        if ("project" in target) reveal(target.project);
+        if ("project" in target) reveal(target);
       },
     });
   }
@@ -144,7 +153,7 @@ export function navigation(
     if (creating() || app.managing()) return;
     if (c.archived()) return manage("restore", c);
     if (!matchesFilter(c, filter())) filter.set("All");
-    reveal(c.project);
+    reveal(c);
     app.select(c);
     if (app.chat() === c) c.seenSidebarNotice.set(status(c)?.notice);
     close();
@@ -168,7 +177,7 @@ export function navigation(
       const current = app.chat();
       if (ok && current) {
         filter.set("All");
-        reveal(current.project);
+        reveal(current);
         if (!fromFolders) resume();
       }
       return ok;
@@ -194,7 +203,7 @@ export function navigation(
     openedTree() {
       filter.set("All");
       const current = app.chat();
-      if (current) reveal(current.project);
+      if (current) reveal(current);
       if (current?.terminal.open()) {
         modal.set(undefined);
         current.terminal.active()?.focus();
@@ -256,7 +265,7 @@ function hasContent(c: Chat) {
   return c.title() !== "新建会话" || !!c.messages().length || hasDraft(c) || c.terminal.running();
 }
 
-function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; label?: string; notice?: string } | undefined {
+function status(c: Chat): { filter: SessionFilter; icon: Glyph | null; color: string; label?: string; notice?: string } | undefined {
   if (c.codex.approvals().length)
     return { icon: "shield", color: tones().waiting, filter: "Pending", label: "待审批" };
   if (c.codex.questions().length)
@@ -264,7 +273,7 @@ function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; l
   const turn = c.log.turns.at(-1);
   if (c.codex.needsReview())
     return { icon: "review", color: tones().waiting, filter: "Needs review", notice: "review:" + turn?.key };
-  if (c.busy()) return { icon: "refresh", color: tones().running, filter: "Running" };
+  if (c.busy()) return { icon: null, color: tones().running, filter: "Running" };
   const error = c.error() || c.modelError();
   if (turn?.status === "failed" || turn?.status === "notSent" || error || c.messages().at(-1)?.kind === "error")
     return { icon: "info", color: tones().error, filter: "Failed", notice: `failed:${turn?.key}:${error}` };
@@ -316,9 +325,12 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
     const s = state();
     return s && (s.label ?? t(s.filter));
   };
-  const iconOnly = () => !nav.app.device.values().sidebarStatusText;
-  const description = () => [chat.pinned() && "已置顶", chat.unread() && "未读", statusText()].filter(Boolean).join(" · ");
-  const hint = computed(() => [clipped() && title(), iconOnly() && description()].filter(Boolean).join(" · "));
+  const description = computed(() => [chat.pinned() && "已置顶", chat.unread() && "未读", statusText()].filter(Boolean).join(" · "));
+  const hint = computed(() => [
+    clipped() && title(),
+    chat.pinned() && (isStandalone(chat.project) ? "No project" : displayText(chat.project.path)),
+    description(),
+  ].filter(Boolean).join(" · "));
   return (
     <View
       class="group"
@@ -326,8 +338,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
       onContextMenu={() => change("menu", true)}
     >
       <Button
-        class={"flex-row items-center rounded-[9px] group-hover:bg-hover active:bg-selected h-full pl-[34px] gap-2 " +
-          (state() ? "pr-2.5" : "pr-[38px]")}
+        class="flex-row items-center rounded-[9px] group-hover:bg-hover active:bg-selected h-full pl-[34px] pr-[38px]"
         style={{ backgroundColor: active() ? tc("#181818") : undefined }}
         testID={"session-" + chat.id}
         tooltip={
@@ -363,10 +374,11 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
           {(s) => (
             <View
               testID={"session-status-" + chat.id}
-              class={"pl-6 " + (active() ? "right-6" : "group-hover:right-6 group-focus-within:right-6")}
+              class={"absolute right-1.5 size-6 items-center justify-center pointer-events-none " +
+                (active() ? "opacity-0" : "group-hover:opacity-0 group-focus-within:opacity-0")}
             >
-              <If when={iconOnly()} else={<Label literal color={s().color} size={12}>{statusText()}</Label>}>
-                <Icon name={s().icon} color={s().color} size={14} />
+              <If when={s().icon} else={<TaskGlyph state="running" size={14} stroke={2} spinning />}>
+                {(icon) => <Icon name={icon()} color={s().color} size={14} />}
               </If>
             </View>
           )}
@@ -395,7 +407,10 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
               <If when={action().icon === "trash"}>
                 <MenuSeparator class="mx-2 my-1 h-px bg-hover" />
               </If>
-              <MenuItem class={sidebarItem} accessibilityLabel={action().title} onSelect={() => action().run()}>
+              <MenuItem class={sidebarItem} accessibilityLabel={action().title} onSelect={() => {
+                change("menu", false);
+                action().run();
+              }}>
                 <Icon name={action().icon} size={14} color={themePalette().inkSoft} />
                 <Label>{action().title}</Label>
               </MenuItem>
@@ -448,7 +463,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   const action = () => sidebarAction + " top-1" + (active() ? "" : revealAction);
   const collapsed = () => nav.collapsed().includes(project.id);
   const color = () => collapsed() ? themePalette().muted : themePalette().inkSoft;
-  const chats = () => nav.groups().get(project.id) ?? [];
+  const chats = () => nav.groups().byProject.get(project.id) ?? [];
   const pending = () => nav.counts().get(project.id) ?? 0;
   const duplicate = () => nav.duplicateNames().has(project.name);
   function toggle() {
@@ -573,14 +588,14 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
 export function Sidebar(p: { nav: Navigation; open: boolean }) {
   const { nav } = p;
   const app = nav.app;
-  const unassigned = () => nav.groups().get(null) ?? [];
+  const unassigned = () => nav.groups().byProject.get(null) ?? [];
   const expanded = () => !nav.collapsed().includes(null) && unassigned().length > 0;
   const color = () => expanded() ? themePalette().inkSoft : themePalette().muted;
   const pending = () => nav.counts().get(null) ?? 0;
   const projects = computed(() => {
     if (nav.filter() === "All") return app.projects();
-    const groups = nav.groups();
-    return app.projects().filter((project) => groups.has(project.id));
+    const { byProject } = nav.groups();
+    return app.projects().filter((project) => byProject.has(project.id));
   });
   const popup = linkedSignal<SidebarPopup | undefined>(() => {
     void p.open;
@@ -654,6 +669,14 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
         </Button>
       </If>
       <Scroll class="flex-1 my-2" testID="projects">
+        <If when={nav.groups().pinned.length}>
+          <View testID="pinned-sessions" class="mb-3">
+            <View class="h-[34px] pl-2.5 justify-center">
+              <Label size={12} color={tc("#929292")}>置顶</Label>
+            </View>
+            <Each of={nav.groups().pinned}>{(c) => <SessionRow nav={nav} chat={c()} popup={popup} />}</Each>
+          </View>
+        </If>
         <View class="flex-row items-center h-[34px] pl-2.5">
           <Label flex size={12} color={tc("#929292")}>
             Projects

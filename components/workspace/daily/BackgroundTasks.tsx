@@ -26,6 +26,7 @@ export function TaskGlyph(p: { state: TaskState; size?: number; spinning?: boole
   if (p.state === "running") {
     return (
       <View
+        testID="task-spinner"
         style={{
           width: size,
           height: size,

@@ -269,8 +269,11 @@ test("sidebar reminders: opening a result clears the reminder without showing a 
   failed.draft.text = "";
   failed.updated = new Date(2010, 0, 2).getTime();
   const { app } = await boot(history);
-  expect(app.shows("id:session-failed >> text:失败")).toBe(true);
-  expect(app.shows("id:session-review >> text:待核对")).toBe(true);
+  for (const [id, status] of [["failed", "失败"], ["review", "待核对"], ["ask", "待回答"]]) {
+    expect(app.texts("session-" + id)).toEqual(["任务 " + id]);
+    expect(app.accessibility("session-" + id)?.description).toBe(status);
+    expect(app.viewStyle("session-status-" + id)?.effectiveOpacity).toBe(1);
+  }
   await app.press("session-failed");
   expect(app.shows("session-status-failed")).toBe(false);
   expect(app.texts("session-failed")).toEqual(["任务 failed"]);
@@ -279,7 +282,8 @@ test("sidebar reminders: opening a result clears the reminder without showing a 
   expect(app.texts("session-review")).toEqual(["任务 review"]);
   expect(app.value("message")).toBe("review draft");
   await app.press("session-ask");
-  expect(app.shows("id:session-ask >> text:待回答")).toBe(true);
+  expect(app.shows("session-status-ask")).toBe(true);
+  expect(app.accessibility("session-ask")?.description).toBe("待回答");
   expect(app.shows("session-status-review")).toBe(false);
   expect(app.shows("session-status-failed")).toBe(false);
   await app.press("session-inbox");
@@ -325,6 +329,67 @@ test("session inbox: pending tasks cross projects without acknowledging requests
   expect(app.shows("session-failed")).toBe(true);
 });
 
+test("sidebar: project and standalone pins share one list above projects and return to their own groups", async () => {
+  const { app, lookups } = await boot(inboxFixture());
+  expect(app.shows("pinned-sessions")).toBe(false);
+  for (const id of ["failed", "review", "unread"]) {
+    await app.hover("session-" + id);
+    await app.press("session-menu-" + id);
+    await app.press("置顶会话");
+    expect(app.shows("取消置顶")).toBe(false);
+    expect(app.count("session-" + id)).toBe(1);
+    expect(app.shows("id:pinned-sessions >> id:session-" + id)).toBe(true);
+    expect(app.layout("session-" + id)!.y).toBeLessThan(app.layout("Add project")!.y);
+  }
+  expect(app.value("message")).toBe("保留这份草稿");
+  await app.press("project-/missing/project");
+  expect(app.shows("session-ask")).toBe(false);
+  await app.press("session-unread");
+  expect(app.value("message")).toBe("unread draft");
+  expect(app.shows("session-ask")).toBe(false);
+  expect(app.shows("session-unread")).toBe(true);
+  await app.press("project-/missing/project");
+  for (const [id, group] of [["failed", "/second/project"], ["review", "no-project"], ["unread", "/missing/project"]]) {
+    await app.rightClick("session-" + id);
+    await app.press("取消置顶");
+    expect(app.count("session-" + id)).toBe(1);
+    expect(app.layout("session-" + id)!.y).toBeGreaterThan(app.layout("project-" + group)!.y);
+  }
+  expect(app.shows("pinned-sessions")).toBe(false);
+  expect(lookups).toEqual([]);
+});
+
+test("sidebar: global pins follow filters and identify the source of matching titles", async () => {
+  const history = inboxFixture();
+  const { projects, sessions } = history.snapshot!;
+  for (const c of sessions) {
+    if (c.id === "failed" || c.id === "unread" || c.id === "review") {
+      c.pinned = true;
+      c.title = "同名会话";
+    }
+  }
+  projects.find((p) => p.id === "solo:third")!.removed = true;
+  const { app } = await boot(history);
+  await app.press("筛选会话");
+  await app.press("已置顶");
+  expect(app.shows("已置顶 · 2")).toBe(true);
+  expect(app.shows("project-/second/project")).toBe(false);
+  expect(app.shows("session-review")).toBe(false);
+  expect(app.shows("session-archived")).toBe(false);
+  await app.hover("session-failed");
+  expect(app.viewStyle("session-status-failed")?.effectiveOpacity).toBe(0);
+  expect(app.viewStyle("session-menu-failed")?.opacity).toBe(1);
+  await app.waitFor("/second/project · 已置顶 · 失败");
+  await app.press("筛选会话");
+  await app.press("未读");
+  expect(app.shows("id:pinned-sessions >> id:session-unread")).toBe(true);
+  expect(app.shows("session-failed")).toBe(false);
+  await app.press("筛选会话");
+  await app.press("已归档");
+  expect(app.shows("pinned-sessions")).toBe(false);
+  expect(app.shows("session-archived")).toBe(true);
+});
+
 test("session inbox: pinning, marking unread, and clearing unread survive reopening without touching hidden chats", async () => {
   const { app, saves } = await boot(inboxFixture());
   expect(app.layout("session-s")!.y).toBeLessThan(app.layout("session-unread")!.y);
@@ -339,6 +404,8 @@ test("session inbox: pinning, marking unread, and clearing unread survive reopen
   expect(snapshot.sessions[0].draft.revision).toBe(2);
   const reopened = await boot({ snapshot, receipts: [] });
   const next = reopened.app;
+  expect(next.shows("id:pinned-sessions >> id:session-unread")).toBe(true);
+  expect(next.shows("session-archived")).toBe(false);
   expect(next.accessibility("session-unread")?.description).toBe("已置顶 · 未读");
   await next.press("筛选会话");
   await next.press("未读");
@@ -355,6 +422,9 @@ test("session inbox: pinning, marking unread, and clearing unread survive reopen
   await next.keyboard.press("escape");
   await next.wait(300);
   expect(next.shows("未读 · 0")).toBe(true);
+  await next.press("clear-filter");
+  expect(next.shows("pinned-sessions")).toBe(false);
+  expect(next.layout("session-unread")!.y).toBeGreaterThan(next.layout("project-/missing/project")!.y);
   const rows = reopened.saves.at(-1)!.sessions;
   expect(rows.filter((c) => c.pinned || c.unread).map((c) => c.id)).toEqual(["archived"]);
   expect(rows.find((c) => c.id === "review")!.needsReview).toBe(true);

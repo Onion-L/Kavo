@@ -47,7 +47,7 @@ const SECTION_INDEX: { id: string; terms: string }[] = [
   { id: "fontSmoothing", terms: "字体平滑 fontsmoothing 抗锯齿 平滑" },
   { id: "glassExtra", terms: "毛玻璃不透明度 glassopacity 材质风格 windowmaterial 窗口整体毛玻璃 glassenabled" },
   { id: "contrastSlider", terms: "自定义对比度 contrast 对比度滑块" },
-  { id: "sidebarExtra", terms: "紧凑侧边栏 compactrows 侧边栏状态文字 sidebarstatustext" },
+  { id: "sidebarExtra", terms: "紧凑侧边栏 compactrows" },
   { id: "wrap", terms: "自动换行 wordwrap 换行" },
   { id: "math", terms: "渲染数学公式 数学 math latex 公式" },
   { id: "effort", terms: "推理强度显示 effortdisplay 推理强度" },
@@ -692,14 +692,6 @@ export function AppearanceSettings(p: {
                     onChange={(v) => void device.update({ compactRows: v })}
                     label="紧凑侧边栏"
                     testID="preference-compactRows"
-                  />
-                </FlatRow>
-                <FlatRow title="侧边栏状态文字" desc="在会话行右侧显示状态文字；关闭后只保留图标">
-                  <SettingSwitch
-                    value={device.values().sidebarStatusText}
-                    onChange={(v) => void device.update({ sidebarStatusText: v })}
-                    label="侧边栏状态文字"
-                    testID="preference-sidebarStatusText"
                   />
                 </FlatRow>
               </If>
