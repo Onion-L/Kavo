@@ -358,6 +358,8 @@ test("color mode tiles, preset dropdown, color overrides and high contrast apply
   await openAppearance(app);
 
   expect(app.shows("选择应用中显示的颜色和字体")).toBe(true);
+  expect(app.accessibility("appearance-mode-light")?.role).toBe("radio");
+  expect(app.texts("appearance-mode-system")).toEqual(["跟随系统"]);
   expect(app.viewStyle("workspace")?.backgroundColor?.toLowerCase()).toBe("#161616ff");
 
   await app.press("appearance-mode-light");
@@ -597,7 +599,9 @@ test("fonts, sizes, weights, automatic correction, diff markers, cursor, full wi
   expect(JSON.parse(app.storage()["kavo.device.v1"]).composerAutoCorrect).toBe(true);
   expect(app.accessibility("preference-smartPunctuation")?.checked).toBe("true");
 
+  expect(app.accessibility("preference-diffMarkers-color")?.role).toBe("radio");
   await app.press("preference-diffMarkers-color");
+  expect(app.accessibility("preference-diffMarkers-color")?.checked).toBe("true");
   await tick(20);
   expect(JSON.parse(app.storage()["kavo.device.v1"]).diffMarkers).toBe("color");
   await app.press("preference-diffMarkers-signs");

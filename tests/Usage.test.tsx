@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { contrastRatio, defaultPalette } from "../components/workspace/appearanceTheme";
 import {
   buildChartModel,
   createUsageLoader,
@@ -225,6 +226,12 @@ test("Usage merge filters providers, unions sessions and marks unpriced models",
   expect(withoutCodex.models.some((m) => m.provider === "codex")).toBe(false);
   expect(withoutCodex.activeProviders).not.toContain("codex");
 
+  const costs = buildChartModel(s, withoutCodex, "cost");
+  expect(costs.columns.at(-1)!.bands.map((band) => [band.provider, band.costUnknown])).toEqual([
+    ["claude", true], ["opencode", false],
+  ]);
+  expect(costs.columns.at(-2)!.costUnknown).toBe(true);
+  expect(costs.columns.at(-1)!.costUnknown).toBe(false);
   const chart = buildChartModel(s, all, "tokens");
   expect(chart.columns.length).toBe(7);
   expect(chart.scale.max).toBeGreaterThanOrEqual(106_000_000);
@@ -404,4 +411,81 @@ test("Usage empty, error and narrow layouts stay inside the window", async () =>
   await failed.press("Usage");
   await failed.waitFor("id:usage-error");
   expect(failed.shows("id:usage-retry")).toBe(true);
+});
+
+test("Usage controls expose the active tab, period and independent provider checks", async () => {
+  const { app } = await workspace();
+  await app.press("Usage");
+  await app.waitFor("usage-model-table");
+  expect(app.accessibility("usage-metric-tokens")?.role).toBe("tab");
+  expect(app.accessibility("usage-metric-tokens")?.selected).toBe(true);
+  expect(app.accessibility("usage-breakdown-model")?.role).toBe("tab");
+  expect(app.accessibility("usage-window-7")?.role).toBe("radio");
+  expect(app.accessibility("usage-window-7")?.checked).toBe("true");
+  await app.press("usage-window-30");
+  expect(app.accessibility("usage-window-7")?.checked).toBe("false");
+  expect(app.accessibility("usage-window-30")?.checked).toBe("true");
+  await app.press("usage-window-7");
+  await app.press("usage-metric-cost");
+  await app.press("usage-metric-tokens");
+  expect(app.accessibility("usage-window-7")?.checked).toBe("true");
+  expect(app.accessibility("usage-metric-tokens")?.selected).toBe(true);
+  await app.press("usage-provider-filter");
+  expect(app.accessibility("筛选 Claude Code")?.checked).toBe("true");
+  await app.press("筛选 Claude Code");
+  expect(app.accessibility("筛选 Claude Code")?.checked).toBe("false");
+  expect(app.accessibility("筛选 Codex")?.checked).toBe("true");
+});
+
+test("Usage distinguishes unpriced activity from a known zero in both metrics and periods", async () => {
+  const { app } = await workspace();
+  await app.press("Usage");
+  await app.waitFor("usage-model-table");
+  expect(app.texts("usage-provider-claude")[0]).toContain("未定价");
+  expect(app.texts("usage-provider-opencode")[0]).toContain("US$0.00");
+  await app.press("usage-metric-cost");
+  expect(app.texts("usage-provider-claude")[0]).not.toContain("US$0.00");
+  await app.press("usage-breakdown-time");
+  expect(app.texts("usage-time-table")[0]).toContain("未定价");
+  expect(app.texts("usage-time-table")[0]).toContain("US$0.00");
+});
+
+test("Usage fits the title bar and keeps all eight provider columns reachable", async () => {
+  const { app } = await workspace({ width: 800, height: 540, summary: (days) => {
+    const data = makeSummary(days);
+    for (const provider of ["glm", "kimi", "antigravity", "grok", "pi"])
+      data.buckets.push({ ...data.buckets[0], provider });
+    return data;
+  } });
+  await app.press("Toggle left sidebar");
+  await app.press("Usage");
+  await app.waitFor("usage-model-table");
+  const close = app.layout("usage-close")!;
+  expect(close.y).toBeGreaterThanOrEqual(44);
+  await app.press("usage-metric-limits");
+  expect(app.layout("usage-close")).toEqual(close);
+  await app.press("usage-metric-tokens");
+  await app.press("usage-breakdown-time");
+  await app.scroll("usage-scroll", 2600);
+  const table = app.layout("usage-time-table")!;
+  const viewport = app.layout("usage-time-scroll")!;
+  expect(table.width).toBeGreaterThan(viewport.width);
+  expect(app.shows("横向滚动查看更多提供商")).toBe(true);
+  await app.wheel("usage-time-scroll", { x: 700 });
+  expect(app.layout("usage-time-table")!.x).toBeLessThan(table.x);
+});
+
+test("Usage keeps light mode totals and cache percentages readable", async () => {
+  const { app } = await workspace();
+  await app.press("Settings");
+  await app.press("settings-Appearance");
+  await app.press("appearance-mode-light");
+  await app.press("Close settings");
+  await app.press("Usage");
+  await app.waitFor("usage-model-table");
+  const bg = defaultPalette("light").sidebarSolid;
+  for (const label of ["10 个会话", "89.1%"]) {
+    const fg = app.spanStyle("text:" + label).color;
+    expect(contrastRatio(fg, bg)).toBeGreaterThanOrEqual(4.5);
+  }
 });

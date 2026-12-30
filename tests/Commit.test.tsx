@@ -38,6 +38,9 @@ test("commit: select a single working hunk, verify the real patch and keep exclu
   await app.type("commit-message", "commit just the late edit");
   expect(app.accessibility("commit-preview")?.disabled).toBe(true);
   await app.press("commit-hunk-1");
+  expect(app.accessibility("commit-pick-change-example.txt")?.checked).toBe("mixed");
+  expect(app.accessibility("commit-hunk-1")?.role).toBe("checkbox");
+  expect(app.accessibility("commit-hunk-1")?.checked).toBe("true");
   await app.press("commit-preview");
   await app.waitFor("commit-confirm");
   await app.press("commit-raw");

@@ -189,18 +189,27 @@ export interface ModelTotals {
   sessions: number;
 }
 
-export interface PeriodTotals {
-  key: string;
-  startMs: number;
+interface PeriodAmount {
   totalTokens: number;
   costUsd: number;
-  byProvider: Record<string, { totalTokens: number; costUsd: number }>;
+  records: number;
+  unpricedRecords: number;
+}
+
+export function unpriced(amount: Pick<PeriodAmount, "records" | "unpricedRecords">) {
+  return amount.records > 0 && amount.unpricedRecords >= amount.records;
+}
+
+export interface PeriodTotals extends PeriodAmount {
+  key: string;
+  startMs: number;
+  byProvider: Record<string, PeriodAmount>;
 }
 
 export interface ShareSegment {
   label: string;
   value: number;
-  color: string;
+  intensity: number;
 }
 
 export interface MergedUsage {
@@ -241,16 +250,16 @@ export function tokenTypeSegments(m: {
   otherOutput: number;
 }): ShareSegment[] {
   return [
-    { label: "输入", value: m.uncachedInput, color: "rgba(235,235,235,0.62)" },
-    { label: "缓存读取", value: m.cachedInput, color: "rgba(235,235,235,0.34)" },
-    { label: "缓存写入", value: m.cacheWrite, color: "rgba(235,235,235,0.76)" },
+    { label: "输入", value: m.uncachedInput, intensity: 0.62 },
+    { label: "缓存读取", value: m.cachedInput, intensity: 0.34 },
+    { label: "缓存写入", value: m.cacheWrite, intensity: 0.76 },
     ...(m.thinking > 0
-      ? [{ label: "正在思考", value: m.thinking, color: "rgba(235,235,235,0.46)" }]
+      ? [{ label: "推理", value: m.thinking, intensity: 0.46 }]
       : []),
     {
       label: m.thinking > 0 ? "其他输出" : "输出",
       value: m.otherOutput,
-      color: "rgba(255,255,255,0.96)",
+      intensity: 0.96,
     },
   ];
 }
@@ -263,12 +272,12 @@ export function costTypeSegments(m: {
   unsplitCost: number;
 }): ShareSegment[] {
   return [
-    { label: "输入", value: m.catInput, color: "rgba(235,235,235,0.62)" },
-    { label: "缓存读取", value: m.catCacheRead, color: "rgba(235,235,235,0.34)" },
-    { label: "缓存写入", value: m.catCacheWrite, color: "rgba(235,235,235,0.76)" },
-    { label: "输出", value: m.catOutput, color: "rgba(255,255,255,0.96)" },
+    { label: "输入", value: m.catInput, intensity: 0.62 },
+    { label: "缓存读取", value: m.catCacheRead, intensity: 0.34 },
+    { label: "缓存写入", value: m.catCacheWrite, intensity: 0.76 },
+    { label: "输出", value: m.catOutput, intensity: 0.96 },
     ...(m.unsplitCost >= 0.005
-      ? [{ label: "其他", value: m.unsplitCost, color: "rgba(235,235,235,0.46)" }]
+      ? [{ label: "其他", value: m.unsplitCost, intensity: 0.46 }]
       : []),
   ];
 }
@@ -414,7 +423,7 @@ export function mergeUsage(
     const { sessionSet, ...rest } = m;
     return {
       ...rest,
-      costUnknown: m.records > 0 && m.unpricedRecords >= m.records,
+      costUnknown: unpriced(m),
       tokenShare: totalTokens > 0 ? m.totalTokens / totalTokens : 0,
       costShare: costUsd > 0 ? m.costUsd / costUsd : 0,
       sessions: sessionSet.size,
@@ -426,23 +435,22 @@ export function mergeUsage(
       : b.costUsd - a.costUsd || b.totalTokens - a.totalTokens,
   );
 
-  const periodRows: PeriodTotals[] = summary.periods
-    .map((p) => {
-      const byProvider: PeriodTotals["byProvider"] = {};
-      for (const prov of activeProviders) byProvider[prov] = { totalTokens: 0, costUsd: 0 };
-      return { key: p.key, startMs: p.startMs, totalTokens: 0, costUsd: 0, byProvider };
-    })
-    .reverse();
+  const emptyAmount = (): PeriodAmount => ({ totalTokens: 0, costUsd: 0, records: 0, unpricedRecords: 0 });
+  const periodRows: PeriodTotals[] = summary.periods.map((p) => ({
+    ...p, ...emptyAmount(),
+    byProvider: Object.fromEntries(activeProviders.map((provider) => [provider, emptyAmount()])),
+  })).reverse();
   const rowByKey = new Map(periodRows.map((r) => [r.key, r]));
   for (const b of buckets) {
     const row = rowByKey.get(b.period);
     if (!row) continue;
-    row.totalTokens += b.total;
-    row.costUsd += b.costUsd;
-    const entry = row.byProvider[b.provider] ?? { totalTokens: 0, costUsd: 0 };
-    entry.totalTokens += b.total;
-    entry.costUsd += b.costUsd;
-    row.byProvider[b.provider] = entry;
+    const entry = row.byProvider[b.provider] ??= emptyAmount();
+    for (const amount of [row, entry]) {
+      amount.totalTokens += b.total;
+      amount.costUsd += b.costUsd;
+      amount.records += b.records;
+      amount.unpricedRecords += b.unpricedRecords;
+    }
   }
 
   const thinking = Math.min(output, reasoning);
@@ -559,11 +567,13 @@ export function niceScale(peak: number, minStep: number): { max: number; ticks: 
 }
 
 export interface ChartBand {
+  costUnknown: boolean;
   provider: string;
   value: number;
 }
 
 export interface ChartColumn {
+  costUnknown: boolean;
   key: string;
   startMs: number;
   bands: ChartBand[];
@@ -576,29 +586,23 @@ export function buildChartModel(
   metric: ChartMetric,
 ) {
   const active = merged.activeProviders;
-  const byPeriod = new Map<string, Map<string, { total: number; cost: number }>>();
-  for (const b of summary.buckets) {
-    let byProvider = byPeriod.get(b.period);
-    if (!byProvider) {
-      byProvider = new Map();
-      byPeriod.set(b.period, byProvider);
-    }
-    const entry = byProvider.get(b.provider) ?? { total: 0, cost: 0 };
-    entry.total += b.total;
-    entry.cost += b.costUsd;
-    byProvider.set(b.provider, entry);
-  }
+  const periods = new Map(merged.periodRows.map((row) => [row.key, row]));
   const columns: ChartColumn[] = summary.periods.map((p) => {
-    const byProvider = byPeriod.get(p.key);
-    const bands = active.map((prov) => ({
-      provider: prov,
-      value: byProvider?.get(prov)?.[metric === "tokens" ? "total" : "cost"] ?? 0,
-    }));
+    const row = periods.get(p.key)!;
+    const bands = active.map((provider) => {
+      const amount = row.byProvider[provider];
+      return {
+        provider,
+        value: metric === "tokens" ? amount.totalTokens : amount.costUsd,
+        costUnknown: unpriced(amount),
+      };
+    });
     return {
       key: p.key,
       startMs: p.startMs,
       bands,
       total: bands.reduce((sum, band) => sum + band.value, 0),
+      costUnknown: unpriced(row),
     };
   });
   const peak = columns.reduce(

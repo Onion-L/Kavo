@@ -352,7 +352,7 @@ export function Icon(p: { name: Glyph; size?: number; color?: string }) {
         flexShrink: 0,
         objectFit: provider() ? "contain" : undefined,
         pointerEvents: provider() ? "none" : undefined,
-        tintColor: p.name === "glm" || p.name === "grok" || p.name === "pi" ? foreground("#F6F6F6") : provider() ? undefined : foreground(p.color ?? muted),
+        tintColor: p.name === "glm" || p.name === "grok" || p.name === "pi" ? palette().ink : provider() ? undefined : foreground(p.color ?? muted),
       }}
     />
   );
@@ -404,12 +404,13 @@ export function Action(p: {
       {(name) => <Icon name={name()} size={p.glyphSize} />}
     </If>
   );
-  const className = "items-center justify-center " + (p.dim === false ? "" : "disabled:opacity-40 ") + hover + " " + pressClass;
+  const className = "items-center justify-center focus-visible:ring-2 focus-visible:ring-focus " + (p.dim === false ? "" : "disabled:opacity-40 ") + hover + " " + pressClass;
   const style = { ...pressTransition, width: p.size ?? 28, height: p.size ?? 28 };
   const selectionStyle = () => p.highlightSelection === false ? undefined : { backgroundColor: selectionColor("#ffffff1c") };
   if (p.pressed !== undefined) {
     return (
       <Toggle
+        testID={p.id}
         accessibilityLabel={p.label}
         tooltip={<Tooltip>{t(p.label)}</Tooltip>}
         class={className}

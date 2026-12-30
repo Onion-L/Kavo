@@ -1,5 +1,5 @@
 import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
-import { Button, Dialog, Select, Switch, Tab, Tabs } from "nsh/base";
+import { Button, Dialog, Select, Tab, Tabs } from "nsh/base";
 import { Action, Icon, Label, muted, row, t, tones, tc } from "../controls";
 import { byHarness, cliPermissions, defaultCommand, harnesses, type Harness } from "../contracts";
 import { harnessLabel } from "../handoff";
@@ -9,6 +9,7 @@ import { Body, field, Pill, LiteralInput } from "../overlays";
 import type { Navigation } from "./Navigation";
 import { loginHint, previousRun, providerStatus } from "./providerStatus";
 import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
+import { SettingSwitch } from "./AppearanceControls";
 import { AppearanceSettings, appearanceHasMatches } from "./AppearanceSettings";
 import { ThemeStudio, type StudioMode } from "./ThemeStudio";
 import { nextKey, previousKey } from "./TerminalTools";
@@ -307,26 +308,12 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
         <Body color={tc("#979797")}>{p.setting[2]}</Body>
       </View>
       <If when={options} else={
-        <Switch
+        <SettingSwitch
           testID={"preference-" + id}
-          accessibilityLabel={p.setting[1]}
-          checked={value() === true}
+          label={p.setting[1]}
+          value={value() === true}
           disabled={id === "notifications" && device.requesting()}
-          class="rounded-full focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-50"
-          hitSlop={5}
-          trackClass="h-[18px] w-[32px] rounded-full p-[2px] bg-selected checked:bg-brand"
-          trackStyle={{
-            transitionProperty: reduceMotion() ? "none" : "background-color",
-            transitionDuration: motion.popup,
-            transitionTimingFunction: motion.out,
-          }}
-          thumbClass="size-[14px] rounded-full bg-muted-fg origin-left motion-safe:active:scale-x-115 checked:origin-right checked:bg-white checked:translate-x-[14px]"
-          thumbStyle={{
-            transitionProperty: reduceMotion() ? "none" : "transform, background-color",
-            transitionDuration: motion.popup,
-            transitionTimingFunction: motion.out,
-          }}
-          onChange={(e) => update(e.checked)}
+          onChange={update}
         />
       }>
         {(items) => (
@@ -434,7 +421,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   return (
     <Dialog
       open
-      animation="fade"
+      animation={reduceMotion() ? "none" : "fade"}
       accessibilityLabel={t("Settings")}
       backdropClass="bg-black/65"
       onOpenChange={(e) => { if (!e.open) nav.close(); }}
@@ -501,7 +488,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
           <Label color={tc("#686868")}>/</Label>
           <Label flex weight={500}>{search() ? "搜索结果" : pageName(section())}</Label>
           <If when={!search() && (fields().length || section() === "Appearance")}>
-            <Button class={row + " gap-1.5 h-7 px-2"} testID="reset-settings" onPress={reset}>
+            <Button class={row + " gap-1.5 h-7 px-2 focus-visible:ring-2 focus-visible:ring-focus"} testID="reset-settings" onPress={reset}>
               <Icon name="undo" size={13} />
               <Label color={tc("#BDBDBD")} size={12}>恢复本页默认设置</Label>
             </Button>

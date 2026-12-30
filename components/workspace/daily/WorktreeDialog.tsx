@@ -258,7 +258,7 @@ export function WorktreeDialog(p: {
           <If when={data() && page() === "create" && !created()}>
             <View class="p-4 gap-3">
               <Tabs orientation="horizontal" class="flex-row bg-canvas p-1 rounded-[10px]" accessibilityLabel="检出方式"
-                indicatorClass="bg-elevated rounded-[7px]">
+                indicatorClass="inset-y-1 bg-elevated rounded-[7px]">
                 <Each of={["新建分支", "已有分支"]}>
                   {(name, i) => (
                     <Tab accessibilityLabel={name()} class="h-7 flex-1 items-center justify-center" selected={existing() === !!i()}

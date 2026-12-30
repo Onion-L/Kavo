@@ -8,6 +8,8 @@ import {
   ColorSlider,
   ColorSwatch,
   Popover,
+  Radio,
+  RadioGroup,
   Select,
   Slider,
   Switch,
@@ -433,6 +435,7 @@ export function FontPicker(p: {
 }
 
 export function SegmentedSwitch(p: {
+  compact?: boolean;
   value: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
@@ -440,26 +443,29 @@ export function SegmentedSwitch(p: {
   testID: string;
 }) {
   return (
-    <View
-      class="flex-row items-center rounded-lg bg-elevated border border-line p-0.5 gap-0.5"
+    <RadioGroup
+      axis="horizontal"
+      class={"flex-row items-center rounded-lg gap-0.5 " + (p.compact ? "bg-hover p-[3px]" : "bg-elevated border border-line p-0.5")}
       accessibilityLabel={p.label}
     >
       <Each of={p.options}>
         {(opt) => (
-          <Button
+          <Radio
             testID={p.testID + "-" + opt().value}
             accessibilityLabel={p.label + " " + opt().label}
-            selected={p.value === opt().value}
-            selectedStyle={{ backgroundColor: themePalette().selected }}
-            class="h-7 px-3 rounded-md items-center justify-center hover:bg-hover"
-            onPress={() => p.onChange(opt().value)}
+            checked={p.value === opt().value}
+            checkedStyle={{ backgroundColor: p.compact ? themePalette().elevated : themePalette().selected }}
+            class={"rounded-md items-center justify-center hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus " +
+              (p.compact ? "h-6 px-2.5" : "h-7 px-3")}
+            style={{ transitionProperty: reduceMotion() ? "none" : "background-color", transitionDuration: motion.hover }}
+            onChange={() => p.onChange(opt().value)}
           >
-            <Label size={12} weight={p.value === opt().value ? 500 : 400} color={p.value === opt().value ? themePalette().ink : themePalette().muted}>
+            <Label size={12} weight={500} color={p.value === opt().value ? themePalette().ink : themePalette().muted}>
               {opt().label}
             </Label>
-          </Button>
+          </Radio>
         )}
       </Each>
-    </View>
+    </RadioGroup>
   );
 }

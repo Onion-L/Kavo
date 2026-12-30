@@ -154,13 +154,14 @@ function Row(p: {
   selected?: boolean;
   disabled?: boolean;
   flex?: boolean;
+  fixedLabel?: boolean;
   children?: JSX.Element;
   onPress?: () => void;
 }) {
   const content = () => (
     <>
       <If when={p.icon}>{(icon) => <Icon name={icon()} />}</If>
-      <View class="flex-1 min-w-0">
+      <View class={p.fixedLabel ? "shrink-0 min-w-8" : "flex-1 min-w-0"}>
         <Label literal={p.literal} middle={p.literal} color={tc(text)} weight={500}>{p.label}</Label>
       </View>
       {p.children}
@@ -480,6 +481,7 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
               </Row>
               <Row
                 id="workspace-changes"
+                fixedLabel
                 icon="diff"
                 label="更改"
                 hint={workspaceHint(info()?.base)}
@@ -488,8 +490,8 @@ function WorkspaceCard(p: CardProps & { chat: Chat }) {
                   p.showChanges();
                 }}
               >
-                <View class="shrink">
-                  <Label literal size={12} color={muted}>{info()?.base ? "对比 " + info()?.base : "未提交"}</Label>
+                <View class="flex-1 min-w-0 items-end">
+                  <Label literal middle size={12} color={muted}>{info()?.base ? "对比 " + info()?.base : "未提交"}</Label>
                 </View>
                 <If when={info()?.added != null}>
                   <Count color={tones().added}>{"+" + grouped(info()?.added ?? 0)}</Count>

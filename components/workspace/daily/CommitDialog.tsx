@@ -1,5 +1,5 @@
 import { cleanup, Clipboard, computed, Scroll, signal, Text, View } from "nsh";
-import { Button, Dialog, DiffView, Toggle } from "nsh/base";
+import { Button, Checkbox, Dialog, DiffView } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, tones } from "../controls";
 import type { Chat, Daily } from "../daily";
@@ -27,14 +27,14 @@ function blocks(file?: Change) {
 
 function Check(p: { id: string; label: string; checked: boolean; partial?: boolean; disabled: boolean; toggle: () => void }) {
   return (
-    <Toggle testID={p.id} pressed={p.checked} accessibilityLabel={p.label} disabled={p.disabled}
-      class={row + " size-7 justify-center disabled:opacity-40"} onChange={p.toggle}>
+    <Checkbox testID={p.id} checked={p.checked} indeterminate={p.partial} accessibilityLabel={p.label} disabled={p.disabled}
+      class={row + " size-7 justify-center focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-40"} onChange={p.toggle}>
       <View class={"size-[15px] rounded border items-center justify-center " +
         (p.checked || p.partial ? "bg-selected border-focus" : "border-line-strong")}>
         <If when={p.partial}><View class="w-2 h-0.5 bg-ink" /></If>
         <If when={p.checked}><Icon name="check" size={11} /></If>
       </View>
-    </Toggle>
+    </Checkbox>
   );
 }
 

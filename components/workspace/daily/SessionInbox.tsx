@@ -55,7 +55,7 @@ export function SessionInbox(p: { nav: Navigation; height: number }) {
     <PickerDialog title="待处理任务" height={p.height} close={nav.close}>
       <View class={pickerHeader}>
         <Tabs class="flex-row bg-canvas p-1 rounded-[10px]" orientation="horizontal"
-          accessibilityLabel="会话分类" indicatorClass="bg-elevated rounded-[7px]">
+          accessibilityLabel="会话分类" indicatorClass="inset-y-1 bg-elevated rounded-[7px]">
           <Each of={sections}>
             {(name) => (
               <Tab class="flex-row items-center h-7 px-3 gap-1.5" accessibilityLabel={t(name())}

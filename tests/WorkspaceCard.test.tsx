@@ -46,7 +46,7 @@ async function boot(record: Recovery, { width = 1180, height = 760 } = {}) {
       "CodexModels.cached": () => "",
       "Projects.workspace": () => ({
         computer: "Fixture Mac", editors: ["zed", "cursor", "vscode", "finder", "antigravity"], repository: "/repo", linked: false,
-        branch: state.branch, branches: ["main", "topic/card"], base: "origin/main", added: 2064, removed: 365,
+        branch: state.branch, branches: ["main", "topic/card"], base: "origin/main", added: 120640, removed: 13365,
       }),
       "Projects.openIn": (path: string, _identity: string, editor: string) => {
         if (state.failOpen) throw new Error("应用未能打开此目录。");
@@ -90,11 +90,12 @@ test("workspace card: stays beside the conversation with Git totals and past age
   const card = app.layout("workspace-card")!;
   const composer = app.layout("composer")!;
   expect(card.width).toBe(280);
+  expect(app.layout("id:workspace-changes >> text:更改")!.width).toBeGreaterThanOrEqual(26);
   expect(frame.x + frame.width - card.x - card.width).toBe(13);
   expect(card.y - app.layout("conversation")!.y).toBe(12);
   expect(composer.x + composer.width).toBeLessThanOrEqual(card.x - 32);
   expect(composer.width).toBe(736);
-  for (const text of ["本地工作副本", "在 Zed 中打开", "添加项目脚本", "对比 origin/main", "+2,064", "−365", "会话关系", "1 失败"])
+  for (const text of ["本地工作副本", "在 Zed 中打开", "添加项目脚本", "对比 origin/main", "+120,640", "−13,365", "会话关系", "1 失败"])
     expect(app.shows(text)).toBe(true);
   expect(app.shows("id:previous-agents >> text:3")).toBe(true);
   expect(app.shows("核对审批流程")).toBe(false);

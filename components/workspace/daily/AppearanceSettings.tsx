@@ -1,6 +1,7 @@
-import { colorScheme, computed, linkedSignal, signal, View, type JSX } from "nsh";
-import { Button, Menu, MenuItem, MenuSeparator } from "nsh/base";
+import { colorScheme, computed, reduceMotion, linkedSignal, signal, View, type JSX } from "nsh";
+import { Button, Menu, MenuItem, MenuSeparator, Radio, RadioGroup } from "nsh/base";
 import { Icon, Label, themePalette } from "../controls";
+import { motion, pressClass, pressTransition } from "../motion";
 import { Body, Confirm, LiteralInput } from "../overlays";
 import type { Prompt } from "../preview";
 import {
@@ -133,47 +134,48 @@ function ModeThumb(p: { mode: AppearanceMode; active: boolean; onPress: () => vo
   const rail = () => (p.mode === "dark" ? "#121216" : "#ECECEF");
   const bar = () => (p.mode === "dark" ? "#45454F" : "#D4D4DC");
   return (
-    <Button
+    <Radio
       testID={"appearance-mode-" + p.mode}
       accessibilityLabel={p.label}
-      class="rounded-xl items-center justify-center focus-visible:ring-2 focus-visible:ring-focus"
-      style={{
-        width: 78,
-        height: 48,
-        padding: 3,
-        borderWidth: p.active ? 2 : 1,
-        borderColor: p.active ? themePalette().accent : themePalette().lineStrong,
-        backgroundColor: "transparent",
-      }}
-      onPress={p.onPress}
+      checked={p.active}
+      class={"items-center gap-1.5 rounded-xl focus-visible:ring-2 focus-visible:ring-focus " + pressClass}
+      style={pressTransition}
+      onChange={() => p.onPress()}
     >
-      <If when={p.mode === "system"} else={
-        <View class="w-full h-full rounded-lg overflow-hidden flex-row" style={{ backgroundColor: bg(), borderWidth: 1, borderColor: "#00000022" }}>
-          <View class="h-full" style={{ width: 15, backgroundColor: rail() }}>
-            <View class="mt-1.5 mx-1 h-1 rounded-sm" style={{ width: 8, backgroundColor: bar() }} />
-            <View class="mt-1 mx-1 h-1 rounded-sm" style={{ width: 9, backgroundColor: bar() }} />
+      <View class="rounded-xl w-[78px] h-12 p-[3px] border-2" style={{
+        borderColor: p.active ? themePalette().accent : themePalette().line,
+        transitionProperty: reduceMotion() ? "none" : "border-color",
+        transitionDuration: motion.hover,
+      }}>
+        <If when={p.mode === "system"} else={
+          <View class="w-full h-full rounded-lg overflow-hidden flex-row" style={{ backgroundColor: bg(), borderWidth: 1, borderColor: "#00000022" }}>
+            <View class="h-full" style={{ width: 15, backgroundColor: rail() }}>
+              <View class="mt-1.5 mx-1 h-1 rounded-sm" style={{ width: 8, backgroundColor: bar() }} />
+              <View class="mt-1 mx-1 h-1 rounded-sm" style={{ width: 9, backgroundColor: bar() }} />
+            </View>
+            <View class="flex-1 p-1.5 gap-1 justify-center">
+              <View class="h-1 rounded-sm" style={{ width: 32, backgroundColor: bar() }} />
+              <View class="h-1 rounded-sm" style={{ width: 24, backgroundColor: "#3B82F6" }} />
+              <View class="h-2 rounded-sm mt-0.5" style={{ backgroundColor: rail() }} />
+            </View>
           </View>
-          <View class="flex-1 p-1.5 gap-1 justify-center">
-            <View class="h-1 rounded-sm" style={{ width: 32, backgroundColor: bar() }} />
-            <View class="h-1 rounded-sm" style={{ width: 24, backgroundColor: "#3B82F6" }} />
-            <View class="h-2 rounded-sm mt-0.5" style={{ backgroundColor: rail() }} />
+        }>
+          <View class="w-full h-full rounded-lg overflow-hidden flex-row" style={{ borderWidth: 1, borderColor: "#00000022" }}>
+            <View class="h-full" style={{ flex: 1, backgroundColor: "#F5F5F8" }}>
+              <View class="mt-1.5 ml-1.5 h-1 rounded-sm" style={{ width: 20, backgroundColor: "#D0D0D8" }} />
+              <View class="mt-1 ml-1.5 h-1 rounded-sm" style={{ width: 16, backgroundColor: "#D0D0D8" }} />
+              <View class="mt-1.5 ml-1.5 h-2 rounded-sm" style={{ width: 24, backgroundColor: "#FFFFFF" }} />
+            </View>
+            <View class="h-full" style={{ flex: 1, backgroundColor: "#1E1E24" }}>
+              <View class="mt-1.5 ml-1.5 h-1 rounded-sm" style={{ width: 20, backgroundColor: "#45454F" }} />
+              <View class="mt-1 ml-1.5 h-1 rounded-sm" style={{ width: 15, backgroundColor: "#4FA8FF" }} />
+              <View class="mt-1.5 ml-1.5 h-2 rounded-sm" style={{ width: 24, backgroundColor: "#2C2C34" }} />
+            </View>
           </View>
-        </View>
-      }>
-        <View class="w-full h-full rounded-lg overflow-hidden flex-row" style={{ borderWidth: 1, borderColor: "#00000022" }}>
-          <View class="h-full" style={{ flex: 1, backgroundColor: "#F5F5F8" }}>
-            <View class="mt-1.5 ml-1.5 h-1 rounded-sm" style={{ width: 20, backgroundColor: "#D0D0D8" }} />
-            <View class="mt-1 ml-1.5 h-1 rounded-sm" style={{ width: 16, backgroundColor: "#D0D0D8" }} />
-            <View class="mt-1.5 ml-1.5 h-2 rounded-sm" style={{ width: 24, backgroundColor: "#FFFFFF" }} />
-          </View>
-          <View class="h-full" style={{ flex: 1, backgroundColor: "#1E1E24" }}>
-            <View class="mt-1.5 ml-1.5 h-1 rounded-sm" style={{ width: 20, backgroundColor: "#45454F" }} />
-            <View class="mt-1 ml-1.5 h-1 rounded-sm" style={{ width: 15, backgroundColor: "#4FA8FF" }} />
-            <View class="mt-1.5 ml-1.5 h-2 rounded-sm" style={{ width: 24, backgroundColor: "#2C2C34" }} />
-          </View>
-        </View>
-      </If>
-    </Button>
+        </If>
+      </View>
+      <Label size={12} color={p.active ? themePalette().ink : themePalette().muted}>{p.label}</Label>
+    </Radio>
   );
 }
 
@@ -248,11 +250,11 @@ export function AppearanceSettings(p: {
 
           <If when={show("mode")}>
             <FlatRow title="颜色模式" desc="使用浅色或深色模式，或跟随系统设置">
-              <View class="flex-row items-center gap-2.5">
+              <RadioGroup axis="horizontal" accessibilityLabel="颜色模式" class="flex-row items-center gap-2.5">
                 <ModeThumb mode="system" label="跟随系统" active={modeValue() === "system"} onPress={() => void app.appearance.setMode("system")} />
                 <ModeThumb mode="light" label="浅色" active={modeValue() === "light"} onPress={() => void app.appearance.setMode("light")} />
                 <ModeThumb mode="dark" label="深色" active={modeValue() === "dark"} onPress={() => void app.appearance.setMode("dark")} />
-              </View>
+              </RadioGroup>
             </FlatRow>
           </If>
 
