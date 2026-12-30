@@ -16,12 +16,27 @@ pub(in crate::store) fn create(tx: &Transaction<'_>) -> StoreResult<()> {
 
 impl Snapshot {
     pub(in crate::store) fn index_drafts(&self, tx: &Transaction<'_>) -> StoreResult<()> {
-        tx.execute("DELETE FROM draft_text", [])?;
+        self.update_drafts(tx, None)
+    }
+
+    pub(in crate::store) fn update_drafts(
+        &self,
+        tx: &Transaction<'_>,
+        changed: Option<&std::collections::HashSet<String>>,
+    ) -> StoreResult<()> {
+        if let Some(ids) = changed {
+            let mut delete = tx.prepare("DELETE FROM draft_text WHERE session_id=?1")?;
+            for id in ids {
+                delete.execute([id])?;
+            }
+        } else {
+            tx.execute("DELETE FROM draft_text", [])?;
+        }
         let mut insert = tx.prepare(
             "INSERT INTO draft_text (session_id, draft_id, revision) VALUES (?1, ?2, ?3)",
         )?;
         for s in &self.sessions {
-            if s.draft.skills.is_empty() {
+            if s.draft.skills.is_empty() && changed.is_none_or(|ids| ids.contains(&s.id)) {
                 insert.execute((&s.id, &s.draft.id, s.draft.revision as i64))?;
             }
         }

@@ -39,8 +39,14 @@ const snapshot: Snapshot = {
   projects: [{ id: "p", path: "/perf", name: "示例", identity: "1:2" }],
   sessions: Array.from({ length: 101 }, (_, i) => session(i)),
 };
-const history = JSON.stringify({ snapshot, receipts: [] });
-const empty = JSON.stringify({ snapshot: null, receipts: [] });
+const history = JSON.stringify({
+  snapshot: { ...snapshot, sessions: snapshot.sessions.map((s, i) => i ? { ...s, turns: [] } : s) },
+  receipts: [],
+  deferred: snapshot.sessions.slice(1).map((s) => ({
+    id: s.id, before: s.turns.length, status: "completed", key: s.turns.at(-1)!.key,
+  })),
+});
+const empty = JSON.stringify({ snapshot: null, receipts: [], deferred: [] });
 
 const realNow = performance.now.bind(performance);
 
@@ -56,7 +62,18 @@ function boot(
     modules: {
       "kavo-native": {
         "LocalStore.load": () => data,
-        "LocalStore.save": save,
+        "LocalStore.saveChanges": save,
+        "LocalStore.searchHistory": (term: string, ranges: string) => {
+          const ids = new Set(JSON.parse(ranges).map(([id]: [string]) => id));
+          return JSON.stringify(snapshot.sessions.filter((s) => ids.has(s.id)).flatMap((s) =>
+            s.turns.flatMap((turn, i) => turn.items.flatMap((item) =>
+              item.kind === "reply" && item.text.includes(term)
+                ? [[s.id, i, turn.bindingId, false, [[item.kind, item.text, item.nativeId]]]] : []))));
+        },
+        "LocalStore.page": (id: string, before: number, all: boolean) => {
+          const start = all ? 0 : Math.max(0, before - 20);
+          return JSON.stringify({ start, turns: snapshot.sessions.find((s) => s.id === id)!.turns.slice(start, before) });
+        },
         "LocalStore.saveDraft": saveDraft,
         "LocalStore.select": select,
         "Projects.standalone": () => ({ path: "/perf/solo", identity: "solo:1:3" }),

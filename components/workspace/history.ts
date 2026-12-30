@@ -76,6 +76,7 @@ export function rowOf(c: Chat): RecordRow {
   }
   return {
     id: c.id,
+    before: c.log.before() || undefined,
     fork: c.log.fork,
     projectId: c.project.id,
     archived: c.archived() || undefined,
@@ -258,7 +259,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     if (binding.harness !== t.harness()) throw new Error("不支持此执行端");
     c.bindingId = binding.id;
     c.log.lastCommand = binding.command;
-    if (binding.threadId || row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent"))
+    if (binding.threadId || c.log.before() || row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent"))
       c.command = binding.command;
     t.threadId.set(binding.threadId);
     t.model.set(binding.confirmedModel);
@@ -279,10 +280,17 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     c.handoff.set(settings.mode === "fullAccess"
       ? { ...staged, settings: { ...settings, mode: target === "pi" ? "readOnly" : "confirm" } } : staged);
   }
+  hydrateTurns(c, row, summaries);
+}
+
+export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, string>, turns = row.turns) {
+  const binding = activeBinding(row);
+  const prepending = turns.length < row.turns.length;
+  if (binding && !c.log.before() && !binding.threadId && !row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent")) c.command = "";
+  const t = c.codex;
   const messages: Message[] = [...(row.fork?.messages ?? [])];
   let applied: Turn | undefined;
-  for (let index = 0; index < row.turns.length; index++) {
-    const turn = row.turns[index];
+  for (const [index, turn] of turns.entries()) {
     if (turn.status !== "notSent" && index >= c.log.retained && turn.bindingId === binding?.id) applied = turn;
     const source = turn.bindingId === binding?.id ? binding : row.bindings.find((b) => b.id === turn.bindingId);
     const first = turn.items[0];
@@ -307,6 +315,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
         messages.push({
           kind: "user",
           turn,
+          itemId: item.id,
           text: item.text,
           skills: turn.consumed.skills,
           handoff: handoffLabel(turn.consumed),
@@ -318,12 +327,19 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
         messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId, updatedAt: item.updatedAt });
       else {
         const time = item.kind === "status" ? compactionTime(item.text) : undefined;
-        if (index >= c.log.retained && time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
+        if (!prepending && index >= c.log.retained && time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
         messages.push({ kind: item.kind, text: item.text });
       }
     }
     if (turn.status === "unknown")
       messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });
+  }
+  if (prepending) {
+    const forkCount = row.fork?.messages.length ?? 0;
+    if (row.turns.at(-1)?.status === "pending") c.log.offset += messages.length - forkCount;
+    c.messages.set(messages.concat(c.messages().slice(forkCount)));
+    if (c.error().startsWith("无法载入历史消息")) c.error.set("");
+    return;
   }
   if (applied) {
     t.turnId.set(applied.turnId);
@@ -334,16 +350,61 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.messages.set(messages);
 }
 
+function stateOf(row: RecordRow) {
+  const { before = 0, turns, ...metadata } = row;
+  const count = before + turns.length;
+  const last = turns.at(-1);
+  const pending = last?.status === "pending" ? last : undefined;
+  return {
+    committed: count - Number(!!pending),
+    stamp: JSON.stringify([metadata, count, pending]),
+  };
+}
+
+export function incremental(rows: RecordRow[], interrupted: Set<string>, save: (json: string) => Promise<void>) {
+  let previous = new Map(rows.map((row) => {
+    const state = stateOf(row);
+    if (interrupted.has(row.id)) {
+      state.committed--;
+      state.stamp = "";
+    }
+    return [row.id, state] as const;
+  }));
+  return async (data: Snapshot) => {
+    const priorOrder = [...previous.keys()];
+    const next = new Map<string, ReturnType<typeof stateOf>>();
+    const prefixes: Record<string, number> = Object.create(null);
+    const sessions: RecordRow[] = [];
+    let reordered = data.sessions.length !== priorOrder.length;
+    for (const [index, row] of data.sessions.entries()) {
+      const { before = 0, turns, ...metadata } = row;
+      const state = stateOf(row);
+      next.set(row.id, state);
+      if (priorOrder[index] !== row.id) reordered = true;
+      const old = previous.get(row.id);
+      const rewind = data.rewind?.sessionId === row.id;
+      if (!rewind && state.stamp === old?.stamp) continue;
+      const prefix = rewind ? 0 : old?.committed ?? 0;
+      if (prefix < before || prefix > before + turns.length) throw new Error("会话历史已变化，请重新打开");
+      prefixes[row.id] = prefix;
+      sessions.push({ ...metadata, turns: turns.slice(prefix - before) });
+    }
+    await save(JSON.stringify({ snapshot: { ...data, sessions }, prefixes, order: reordered ? [...next.keys()] : undefined }));
+    previous = next;
+  };
+}
+
 export function writer(
   snapshot: (revision: number) => Snapshot,
   save: (json: string) => Promise<void>,
   select: (current: string, revision: number) => Promise<void>,
   revision = 0,
   saveDraft?: (session: string, id: string, revision: number, draftRevision: number, text: string) => Promise<void>,
+  changes?: (data: Snapshot) => Promise<void>,
 ) {
   let queue = Promise.resolve();
   let failed = false;
-  return (edit?: { current: string } | { draft: Chat } | ((s: Snapshot) => (() => void) | void)) => {
+  const commit = (edit?: { current: string } | { draft: Chat } | ((s: Snapshot) => (() => void) | void)) => {
     const current = queue.then(async () => {
       if (typeof edit === "object" && !failed && "draft" in edit && saveDraft) {
         const c = edit.draft;
@@ -364,7 +425,8 @@ export function writer(
       }
       const data = snapshot(revision + 1);
       const applied = typeof edit === "function" ? edit(data) : undefined;
-      await save(JSON.stringify(data));
+      if (changes) await changes(data);
+      else await save(JSON.stringify(data));
       for (const row of data.sessions) {
         for (const item of row.queue ?? []) {
           for (const file of item.draft.attachments ?? []) delete file.data;
@@ -380,4 +442,10 @@ export function writer(
     queue = current.catch(() => { failed = true; });
     return current;
   };
+  function read<T>(action: (revision: number) => Promise<T>) {
+    const result = queue.then(() => action(revision));
+    queue = result.then(() => {}, () => {});
+    return result;
+  }
+  return Object.assign(commit, { read });
 }

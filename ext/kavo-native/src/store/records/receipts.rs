@@ -1,7 +1,7 @@
 use super::{
     Body, Fork, ForkMessage, Harness, Session, Snapshot, Status, StoreError, StoreResult, Turn,
 };
-use crate::{projects::Dispatch, store::previous};
+use crate::projects::Dispatch;
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -125,14 +125,25 @@ fn pending_history<'a>(
     Ok((&binding.thread_id, session, turn))
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum DispatchHistory {
+    Context,
+    Ids,
+    Replies,
+}
+
 pub(crate) type PriorTurns = HashMap<String, Option<HashMap<String, String>>>;
 
 fn final_replies(turn: &Turn) -> Option<HashMap<String, String>> {
-    if turn.status != Status::Completed {
+    replies(&turn.items, turn.status == Status::Completed)
+}
+
+pub(super) fn replies(items: &[super::Item], completed: bool) -> Option<HashMap<String, String>> {
+    if !completed || items.is_empty() {
         return None;
     }
     let mut replies = HashMap::new();
-    for item in &turn.items {
+    for item in items {
         if let Body::Reply(reply) = &item.body
             && (item.native_id.is_empty()
                 || replies
@@ -322,9 +333,11 @@ pub(in crate::store) fn verify(
     db: &mut Connection,
     dispatch: &Dispatch,
     command: &str,
+    history: DispatchHistory,
 ) -> StoreResult<(PriorTurns, Option<String>, Option<ForkPoint>)> {
     let tx = db.transaction()?;
-    let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
+    let snapshot =
+        super::tables::session_view(&tx, &dispatch.session_id, true)?.ok_or(StoreError::Invalid)?;
     let (thread, session, _) = pending_history(&snapshot, dispatch, command)?;
     if thread != dispatch.thread_id
         || read(&tx, Some(&snapshot))?
@@ -333,18 +346,27 @@ pub(in crate::store) fn verify(
     {
         return Err(StoreError::Invalid);
     }
-    tx.commit()?;
-    let mut prior = PriorTurns::new();
     let index = session.turns.len() - 1;
-    for turn in session.turns[session.retained..index]
-        .iter()
-        .filter(|turn| turn.binding_id == dispatch.binding_id && !turn.turn_id.is_empty())
-    {
-        prior
-            .entry(turn.turn_id.clone())
-            .and_modify(|replies| *replies = None)
-            .or_insert_with(|| final_replies(turn));
+    let mut prior = PriorTurns::new();
+    if history != DispatchHistory::Context {
+        if session.turn_offset > 0 {
+            prior = super::tables::prior_turns(&tx, session, &dispatch.binding_id, history)?;
+        } else {
+            for turn in session.turns[session.retained..index]
+                .iter()
+                .filter(|turn| turn.binding_id == dispatch.binding_id && !turn.turn_id.is_empty())
+            {
+                prior
+                    .entry(turn.turn_id.clone())
+                    .and_modify(|replies| *replies = None)
+                    .or_insert_with(|| match history {
+                        DispatchHistory::Replies => final_replies(turn),
+                        _ => None,
+                    });
+            }
+        }
     }
+    tx.commit()?;
     if let Some(point) =
         opening_fork(session, index).and_then(|fork| fork.codex_point(&snapshot, dispatch, command))
     {
@@ -366,7 +388,7 @@ pub(in crate::store) fn transcript(
     command: &str,
 ) -> StoreResult<Transcript> {
     let tx = db.transaction()?;
-    let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
+    let snapshot = super::tables::for_session(&tx, &d.session_id)?.ok_or(StoreError::Invalid)?;
     let (thread, session, _) = pending_history(&snapshot, d, command)?;
     if thread != d.thread_id || thread.is_empty() {
         return Err(StoreError::Invalid);
@@ -431,7 +453,8 @@ pub(in crate::store) fn change(
     change: Change<'_>,
 ) -> StoreResult<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let snapshot = previous(&tx)?.ok_or(StoreError::Invalid)?;
+    let snapshot =
+        super::tables::selected(&tx, super::tables::View::Receipts)?.ok_or(StoreError::Invalid)?;
     read(&tx, Some(&snapshot))?;
     let (existing, _, _) = pending_history(&snapshot, dispatch, command)?;
     if thread.is_empty()

@@ -14,8 +14,8 @@ const cases = {
   empty: "打开空工作区",
   restore: "打开 101 条会话的工作区",
   search: "⌘K 打开搜索",
-  filter: "粘贴关键词，筛到 1 条会话",
-  switch: "回车切换到 200 条消息的会话",
+  filter: "粘贴关键词，启动历史搜索",
+  switch: "回车查找并打开 200 条消息的会话",
   scroll: "长会话上滚 480 点",
   input: "长会话输入一个字符",
   flush: "草稿定时器触发后提交文字",
@@ -38,7 +38,7 @@ function measure() {
     const entry = dir + "/workspace.test.ts";
     writeFileSync(entry, `import { suite } from "../../tests/perf/workspace"; suite(${warmup + samples});`);
     const ui = run("sh", "tests/test.sh", entry, "--release");
-    if (!/^Local CLI starts: Codex 0, ACP 0, Claude 0$/m.test(ui)) throw new Error("性能测试必须离线运行");
+    if (!/^Local CLI starts: Codex 0, ACP 0, Claude 0, agents 0$/m.test(ui)) throw new Error("性能测试必须离线运行");
     return (native + "\n" + ui).split("\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -5,14 +5,15 @@ use std::fmt;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Fields {
+#[serde(bound(deserialize = "T: Deserialize<'de>"))]
+struct Fields<T> {
     id: String,
     native_id: String,
     kind: String,
     #[serde(default, deserialize_with = "present")]
     text: Option<String>,
     #[serde(default, deserialize_with = "present")]
-    calls: Option<Vec<StoredTool>>,
+    calls: Option<Vec<T>>,
     #[serde(default, deserialize_with = "present")]
     updated_at: Option<Option<u64>>,
 }
@@ -31,13 +32,16 @@ impl<'de> Visitor<'de> for ItemVisitor {
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Item, A::Error> {
-        let fields = Fields::deserialize(MapAccessDeserializer::new(map))?;
-        let body = match (
-            fields.kind.as_str(),
-            fields.text,
-            fields.calls,
-            fields.updated_at,
-        ) {
+        let fields = Fields::<StoredTool>::deserialize(MapAccessDeserializer::new(map))?;
+        fields
+            .into_item(|calls| calls)
+            .ok_or_else(|| A::Error::custom("invalid message fields"))
+    }
+}
+
+impl<T> Fields<T> {
+    fn into_item(self, tools: impl FnOnce(Vec<T>) -> Vec<StoredTool>) -> Option<Item> {
+        let body = match (self.kind.as_str(), self.text, self.calls, self.updated_at) {
             ("user", Some(text), None, None) => Body::User { text },
             ("reply", Some(text), None, updated_at) => Body::Reply(Reply {
                 text,
@@ -45,15 +49,27 @@ impl<'de> Visitor<'de> for ItemVisitor {
             }),
             ("error", Some(text), None, None) => Body::Error { text },
             ("status", Some(text), None, None) => Body::Status { text },
-            ("tools", None, Some(calls), None) => Body::Tools { calls },
-            _ => return Err(A::Error::custom("invalid message fields")),
+            ("tools", None, Some(calls), None) => Body::Tools {
+                calls: tools(calls),
+            },
+            _ => return None,
         };
-        Ok(Item {
-            id: fields.id,
-            native_id: fields.native_id,
+        Some(Item {
+            id: self.id,
+            native_id: self.native_id,
             body,
         })
     }
+}
+
+pub(super) fn replay(raw: &str) -> super::StoreResult<Item> {
+    if !raw.trim_start().starts_with('{') {
+        return Err(super::StoreError::Incompatible);
+    }
+    serde_json::from_str::<Fields<serde::de::IgnoredAny>>(raw)
+        .ok()
+        .and_then(|fields| fields.into_item(|_| Vec::new()))
+        .ok_or(super::StoreError::Incompatible)
 }
 
 impl<'de> Deserialize<'de> for Item {

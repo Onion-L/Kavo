@@ -284,7 +284,7 @@ pub(crate) fn prepare(
     if req.cancellation_pending() {
         return Err(CANCELLED.into());
     }
-    req.verify_binding(cwd, command, thread)?;
+    req.verify_binding(cwd, command, thread, crate::store::DispatchHistory::Context)?;
     let dispatch = req
         .dispatch
         .as_ref()

@@ -2,7 +2,18 @@ use super::*;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod indexed;
 mod perf;
+
+fn db_status(db: &Connection, counter: i32) -> i32 {
+    let mut current = 0;
+    let mut high = 0;
+    let status = unsafe {
+        rusqlite::ffi::sqlite3_db_status(db.handle(), counter, &mut current, &mut high, 0)
+    };
+    assert_eq!(status, rusqlite::ffi::SQLITE_OK);
+    current
+}
 
 struct Temp(PathBuf);
 
@@ -56,9 +67,12 @@ fn workspace(root: &Path) -> Value {
 fn read(dir: &Path) -> Option<Value> {
     let mut db = open(dir).unwrap();
     let tx = db.transaction().unwrap();
-    snapshot(&tx)
-        .unwrap()
-        .map(|s| serde_json::from_str(&s).unwrap())
+    let raw: Value = serde_json::from_str(&snapshot(&tx).unwrap()?).unwrap();
+    if raw.get("base").is_some() {
+        Some(serde_json::to_value(stored_snapshot(&tx).unwrap()?).unwrap())
+    } else {
+        Some(raw)
+    }
 }
 
 fn write(dir: &Path, value: &Value) -> StoreResult<()> {
@@ -301,7 +315,10 @@ fn message_questions_belong_to_a_completed_reply_on_the_same_thread() {
         ("nativeId", json!("other")),
         ("bindingId", json!("binding-s2")),
         ("respondingTurn", json!("t1")),
-        ("prompts", json!([{"question":"Password?", "isSecret":true}])),
+        (
+            "prompts",
+            json!([{"question":"Password?", "isSecret":true}]),
+        ),
         ("prompts", json!([{"question":"Where?", "id":"raw-handle"}])),
         ("prompts", json!([{"question":"Where?", "approval":true}])),
     ] {

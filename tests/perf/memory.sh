@@ -46,9 +46,9 @@ KAVO_LAUNCH_LOG="$work/starts" cargo test --locked --release \
   --manifest-path ext/kavo-native/Cargo.toml perf_desktop -- --ignored
 db="$work/kavo-test/daily.sqlite3"
 test -s "$db"
-sqlite3 "$db" "UPDATE workspace SET snapshot=json_set(snapshot,
-  '$.sessions[0].title','KavoLong','$.sessions[1].title','KavoShort')"
-sqlite3 "$db" "SELECT snapshot FROM workspace WHERE id=1" >"$work/initial"
+sqlite3 "$db" "UPDATE sessions SET payload=json_set(payload,
+  '$.title',CASE position WHEN 0 THEN 'KavoLong' ELSE 'KavoShort' END)"
+sqlite3 "$db" "SELECT snapshot FROM workspace WHERE id=1; SELECT payload FROM sessions ORDER BY position" >"$work/initial"
 CARGO_PROFILE_RELEASE_STRIP=none nsh package --target macos --name KavoBench \
   --id app.kavo.residency --sign - -o "$work/app"
 mkdir "$work/home"
@@ -113,7 +113,7 @@ for step in $steps; do
         n, rest, proc, alloc, frag, views, inputs, deps, contexts, bytes / 1000000, extra
     }' "$work/heap" "$work/vm"
 done
-if ! sqlite3 -readonly "$db" "SELECT snapshot FROM workspace WHERE id=1" | cmp -s "$work/initial" -; then
+if ! sqlite3 -readonly "$db" "SELECT snapshot FROM workspace WHERE id=1; SELECT payload FROM sessions ORDER BY position" | cmp -s "$work/initial" -; then
   echo '切换期间完整快照发生了变化' >&2
   exit 1
 fi

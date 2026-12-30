@@ -9,7 +9,7 @@ import {
 } from "./daily/followUp";
 import { skillMentions } from "./daily/mention";
 import { providerError } from "./daily/providerStatus";
-import { draftOf, hydrate, itemsOf, prepare, recover, rowOf, writer } from "./history";
+import { draftOf, hydrate, hydrateTurns, incremental, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import { withMessage } from "./turns";
 import { rewindRow } from "./daily/timeline";
 import type { Message } from "./preview";
@@ -52,6 +52,9 @@ function conversation(project: Project, initial: Harness = "codex") {
         settings: { model: "", effort: "", mode: codex.mode() },
       } as Draft,
       turns: [] as Turn[],
+      before: signal(0),
+      last: undefined as Pick<Turn, "key" | "status"> | undefined,
+      loading: signal(false),
       retained: 0,
       retainedSummaries: undefined as [string, string][] | undefined,
       hiddenReplies: new Set<Item>(),
@@ -117,7 +120,7 @@ export type Daily = ReturnType<typeof createDaily>;
 export function isBlankSession(c: Chat) {
   return !c.pinned() && !c.unread() && c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
     !c.quotes().length && !c.reviews().length && !c.attachments().length && !c.skills().length && !c.importing() && !c.handoff() && !c.queued().length &&
-    !c.messages().length && !c.log.turns.length && !c.log.bindings.length &&
+    !c.messages().length && !c.log.before() && !c.log.turns.length && !c.log.bindings.length &&
     !c.busy() && !c.codex.needsReview() && !c.codex.approvals().length && !c.terminal.groups().length;
 }
 
@@ -125,7 +128,7 @@ function reason(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function createDaily(options?: { isolated: true; save?: (json: string) => Promise<void> }) {
+export function createDaily(options?: { isolated: true; saveChanges?: (json: string) => Promise<void> }) {
   if (options?.isolated && !LocalStore.isTestStore())
     throw new Error("Use sh tests/test.sh for an isolated SQLite directory");
   const ready = signal(false),
@@ -257,12 +260,42 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       return false;
     }
   }
+  let summaries = new Map<string, string>();
+  const loading = new Map<Chat, Promise<boolean>>();
+  async function loadEarlier(c: Chat, all = false): Promise<boolean> {
+    const pending = loading.get(c);
+    if (pending) return await pending && (!all || !c.log.before() || loadEarlier(c, true));
+    const before = c.log.before();
+    if (!before) return true;
+    if (disposed || !ready()) return false;
+    c.log.loading.set(true);
+    const action = commit.read(async (revision) => {
+      const page: { start: number; turns: Turn[] } = JSON.parse(await LocalStore.page(c.id, before, all, revision));
+      if (disposed || !sessions().includes(c) || before !== c.log.before()) return false;
+      if (!page.turns.length || page.turns.length + page.start !== before) throw new Error("历史记录不完整");
+      batch(() => {
+        c.log.turns = [...page.turns, ...c.log.turns];
+        c.log.before.set(page.start);
+        hydrateTurns(c, rowOf(c), summaries, page.turns);
+      });
+      return true;
+    }).catch((e) => {
+      c.error.set("无法载入历史消息 · " + failure(e));
+      return false;
+    }).finally(() => {
+      loading.delete(c);
+      c.log.loading.set(false);
+    });
+    loading.set(c, action);
+    return action;
+  }
   async function load() {
     try {
       const [raw] = await Promise.all([LocalStore.load(), device.load()]);
-      const { snapshot, receipts, openCodeSummaries }: Recovery = JSON.parse(raw);
+      const { snapshot, receipts, openCodeSummaries, deferred }: Recovery = JSON.parse(raw);
       if (disposed) return;
-      const interrupted = snapshot?.sessions.some((s) => s.turns.at(-1)?.status === "pending");
+      const interrupted = new Set(snapshot?.sessions.filter((s) => s.turns.at(-1)?.status === "pending").map((s) => s.id));
+      const omitted = new Map(deferred?.map((page) => [page.id, page]));
       if (snapshot) {
         const { preferences: p } = snapshot;
         left.set(p.left);
@@ -280,13 +313,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         }
         lastHarness.set(p.lastHarness ?? "codex");
         favorites.set(p.favorites);
-        const summaries = new Map(openCodeSummaries);
+        summaries = new Map(openCodeSummaries);
         const projectsById = new Map(snapshot.projects.map((project) => [project.id, project]));
         const chats = snapshot.sessions.map((row) => {
           const project = projectsById.get(row.projectId);
           if (!project) throw new Error("找不到原项目");
           recover(row, receipts);
           const c = conversation(project, row.draft.harness);
+          const page = omitted.get(row.id);
+          c.log.before.set(page?.before ?? 0);
+          c.log.last = page;
           hydrate(c, row, summaries);
           if (row.draft.harness === "opencode" && row.draft.settings.model) rememberOpenCode(c, true);
           return c;
@@ -295,15 +331,26 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         sessions.set(chats);
         chat.set(chats.find((c) => c.id === snapshot.current && available(c)) ?? chats.find(available));
       }
+      let normalized = false;
+      const initial = deferred && sessions().map((c) => {
+        const draft = c.log.draft;
+        const row = rowOf(c);
+        if (row.draft !== draft) {
+          normalized = true;
+          row.draft = draft;
+        }
+        return row;
+      });
       commit = writer(
         image,
-        options?.save ?? ((json) => LocalStore.save(json)),
+        (json) => LocalStore.save(json),
         (id, revision) => LocalStore.select(id, revision),
         snapshot?.revision,
-        options?.save ? undefined : (session, id, revision, draftRevision, text) =>
+        (session, id, revision, draftRevision, text) =>
           LocalStore.saveDraft(session, id, revision, draftRevision, text),
+        initial ? incremental(initial, interrupted, options?.saveChanges ?? ((json) => LocalStore.saveChanges(json))) : undefined,
       );
-      if (interrupted) {
+      if (interrupted.size || normalized) {
         try {
           await commit();
         } catch (e) {
@@ -318,6 +365,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
   }
   const initialized = load();
+  effect(() => {
+    const c = chat();
+    if (ready() && c && !c.log.turns.length && c.log.before()) void loadEarlier(c);
+  });
   effect(() => {
     for (const c of sessions()) {
       const id = c.writerId();
@@ -367,16 +418,19 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.codex.effort();
         c.codex.needsReview();
         c.codex.threadId();
-        c.codex.turnId();
-        const messages = c.messages();
-        if (c.log.turns.at(-1)?.status === "pending") {
-          for (let i = c.log.offset; i < messages.length; i++) {
-            const message = messages[i];
-            if (message.kind === "tools") for (const call of message.calls()) call.value();
-          }
-        }
         if (tracking) scheduleSave();
         tracking = true;
+      });
+      effect(() => {
+        if (!c.preparing()) return;
+        const messages = c.messages();
+        if (c.log.turns.at(-1)?.status !== "pending") return;
+        c.codex.turnId();
+        for (let i = c.log.offset; i < messages.length; i++) {
+          const message = messages[i];
+          if (message.kind === "tools") for (const call of message.calls()) call.value();
+        }
+        scheduleSave();
       });
     }
   });
@@ -660,8 +714,15 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   async function fork(c: Chat, turn: DisplayTurn) {
     if (disposed || !ready() || managing() || chat() !== c || !available(c) || !canFork(c, turn)) return;
-    const source = c.messages();
+    let source = c.messages();
     if (source[turn.start] !== turn.user || source[turn.answerIndex]?.text !== turn.answer) return;
+    let end = turn.answerIndex;
+    if (c.log.before() && turn.user?.turn) {
+      if (!await loadEarlier(c, true) || chat() !== c || managing()) return;
+      end += c.messages().length - source.length;
+      source = c.messages();
+      if (source[end]?.text !== turn.answer) return;
+    }
     const origin = turn.user?.turn;
     if (origin && !c.log.turns.includes(origin)) return;
     const harness = c.log.bindings.find((b) => b.id === origin?.bindingId)?.harness ?? c.codex.harness();
@@ -672,7 +733,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (concurrent(branch) || c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");
     const messages: Fork["messages"] = [];
     let include = false;
-    for (let i = 0; i <= turn.answerIndex; i++) {
+    for (let i = 0; i <= end; i++) {
       const m = source[i];
       if (m.kind === "user") {
         include = m.text !== "/compact" && (m.turn?.status === "completed" || i < (c.log.fork?.messages.length ?? 0));
@@ -849,6 +910,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     managing.set(true);
     let applied = false;
     try {
+      if (c.log.before() && (!await loadEarlier(c, true) || rewindBlocked(c) || !c.log.turns.includes(target))) return false;
       if ((unsaved() || timer !== undefined) && !await flush()) return false;
       const ok = await flush((snapshot) => {
         if (rewindBlocked(c) || (restoreFiles && filesBusy(c))) return;
@@ -1149,6 +1211,14 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return track(run(c, text, undefined, form).finally(() => form.pending.set(false)));
   }
   async function run(c: Chat, command?: string, follow?: FollowUp, response?: QuestionRequest) {
+    if (c.log.before() && (c.log.loading() || !c.log.turns.length)) {
+      if (!follow) {
+        c.error.set("请等历史消息加载完成后再发送。");
+        return;
+      }
+      if (!await loadEarlier(c)) return;
+    }
+    if (follow?.item.target?.history && c.log.before() && !await loadEarlier(c, true)) return;
     if (c.queueEdit() || c.dequeueing()) return;
     const queued = follow?.item.draft;
     const queuedIndex = follow ? c.queued().indexOf(follow.item) : -1;
@@ -1288,7 +1358,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         c.error.set("草稿已变化，请确认后再发送。");
         return;
       }
-      const offset = c.messages().length;
       const turnKey = key();
       let accepted = false;
       let staleSource = false;
@@ -1320,7 +1389,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
               c.queued.set(row.queue ?? []);
               c.dequeueing.set(false);
             }
-            c.log.offset = offset;
+            c.log.offset = c.messages().length;
             c.log.turns.push(turn);
             c.dismissedFailure.set(false);
             c.unread.set(false);
@@ -1380,6 +1449,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       turn.turnId = thread.turnId();
       turn.confirmedModel = turn.turnId ? thread.model() : "";
       turn.items = itemsOf(c, turn);
+      const offset = c.log.offset;
       const user = c.messages()[offset];
       if (user?.kind === "user" && user.turn === turn) {
         const confirmed = thread.turnId() && thread.model() === settings.model ? thread.model() : undefined;
@@ -1524,6 +1594,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     cancelHandoff,
     loadProvider,
     loadModels,
+    loadEarlier,
+    searchHistory: (query: string, ranges: [string, number, number][]) => LocalStore.searchHistory(query, JSON.stringify(ranges)),
+    hiddenSummary: (nativeId: string, threadId: string) => !!threadId && summaries.get(nativeId) === threadId,
     select,
     writerConflict,
     rename,

@@ -65,6 +65,7 @@ impl Snapshot {
                 bindings: session.binding.into_iter().collect(),
                 retained: 0,
                 retained_summaries: vec![],
+                turn_offset: 0,
                 turns: session.turns,
                 needs_review: session.needs_review,
             });

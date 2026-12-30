@@ -1,6 +1,14 @@
 use super::*;
 use crate::projects::Dispatch;
-use records::receipts::{change, verify};
+use records::receipts::change;
+
+fn verify(
+    db: &mut Connection,
+    dispatch: &Dispatch,
+    command: &str,
+) -> StoreResult<(PriorTurns, Option<String>, Option<ForkPoint>)> {
+    records::receipts::verify(db, dispatch, command, DispatchHistory::Replies)
+}
 
 fn record(
     db: &mut Connection,
@@ -654,6 +662,9 @@ fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
     save_data(&mut db, &data).unwrap();
     let (history, prefix, _) = verify(&mut db, &request, "opencode").unwrap();
     assert!(prefix.is_none());
+    let (context, _, _) =
+        records::receipts::verify(&mut db, &request, "opencode", DispatchHistory::Context).unwrap();
+    assert!(context.is_empty());
     assert_eq!(history["same-native-id"].as_ref().unwrap()["r2"], "已读。");
     let replay = records::receipts::transcript(&mut db, &request, "opencode").unwrap();
     assert_eq!(replay.len(), 2);
@@ -690,6 +701,60 @@ fn preflight_returns_only_prior_nonempty_turn_ids_in_the_same_session() {
     let (prior, _, _) = verify(&mut db, &request, "codex").unwrap();
     assert_eq!(prior.len(), 1);
     assert_eq!(prior["own"].as_ref().unwrap()["r2"], "已读。");
+}
+
+#[test]
+fn indexed_preflight_rejects_history_gaps_and_mismatched_requests() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = pending(&root.0, "thread");
+    let row = &mut data["sessions"][0];
+    let request = dispatch(row);
+    let mut old = history(&root.0)["sessions"][0]["turns"][0].clone();
+    old["key"] = json!("first");
+    row["turns"].as_array_mut().unwrap().insert(0, old);
+    save_data(&mut db, &data).unwrap();
+    let mut wrong = dispatch(&pending(&root.0, "other")["sessions"][0]);
+    for mode in [
+        DispatchHistory::Ids,
+        DispatchHistory::Replies,
+        DispatchHistory::Context,
+    ] {
+        assert!(records::receipts::verify(&mut db, &wrong, "codex", mode).is_err());
+        assert!(records::receipts::verify(&mut db, &request, "other", mode).is_err());
+    }
+    wrong.thread_id = request.thread_id.clone();
+    wrong.files.clear();
+    assert!(records::receipts::verify(&mut db, &wrong, "codex", DispatchHistory::Ids).is_err());
+    let damaged_messages = [
+        "DELETE FROM messages WHERE turn=0 AND ordinal=2",
+        "UPDATE messages SET payload='[]' WHERE turn=0 AND ordinal=2",
+        "UPDATE messages SET payload=json_set(payload,'$.id','t1:1') WHERE turn=0 AND ordinal=2",
+    ];
+    let damaged_turns = [
+        "UPDATE turns SET payload=json_set(payload,'$.bindingId','missing') WHERE ordinal=0",
+        "UPDATE turns SET payload=json_set(payload,'$.status','pending') WHERE ordinal=0",
+        "DELETE FROM turns WHERE ordinal=0",
+    ];
+    for sql in damaged_messages.into_iter().chain(damaged_turns) {
+        let temp = Temp::new();
+        let mut damaged = open(&temp.0).unwrap();
+        save_data(&mut damaged, &data).unwrap();
+        damaged.execute_batch(sql).unwrap();
+        assert!(verify(&mut damaged, &request, "codex").is_err(), "{sql}");
+        if damaged_turns.contains(&sql) {
+            assert!(
+                records::receipts::verify(&mut damaged, &request, "codex", DispatchHistory::Ids)
+                    .is_err()
+            );
+        }
+    }
+    assert_eq!(
+        verify(&mut db, &request, "codex").unwrap().0["same-native-id"]
+            .as_ref()
+            .unwrap()["r2"],
+        "已读。"
+    );
 }
 
 #[test]
@@ -811,6 +876,15 @@ fn replay_uses_only_complete_unambiguous_replies_but_reserves_every_turn_id() {
     save_data(&mut db, &data).unwrap();
 
     let (history, _, _) = verify(&mut db, &request, "codex").unwrap();
+    let (ids, _, _) =
+        records::receipts::verify(&mut db, &request, "codex", DispatchHistory::Ids).unwrap();
+    assert_eq!(ids.len(), history.len());
+    assert!(
+        ids.iter()
+            .all(|(id, value)| history.contains_key(id) && value.is_none())
+    );
+    db.execute_batch("DROP INDEX turn_history").unwrap();
+    assert_eq!(verify(&mut db, &request, "codex").unwrap().0, history);
     assert_eq!(history.len(), 10);
     assert_eq!(
         history["other"].as_ref().unwrap()["r2"],

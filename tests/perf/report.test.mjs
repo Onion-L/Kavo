@@ -2,6 +2,28 @@ import { expect, test } from "bun:test";
 import { delta, reference, summarize } from "./run.mjs";
 import { desktopReport, sends } from "./native.mjs";
 import { pages } from "./pages.mjs";
+import { storageRows } from "./storage.mjs";
+
+test("require each storage operation and independent write counts after warmup", () => {
+  const samples = ids => ids.flatMap(id => Array.from({ length: 23 }, (_, i) =>
+    "KAVO_PERF " + id + " " + (i < 3 ? 999 : (i - 2) * (id.endsWith("Bytes") ? 4096 : 1)))).join("\n");
+  const text = samples(["raw", "load", "page", "save", "grow", "draft", "saveBytes", "growBytes", "draftBytes"]);
+  expect(storageRows("long", text)).toEqual([
+    ["raw", 10, 19, 20, 0], ["load", 10, 19, 20, 0], ["page", 10, 19, 20, 0],
+    ["save", 10, 19, 20, 40960], ["grow", 10, 19, 20, 40960], ["draft", 10, 19, 20, 40960],
+  ]);
+  expect(() => storageRows("long", text.replace("growBytes", "saveBytes"))).toThrow();
+  expect(() => storageRows("1000", text)).toThrow();
+  for (const id of ["stream10", "stream10000"]) {
+    const operations = ["start", "live", "verify", "bound", "possible", "first", "stream", "settle"];
+    const fields = operations.flatMap(op => ["verify", "live"].includes(op) ? [op] : [op, op + "Bytes"]);
+    expect(storageRows(id, samples(fields))).toEqual(
+      operations.map(op => [op, 10, 19, 20, ["verify", "live"].includes(op) ? 0 : 40960]));
+    for (const field of fields)
+      expect(() => storageRows(id, samples(fields.filter(f => f !== field)))).toThrow();
+  }
+  expect(() => storageRows("concurrent", samples(["reader1", "writer", "writerBytes"]))).toThrow();
+});
 
 test("separate empty ranges and match only default small allocations", () => {
   const vm = `Malloc Small 5000-6000 [ 4K 4K 3K 1K] rw- DefaultMallocZone_0x1

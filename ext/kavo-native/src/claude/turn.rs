@@ -53,7 +53,7 @@ async fn run(
     if req.cancellation_pending() {
         return Err(CANCELLED.into());
     }
-    req.verify_binding(cwd, command, thread)?;
+    req.verify_binding(cwd, command, thread, crate::store::DispatchHistory::Context)?;
     let d = req
         .dispatch
         .as_ref()

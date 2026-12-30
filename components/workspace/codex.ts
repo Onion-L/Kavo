@@ -8,7 +8,7 @@ import { parseGoalCommand, readGoal, type Goal } from "./daily/goal";
 import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
-type Target = Pick<Session, "messages">;
+type Target = Pick<Session, "messages"> & { log?: { offset: number } };
 const compactPrefix = "Context compacted at ";
 export function compactionTime(text: string) {
   return text.startsWith(compactPrefix) ? Date.parse(text.slice(compactPrefix.length)) : undefined;
@@ -492,8 +492,10 @@ export function createHarnessChat(initial: Harness = "codex") {
             if (answering() === event.id) answering.set("");
             liveQuestions.update((list) => list.filter((q) => q.id !== event.id));
           } else if (event.kind === "delta" || event.kind === "message") {
-            const index = items.get(event.id) ?? target.messages().length;
-            items.set(event.id, index);
+            const start = target.log?.offset ?? 0;
+            const relative = items.get(event.id) ?? target.messages().length - start;
+            items.set(event.id, relative);
+            const index = start + relative;
             target.messages.update((list) => {
               const before = list[index];
               const previous = before?.text ?? "";

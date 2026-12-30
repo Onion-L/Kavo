@@ -68,7 +68,7 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
   const solo = isStandalone(chat.project);
   const size = () => p.short ? 22 : 28;
   const setup = () => !nav.app.device.values().streamerMode && !chat.codex.models(chat.nextHarness()).choices().length &&
-    !nav.app.sessions().some((c) => c.log.turns.length);
+    !nav.app.sessions().some((c) => c.log.turns.length || c.log.before());
   return (
     <View
       class="items-center"
@@ -203,7 +203,7 @@ function Session(
 ) {
   const { nav } = p;
   const { app } = nav;
-  const empty = computed(() => !p.session.chat.messages().length);
+  const empty = computed(() => !p.session.chat.messages().length && !p.session.chat.log.before());
   let jumpToReply: ((start: number) => void) | undefined;
   const blocked = () => p.blocked;
   const editingQuote = () => {
@@ -261,7 +261,7 @@ function Session(
   });
   function Controls({ chat }: { chat: Chat }) {
     const active = () => p.session.chat === chat;
-    const empty = computed(() => !chat.messages().length);
+    const empty = computed(() => !chat.messages().length && !chat.log.before());
     const greeting = signal(empty());
     const opacity = new AnimatedValue(1);
     let composer: ViewRef;
@@ -344,6 +344,13 @@ function Session(
   }
   return (
     <>
+      <If when={p.session.chat.log.before() > 0}>
+        <View class="items-center py-1">
+          <Pill id="earlier-messages" label={p.session.chat.log.loading() ? "正在加载…" : "加载更早消息"}
+            disabled={p.session.chat.log.loading()}
+            onPress={() => void app.loadEarlier(p.session.chat)} />
+        </View>
+      </If>
       <If when={!empty()} else={<View class="flex-1" testID="conversation" onPress={() => {}} />}>
         <View class="flex-1 min-h-0">
           <Each of={panes().readers} key={(pane) => pane.slot}>
@@ -548,6 +555,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
         "mod+f": () => {
           const search = finder();
           if (overlay() || !search) return;
+          const c = app.chat();
+          if (c?.log.before()) void app.loadEarlier(c, true);
           if (!right()) search.activate("chat");
           if (right() || app.chat()?.messages().length) search.start(!!app.chat()?.messages().length);
         },

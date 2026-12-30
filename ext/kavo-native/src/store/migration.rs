@@ -100,9 +100,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
         return Err(StoreError::Incompatible);
     }
     if version < 13
-        && data.as_ref().is_some_and(|s| {
-            s.has_queue_targets() || s.has_reviews() || s.has_message_questions()
-        })
+        && data
+            .as_ref()
+            .is_some_and(|s| s.has_queue_targets() || s.has_reviews() || s.has_message_questions())
     {
         return Err(StoreError::Incompatible);
     }
@@ -232,10 +232,19 @@ fn convert(
              DROP TABLE previous_receipts;",
         )?;
     }
-    if !has_draft_index {
-        drafts::create(tx)?;
-        if let Some(encoded) = &expected.0 {
-            Snapshot::parse(encoded)?.index_drafts(tx)?;
+    drafts::create(tx)?;
+    let split = !tx.table_exists(None, "sessions")?;
+    if split {
+        tables::create(tx)?;
+    }
+    if let Some(raw) = &expected.0 {
+        let mut data = Snapshot::parse(raw)?;
+        if split {
+            tables::write(tx, &mut data, None, None)?;
+            write_selection(tx, &data, None)?;
+        }
+        if split || !has_draft_index {
+            data.index_drafts(tx)?;
         }
     }
     tx.pragma_update(None, "user_version", VERSION)?;

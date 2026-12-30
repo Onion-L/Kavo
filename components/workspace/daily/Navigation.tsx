@@ -1,5 +1,5 @@
 import {
-  Clipboard, computed, keymap, linkedSignal, List, platform, Scroll, signal, Text, View,
+  Clipboard, cleanup, computed, keymap, linkedSignal, List, platform, Scroll, signal, Text, View,
   type AnimatedNode, type ListRef, type Signal,
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
@@ -262,7 +262,7 @@ function hasDraft(c: Chat) {
 }
 
 function hasContent(c: Chat) {
-  return c.title() !== "新建会话" || !!c.messages().length || hasDraft(c) || c.terminal.running();
+  return c.title() !== "新建会话" || !!c.log.before() || !!c.messages().length || hasDraft(c) || c.terminal.running();
 }
 
 function status(c: Chat): { filter: SessionFilter; icon: Glyph | null; color: string; label?: string; notice?: string } | undefined {
@@ -270,7 +270,7 @@ function status(c: Chat): { filter: SessionFilter; icon: Glyph | null; color: st
     return { icon: "shield", color: tones().waiting, filter: "Pending", label: "待审批" };
   if (c.codex.questions().length)
     return { icon: "chat", color: tones().waiting, filter: "Pending", label: "待回答" };
-  const turn = c.log.turns.at(-1);
+  const turn = c.log.turns.at(-1) ?? c.log.last;
   if (c.codex.needsReview())
     return { icon: "review", color: tones().waiting, filter: "Needs review", notice: "review:" + turn?.key };
   if (c.busy()) return { icon: null, color: tones().running, filter: "Running" };
@@ -1020,24 +1020,26 @@ function Projects(p: { nav: Navigation; height: number }) {
   );
 }
 
+function matchExcerpt(pattern: RegExp, raw: string, source: string, index?: number) {
+  const text = index === undefined ? displayText(raw) : raw;
+  if (!text) return;
+  pattern.lastIndex = 0;
+  const hit = pattern.exec(text);
+  if (!hit) return;
+  const at = hit.index;
+  const end = at + hit[0].length;
+  const before = Array.from(text.slice(Math.max(0, at - 24), at)).slice(-12).join("");
+  return {
+    source,
+    target: index === undefined ? undefined : { index, start: at },
+    before: (at > before.length ? "…" : "") + before.replace(/\s+/g, " "),
+    hit: text.slice(at, end),
+    after: text.slice(end, end + 96).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+/g, " "),
+  };
+}
+
 function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messageReader>, math: boolean, required: ReturnType<typeof requiredCharacters>) {
-  function excerpt(raw: string, source: string, index?: number) {
-    const text = index === undefined ? displayText(raw) : raw;
-    if (!text) return;
-    pattern.lastIndex = 0;
-    const hit = pattern.exec(text);
-    if (!hit) return;
-    const at = hit.index;
-    const end = at + hit[0].length;
-    const before = Array.from(text.slice(Math.max(0, at - 24), at)).slice(-12).join("");
-    return {
-      source,
-      target: index === undefined ? undefined : { index, start: at },
-      before: (at > before.length ? "…" : "") + before.replace(/\s+/g, " "),
-      hit: text.slice(at, end),
-      after: text.slice(end, end + 96).replace(/[\uD800-\uDBFF]$/, "").replace(/\s+/g, " "),
-    };
-  }
+  const excerpt = (raw: string, source: string, index?: number) => matchExcerpt(pattern, raw, source, index);
   const draft = excerpt(chat.draft(), "Draft");
   if (draft) return draft;
   for (const item of chat.queued()) {
@@ -1076,7 +1078,9 @@ function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messa
   }
 }
 
-function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof messageReader>, math: boolean) {
+type HistoryHits = Map<string, NonNullable<ReturnType<typeof contentMatch>>>;
+
+function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof messageReader>, math: boolean, older: HistoryHits) {
   type Result = { chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
   const term = query.trim().toLowerCase();
   const pattern = literal(query.trim());
@@ -1089,7 +1093,7 @@ function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof me
     const start = title.toLowerCase().indexOf(term);
     const visible = start >= 0 || path.toLowerCase().includes(term) ||
       (!solo && chat.project.name.toLowerCase().includes(term));
-    const snippet = term ? contentMatch(chat, pattern, read, math, required) : undefined;
+    const snippet = term ? contentMatch(chat, pattern, read, math, required) ?? older.get(chat.id) : undefined;
     if (visible || snippet) {
       (start === 0 ? first : rest).push({ chat, title, path, snippet });
     }
@@ -1101,7 +1105,64 @@ function Search(p: { nav: Navigation; height: number }) {
   const { nav } = p;
   const query = signal("");
   const read = messageReader();
-  const matches = computed(() => searchSessions(nav.history(), query(), read, nav.app.device.values().mathRendering));
+  const older = signal<HistoryHits>(new Map());
+  const matches = computed(() => searchSessions(nav.history(), query(), read, nav.app.device.values().mathRendering, older()));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let generation = 0;
+  let pending: Promise<void> | undefined;
+  cleanup(() => {
+    generation++;
+    if (timer !== undefined) clearTimeout(timer);
+  });
+  async function scan(ticket: number) {
+    const term = query().trim();
+    const pattern = literal(term);
+    const required = requiredCharacters(term);
+    const chats = new Map(nav.history().filter((c) => c.log.before()).map((c) => [c.id, c]));
+    const hits: HistoryHits = new Map();
+    type Range = [string, number, number];
+    type Hit = [string, number, string, boolean, ["file" | "reference" | "review" | "user" | "reply", string, string][]];
+    const ranges: Range[] = [...chats.values()].map((c) => [c.id, 0, c.log.before()]);
+    try {
+      while (ranges.length && ticket === generation) {
+        const candidates: Hit[] = JSON.parse(await nav.app.searchHistory(term, ranges.splice(0, 256)));
+        if (ticket !== generation) return;
+        for (const [id, index, binding, manual, items] of candidates) {
+          const chat = chats.get(id)!;
+          const source = chat.log.bindings.find((b) => b.id === binding);
+          for (const [kind, text, nativeId] of items) {
+            if (kind === "reply" && source?.harness === "opencode" &&
+              (manual || nav.app.hiddenSummary(nativeId, source.threadId))) continue;
+            const message = kind === "user" || kind === "reply";
+            const raw = message ? read({ kind, text }, nav.app.device.values().mathRendering, false, required) : text;
+            const label = kind === "file" ? "附件" : kind === "reference" ? "Reference" : "Message";
+            const hit = matchExcerpt(pattern, raw, label, message ? -1 : undefined);
+            if (hit) {
+              hits.set(id, hit);
+              break;
+            }
+          }
+          if (!hits.has(id) && index + 1 < chat.log.before()) ranges.push([id, index + 1, chat.log.before()]);
+        }
+        older.set(new Map(hits));
+      }
+    } catch {
+      if (ticket === generation) nav.app.error.set("无法搜索较早的消息，请重试。");
+    }
+  }
+  function searchHistory(value: string) {
+    generation++;
+    older.set(new Map());
+    pending = undefined;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    if (value.trim() && nav.history().some((c) => c.log.before())) {
+      timer = setTimeout(() => {
+        timer = undefined;
+        pending = scan(generation);
+      }, 150);
+    }
+  }
   const active = signal(0);
   let results: ListRef;
   let top = 0;
@@ -1117,11 +1178,24 @@ function Search(p: { nav: Navigation; height: number }) {
       results.scrollToIndex({ index, viewPosition: y < top ? 0 : 1, animated: false });
     }
   }
-  function submit(index = active()) {
+  async function submit(index = active()) {
+    const ticket = generation;
+    if (!matches()[index]) {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+        pending = scan(ticket);
+      }
+      if (pending) await pending;
+    }
     const result = matches()[index];
-    if (!result) return;
-    const target = result.snippet?.target;
+    if (ticket !== generation || !result) return;
+    let target = result.snippet?.target;
     const term = query().trim();
+    if (result.snippet && older().get(result.chat.id) === result.snippet) {
+      if (!await nav.app.loadEarlier(result.chat, true) || ticket !== generation) return;
+      target = contentMatch(result.chat, literal(term), read, nav.app.device.values().mathRendering, requiredCharacters(term))?.target;
+    }
     nav.select(result.chat);
     if (target && nav.app.chat() === result.chat && !nav.modal()) nav.locate?.(term, target);
   }
@@ -1175,6 +1249,7 @@ function Search(p: { nav: Navigation; height: number }) {
             set={(v) => {
               if (scrollable()) results.scrollToOffset({ offset: 0, animated: false });
               top = 0;
+              searchHistory(v);
               query.set(v);
               active.set(0);
             }}

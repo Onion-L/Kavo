@@ -17,7 +17,7 @@ pub enum Interaction {
     },
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Question {
     #[serde(default, skip_serializing)]
@@ -40,7 +40,7 @@ pub(crate) struct Question {
     options: Option<Vec<Choice>>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Choice {
     label: String,
