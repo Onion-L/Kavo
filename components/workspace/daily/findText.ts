@@ -16,13 +16,17 @@ export function textHits(text: string, pattern: RegExp) {
 
 export function messageReader() {
   const cache = new WeakMap<Message, { text: string; math: boolean; streaming: boolean; plain: string }>();
-  return (message: Message, math: boolean, streaming: boolean, required: RegExp[]) => {
+  return (message: Message, math: boolean, streaming: boolean, required: ReturnType<typeof requiredCharacters>) => {
     if (message.kind === "user") return message.text === "/compact" ? "" : displayText(message.text);
     if (message.kind !== "reply") return "";
     const text = displayText(message.text);
     const saved = cache.get(message);
     if (saved && saved.text === text && saved.math === math && saved.streaming === streaming) return saved.plain;
-    if (required.some((character) => !character.test(text)) && !text.includes("&") && !text.includes("[^")) return "";
+    for (const character of required) {
+      if (typeof character === "string" ? text.includes(character) : character.test(text)) continue;
+      if (!text.includes("&") && !text.includes("[^")) return "";
+      break;
+    }
     const plain = TextView.plainText(TextView.parse(text, { html: false, images: false, math, streaming }));
     cache.set(message, { text, math, streaming, plain });
     return plain;
@@ -30,8 +34,12 @@ export function messageReader() {
 }
 
 export function requiredCharacters(query: string) {
-  const characters = new Set(query.match(/[\p{L}\p{N}]/gu));
-  return [...characters].slice(0, 4).map((character) => new RegExp(character, "iu"));
+  const characters = new Set<string>();
+  for (const character of query) {
+    if (/[\p{L}\p{N}]/u.test(character)) characters.add(character);
+    if (characters.size === 4) break;
+  }
+  return [...characters].map((character) => /[一-鿿]/u.test(character) ? character : new RegExp(character, "iu"));
 }
 
 export type FileLocation = { line: number; end: number; column?: number };

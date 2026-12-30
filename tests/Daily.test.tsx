@@ -1135,6 +1135,15 @@ test("daily search: rendered words, entities and numbered footnotes survive filt
   expect(read("Note[^ref]\n\n[^ref]: Body", "[1]")).toContain("[1]");
 });
 
+test("daily search: Chinese characters, case folding and escaped entities stay searchable", () => {
+  const read = (text: string, query: string) =>
+    messageReader()({ kind: "reply", text }, false, false, requiredCharacters(query));
+  expect(read("**山**谷", "山谷")).toBe("山谷");
+  expect(read("山谷", "山顶")).toBe("");
+  expect(read("&#x5C71;谷", "山谷")).toBe("山谷");
+  expect(read("**K**avo", "Kavo")).toBe("Kavo");
+});
+
 test("daily search: opening a long list measures only nearby results and arrows wrap to distant rows", async () => {
   const app = await readingWindow({
     configure({ sessions }) {
@@ -1367,6 +1376,33 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBe(0);
   expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
+});
+
+test("daily tasks: restoring unopened tool history defers view state and keeps updates isolated", () => {
+  let reads = 0;
+  const stored: StoredTool = {
+    id: "first", action: "Read", target: "source", invocation: "", cwd: "/", state: "done",
+    get output() {
+      reads++;
+      return "a".repeat(65535) + "🌱";
+    },
+  };
+  const restored = restoreTools([stored]);
+  expect(restored.kind).toBe("tools");
+  expect(reads).toBe(0);
+  expect(restored.text).toBe("source");
+  const record = restored.calls()[0];
+  expect(record.value().output.length).toBe(65535);
+  expect(record.value().truncated).toBe(true);
+  record.expanded.set(true);
+  restored.expanded.set(true);
+  record.update({ ...record.value(), invocation: "read again" });
+  expect(restored.calls()[0]).toBe(record);
+  expect(restored.expanded()).toBe(true);
+  expect(restored.calls()[0].expanded()).toBe(true);
+  expect(restored.text).toBe("read again");
+  expect(stored.invocation).toBe("");
+  expect(reads).toBe(1);
 });
 
 test("daily tasks: state, title, duration and elapsed time follow the CLI's task record", () => {

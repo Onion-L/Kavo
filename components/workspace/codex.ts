@@ -1,5 +1,5 @@
 import { ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
-import { signal } from "nsh";
+import { signal, type Signal } from "nsh";
 import { steerPrefix } from "./contracts";
 import type { Dispatch, MessageQuestion, Prompt, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import { parsePlanText, type TodoItem } from "./daily/progress";
@@ -18,6 +18,7 @@ export type ToolState = ToolInfo & { verdict?: string; truncated?: boolean };
 
 function toolRecord(id: string, initial: ToolState) {
   const value = signal(initial);
+  let expanded: Signal<boolean> | undefined;
   function update(next: ToolState) {
     const limit = 65536;
     value.set({
@@ -27,11 +28,14 @@ function toolRecord(id: string, initial: ToolState) {
     });
   }
   update(initial);
-  return { id, value, update, expanded: signal(false) };
+  return {
+    id, value, update,
+    get expanded() { return expanded ??= signal(false); },
+  };
 }
 export type ToolRecord = ReturnType<typeof toolRecord>;
-function group(call: ToolRecord) {
-  const calls = signal([call]);
+function group(records: ToolRecord[]) {
+  const calls = signal(records);
   return {
     kind: "tools" as const,
     expanded: signal<boolean>(),
@@ -44,11 +48,28 @@ function group(call: ToolRecord) {
   };
 }
 export type ToolGroup = ReturnType<typeof group>;
+class RestoredTools implements ToolGroup {
+  readonly kind = "tools";
+  #source: StoredTool[] | ToolGroup;
+
+  constructor(calls: StoredTool[]) {
+    this.#source = calls;
+  }
+
+  private materialize(): ToolGroup {
+    if (Array.isArray(this.#source)) {
+      this.#source = group(this.#source.map(({ id, ...info }) => toolRecord(id, info)));
+    }
+    return this.#source;
+  }
+
+  get calls() { return this.materialize().calls; }
+  get expanded() { return this.materialize().expanded; }
+  get text() { return this.materialize().text; }
+}
+
 export function restoreTools(calls: StoredTool[]): ToolGroup {
-  const records = calls.map(({ id, ...info }) => toolRecord(id, info));
-  const restored = group(records[0]);
-  restored.calls.set(records);
-  return restored;
+  return new RestoredTools(calls);
 }
 
 export function trackTools(target: Target) {
@@ -58,7 +79,7 @@ export function trackTools(target: Target) {
     records.set(id, call);
     const last = target.messages().at(-1);
     if (last?.kind === "tools") last.calls.update((list) => [...list, call]);
-    else target.messages.update((list) => withMessage(list, list.length, group(call)));
+    else target.messages.update((list) => withMessage(list, list.length, group([call])));
   }
   function item(id: string, info: ToolInfo) {
     const call = records.get(id);
@@ -233,8 +254,8 @@ let connectionOrder = 0;
 
 export function createHarnessChat(initial: Harness = "codex") {
   const harness = signal<Harness>(initial);
-  const providers = { codex: modelCatalog("codex"), opencode: modelCatalog("opencode"), claude: modelCatalog("claude") };
-  const models = (source = harness()) => providers[source];
+  const providers: Partial<Record<Harness, ReturnType<typeof modelCatalog>>> = {};
+  const models = (source = harness()) => providers[source] ??= modelCatalog(source);
   let client: CodexSession | undefined;
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
   const busy = () => status() !== "idle";
