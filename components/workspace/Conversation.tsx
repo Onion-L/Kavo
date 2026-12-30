@@ -523,11 +523,18 @@ export function Conversation(p: Props) {
     quote.set(undefined);
     scroll.clearSelection();
   }
+  function turnKey(turn: Turn, index: number) {
+    const user = turn.user;
+    const key = p.chat.log.last && user?.turn ? JSON.stringify([user.turn.key, user.itemId]) : index;
+    return p.chat.id + ":" + key;
+  }
   function turnFromKey(key: string | undefined) {
     if (!key) return undefined;
     const prefix = p.chat.id + ":";
     if (!key.startsWith(prefix)) return undefined;
-    return turns()[Number(key.slice(prefix.length))];
+    const suffix = key.slice(prefix.length);
+    if (suffix.startsWith("[")) return turns().find((turn, i) => turnKey(turn, i) === key);
+    return turns()[Number(suffix)];
   }
   function resolveTarget(q: SelectionQuote): {
     turnStart: number;
@@ -589,8 +596,15 @@ export function Conversation(p: Props) {
     p.onEditQuote?.({ id, anchor: bounds, scrollY: liveY });
   }
   let quoteSerial = 0;
-  function reply(turn: Turn) {
+  async function reply(turn: Turn) {
     if (p.blocked || p.app.chat() !== p.chat) return;
+    const chat = p.chat;
+    if (chat.log.before() && turn.user?.turn) {
+      if (!await p.app.loadEarlier(chat, true) || chat !== p.app.chat() || chat !== p.chat || p.blocked) return;
+      const restored = turns().find((item) => item.user === turn.user);
+      if (!restored) return;
+      turn = restored;
+    }
     const plain = TextView.plainText(parseReply(turn.answer));
     const text = replyOpening(plain.trim() || displayText(turn.answer));
     const quotes = p.chat.quotes().filter((q) => !q.reply);
@@ -605,9 +619,11 @@ export function Conversation(p: Props) {
     scroll.clearSelection();
     p.onReply?.();
   }
-  function addQuote() {
+  async function addQuote() {
     const q = quote();
     if (!q || !q.text || p.app.chat() !== p.chat || p.blocked) return;
+    const chat = p.chat;
+    if (chat.log.before() && (!await p.app.loadEarlier(chat, true) || chat !== p.app.chat() || chat !== p.chat || p.blocked)) return;
     const issue = quoteError(p.chat.quotes().length, q.text);
     if (issue) {
       p.chat.error.set(issue);
@@ -733,7 +749,7 @@ export function Conversation(p: Props) {
       <View class="flex-1 min-h-0" selectable onSelectionChange={onSelectionChange}>
         <List
           each={turns()}
-          keyExtractor={(_, index) => p.chat.id + ":" + index}
+          keyExtractor={turnKey}
           class="flex-1"
           testID={p.hidden ? undefined : "transcript"}
           style={{ marginRight: -(p.rightInset ?? 0) }}

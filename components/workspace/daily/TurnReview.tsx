@@ -52,8 +52,9 @@ export function TurnReview(p: { app: Daily; chat: Chat; initial?: string; finder
     void chat.busy();
     void chat.updated();
     void chat.messages();
+    const earlier = chat.log.before();
     return chat.log.turns.map((turn, i) => ({
-      key: turn.key, title: "第 " + (i + 1) + " 轮", prompt: turn.consumed.text,
+      key: turn.key, title: "第 " + (earlier + i + 1) + " 轮", prompt: turn.consumed.text,
       eligible: turn.sentAt !== undefined && turn.request.mode !== "readOnly" &&
         ["completed", "interrupted", "failed"].includes(turn.status),
     })).reverse();

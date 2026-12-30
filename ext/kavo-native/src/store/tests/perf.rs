@@ -1,7 +1,10 @@
+#[cfg(unix)]
+mod scale;
+
 use super::*;
 use std::time::Instant;
 
-fn repeat_turn(row: &mut Value, count: usize) {
+pub(super) fn repeat_turn(row: &mut Value, count: usize) {
     let mut turn = row["turns"][0].clone();
     row["turns"] = (0..count)
         .map(|i| {
@@ -14,7 +17,7 @@ fn repeat_turn(row: &mut Value, count: usize) {
     row["draft"]["revision"] = json!(2 * count);
 }
 
-fn fixture(count: usize) -> Value {
+pub(super) fn fixture(count: usize) -> Value {
     let mut data = history(Path::new("/perf"));
     let mut row = data["sessions"][0].clone();
     row["turns"][0]["items"][1]["calls"][0]["output"] =

@@ -5,10 +5,11 @@ mod records;
 
 use crate::projects::Dispatch;
 use nsh_core::prelude::{blocking, module};
-pub(crate) use records::receipts::{ForkPoint, Phase, PriorTurns, Transcript};
+pub(crate) use records::receipts::{DispatchHistory, ForkPoint, Phase, PriorTurns, Transcript};
 use records::{
     Snapshot, drafts,
     receipts::{self, Change},
+    tables,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
@@ -21,7 +22,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 17;
+const VERSION: i32 = 18;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -188,6 +189,7 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
     create_receipts(tx)?;
     create_selection(tx)?;
     drafts::create(tx)?;
+    tables::create(tx)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     tx.pragma_update(None, "user_version", VERSION)?;
     Ok(())
@@ -260,6 +262,9 @@ fn write_snapshot(tx: &Transaction<'_>, json: &str) -> StoreResult<()> {
 }
 
 fn stored_snapshot(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
+    if tx.table_exists(None, "sessions")? {
+        return tables::read(tx, tables::View::Full, &mut Vec::new());
+    }
     let mut statement = tx.prepare("SELECT snapshot FROM workspace WHERE id = 1")?;
     let mut rows = statement.query([])?;
     let Some(row) = rows.next()? else {
@@ -283,7 +288,10 @@ fn previous(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
 }
 
 fn selected_snapshot(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
-    let data = stored_snapshot(tx)?;
+    selected(tx, stored_snapshot(tx)?)
+}
+
+fn selected(tx: &Transaction<'_>, data: Option<Snapshot>) -> StoreResult<Option<Snapshot>> {
     let selection = tx
         .query_row(
             "SELECT revision, current FROM selection WHERE id = 1",
@@ -332,12 +340,32 @@ fn select(db: &mut Connection, current: &str, revision: u64) -> StoreResult<()> 
 fn load(db: &mut Connection) -> StoreResult<String> {
     let tx = db.transaction()?;
     let snapshot = previous(&tx)?;
+    recovery(tx, snapshot, None)
+}
+
+fn recent(db: &mut Connection) -> StoreResult<String> {
+    let tx = db.transaction()?;
+    let mut deferred = Vec::new();
+    let mut snapshot = selected(&tx, tables::read(&tx, tables::View::Recent, &mut deferred)?)?;
+    if let Some(data) = &mut snapshot {
+        data.restore_drafts(&tx)?;
+    }
+    recovery(tx, snapshot, Some(deferred))
+}
+
+fn recovery(
+    tx: Transaction<'_>,
+    snapshot: Option<Snapshot>,
+    deferred: Option<Vec<tables::Deferred>>,
+) -> StoreResult<String> {
     let receipts = receipts::read(&tx, snapshot.as_ref())?;
     tx.commit()?;
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Recovery<'a> {
         snapshot: &'a Option<Snapshot>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        deferred: Option<Vec<tables::Deferred>>,
         receipts: Vec<receipts::Receipt>,
         #[serde(skip_serializing_if = "Vec::is_empty")]
         open_code_summaries: Vec<(String, &'a str)>,
@@ -347,6 +375,7 @@ fn load(db: &mut Connection) -> StoreResult<String> {
     });
     serde_json::to_string(&Recovery {
         snapshot: &snapshot,
+        deferred,
         receipts,
         open_code_summaries,
     })
@@ -354,10 +383,19 @@ fn load(db: &mut Connection) -> StoreResult<String> {
 }
 
 fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
-    let mut incoming = Snapshot::parse(json)?;
+    let incoming = Snapshot::parse(json)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let old = previous(&tx)?;
-    incoming.sync_attachments(&tx, old.as_ref())?;
+    persist(tx, incoming, old, None)
+}
+
+fn persist(
+    tx: Transaction<'_>,
+    mut incoming: Snapshot,
+    old: Option<Snapshot>,
+    changed: Option<&std::collections::HashSet<String>>,
+) -> StoreResult<()> {
+    let removed = incoming.sync_attachments(&tx, old.as_ref())?;
     incoming.check_update(old.as_ref())?;
     incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
@@ -369,10 +407,12 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     {
         tx.execute("DELETE FROM cli_sources WHERE session_id=?1", [id])?;
     }
-    let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
-    write_snapshot(&tx, &updated)?;
+    tables::write(&tx, &mut incoming, old.as_ref(), changed)?;
+    for id in removed {
+        tx.execute("DELETE FROM attachments WHERE id=?1 AND NOT EXISTS (SELECT 1 FROM turn_files WHERE attachment=?1)",[id])?;
+    }
     write_selection(&tx, &incoming, old.as_ref())?;
-    incoming.index_drafts(&tx)?;
+    incoming.update_drafts(&tx, changed)?;
     let restore = incoming.checkpoints(&tx, old.as_ref())?;
     tx.commit()?;
     restore.finish();
@@ -431,10 +471,11 @@ pub(crate) fn attachment_content(
 pub(crate) fn verify_dispatch(
     dispatch: &Dispatch,
     command: &str,
+    history: DispatchHistory,
 ) -> Result<(PriorTurns, Option<String>, Option<ForkPoint>), String> {
     local_directory()
         .and_then(|dir| connect(&dir, true))
-        .and_then(|mut db| receipts::verify(&mut db, dispatch, command))
+        .and_then(|mut db| receipts::verify(&mut db, dispatch, command, history))
         .map_err(StoreError::code)
 }
 
@@ -518,7 +559,34 @@ impl LocalStore {
     }
 
     pub async fn load() -> Result<String, String> {
+        run(recent).await.map_err(StoreError::code)
+    }
+
+    pub async fn export_history() -> Result<String, String> {
         run(load).await.map_err(StoreError::code)
+    }
+
+    pub async fn page(
+        session: String,
+        before: u32,
+        all: bool,
+        revision: u64,
+    ) -> Result<String, String> {
+        run(move |db| tables::page(db, &session, before as usize, all, revision))
+            .await
+            .map_err(StoreError::code)
+    }
+
+    pub async fn search_history(query: String, ranges: String) -> Result<String, String> {
+        run(move |db| tables::search(db, &query, &ranges))
+            .await
+            .map_err(StoreError::code)
+    }
+
+    pub async fn save_changes(json: String) -> Result<(), String> {
+        run(move |db| tables::save_changes(db, &json))
+            .await
+            .map_err(StoreError::code)
     }
 
     pub async fn prepare_attachment(
@@ -553,7 +621,8 @@ impl LocalStore {
     pub async fn can_restore(session: String, key: String) -> Result<bool, String> {
         run(move |db| {
             let tx = db.transaction()?;
-            Ok(previous(&tx)?.is_some_and(|s| s.can_restore(&tx, &session, &key)))
+            Ok(tables::for_session(&tx, &session)?
+                .is_some_and(|s| s.can_restore(&tx, &session, &key)))
         })
         .await
         .map_err(StoreError::code)

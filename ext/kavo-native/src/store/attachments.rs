@@ -13,7 +13,7 @@ const IMAGE_LIMIT: usize = 300 * 1024;
 const TEXT_LIMIT: usize = 32 * 1024;
 const BAD_IMAGE: &str = "无法读取图片，请使用有效的 PNG、JPEG 或 WebP。";
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Attachment {
     pub id: String,

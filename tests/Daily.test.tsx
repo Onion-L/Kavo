@@ -2844,7 +2844,7 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
 });
 
 async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers = false) {
-  await app.waitFor("Settings");
+  await app.waitUntil(() => app.accessibility("Settings")?.disabled === false);
   await app.press("Settings");
   await app.press("settings-Providers");
   await app.clear("codex-command");

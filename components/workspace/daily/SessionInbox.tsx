@@ -20,12 +20,12 @@ export function taskOf(c: Chat) {
   if (c.codex.approvals().length) return tasks.approval;
   if (c.codex.questions().length) return tasks.question;
   if (c.codex.needsReview()) return tasks.unknown;
-  if (!c.busy() && c.log.turns.at(-1)?.status === "failed" && !c.dismissedFailure()) return tasks.failure;
+  if (!c.busy() && (c.log.turns.at(-1) ?? c.log.last)?.status === "failed" && !c.dismissedFailure()) return tasks.failure;
   if (c.unread()) return tasks.unread;
 }
 
 export function sessionTitle(c: Chat) {
-  if (c.title() !== "新建会话" || c.messages().length) return displayText(c.title());
+  if (c.title() !== "新建会话" || c.messages().length || c.log.before()) return displayText(c.title());
   const draft = c.draft().trim().replace(/\s+/g, " ") || c.files()[0] || c.attachments()[0]?.name || c.quotes()[0]?.text || c.reviews()[0]?.comment;
   return draft ? displayText(draft).match(/^.{0,36}/su)![0] : c.title();
 }

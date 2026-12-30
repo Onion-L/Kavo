@@ -9,7 +9,8 @@ async function openTerminal(draft = "原会话") {
   const app = await open("../App.tsx", {
     platform: "macos", width: 1120, height: 740,
     modules: { "kavo-native": {
-      "LocalStore.save": () => {},
+      "LocalStore.saveChanges": () => {},
+      "LocalStore.saveDraft": () => {},
       "LocalStore.select": () => {},
     } },
   });
@@ -158,7 +159,8 @@ test("terminal: PTY input, resize, view recovery and shutdown stay with the orig
     platform: "macos", width: 1120, height: 740,
     modules: {
       "kavo-native": {
-        "LocalStore.save": (raw: string) => { writes.push(raw); },
+        "LocalStore.saveChanges": (raw: string) => { writes.push(raw); },
+        "LocalStore.saveDraft": (...args: unknown[]) => { writes.push(JSON.stringify(args)); },
         "LocalStore.select": () => {},
       },
     },

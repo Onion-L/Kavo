@@ -1218,7 +1218,6 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
     };
     assert_eq!(reply.kind, "message");
     let prior = PriorTurns::from([(started.id, Some([(reply.id, reply.text)].into()))]);
-    let known = prior.keys().cloned().collect();
     let resume = OpenThread::Resume(original.as_str(), &prior);
     first.terminate().await;
     for (mode, expected) in [
@@ -1241,7 +1240,7 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
             .await
             .unwrap();
         let (mut req, _cancel, mut events) = request(model);
-        let result = server.turn_with_source(&mut req, &script, &known).await;
+        let result = server.turn_with_source(&mut req, &script, &prior).await;
         req.end(result);
         let mut seen = Vec::new();
         while let Some(event) = events.recv().await {

@@ -1,4 +1,4 @@
-import { computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, Overlay, Scroll, signal, View, type InputRef, type ViewRef } from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, themePalette, tones, tc, foreground } from "../controls";
@@ -185,8 +185,18 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     void app.loadProvider(chat, source(), true);
     input.focus();
   }
+  let choice = 0;
+  cleanup(() => { choice++; });
   function choose(o: ModelOption | undefined, enterLevels = false, index?: number) {
     if (!o || loading() || app.chat() !== chat || !matches().includes(o)) return;
+    const ticket = ++choice;
+    if (!queueKey && source() !== chat.codex.harness() && chat.log.before()) {
+      const target = source();
+      void app.loadEarlier(chat, true).then((ok) => {
+        if (ok && ticket === choice && p.active && source() === target) choose(o, enterLevels, index);
+      });
+      return;
+    }
     const choices = levelsOf(o);
     const value = index === undefined ? lastEffort(chat, source(), o) : choices[index]?.id;
     if (value === undefined) return;

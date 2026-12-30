@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { contextFor, handoffOptions } from "../components/workspace/handoff";
-import { writer } from "../components/workspace/history";
+import { incremental, writer } from "../components/workspace/history";
 import { fileLink } from "../components/workspace/daily/findText";
 import type {
   Draft,
@@ -94,13 +94,21 @@ function fixture(phase: Receipt["phase"] | "prepared" | "finished", next = "", h
   };
 }
 
-async function boot(history: Recovery, fault?: "write" | "directory" | "writer", urlScheme?: string, fileText?: string) {
+type Fault = "write" | "directory" | "writer";
+
+function boot(history: Recovery, fault?: Fault, urlScheme?: string, fileText?: string) {
+  return openHistory("../App.tsx", history, fault, urlScheme, fileText);
+}
+
+async function openHistory(screen: string, history: Recovery, fault?: Fault, urlScheme?: string, fileText?: string) {
   const lookups: string[] = [];
   const saves: Snapshot[] = [];
   const edits: unknown[][] = [];
   const selections: { current: string; revision: number }[] = [];
+  const pages: unknown[][] = [];
+  const patches: { snapshot: Snapshot; prefixes: Record<string,number> }[] = [];
   let fail = fault === "write";
-  const app = await open("../App.tsx", {
+  const app = await open(screen, {
     platform: "macos",
     width: 1060,
     height: 720,
@@ -109,6 +117,12 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
     modules: {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify(history),
+        "LocalStore.page": (...args: unknown[]) => {
+          pages.push(args);
+          return JSON.stringify({ start: 0, turns: fixture("finished").snapshot!.sessions[0].turns });
+        },
+        "LocalStore.searchHistory": () => JSON.stringify([["s", 0, "b", false, [["reply", "recorded answer", "answer"]]]]),
+        "LocalStore.saveChanges": (raw: string) => patches.push(JSON.parse(raw)),
         ...(fileText && { "Projects.read": () => fileText, "Projects.entries": () => [] }),
         "Projects.standalone": () => ({ path: "/example", identity: "solo:3:7" }),
         "LocalStore.saveDraft": (...args: unknown[]) => {
@@ -163,6 +177,8 @@ async function boot(history: Recovery, fault?: "write" | "directory" | "writer",
   await app.waitFor("message");
   return {
     app,
+    pages,
+    patches,
     saves,
     selections,
     edits,
@@ -614,6 +630,137 @@ function twoReplies() {
   });
   return history;
 }
+
+function paginated() {
+  const history = twoReplies();
+  history.snapshot!.sessions[0].turns.shift();
+  history.deferred = [{ id: "s", before: 1, key: "k2", status: "completed" }];
+  return history;
+}
+
+function pagingFlow() {
+  return openHistory("./PagingFlow.tsx", paginated());
+}
+
+test("paging: sending never consumes edits made while a page is in flight", async () => {
+  const { app, patches } = await pagingFlow();
+  await app.press("send");
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("sent=")));
+  expect(app.texts().find((t) => t.startsWith("sent="))).toBe("sent=,draft=B");
+  expect(patches.flatMap((p) => p.snapshot.sessions.flatMap((s) => s.turns))).toEqual([]);
+});
+
+test("paging: confirmed rewind locks cancellation until the write finishes", async () => {
+  const { app, patches } = await pagingFlow();
+  await app.press("rewind");
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("locked=")));
+  expect(app.texts().find((t) => t.startsWith("locked="))).toBe("locked=true,done=true,released=true");
+  expect(patches.filter((p) => p.snapshot.rewind?.restoreFiles).length).toBe(1);
+});
+
+test("paging: search during generation preserves live and settled message boundaries", async () => {
+  const { app, patches } = await pagingFlow();
+  await app.press("stream");
+  await app.waitUntil(() => app.texts().some((t) => t.startsWith("messages=")));
+  expect(app.texts().find((t) => t.startsWith("messages="))).toBe("messages=first message|recorded answer|second message|second answer|third|answer");
+  const writes = patches.flatMap((p) => p.snapshot.sessions.flatMap((s) => s.turns)).slice(-2);
+  expect(writes.map((t) => t.status)).toEqual(["pending", "completed"]);
+  for (const t of writes) expect(t.items.map((i) => i.kind)).toEqual(["user", "reply"]);
+});
+
+test("paging: turn numbers stay absolute after loading earlier messages", async () => {
+  const { app } = await boot(paginated());
+  await app.press("Toggle right sidebar");
+  await app.waitFor("逐轮");
+  await app.press("逐轮");
+  await app.waitFor("turn-diff-k2");
+  expect(app.shows("第 2 轮")).toBe(true);
+  await app.press("earlier-messages");
+  await app.waitFor("turn-diff-k");
+  expect(app.shows("第 1 轮")).toBe(true);
+  expect(app.shows("第 2 轮")).toBe(true);
+});
+
+test("paging: downgrade is persisted before the first text-only draft write", async () => {
+  const history = paginated();
+  history.snapshot!.sessions[0].draft.settings = { ...settings, mode: "fullAccess" };
+  const { app, patches, edits } = await boot(history);
+  await app.type("message", "B");
+  await app.wait(180);
+  const saved = patches[0]?.snapshot.sessions[0]?.draft;
+  expect(saved?.settings.mode).toBe("confirm");
+  expect(edits).toEqual([["s", "d", 9, 4, "B"]]);
+});
+
+test("switching loads a background session once without saving its messages", async () => {
+  const history = fixture("finished", "draft one");
+  const other = fixture("finished", "draft two").snapshot!.sessions[0];
+  other.id = "other";
+  other.title = "second session";
+  other.draft.id = "d2";
+  other.turns = [];
+  history.snapshot!.sessions.push(other);
+  history.deferred = [{ id: other.id, before: 1, key: "k", status: "completed" }];
+  const { app, selections, patches, pages } = await boot(history);
+  expect(pages).toEqual([]);
+  await app.press("session-other");
+  await app.wait(180);
+  expect(app.value("message")).toBe("draft two");
+  expect(app.shows("recorded answer")).toBe(true);
+  await app.press("session-s");
+  await app.press("session-other");
+  await app.wait(180);
+  expect(pages.length).toBe(1);
+  expect(selections.map((s) => s.current)).toEqual(["other", "s", "other"]);
+  expect(patches).toEqual([]);
+});
+
+test("history pages preserve current draft and never rewrite settled messages", async () => {
+  const { app, pages, patches, lookups } = await boot(paginated());
+  expect(app.shows("recorded answer")).toBe(false);
+  await app.type("message", "pending draft");
+  await app.press("earlier-messages");
+  await app.wait(190);
+  expect(app.value("message")).toBe("pending draft");
+  expect(app.shows("recorded answer")).toBe(true);
+  expect(app.shows("second answer")).toBe(true);
+  expect(app.shows("earlier-messages")).toBe(false);
+  expect(pages.length).toBe(1);
+  expect(patches.flatMap((p) => p.snapshot.sessions.flatMap((s) => s.turns))).toEqual([]);
+  expect(lookups).toEqual([]);
+});
+
+test("search opens a match in an unloaded page without contacting the model", async () => {
+  const { app, pages, lookups } = await boot(paginated());
+  await app.keyboard.press("mod+k");
+  await app.type("session-search", "recorded answer");
+  await app.submit("session-search");
+  await app.waitFor("find-input");
+  expect(app.value("find-input")).toBe("recorded answer");
+  expect(pages.length).toBe(1);
+  expect(lookups).toEqual([]);
+});
+
+test("incremental retries keep the committed prefix and omit the already stored turns", async () => {
+  const data = paginated().snapshot!;
+  const row = data.sessions[0];
+  row.before = 1;
+  const payloads: string[] = [];
+  const save = incremental(data.sessions, new Set(), async (raw) => {
+    payloads.push(raw);
+    if (payloads.length === 1) throw new Error("full");
+  });
+  row.title = "renamed";
+  await save(data).catch(() => {});
+  await save(data);
+  expect(payloads[0]).toBe(payloads[1]);
+  expect(JSON.parse(payloads[1]).prefixes).toEqual({ s: 2 });
+  expect(JSON.parse(payloads[1]).snapshot.sessions[0].turns).toEqual([]);
+  row.turns.unshift(fixture("finished").snapshot!.sessions[0].turns[0]);
+  row.before = 0;
+  await save(data);
+  expect(JSON.parse(payloads[2]).snapshot.sessions).toEqual([]);
+});
 
 test("recovery: only the hovered reply offers actions without moving the next turn", async () => {
   const history = twoReplies();

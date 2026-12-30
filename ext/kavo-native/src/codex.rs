@@ -10,7 +10,7 @@ mod turn;
 
 use crate::{
     Mode,
-    store::{ForkPoint, PriorTurns},
+    store::{DispatchHistory, ForkPoint, PriorTurns},
 };
 pub use approvals::Answer;
 pub use interaction::Interaction;
@@ -156,6 +156,7 @@ impl Request {
         cwd: &str,
         command: &str,
         thread: &mut Option<String>,
+        history: DispatchHistory,
     ) -> Result<(PriorTurns, Option<ForkPoint>)> {
         let Some(dispatch) = &self.dispatch else {
             return Ok((PriorTurns::new(), None));
@@ -178,7 +179,8 @@ impl Request {
             return Err("已连接线程与原会话不匹配。".into());
         }
         dispatch.verify(cwd, original)?;
-        let (prior_turns, handoff, fork) = crate::store::verify_dispatch(dispatch, command)?;
+        let (prior_turns, handoff, fork) =
+            crate::store::verify_dispatch(dispatch, command, history)?;
         crate::projects::append_skills(cwd, dispatch, &mut self.text)?;
         if let Some(prefix) = handoff {
             if self.compact() {
@@ -370,20 +372,24 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
             request.end(status);
             continue;
         }
-        let (prior_turns, fork) = match request.verify_binding(&cwd, &command, &mut thread_id) {
-            Ok(ids) => ids,
-            Err(error) => {
-                request.end(Err(error));
-                continue;
-            }
-        };
-        if server
+        let reuse = server
             .as_ref()
-            .is_some_and(|s| s.mode != request.mode || s.selected != request.model)
-        {
+            .is_some_and(|s| s.mode == request.mode && s.selected == request.model);
+        let history = if reuse {
+            DispatchHistory::Ids
+        } else {
+            DispatchHistory::Replies
+        };
+        let (mut prior_turns, fork) =
+            match request.verify_binding(&cwd, &command, &mut thread_id, history) {
+                Ok(ids) => ids,
+                Err(error) => {
+                    request.end(Err(error));
+                    continue;
+                }
+            };
+        if !reuse {
             server = None;
-        }
-        if server.is_none() {
             let open = match (thread_id.as_deref(), fork.as_ref()) {
                 (Some(id), _) => OpenThread::Resume(id, &prior_turns),
                 (None, Some(point)) => OpenThread::Fork(point),
@@ -417,8 +423,10 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
                     continue;
                 }
             }
+            for replies in prior_turns.values_mut() {
+                *replies = None;
+            }
         }
-        let prior_ids = prior_turns.into_keys().collect();
         let Some(connected) = server.as_mut() else {
             break;
         };
@@ -466,7 +474,7 @@ async fn serve(cwd: String, command: String, mut requests: mpsc::Receiver<Reques
         let result = match validation.and_then(|()| directory.verify()) {
             Ok(()) => {
                 connected
-                    .turn_with_source(&mut request, &command, &prior_ids)
+                    .turn_with_source(&mut request, &command, &prior_turns)
                     .await
             }
             Err(error) => Err(error),
@@ -1096,7 +1104,7 @@ impl Server {
 
     #[cfg(test)]
     async fn turn(&mut self, request: &mut Request) -> Result<String> {
-        self.turn_with_source(request, "", &HashSet::new()).await
+        self.turn_with_source(request, "", &PriorTurns::new()).await
     }
 
     async fn start_compaction(
@@ -1137,7 +1145,7 @@ impl Server {
         &mut self,
         request: &mut Request,
         command: &str,
-        prior_turns: &HashSet<String>,
+        prior_turns: &PriorTurns,
     ) -> Result<String> {
         let goal_command = goal::goal_command(&request.text);
         if let Some(control @ (GoalCommand::Show | GoalCommand::Clear | GoalCommand::Pause)) = &goal_command {
@@ -1271,7 +1279,7 @@ impl Server {
         }
         let result = Self::result(method, result)?;
         let turn = field(&result, "/turn/id")?.to_owned();
-        if prior_turns.contains(&turn) {
+        if prior_turns.contains_key(&turn) {
             return Err("Codex 返回了已记录的轮次编号，请核对原线程。".into());
         }
         request.emit("started", &turn, "")?;

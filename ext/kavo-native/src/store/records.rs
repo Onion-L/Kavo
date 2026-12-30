@@ -1,8 +1,9 @@
 pub(super) mod checkpoints;
 pub(super) mod drafts;
-pub(super) mod receipts;
 mod item;
+pub(super) mod receipts;
 mod rewind;
+pub(super) mod tables;
 mod v1;
 
 use super::{
@@ -73,9 +74,9 @@ struct Preferences {
     last_harness: Option<Harness>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Session {
+pub(super) struct Session {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     archived: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -109,11 +110,13 @@ struct Session {
     retained: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retained_summaries: Vec<(String, String)>,
+    #[serde(skip)]
+    turn_offset: usize,
     turns: Vec<Turn>,
     needs_review: bool,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct MessageQuestion {
     turn_key: String,
@@ -125,7 +128,7 @@ struct MessageQuestion {
     responding_turn: Option<String>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct QueueItem {
     key: String,
@@ -134,7 +137,7 @@ struct QueueItem {
     target: Option<QueueTarget>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct QueueTarget {
     harness: Harness,
@@ -150,7 +153,7 @@ impl QueueTarget {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct QueuePosition {
     key: String,
@@ -159,7 +162,7 @@ struct QueuePosition {
     target: Option<QueueTarget>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Fork {
     session_id: String,
@@ -168,14 +171,14 @@ struct Fork {
     messages: Vec<ForkMessage>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum ForkMessage {
     User { text: String },
     Reply(Reply),
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Binding {
     id: String,
@@ -185,7 +188,7 @@ struct Binding {
     confirmed_model: String,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum ExcerptSource {
     File {
@@ -218,7 +221,7 @@ impl ExcerptSource {
     }
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct QuoteRef {
     id: String,
@@ -270,7 +273,7 @@ impl QuoteRef {
     }
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ReviewComment {
     id: String,
@@ -285,7 +288,7 @@ struct ReviewComment {
     comment: String,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum ReviewSource {
     Worktree,
@@ -295,7 +298,7 @@ enum ReviewSource {
     Turn,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum ReviewSide {
     Old,
@@ -349,7 +352,7 @@ impl ReviewComment {
     }
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Draft {
     id: String,
@@ -371,7 +374,7 @@ struct Draft {
     handoff: Option<Handoff>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Handoff {
     target: Harness,
@@ -383,7 +386,7 @@ fn codex() -> Harness {
     Harness::Codex
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Settings {
     model: String,
@@ -391,7 +394,7 @@ struct Settings {
     mode: Mode,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Turn {
     key: String,
@@ -408,7 +411,7 @@ struct Turn {
     items: Vec<Item>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum Status {
     Pending,
@@ -419,7 +422,7 @@ enum Status {
     Unknown,
 }
 
-#[derive(Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Item {
     id: String,
@@ -428,7 +431,7 @@ struct Item {
     body: Body,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Reply {
     text: String,
@@ -436,7 +439,7 @@ struct Reply {
     updated_at: Option<u64>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Body {
     User { text: String },
@@ -446,7 +449,7 @@ enum Body {
     Tools { calls: Vec<StoredTool> },
 }
 
-#[derive(Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StoredTool {
     id: String,
@@ -466,7 +469,7 @@ struct StoredTool {
     background: Option<StoredBackground>,
 }
 
-#[derive(Default, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 struct StoredBackground {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -481,18 +484,16 @@ struct StoredBackground {
     output_file: Option<String>,
 }
 
-impl Turn {
-    fn valid_item_ids(&self) -> bool {
-        if self.items.len() <= 4 {
-            return self.items.iter().enumerate().all(|(index, item)| {
-                !item.id.is_empty() && self.items[..index].iter().all(|prior| prior.id != item.id)
-            });
-        }
-        let mut ids = HashSet::with_capacity(self.items.len());
-        self.items
-            .iter()
-            .all(|item| !item.id.is_empty() && ids.insert(&item.id))
+fn valid_item_ids(items: &[Item]) -> bool {
+    if items.len() <= 4 {
+        return items.iter().enumerate().all(|(index, item)| {
+            !item.id.is_empty() && items[..index].iter().all(|prior| prior.id != item.id)
+        });
     }
+    let mut ids = HashSet::with_capacity(items.len());
+    items
+        .iter()
+        .all(|item| !item.id.is_empty() && ids.insert(&item.id))
 }
 
 impl Draft {
@@ -637,7 +638,9 @@ impl Snapshot {
     }
 
     pub(super) fn has_message_questions(&self) -> bool {
-        self.sessions.iter().any(|s| !s.pending_questions.is_empty())
+        self.sessions
+            .iter()
+            .any(|s| !s.pending_questions.is_empty())
     }
 
     pub(super) fn has_queue_targets(&self) -> bool {
@@ -766,7 +769,7 @@ impl Snapshot {
         &mut self,
         tx: &rusqlite::Transaction<'_>,
         old: Option<&Self>,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<Vec<String>> {
         let mut removed: HashSet<_> = old
             .into_iter()
             .flat_map(Self::attachments)
@@ -800,10 +803,7 @@ impl Snapshot {
                 file.read(tx)?;
             }
         }
-        for id in removed {
-            tx.execute("DELETE FROM attachments WHERE id=?1", [id])?;
-        }
-        Ok(())
+        Ok(removed.into_iter().cloned().collect())
     }
 
     pub(super) fn legacy_bindings(&self) -> bool {
@@ -947,7 +947,7 @@ impl Snapshot {
                         }
                     })
                     || !turn.consumed.valid()
-                    || !turn.valid_item_ids()
+                    || !valid_item_ids(&turn.items)
                 {
                     return false;
                 }

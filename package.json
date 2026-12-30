@@ -6,6 +6,7 @@
     "setup:grok": "sh tools/grok-build/install.sh",
     "login:grok": "node \"$HOME/.local/share/kavo/grok-build/kavo-grok.mjs\" login",
     "perf": "bun tests/perf/run.mjs",
+    "perf:storage": "bun tests/perf/storage.mjs",
     "perf:native": "bun tests/perf/native.mjs",
     "perf:memory": "sh tests/perf/memory.sh",
     "check:source": "cargo test --quiet --locked --manifest-path scripts/source-check/Cargo.toml",

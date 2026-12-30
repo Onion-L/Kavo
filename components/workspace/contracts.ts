@@ -154,6 +154,7 @@ export type MessageQuestion = {
   respondingTurn?: string;
 };
 export type RecordRow = {
+  before?: number;
   pendingQuestions?: MessageQuestion[];
   archived?: boolean;
   pinned?: boolean;
@@ -200,6 +201,7 @@ export type Snapshot = {
   };
 };
 export type Recovery = {
+  deferred?: { id: string; before: number; key: string; status: Turn["status"] }[];
   snapshot: Snapshot | null;
   receipts: Receipt[];
   openCodeSummaries?: [messageId: string, threadId: string][];

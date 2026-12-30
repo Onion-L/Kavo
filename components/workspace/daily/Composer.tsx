@@ -426,7 +426,8 @@ export function Composer(p: {
   const queueActionFullLabel = () => !chat.busy() && !chat.queueEdit() ? "加入队列" :
     chat.queueEdit() ? "保存修改" : "下一轮发送";
   const queueActionHint = () => keymap.label(chat.queueEdit() ? keys().send : keys().queue);
-  const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() : readyInput());
+  const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() :
+    !chat.log.loading() && (!chat.log.before() || !!chat.log.turns.length) && readyInput());
   const canSteer = () => !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
     !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
     !chat.attachments().length && !chat.skills().length && !chat.quotes().length && !chat.reviews().length;
