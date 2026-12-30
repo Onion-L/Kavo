@@ -10,7 +10,7 @@ import { motion } from "../motion";
 import { skillParts } from "./mention";
 
 const spacing = 8;
-const stripWidth = 24;
+const stripWidth = 12;
 const minItems = 2;
 const minMarkSpacing = 5;
 const restingDistance = 3;

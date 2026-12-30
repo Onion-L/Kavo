@@ -1318,6 +1318,8 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   const strip = app.layout("timeline-minimap")!;
   expect([strip.width, strip.height]).toEqual([40, 524]);
   expect(strip.x - app.layout("transcript")!.x).toBe(12);
+  expect(app.layout("minimap-marks")!.width).toBe(12);
+  expect(app.layout("minimap-strip-99")!.width).toBe(12);
   expect(app.viewStyle("minimap-rail")!.opacity).toBe(1);
   expect(app.count("minimap-card")).toBe(0);
   expect(app.count("minimap-strip-0")).toBe(0);
