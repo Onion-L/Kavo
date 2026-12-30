@@ -395,12 +395,17 @@ impl ClaudeModels {
     }
 }
 
+enum Worker {
+    Persistent(mpsc::Sender<codex::Request>),
+    OpenCode(acp::Worker),
+}
+
 #[class]
 pub struct CodexSession {
     cwd: String,
     command: String,
     needs_review: bool,
-    worker: Option<mpsc::Sender<codex::Request>>,
+    worker: Option<Worker>,
     harness: Option<Harness>,
     cancel: Option<mpsc::Sender<()>>,
     answers: Option<mpsc::Sender<codex::Answer>>,
@@ -443,16 +448,19 @@ impl CodexSession {
         if let Some(d) = &mut dispatch {
             d.mode = mode;
         }
-        let worker = match &self.worker {
+        let worker = match &mut self.worker {
             Some(worker) => worker,
             None => {
-                let spawn = match source {
-                    Harness::Codex => codex::spawn,
-                    Harness::Opencode => acp::spawn,
-                    Harness::Claude => claude::spawn,
+                let worker = match source {
+                    Harness::Codex => {
+                        Worker::Persistent(codex::spawn(self.cwd.clone(), self.command.clone())?)
+                    }
+                    Harness::Opencode => Worker::OpenCode(acp::Worker::default()),
+                    Harness::Claude => {
+                        Worker::Persistent(claude::spawn(self.cwd.clone(), self.command.clone())?)
+                    }
                     Harness::Gemini => return Err("Unsupported harness".into()),
                 };
-                let worker = spawn(self.cwd.clone(), self.command.clone())?;
                 self.harness = Some(source);
                 self.worker.insert(worker)
             }
@@ -474,9 +482,12 @@ impl CodexSession {
             events,
             cancelled,
         };
-        worker
-            .try_send(request)
-            .map_err(|_| "Local worker stopped. Start a new chat.")?;
+        match worker {
+            Worker::Persistent(tx) => tx
+                .try_send(request)
+                .map_err(|_| "Local worker stopped. Start a new chat.")?,
+            Worker::OpenCode(worker) => worker.send(&self.cwd, &self.command, request)?,
+        }
         self.cancel = Some(cancel);
         self.answers = Some(tx);
         self.interactions = Some(input);

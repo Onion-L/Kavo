@@ -2280,6 +2280,74 @@ test("daily handoff: rejected target restores the source and draft without repla
   await app.waitFor("text:echo:第二轮");
 });
 
+test("daily OpenCode: a warm peer resumes the original session and a permission change replaces it", async () => {
+  const app = await openCodeBridge("standalone");
+  await app.press("acp-probe");
+  await app.waitFor("text:echo:process-1-new");
+  await app.waitFor("idle");
+  await app.press("acp-probe");
+  await app.waitFor("text:echo:process-2-resume");
+  await app.waitFor("idle");
+  await app.press("full");
+  await app.waitFor("text:echo:full-access");
+  await app.waitFor("idle");
+  await app.press("acp-next");
+  await app.waitFor("text:echo:第二轮");
+  await app.waitFor("idle");
+  await app.press("acp-probe");
+  await app.waitFor("messages=process-probe|echo:process-1-new|process-probe|echo:process-2-resume|full-access|echo:full-access|第二轮|echo:第二轮|process-probe|echo:process-2-resume");
+});
+
+for (const refuseClose of [false, true]) {
+  test("daily OpenCode: switching threads reuses the process and isolates late events, refuseClose=" + refuseClose, async () => {
+    const app = await openCodeBridge("standalone");
+    await app.press("acp-alternate");
+    await app.waitFor("text:echo:alternate-session");
+    await app.waitFor("idle");
+    await app.press("acp-standalone");
+    await app.waitFor("text:echo:alternate-session", { state: "gone" });
+    await app.waitFor("local/basic/");
+    await app.press("acp-probe");
+    await app.waitFor("text:echo:process-1-new");
+    await app.waitFor("idle");
+    if (refuseClose) {
+      await app.press("acp-refuse-close");
+      await app.waitFor("text:echo:refuse-close");
+      await app.waitFor("idle");
+    }
+    await app.press("last");
+    await app.waitFor("text:echo:alternate-session");
+    await app.press("acp-probe");
+    const process = refuseClose ? 1 : 2;
+    await app.waitFor("messages=alternate-session|echo:alternate-session|process-probe|echo:process-" + process + "-resume");
+    await app.waitFor("idle");
+  });
+}
+
+for (const total of [2, 5]) {
+  test("daily OpenCode: only the latest idle peer stays warm and the other resumes its thread, sessions=" + total, async () => {
+    const app = await openCodeBridge("standalone");
+    for (let i = 0; i < total; i++) {
+      if (i) {
+        await app.press("acp-standalone");
+        await app.waitFor("text:echo:process-1-new", { state: "gone" });
+        await app.waitFor("local/basic/");
+      }
+      await app.press("acp-probe");
+      await app.waitFor("text:echo:process-1-new");
+      await app.waitFor("idle");
+    }
+    await app.press("acp-probe");
+    await app.waitFor("text:echo:process-2-resume");
+    await app.waitFor("idle");
+    await app.press("last");
+    await app.waitFor("text:echo:process-2-resume", { state: "gone" });
+    await app.press("acp-probe");
+    await app.waitFor("messages=process-probe|echo:process-1-new|process-probe|echo:process-1-resume");
+    await app.waitFor("idle");
+  });
+}
+
 test("daily OpenCode: two confirm turns keep the original binding and apply a new effort", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-first");

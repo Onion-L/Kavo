@@ -43,6 +43,7 @@ function Flow() {
     const project = app.projects().find((p) => p.path === path());
     const created = await (standalone ? app.standalone() : project ? app.create(project) : app.add(path()));
     if (!created) return;
+    if (standalone && !soloId) soloId = c().id;
     count = app.sessions().length;
     fresh.set(true);
     await app.loadProvider(c(), "opencode");
@@ -190,6 +191,9 @@ function Flow() {
               chat.command = original;
               disk.set("replaced=" + chat.modelError());
             })}
+            {command("acp-probe", () => send("process-probe"))}
+            {command("acp-refuse-close", () => send("refuse-close"))}
+            {command("acp-alternate", () => send("alternate-session"))}
             {command("acp-first", () => send("你好"))}
             {command("acp-cancel-before-dispatch", () => {
               const chat = c();

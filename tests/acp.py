@@ -10,7 +10,14 @@ home = Path(os.environ['HOME'])
 if 'KAVO_LAUNCH_LOG' in os.environ:
     with open(os.environ['KAVO_LAUNCH_LOG'], 'a') as f:
         print('acp', file=f)
+version_barrier = (home / 'version-barrier').exists()
 if sys.argv[1] == '--version':
+    if version_barrier:
+        until = time.monotonic() + 5
+        while not (home / 'peer-started').exists():
+            assert time.monotonic() < until
+            time.sleep(0.01)
+        time.sleep(0.1)
     print('1.19.7' if (home / 'bad-version').exists() else '1.19.6')
     sys.exit()
 if sys.argv[1] == 'models':
@@ -23,6 +30,8 @@ if sys.argv[1] == 'models':
     sys.exit()
 
 assert sys.argv[1] == 'acp'
+if version_barrier:
+    (home / 'peer-started').write_text(str(os.getpid()))
 
 
 def send(**data):
@@ -168,7 +177,12 @@ def edit_flag(forged, stopping):
     return decision
 
 
+prompts = 0
+closed_session = None
+refuse_close = False
 for line in sys.stdin:
+    if version_barrier:
+        (home / 'received').touch()
     received = time.monotonic_ns()
     msg = json.loads(line)
     method = msg['method']
@@ -179,7 +193,7 @@ for line in sys.stdin:
         if (home / 'slow-init').exists():
             (home / 'pid').write_text(str(os.getpid()))
             continue
-        result = dict(protocolVersion=1, agentCapabilities=dict(loadSession=True, sessionCapabilities=dict(resume={}), promptCapabilities=dict(image=True)))
+        result = dict(protocolVersion=1, agentCapabilities=dict(loadSession=True, sessionCapabilities=dict(resume={}, close={}), promptCapabilities=dict(image=True)))
         if (home / 'load-only').exists():
             result['agentCapabilities'].pop('sessionCapabilities')
     elif method == 'session/load':
@@ -203,10 +217,20 @@ for line in sys.stdin:
         if sid == 'extra':
             replay('user', 'extra')
         result = {}
+    elif method == 'session/close':
+        assert p['sessionId'] == sid
+        if refuse_close:
+            send(id=rid, error=dict(code=-32603, message='session still busy'))
+            continue
+        closed_session = sid
+        result = {}
     elif method in ('session/new', 'session/resume'):
         resumed = method == 'session/resume'
         permission = json.loads(os.environ['OPENCODE_PERMISSION'])
         sid = 'a'
+        if not resumed and (home / 'alternate-session').exists():
+            (home / 'alternate-session').unlink()
+            sid = 'w'
         if resumed and p.get('sessionId') not in ('wrong', 'invalid-id'):
             assert p['sessionId'] in ('w', 'a')
             sid = p['sessionId']
@@ -313,6 +337,19 @@ for line in sys.stdin:
         else:
             assert permission['edit'] == 'ask'
             assert permission['bash'] == 'ask' and permission['external_directory'] == 'deny'
+        prompts += 1
+        if text == 'refuse-close':
+            refuse_close = True
+        if text == 'process-probe':
+            if closed_session:
+                assert resumed and closed_session != sid
+                send(method='session/update', params=dict(sessionId=closed_session, update=dict(
+                    sessionUpdate='agent_message_chunk', content=dict(type='text', text='late'))))
+                send(method='session/request_permission', id=57, params=dict(sessionId=closed_session))
+                assert json.loads(sys.stdin.readline())['result']['outcome']['outcome'] == 'cancelled'
+            text = f'process-{prompts}-{"resume" if resumed else "new"}'
+        if text == 'alternate-session':
+            (home / 'alternate-session').touch()
         if text == '第二轮':
             assert resumed and model == 'local/smart' and effort == 'high'
         if text == '你好':
