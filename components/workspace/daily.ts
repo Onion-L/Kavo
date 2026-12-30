@@ -647,6 +647,17 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (turn.start < (c.log.fork?.messages.length ?? 0)) return true;
     return turn.user.turn?.status === "completed";
   }
+  function forkTitle(c: Chat) {
+    const title = c.title();
+    const base = c.log.fork ? title.replace(/（\d+）$| 的分叉$/, "") || title : title;
+    const standalone = isStandalone(c.project);
+    const titles = new Set(sessions()
+      .filter((s) => standalone ? isStandalone(s.project) : s.project === c.project)
+      .map((s) => s.title()));
+    let number = 2;
+    while (titles.has(`${base}（${number}）`)) number++;
+    return `${base}（${number}）`;
+  }
   async function fork(c: Chat, turn: DisplayTurn) {
     if (disposed || !ready() || managing() || chat() !== c || !available(c) || !canFork(c, turn)) return;
     const source = c.messages();
@@ -655,7 +666,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (origin && !c.log.turns.includes(origin)) return;
     const harness = c.log.bindings.find((b) => b.id === origin?.bindingId)?.harness ?? c.codex.harness();
     const branch = conversation(c.project, harness);
-    branch.title.set(c.title() + " 的分叉");
+    branch.title.set(forkTitle(c));
     branch.codex.selected.set(origin?.request.model ?? c.codex.selected());
     branch.codex.effort.set(origin?.request.effort ?? c.codex.effort());
     if (concurrent(branch) || c.codex.mode() === "readOnly" || origin?.request.mode === "readOnly") branch.codex.mode.set("readOnly");

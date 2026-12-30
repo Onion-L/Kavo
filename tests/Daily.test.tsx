@@ -469,7 +469,7 @@ test("daily bridge: fork and reply continue at the selected answer after reopeni
   await chat.hover("message-1");
   expect(chat.shows("reply-time")).toBe(true);
   await chat.press("从这条回复分叉");
-  await chat.waitFor("id:chat-title >> text:expect-high 的分叉");
+  await chat.waitFor("id:chat-title >> text:expect-high（2）");
   expect(chat.shows("final4")).toBe(false);
   await chat.hover("message-1");
   await chat.press("回复这条回答");
@@ -507,7 +507,7 @@ test("daily bridge: OpenCode forks into a new session and receives the quoted hi
   await chat.waitFor("text:echo:你好");
   await chat.hover("message-1");
   await chat.press("从这条回复分叉");
-  await chat.waitFor("id:chat-title >> text:你好 的分叉");
+  await chat.waitFor("id:chat-title >> text:你好（2）");
   await chat.type("message", "branch-opencode");
   await chat.press("send");
   await chat.waitFor("text:echo:branch-ok");

@@ -810,7 +810,7 @@ test("recovery: fork at a completed response keeps only earlier conversation and
   const { app, saves, lookups } = await boot(history);
   await app.hover("message-1");
   await app.press("从这条回复分叉");
-  await app.waitFor("id:chat-title >> text:Offline 的分叉");
+  await app.waitFor("id:chat-title >> text:Offline（2）");
   expect(app.shows("recorded answer")).toBe(true);
   expect(app.shows("second answer")).toBe(false);
   expect(app.value("message")).toBe("");
@@ -823,11 +823,42 @@ test("recovery: fork at a completed response keeps only earlier conversation and
   expect(branch.draft.settings).toEqual(settings);
   expect(lookups).toEqual([]);
   const restored = await boot({ snapshot: data, receipts: [] });
+  expect(restored.app.shows("id:chat-title >> text:Offline（2）")).toBe(true);
   expect(restored.app.shows("recorded answer")).toBe(true);
   expect(restored.app.shows("second answer")).toBe(false);
   await restored.app.press("session-s");
   expect(restored.app.shows("second answer")).toBe(true);
   expect(restored.app.value("message")).toBe("原会话草稿");
+});
+
+test("recovery: repeated and nested forks share one sequence in the sidebar and header", async () => {
+  const history = twoReplies();
+  history.snapshot!.sessions[0].title = "你好";
+  const { app, saves } = await boot(history);
+  async function forkAs(title: string) {
+    await app.hover("message-1");
+    await app.press("从这条回复分叉");
+    await app.waitFor("id:chat-title >> text:" + title);
+    expect(app.count("id:sidebar >> text:" + title)).toBe(1);
+  }
+  await forkAs("你好（2）");
+  await app.press("session-s");
+  await forkAs("你好（3）");
+  await forkAs("你好（4）");
+  expect(saves.at(-1)!.sessions.map((s) => s.title)).toEqual(["你好（4）", "你好（3）", "你好（2）", "你好"]);
+});
+
+test("recovery: forking a legacy copy keeps its saved title and skips occupied numbers", async () => {
+  const history = inboxFixture();
+  const [source, other] = history.snapshot!.sessions;
+  source.title = "你好 的分叉";
+  source.fork = { sessionId: "original", messages: [{ kind: "user", text: "你好" }, { kind: "reply", text: "你好！" }] };
+  other.title = "你好（2）";
+  const { app, saves } = await boot(history);
+  await app.hover("message-1");
+  await app.press("从这条回复分叉");
+  await app.waitFor("id:chat-title >> text:你好（3）");
+  expect(saves.at(-1)!.sessions.find((s) => s.id === source.id)?.title).toBe("你好 的分叉");
 });
 
 test("recovery: deleting the original standalone chat leaves its fork and directory available", async () => {
@@ -837,7 +868,7 @@ test("recovery: deleting the original standalone chat leaves its fork and direct
   const { app, saves } = await boot(history);
   await app.hover("message-1");
   await app.press("从这条回复分叉");
-  await app.waitFor("id:chat-title >> text:Offline 的分叉");
+  await app.waitFor("id:chat-title >> text:Offline（2）");
   await app.rightClick("session-s");
   await app.press("删除会话");
   await app.press("confirm");
@@ -863,7 +894,7 @@ test("recovery: fork cannot bypass an uncertain result or open an unsaved copy",
   await failed.app.press("从这条回复分叉");
   await failed.app.waitFor("未保存 · 历史库只读，请检查目录权限。");
   expect(failed.app.shows("id:chat-title >> text:Offline")).toBe(true);
-  expect(failed.app.shows("Offline 的分叉")).toBe(false);
+  expect(failed.app.shows("Offline（2）")).toBe(false);
 });
 
 test("recovery: copying an offline answer keeps the draft and references untouched", async () => {
