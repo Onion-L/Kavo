@@ -29,16 +29,20 @@ static BOOL selected(sqlite3_stmt *query, const char *id) {
     return ok;
 }
 
-static BOOL hasInput(AXUIElementRef node) {
+static void readiness(AXUIElementRef node, BOOL *input, BOOL *reply) {
     NSString *role = attribute(node, kAXRoleAttribute);
-    if ([role isEqual:@"AXTextArea"] || [role isEqual:@"AXTextField"])
-        return [attribute(node, kAXEnabledAttribute) boolValue];
-    for (id child in attribute(node, kAXChildrenAttribute))
-        if (hasInput((__bridge AXUIElementRef)child)) return YES;
-    return NO;
+    if (([role isEqual:@"AXTextArea"] || [role isEqual:@"AXTextField"]) &&
+        [attribute(node, kAXDescriptionAttribute) isEqual:@"Message"] &&
+        [attribute(node, kAXEnabledAttribute) boolValue]) *input = YES;
+    if ([role isEqual:@"AXStaticText"] && [attribute(node, kAXValueAttribute) isEqual:@"KavoLastReply"])
+        *reply = YES;
+    for (id child in attribute(node, kAXChildrenAttribute)) {
+        if (*input && *reply) break;
+        readiness((__bridge AXUIElementRef)child, input, reply);
+    }
 }
 
-static int startup(const char *path) {
+static int startup(const char *path, int round) {
     NSTask *task = [NSTask new];
     task.executableURL = [NSURL fileURLWithPath:@(path)];
     task.standardOutput = NSFileHandle.fileHandleWithNullDevice;
@@ -51,13 +55,19 @@ static int startup(const char *path) {
         BOOL ready = NO;
         while (task.running && system.systemUptime - start < 8 && !ready) {
             @autoreleasepool {
-                for (id window in attribute(root, kAXWindowsAttribute))
-                    if (hasInput((__bridge AXUIElementRef)window)) ready = YES;
+                for (id window in attribute(root, kAXWindowsAttribute)) {
+                    BOOL input = NO, reply = NO;
+                    readiness((__bridge AXUIElementRef)window, &input, &reply);
+                    if (input && reply) ready = YES;
+                }
             }
             if (!ready) usleep(8000);
         }
         double elapsed = system.systemUptime - start;
-        if (!ready) return 1;
+        if (!ready) {
+            fprintf(stderr, "Expected an enabled composer and the last restored reply in the same window.\n");
+            return 1;
+        }
         NSMutableDictionary *rows = [NSMutableDictionary dictionary];
         buttons(root, rows);
         if (rows.count != 2) return 1;
@@ -74,8 +84,11 @@ static int startup(const char *path) {
         }
         double wake = (usage.ri_interrupt_wkups - initial) / (system.systemUptime - idle);
         [samples sortUsingSelector:@selector(compare:)];
-        printf("%.2f | %.2f | %.2f | %.2f\n", elapsed * 1000, samples[2].doubleValue / 1e6,
-               usage.ri_lifetime_max_phys_footprint / 1e6, wake);
+        if (round >= 0)
+            printf("KAVO_START [%d,%.6f,%.6f]\n", round, elapsed * 1000, samples[2].doubleValue / 1e6);
+        else
+            printf("%.2f | %.2f | %.2f | %.2f\n", elapsed * 1000, samples[2].doubleValue / 1e6,
+                   usage.ri_lifetime_max_phys_footprint / 1e6, wake);
         return 0;
     } @finally {
         CFRelease(root);
@@ -91,7 +104,7 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (argc == 2 && !strcmp(argv[1], "--check")) return 0;
-        if (argc == 3 && !strcmp(argv[1], "--startup")) return startup(argv[2]);
+        if (argc == 4 && !strcmp(argv[1], "--startup")) return startup(argv[2], atoi(argv[3]));
         if (argc != 7) return 1;
         AXUIElementRef system = AXUIElementCreateSystemWide();
         AXUIElementSetMessagingTimeout(system, 30);

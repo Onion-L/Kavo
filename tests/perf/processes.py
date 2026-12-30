@@ -12,13 +12,47 @@ import tempfile
 import time
 
 lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+timebase = (ctypes.c_uint32 * 2)()
+if ctypes.CDLL(None).mach_timebase_info(ctypes.byref(timebase)) or not all(timebase):
+    raise RuntimeError("Missing Mach timebase")
 
 
 def usage(pid):
     data = (ctypes.c_uint64 * 12)()
     if lib.proc_pid_rusage(pid, 0, ctypes.byref(data)) != 0:
         return None
-    return [data[9] / 1e6, data[5]]
+    cpu_ns = (data[2] + data[3]) * timebase[0] // timebase[1]
+    return [data[9] / 1e6, data[5], cpu_ns]
+
+
+def energy(observer, pid, db):
+    def read():
+        sample = usage(int(pid))
+        if not sample:
+            raise RuntimeError("Packaged client exited")
+        return time.monotonic(), sample[2], sample[1], sample[0]
+
+    args = [observer, pid, db]
+    idle = sp.check_output([*args, "0", "60", "idle", "100"], text=True)
+    print("KAVO_IDLE", float(idle.split("|")[0]), flush=True)
+    count = 50
+    for index in range(1, 4):
+        samples = []
+        previous = read()
+        with sp.Popen([*args, str(count), "60", "switch", "100"], stdout=sp.DEVNULL) as driver:
+            try:
+                while driver.poll() is None:
+                    time.sleep(1)
+                    current = read()
+                    samples.append([current[0] - previous[0], current[1] - previous[1],
+                                    current[2] - previous[2], current[3]])
+                    previous = current
+            finally:
+                if driver.poll() is None:
+                    driver.terminate()
+            if driver.returncode:
+                raise RuntimeError("Packaged switch verification failed")
+        print("KAVO_ENERGY", json.dumps([index, count, samples]), flush=True)
 
 
 def children(pid):
@@ -42,7 +76,7 @@ def watch(args):
                 sample = usage(pid)
                 if sample:
                     seen.add(pid)
-                    print("KAVO_HOST", round(time.time() * 1000), pid, *sample, flush=True)
+                    print("KAVO_HOST", round(time.time() * 1000), pid, *sample[:2], flush=True)
         time.sleep(.25)
     time.sleep(.5)
     if not seen or any(usage(p) for p in seen):
@@ -201,10 +235,12 @@ def probe(name, command, home, seconds):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "energy":
+        sys.exit(energy(*sys.argv[2:]))
     if sys.argv[1] == "watch":
         watch(sys.argv[2:])
     if sys.argv[1] != "real":
-        sys.exit("expected watch or real")
+        sys.exit("expected energy, watch or real")
     for name, command in commands.items():
         with tempfile.TemporaryDirectory(prefix="kavo-cli-") as home:
             print(json.dumps([name, probe(name, command, home, 1 if "--quick" in sys.argv else 10)]), flush=True)

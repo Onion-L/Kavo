@@ -5,7 +5,7 @@ scenario=${1:-switch}
 interval=300
 case $scenario in
   switch|idle) steps="0:60 50:60 50:60 50:60 150:15 150:15 150:60" ;;
-  startup) steps="" ;;
+  startup|energy|profile) steps="" ;;
   short) steps="0:6 50:10" ;;
   editor)
     interval=90
@@ -16,7 +16,7 @@ case $scenario in
   pages|pages-idle)
     interval=${2:-50}
     steps="0:7 600:10 600:10 600:30 600:10 1200:10 1200:10 1200:30 0:60" ;;
-  *) echo 'Usage: bun run perf:memory [startup|switch|idle|short|editor|long|long-idle|pages|pages-idle]' >&2; exit 2 ;;
+  *) echo 'Usage: bun run perf:memory [startup|energy|profile|switch|idle|short|editor|long|long-idle|pages|pages-idle]' >&2; exit 2 ;;
 esac
 case $scenario in
   idle|long-idle|pages-idle) mode=idle ;;
@@ -43,36 +43,77 @@ unset KAVO_DATA_DIR KAVO_LAUNCH_LOG NSH_FPS
 clang -fobjc-arc -O2 -framework AppKit -framework ApplicationServices -lsqlite3 \
   tests/perf/memory.m -o "$work/observe"
 "$work/observe" --check
+sampler="$PWD/tests/perf/processes.py"
+if [ "$scenario" = profile ] && [ -n "${2:-}" ]; then
+  mkdir "$work/source"
+  git archive --format=tar -o "$work/source.tar" "$2"
+  tar -xf "$work/source.tar" -C "$work/source"
+  cd "$work/source"
+fi
 KAVO_LAUNCH_LOG="$work/starts" cargo test --locked --release \
   --manifest-path ext/kavo-native/Cargo.toml perf_desktop -- --ignored
 db="$work/kavo-test/daily.sqlite3"
 test -s "$db"
-sqlite3 "$db" "UPDATE sessions SET payload=json_set(payload,
-  '$.title',CASE position WHEN 0 THEN 'KavoLong' ELSE 'KavoShort' END)"
-sqlite3 "$db" "SELECT snapshot FROM workspace WHERE id=1; SELECT payload FROM sessions ORDER BY position" >"$work/initial"
+history="SELECT snapshot FROM workspace WHERE id=1;"
+if [ "$(sqlite3 "$db" "SELECT count(*) FROM sqlite_schema WHERE name='sessions'")" = 1 ]; then
+  sqlite3 "$db" "UPDATE sessions SET payload=json_set(payload,
+    '$.title',CASE position WHEN 0 THEN 'KavoLong' ELSE 'KavoShort' END)"
+  history="$history SELECT * FROM sessions ORDER BY position; SELECT * FROM turns ORDER BY session,ordinal;
+    SELECT * FROM messages ORDER BY session,turn,ordinal"
+  mark="UPDATE messages SET payload=json_set(payload,'$.text','KavoLastReply')
+    WHERE session='s1' AND turn=99 AND ordinal=1 AND json_extract(payload,'$.kind')='reply'"
+else
+  sqlite3 "$db" "UPDATE workspace SET snapshot=json_set(snapshot,
+    '$.sessions[0].title','KavoLong','$.sessions[1].title','KavoShort')"
+  mark="UPDATE workspace SET snapshot=json_set(snapshot,'$.sessions[0].turns[99].items[1].text','KavoLastReply')
+    WHERE json_extract(snapshot,'$.sessions[0].turns[99].items[1].kind')='reply'"
+fi
+sqlite3 "$db" "$history" >"$work/initial"
 CARGO_PROFILE_RELEASE_STRIP=none nsh package --target macos --name KavoBench \
   --id app.kavo.residency --sign - -o "$work/app"
-if [ "$scenario" = startup ]; then
-  echo "| 进程启动至输入框可用 ms | 静置 MB | 峰值 MB | 中断唤醒 次/s |"
-  echo "| ---: | ---: | ---: | ---: |"
-  for round in 1 2 3; do
+if [ "$scenario" = startup ] || [ "$scenario" = profile ]; then
+  rounds="0 1 2 3"
+  if [ "$scenario" = startup ]; then
+    echo "| 进程启动至历史和输入框就绪 ms | 静置 MB | 峰值 MB | 中断唤醒 次/s |"
+    echo "| ---: | ---: | ---: | ---: |"
+    rounds="-1 -2 -3"
+  fi
+  for round in $rounds; do
     home="$work/home-$round"
     mkdir "$home"
     cp -R "$work/kavo-test" "$home/data"
+    test "$(sqlite3 "$home/data/daily.sqlite3" "$mark; SELECT changes()")" = 1
     env -i HOME="$home" CFFIXED_USER_HOME="$home" KAVO_DATA_DIR="$home/data" \
       CODEX_HOME="$home/.codex" XDG_CACHE_HOME="$home/cache" XDG_CONFIG_HOME="$home/config" \
       XDG_DATA_HOME="$home/data-local" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-      "$work/observe" --startup "$work/app/KavoBench.app/Contents/MacOS/KavoBench"
+      "$work/observe" --startup "$work/app/KavoBench.app/Contents/MacOS/KavoBench" "$round"
   done
-  exit 0
+  if [ "$scenario" = startup ]; then exit 0; fi
 fi
 mkdir "$work/home"
-HOME="$work/home" CFFIXED_USER_HOME="$work/home" KAVO_DATA_DIR="$work/kavo-test" \
+if [ "$scenario" = energy ] || [ "$scenario" = profile ]; then
+  set -- env -i
+else
+  set -- env
+fi
+"$@" HOME="$work/home" CFFIXED_USER_HOME="$work/home" KAVO_DATA_DIR="$work/kavo-test" \
   CODEX_HOME="$work/home/.codex" XDG_CACHE_HOME="$work/home/cache" \
   XDG_CONFIG_HOME="$work/home/config" XDG_DATA_HOME="$work/home/data" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
   "$work/app/KavoBench.app/Contents/MacOS/KavoBench" >"$work/client.log" 2>&1 &
 pid=$!
 sleep 3
+verify_history() {
+  sqlite3 -readonly "$db" "$history" >"$work/final"
+  if ! cmp -s "$work/initial" "$work/final"; then
+    echo '切换期间完整快照发生了变化' >&2
+    exit 1
+  fi
+}
+if [ "$scenario" = energy ] || [ "$scenario" = profile ]; then
+  python3 "$sampler" energy "$work/observe" "$pid" "$db"
+  verify_history
+  exit 0
+fi
 echo "场景 $scenario · 间隔 ${interval} ms · idle 组按相同节奏等待，实际切换次数为零"
 extra=
 columns=
@@ -128,9 +169,6 @@ for step in $steps; do
         n, rest, proc, alloc, frag, views, inputs, deps, contexts, bytes / 1000000, extra
     }' "$work/heap" "$work/vm"
 done
-if ! sqlite3 -readonly "$db" "SELECT snapshot FROM workspace WHERE id=1; SELECT payload FROM sessions ORDER BY position" | cmp -s "$work/initial" -; then
-  echo '切换期间完整快照发生了变化' >&2
-  exit 1
-fi
+verify_history
 leaks --noContent --nostacks "$pid" >"$work/leaks" 2>&1 || test "$?" = 1
 grep 'leaks for .*total leaked bytes' "$work/leaks"

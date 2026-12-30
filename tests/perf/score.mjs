@@ -20,6 +20,8 @@ const adapter = [
 ];
 export const realLimits = [500, 800, 1200, 2000];
 export const memoryLimits = [100, 200, 400, 800];
+export const energyKeys = ["cpu", "busy", "wake"];
+export const clientKeys = ["launch", "idle", "peak", "growth"];
 
 export const dimensions = [
   ["应用启动", 10, [
@@ -152,6 +154,63 @@ export function interactiveResults(log) {
     palette: stats(times(log, "palette"), 13, 3), idle: percentile(idle.map(s => s[2])),
     wake: 1000 * (idle.at(-1)[3] - idle[0][3]) / (idle.at(-1)[0] - idle[0][0]),
   };
+}
+
+const positive = x => Number.isFinite(x) && x > 0;
+
+export function packagedResults(log) {
+  const rows = [...log.matchAll(/^KAVO_ENERGY (.+)$/gm)];
+  if (rows.length !== 3) throw new Error("打包版需要三轮完整采样");
+  return rows.map((row, i) => {
+    const [index, count, samples] = JSON.parse(row[1]);
+    if (index !== i + 1 || count !== 50 || !Array.isArray(samples) || samples.length < 65 ||
+        samples.some(([seconds, ns, wakes, mb]) => !positive(mb) || !Number.isFinite(seconds) || seconds < .95 || seconds > 1.5 ||
+          !Number.isSafeInteger(ns) || ns < 0 || !Number.isSafeInteger(wakes) || wakes < 0))
+      throw new Error("打包版切换或进程采样异常 " + (i + 1));
+    const cpu = samples.map(([seconds, ns]) => ns / 1e7 / seconds);
+    const idle = samples.slice(-5);
+    const sum = col => idle.reduce((n, sample) => n + sample[col], 0);
+    return { cpu: percentile(cpu.slice(-5)), busy: Math.max(...cpu), wake: sum(2) / sum(0),
+      peak: Math.max(...samples.map(s => s[3])), rest: percentile(idle.map(s => s[3])) };
+  });
+}
+
+function growth(settled) {
+  return Math.max(...settled) - settled[0];
+}
+
+export function profileResults(log) {
+  const starts = [...log.matchAll(/^KAVO_START (.+)$/gm)].map((row, i) => {
+    const [index, ms, idle] = JSON.parse(row[1]);
+    if (index !== i || !positive(ms) || !positive(idle)) throw new Error("启动采样异常 " + i);
+    return { ms, idle };
+  });
+  const initial = [...log.matchAll(/^KAVO_IDLE (.+)$/gm)].map(m => Number(m[1]));
+  if (starts.length !== 4 || initial.length !== 1 || !positive(initial[0])) throw new Error("缺少启动或初始静置样本");
+  const samples = packagedResults(log);
+  const settled = [initial[0], ...samples.map(s => s.rest)];
+  const rounds = samples.map(({ cpu, busy, wake, peak }, i) => ({
+    launch: stats([starts[i + 1].ms], 1), idle: starts[i + 1].idle, cpu, busy, wake, peak, growth: growth(settled),
+  }));
+  return { first: starts[0], settled, rounds };
+}
+
+export function validateProfile({ first, settled, rounds }) {
+  if (!positive(first?.ms) || !positive(first.idle) || settled?.length !== 4 || !settled.every(positive) ||
+      rounds?.length !== 3 || rounds.some((r, i) => !positive(r.launch?.p50) || r.launch.n !== 1 ||
+        r.launch.p50 !== r.launch.p95 || r.launch.p50 !== r.launch.max || !positive(r.idle) ||
+        !positive(r.peak) || r.peak < settled[i + 1] || r.growth !== growth(settled) ||
+        energyKeys.some(k => !Number.isFinite(r[k]) || r[k] < 0) || r.busy < r.cpu))
+    throw new Error("打包版样本不完整或静置增量不匹配");
+}
+
+export function applyProfile(host, profile) {
+  validateProfile(profile);
+  const keys = [...clientKeys, ...energyKeys];
+  const select = r => Object.fromEntries(keys.map(k => [k, r[k]]));
+  const nsh = host.rounds.map(select);
+  const rounds = host.rounds.map((r, i) => ({ ...r, ...select(profile.rounds[i]) }));
+  return { ...host, schema: 3, first: profile.first, settled: profile.settled, nsh, rounds };
 }
 
 export function desktopResults(log) {

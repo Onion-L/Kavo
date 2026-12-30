@@ -1,4 +1,5 @@
-import { aggregate, cliNames, fixed, improvement, memoryLimits, percentile, realLimits, tier } from "./score.mjs";
+import { aggregate, applyProfile, clientKeys, cliNames, energyKeys, fixed, improvement, memoryLimits, percentile,
+  realLimits, tier, validateProfile } from "./score.mjs";
 
 export function realSummary(rounds) {
   if (rounds.length !== 3) throw new Error("真实探测需要三轮");
@@ -32,12 +33,35 @@ export function regression(values, prior) {
     increase > Math.max(...prior) - Math.min(...prior);
 }
 
-export function compare(current, base, pinned = true) {
-  if (pinned && (base.commit !== fixed || base.dirty)) throw new Error("固定基线提交不匹配");
-  if (base.schema !== current.schema || !base.passed || !current.passed) throw new Error("版本或正确性检查不匹配");
+function validate(data) {
+  if (!data.passed || ![1, 2, 3].includes(data.schema)) throw new Error("版本或正确性检查不匹配");
+  if (data.schema === 1) return;
+  const keys = data.schema === 2 ? energyKeys : [...energyKeys, ...clientKeys];
+  if (data.nsh?.length !== 3 || data.nsh.some(r => keys.some(k => {
+    const x = k === "launch" ? r[k]?.p50 : r[k];
+    return !Number.isFinite(x) || x < 0;
+  }))) throw new Error("缺少 NSH 诊断样本");
+  if (data.schema === 3) validateProfile(data);
+}
+
+export function compare(current, base, pinned = true, supplement) {
+  if (pinned && (base.commit !== fixed || base.dirty || base.schema !== 1)) throw new Error("固定基线提交不匹配");
+  validate(current);
+  validate(base);
   const differences = Object.keys(current.environment).filter(key => current.environment[key] !== base.environment[key]);
-  const { scores } = aggregate(base.rounds);
-  return { differences, values: new Map(scores.flatMap(d => d.rows.map(r => [r.id, r]))) };
+  let source = base;
+  if (pinned && supplement && current.schema === 3) {
+    if (supplement.commit !== fixed || supplement.schema !== 3 || !supplement.date) throw new Error("打包版补测基线无效");
+    if (Object.keys(base.environment).every(k => supplement.environment[k] === base.environment[k]))
+      source = applyProfile(base, supplement.profile);
+  }
+  const { scores } = aggregate(source.rounds);
+  const values = new Map(scores.flatMap(d => d.rows.map(r => [r.id, r])));
+  for (const [version, keys] of [[2, energyKeys], [3, clientKeys]]) {
+    if ((current.schema >= version) !== (source.schema >= version))
+      for (const id of keys) values.delete(id);
+  }
+  return { differences, values, supplemented: source !== base };
 }
 
 function fmt(n) {
@@ -49,9 +73,15 @@ function change(now, before) {
   return result ? fmt(result.gain) + "% " + result.tier : "—";
 }
 
-export function render(data, baseline, rolling) {
-  if (!data.passed) throw new Error("功能检查未通过，停止评分");
-  const { scores, score, grade, adapters } = aggregate(data.rounds);
+export function render(data, baseline, rolling, supplement) {
+  validate(data);
+  const result = aggregate(data.rounds);
+  const { scores, score, grade, adapters } = result;
+  if (data.schema === 3) {
+    const labels = { launch: "打包版进程启动至历史与输入就绪", idle: "打包版空闲物理占用",
+      peak: "打包版切换和静置采样峰值", growth: "打包版静置物理占用最大增量" };
+    for (const d of scores) for (const r of d.rows) if (labels[r.id]) r.name = labels[r.id];
+  }
   const real = realSummary(data.real);
   const lines = [];
   const line = value => lines.push(value);
@@ -72,16 +102,21 @@ export function render(data, baseline, rolling) {
   line("\n相对收益按降低比例分档。A、B、C 分别至少降低 50%、25%、10%，退化达到 10% 为 E，其余为 D。零基数不计收益。");
   for (const [name, ref] of [["固定", baseline], ["滚动", rolling]]) {
     if (!ref) continue;
-    const comparison = compare(data, ref, name === "固定");
+    const comparison = compare(data, ref, name === "固定", supplement);
     if (comparison.differences.length) {
       line("\n" + name + "对照环境不同，本轮不计算收益。差异项为 " + comparison.differences.join("、") + "。");
     } else {
+      if (comparison.supplemented)
+        line("\n固定基线中启动、物理内存和 CPU 与能耗的七项数据取自同一提交的打包版补测，采于 " + supplement.date + "。");
+      const skipped = scores.flatMap(d => d.rows).filter(r => !comparison.values.has(r.id));
+      if (skipped.length) line("\n" + name + "对照的采样来源不同，以下项目不计算收益或退化告警。\n\n" +
+        skipped.map(r => r.name).join("、") + "。");
       comparisons.push({ name, real: realSummary(ref.real), values: comparison.values });
       line("\n" + name + "对照来自 " + ref.commit + "，采于 " + ref.date + "。正数表示耗时或资源降低。");
     }
   }
   for (const c of comparisons) {
-    const warnings = scores.flatMap(d => d.rows).filter(r => regression(r.values, c.values.get(r.id).values));
+    const warnings = scores.flatMap(d => d.rows).filter(r => c.values.has(r.id) && regression(r.values, c.values.get(r.id).values));
     if (warnings.length) line("\n与" + c.name + "对照相比，以下指标连续三轮变差并超出原波动范围，需交替复测确认。\n\n" +
       warnings.map(r => r.name).join("、") + "。");
   }
@@ -91,6 +126,44 @@ export function render(data, baseline, rolling) {
     const lowest = Math.min(...d.rows.map(r => r.score));
     row(d.name, d.weight + "%", fmt(d.score), d.grade, lowest === 100 ? "—" :
       d.rows.filter(r => r.score === lowest).map(r => r.name + " " + r.grade).join("、"));
+  }
+  if (data.schema === 3) {
+    const previous = aggregate(data.rounds.map((r, i) => {
+      const { launch, idle, peak, growth } = data.nsh[i];
+      return { ...r, launch, idle, peak, growth };
+    }));
+    line("\n## 打包版启动与物理内存 · NSH 自动化宿主仅供诊断\n");
+    line("从新进程启动计至同一窗口的最后一条历史回复和可用输入框同时出现。新打包产物首次启动 " +
+      fmt(data.first.ms) + " ms，空闲 " + fmt(data.first.idle) + " MB，单列。随后三次各启动新进程，静置 10 秒后取 5 秒物理占用中位数。");
+    line("\n连续切换另用同一进程。初始静置及每轮 50 次切换后各等待 60 秒。每轮取每秒采样峰值，增长取末 5 秒中位数相对初始的最大非负差。");
+    table("轮次", "启动 ms", "空闲 MB", "切换峰值 MB", "静置末段 MB");
+    row("初始静置", "—", "—", "—", fmt(data.settled[0]));
+    data.rounds.forEach((r, i) => row(i + 1, fmt(r.launch.p50), fmt(r.idle), fmt(r.peak), fmt(data.settled[i + 1])));
+    table("同批次来源", "启动 ms", "空闲 MB", "峰值 MB", "最大增长 MB", "总分");
+    for (const [name, summary] of [["打包版（正式）", result], ["NSH 四项（第二版试算）", previous]]) {
+      const metrics = summary.scores.flatMap(d => d.rows);
+      row(name, ...clientKeys.map(k => {
+        const r = metrics.find(r => r.id === k);
+        return fmt(r.value) + " " + r.grade;
+      }), fmt(summary.score) + " " + summary.grade);
+    }
+  }
+  if (data.schema >= 2) {
+    const legacy = aggregate(data.rounds.map((r, i) => {
+      const { cpu, busy, wake } = data.nsh[i];
+      return { ...r, cpu, busy, wake };
+    }));
+    line("\n## CPU 与能耗 · 真实打包版计分，NSH 自动化宿主仅供诊断\n");
+    line("打包版关闭帧监视器，初始静置 60 秒。每轮以至少 100 ms 间隔切换 50 次，再静置 60 秒。每秒采样应用进程，取全轮峰值和末 5 秒 CPU 中位数，唤醒按末 5 秒实际时长折算。");
+    line("\n下表仅替换同轮三项指标。宿主使用自动化驱动及帧监视器，切换节奏也不同。分差反映计分口径变化，不能推断节电幅度。");
+    table("来源", "静置 CPU", "峰值 CPU", "中断唤醒", "维度得分", "总分");
+    function source(label, total) {
+      const d = total.scores.find(group => group.rows.some(r => r.id === "cpu"));
+      row(label, ...d.rows.map(r => fmt(r.value) + " " + r.unit + " " + r.grade),
+        fmt(d.score) + " " + d.grade, fmt(total.score) + " " + total.grade);
+    }
+    source("真实打包版（正式）", result);
+    source("NSH 自动化宿主（仅替换 CPU 三项）", legacy);
   }
   line("\n## 本地替身下的 Kavo 执行链路\n");
   line("每轮每端新建 1 次，续聊 13 次去掉前 3 次，停止 10 次。表内为三轮对应分位数的中位数，单位为毫秒。停止从请求取消至中断结果保存完成。");
@@ -108,9 +181,9 @@ export function render(data, baseline, rolling) {
       return [change(r.ms, base.ms), change(r.idle, base.idle)];
     }));
   line("\nGrok 的默认 SDK 桥与原生 grokCli 分开记录。auth 表示需要认证，exit 表示提前退出，missing 表示未安装，invalid 表示协议不匹配，timeout 表示超时，rejected 表示请求被拒绝。");
-  line("\n## 原生窗口持续负载\n");
+  line("\n## NSH 自动化宿主持续负载\n");
   line("初始静置和每轮 50 次切换后各等待 60 秒，随后三轮各滚动 30 秒。增长项取相对初始静置的最大非负差，覆盖本次观察窗口。");
-  table("累计切换", "静置 MB", "JS 堆 MB", "节点", "静置 CPU %", "切换最高帧 P95 ms", "滚动 FPS 中位", "滚动最高帧 P95 ms");
+  table("累计切换", "静置 MB", "JS 堆 MB", "节点", "宿主静置 CPU %", "切换最高帧 P95 ms", "滚动 FPS 中位", "滚动最高帧 P95 ms");
   for (const m of data.memory) {
     const s = data.scroll[m[0] - 1];
     row(m[0] * 50, m[2], m[7], m[8], m[4], m[5], s?.[5] ?? "—", s?.[7] ?? "—");
@@ -126,7 +199,7 @@ export function render(data, baseline, rolling) {
       row(r.name, (r.stat === "value" ? "" : r.stat + " ") + r.unit, fmt(r.value),
         fmt(Math.min(...r.values)) + "–" + fmt(Math.max(...r.values)), samples[0]?.n ?? "—",
         samples.length ? fmt(Math.max(...samples.map(s => s.max))) : "—", r.grade, r.limits.join(" / "),
-        ...comparisons.map(c => change(r.value, c.values.get(r.id).value)));
+        ...comparisons.map(c => change(r.value, c.values.get(r.id)?.value)));
     }
   }
   return lines.join("\n") + "\n";
