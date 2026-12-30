@@ -85,7 +85,7 @@ fn perf_selection() {
 #[test]
 #[ignore = "run with bun run perf"]
 fn perf_store() {
-    println!("KAVO_INFO SQLite {}", rusqlite::version());
+    println!("\nKAVO_INFO SQLite {}", rusqlite::version());
     for count in [1, 200] {
         let dir = Temp::new();
         let mut data = fixture(count);
@@ -111,5 +111,36 @@ fn perf_store() {
             println!("KAVO_PERF save{count} {save_ms}");
             println!("KAVO_PERF load{count} {load_ms}");
         }
+    }
+}
+
+#[test]
+#[ignore = "run with bun run perf"]
+fn perf_store_draft() {
+    println!("\nKAVO_INFO 草稿文字保存后逐次核对完整快照");
+    for count in [1, 200] {
+        let dir = Temp::new();
+        let mut data = fixture(count);
+        commit(&dir.0, &data).unwrap();
+        for i in 1..=23 {
+            let text = format!("草稿 {i:02}");
+            let start = Instant::now();
+            drafts::save(
+                &mut open(&dir.0).unwrap(),
+                "s1",
+                "draft-1",
+                i + 1,
+                20 + i,
+                &text,
+            )
+            .unwrap();
+            let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+            data["revision"] = json!(i + 1);
+            data["sessions"][0]["draft"]["revision"] = json!(20 + i);
+            data["sessions"][0]["draft"]["text"] = json!(text);
+            assert!(persisted(&dir.0)["snapshot"] == data);
+            println!("KAVO_PERF draft{count} {elapsed}");
+        }
+        assert_eq!(read(&dir.0).unwrap()["revision"], 1);
     }
 }

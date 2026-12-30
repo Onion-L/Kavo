@@ -771,3 +771,32 @@ fn v12_rejects_new_inbox_and_review_data_before_migration() {
         assert!(!dir.0.join("daily-v12").exists());
     }
 }
+
+#[test]
+fn v15_preserves_the_selected_session_and_indexes_existing_drafts() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    let mut db = open(dir).unwrap();
+    select(&mut db, "s2", 2).unwrap();
+    db.execute_batch("DROP TABLE draft_text; PRAGMA user_version = 15;")
+        .unwrap();
+    drop(db);
+    data["revision"] = json!(2);
+    data["current"] = json!("s2");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    drafts::save(&mut open(dir).unwrap(), "s2", "draft-s2", 3, 2, "新版").unwrap();
+    data["revision"] = json!(3);
+    data["sessions"][1]["draft"]["revision"] = json!(2);
+    data["sessions"][1]["draft"]["text"] = json!("新版");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    let backup = database(&dir.join("daily-v15"), DATABASE, true).unwrap();
+    assert!(!backup.table_exists(None, "draft_text").unwrap());
+    assert_eq!(
+        backup
+            .query_one("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        15
+    );
+}

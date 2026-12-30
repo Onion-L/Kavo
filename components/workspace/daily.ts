@@ -73,6 +73,10 @@ function conversation(project: Project, initial: Harness = "codex") {
     draft,
     skills,
     editDraft(text: string, refs = skills()) {
+      if (!refs.length && !skills().length) {
+        draft.set(text);
+        return;
+      }
       const used = [...new Set(skillMentions(text, refs).map((m) => m.skill))];
       batch(() => {
         if (used.length !== skills().length || used.some((s, i) => s !== skills()[i])) skills.set(used);
@@ -222,6 +226,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   });
   let commit: ReturnType<typeof writer>;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let textEdit: Chat | undefined;
   let disposed = false;
   function failure(e: unknown) {
     const message = reason(e);
@@ -238,6 +243,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (!ready() || disposed) return false;
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
+    textEdit = undefined;
     try {
       await commit(edit);
       unsaved.set("");
@@ -274,8 +280,9 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         lastHarness.set(p.lastHarness ?? "codex");
         favorites.set(p.favorites);
         const summaries = new Map(openCodeSummaries);
+        const projectsById = new Map(snapshot.projects.map((project) => [project.id, project]));
         const chats = snapshot.sessions.map((row) => {
-          const project = snapshot.projects.find((pr) => pr.id === row.projectId);
+          const project = projectsById.get(row.projectId);
           if (!project) throw new Error("找不到原项目");
           recover(row, receipts);
           const c = conversation(project, row.draft.harness);
@@ -292,6 +299,8 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         options?.save ?? ((json) => LocalStore.save(json)),
         (id, revision) => LocalStore.select(id, revision),
         snapshot?.revision,
+        options?.save ? undefined : (session, id, revision, draftRevision, text) =>
+          LocalStore.saveDraft(session, id, revision, draftRevision, text),
       );
       if (interrupted) {
         try {
@@ -316,8 +325,16 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (owner && !owner.busy() && !owner.codex.needsReview() && !unsaved()) c.writerId.set("");
     }
   });
-  function scheduleSave() {
-    if (timer === undefined) timer = setTimeout(() => void flush(), 120);
+  function scheduleSave(draft?: Chat) {
+    if (timer !== undefined) {
+      if (textEdit !== draft) textEdit = undefined;
+      return;
+    }
+    textEdit = draft;
+    timer = setTimeout(() => {
+      const c = textEdit;
+      void flush(c && c === chat() && !c.busy() ? { draft: c } : undefined);
+    }, 120);
   }
   effect(() => {
     if (!ready()) return;
@@ -325,8 +342,40 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       let initial = true;
       effect(() => {
         c.draft();
-        if (!initial) scheduleSave();
+        if (!initial) scheduleSave(c);
         initial = false;
+      });
+      let tracking = false;
+      effect(() => {
+        c.title();
+        c.pinned();
+        c.unread();
+        c.dismissedFailure();
+        c.updated();
+        c.skills();
+        c.quotes();
+        c.reviews();
+        c.files();
+        c.attachments();
+        c.handoff();
+        c.queued();
+        c.queueEdit();
+        c.codex.harness();
+        c.codex.mode();
+        c.codex.selected();
+        c.codex.effort();
+        c.codex.needsReview();
+        c.codex.threadId();
+        c.codex.turnId();
+        const messages = c.messages();
+        if (c.log.turns.at(-1)?.status === "pending") {
+          for (let i = c.log.offset; i < messages.length; i++) {
+            const message = messages[i];
+            if (message.kind === "tools") for (const call of message.calls()) call.value();
+          }
+        }
+        if (tracking) scheduleSave();
+        tracking = true;
       });
     }
   });
@@ -345,41 +394,13 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     claudeFavorites();
     lastHarness();
     roots();
-    for (const c of sessions()) {
-      c.title();
-      c.pinned();
-      c.unread();
-      c.dismissedFailure();
-      c.updated();
-      c.skills();
-      c.quotes();
-      c.reviews();
-      c.files();
-      c.attachments();
-      c.handoff();
-      c.queued();
-      c.queueEdit();
-      c.codex.harness();
-      c.codex.mode();
-      c.codex.selected();
-      c.codex.effort();
-      c.codex.needsReview();
-      c.codex.threadId();
-      c.codex.turnId();
-      const messages = c.messages();
-      if (c.log.turns.at(-1)?.status === "pending") {
-        for (let i = c.log.offset; i < messages.length; i++) {
-          const message = messages[i];
-          if (message.kind === "tools") for (const call of message.calls()) call.value();
-        }
-      }
-    }
+    sessions();
     if (!observing) {
       observing = true;
       return;
     }
-    if (timer !== undefined) return;
     if (
+      timer !== undefined ||
       sessions().length ||
       command() !== "codex" ||
       opencodeCommand() !== "opencode" ||

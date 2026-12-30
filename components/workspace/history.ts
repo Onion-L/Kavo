@@ -276,7 +276,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   const staged = row.draft.handoff;
   for (const b of row.bindings) {
     if (b === binding) continue;
-    const prior = row.turns.slice().reverse().find((v) => v.bindingId === b.id);
+    const prior = row.turns.findLast((v) => v.bindingId === b.id);
     if (prior) {
       t.models(b.harness).selected.set(prior.request.model);
       t.models(b.harness).effort.set(prior.request.effort);
@@ -290,9 +290,10 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       ? { ...staged, settings: { ...settings, mode: "confirm" } } : staged);
   }
   const messages: Message[] = [...(row.fork?.messages ?? [])];
-  for (const [index, turn] of row.turns.entries()) {
+  let applied: Turn | undefined;
+  for (let index = 0; index < row.turns.length; index++) {
+    const turn = row.turns[index];
     if (turn.status === "notSent") {
-      c.error.set("上次请求未发送，已保留原稿。");
       if (
         row.draft.text !== turn.consumed.text ||
         JSON.stringify(row.draft.attachments) !== JSON.stringify(turn.consumed.attachments) ||
@@ -309,14 +310,8 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
       }
       continue;
     }
-    c.error.set("");
-    if (index >= c.log.retained && turn.bindingId === binding?.id) {
-      t.turnId.set(turn.turnId);
-      t.applied.set(turn.confirmedModel);
-      t.appliedEffort.set(turn.request.effort);
-      t.appliedMode.set(turn.request.mode);
-    }
-    const source = row.bindings.find((b) => b.id === turn.bindingId);
+    if (index >= c.log.retained && turn.bindingId === binding?.id) applied = turn;
+    const source = turn.bindingId === binding?.id ? binding : row.bindings.find((b) => b.id === turn.bindingId);
     const first = turn.items[0];
     const manual = first?.kind === "user" && first.text === "/compact";
     for (const item of turn.items) {
@@ -357,6 +352,14 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     if (turn.status === "unknown")
       messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });
   }
+  if (row.turns.length)
+    c.error.set(row.turns.at(-1)?.status === "notSent" ? "上次请求未发送，已保留原稿。" : "");
+  if (applied) {
+    t.turnId.set(applied.turnId);
+    t.applied.set(applied.confirmedModel);
+    t.appliedEffort.set(applied.request.effort);
+    t.appliedMode.set(applied.request.mode);
+  }
   c.messages.set(messages);
 }
 
@@ -365,12 +368,25 @@ export function writer(
   save: (json: string) => Promise<void>,
   select: (current: string, revision: number) => Promise<void>,
   revision = 0,
+  saveDraft?: (session: string, id: string, revision: number, draftRevision: number, text: string) => Promise<void>,
 ) {
   let queue = Promise.resolve();
   let failed = false;
-  return (edit?: { current: string } | ((s: Snapshot) => (() => void) | void)) => {
+  return (edit?: { current: string } | { draft: Chat } | ((s: Snapshot) => (() => void) | void)) => {
     const current = queue.then(async () => {
-      if (typeof edit === "object" && !failed) {
+      if (typeof edit === "object" && !failed && "draft" in edit && saveDraft) {
+        const c = edit.draft;
+        const previous = c.log.draft;
+        const text = c.draft();
+        if (!previous.skills?.length && !c.skills().length && previous.text !== text) {
+          const draft = { ...previous, revision: previous.revision + 1, text };
+          c.log.draft = draft;
+          await saveDraft(c.id, draft.id, revision + 1, draft.revision, text);
+          revision++;
+          return;
+        }
+      }
+      if (typeof edit === "object" && !failed && "current" in edit) {
         await select(edit.current, revision + 1);
         revision++;
         return;

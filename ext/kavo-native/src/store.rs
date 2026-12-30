@@ -7,11 +7,11 @@ use crate::projects::Dispatch;
 use nsh_core::prelude::{blocking, module};
 pub(crate) use records::receipts::{ForkPoint, Phase, PriorTurns, Transcript};
 use records::{
-    Snapshot,
+    Snapshot, drafts,
     receipts::{self, Change},
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
-use serde_json::json;
+use serde::Serialize;
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
@@ -21,7 +21,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 15;
+const VERSION: i32 = 16;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -183,6 +183,7 @@ fn initialize(tx: &Transaction<'_>) -> StoreResult<()> {
     )?;
     create_receipts(tx)?;
     create_selection(tx)?;
+    drafts::create(tx)?;
     tx.pragma_update(None, "application_id", APPLICATION_ID)?;
     tx.pragma_update(None, "user_version", VERSION)?;
     Ok(())
@@ -255,13 +256,29 @@ fn write_snapshot(tx: &Transaction<'_>, json: &str) -> StoreResult<()> {
 }
 
 fn stored_snapshot(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
-    snapshot(tx)?
-        .map(|json| Snapshot::parse(&json))
-        .transpose()
+    let mut statement = tx.prepare("SELECT snapshot FROM workspace WHERE id = 1")?;
+    let mut rows = statement.query([])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let json = row
+        .get_ref(0)?
+        .as_str()
+        .map_err(|_| StoreError::Unavailable)?;
+    Snapshot::parse(json)
+        .map(Some)
         .map_err(|_| StoreError::Incompatible)
 }
 
 fn previous(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
+    let mut data = selected_snapshot(tx)?;
+    if let Some(data) = &mut data {
+        data.restore_drafts(tx)?;
+    }
+    Ok(data)
+}
+
+fn selected_snapshot(tx: &Transaction<'_>) -> StoreResult<Option<Snapshot>> {
     let data = stored_snapshot(tx)?;
     let selection = tx
         .query_row(
@@ -313,14 +330,23 @@ fn load(db: &mut Connection) -> StoreResult<String> {
     let snapshot = previous(&tx)?;
     let receipts = receipts::read(&tx, snapshot.as_ref())?;
     tx.commit()?;
-    let mut recovery = json!({"snapshot":snapshot, "receipts":receipts});
-    if let Some(snapshot) = &snapshot {
-        let summaries = crate::acp::summary::history(snapshot.opencode_threads());
-        if !summaries.is_empty() {
-            recovery["openCodeSummaries"] = json!(summaries);
-        }
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Recovery<'a> {
+        snapshot: &'a Option<Snapshot>,
+        receipts: Vec<receipts::Receipt>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        open_code_summaries: Vec<(String, &'a str)>,
     }
-    Ok(recovery.to_string())
+    let open_code_summaries = snapshot.as_ref().map_or_else(Vec::new, |s| {
+        crate::acp::summary::history(s.opencode_threads())
+    });
+    serde_json::to_string(&Recovery {
+        snapshot: &snapshot,
+        receipts,
+        open_code_summaries,
+    })
+    .map_err(|_| StoreError::Invalid)
 }
 
 fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
@@ -342,6 +368,7 @@ fn save(db: &mut Connection, json: &str) -> StoreResult<()> {
     let updated = serde_json::to_string(&incoming).map_err(|_| StoreError::Invalid)?;
     write_snapshot(&tx, &updated)?;
     write_selection(&tx, &incoming, old.as_ref())?;
+    incoming.index_drafts(&tx)?;
     let restore = incoming.checkpoints(&tx, old.as_ref())?;
     tx.commit()?;
     restore.finish();
@@ -530,6 +557,18 @@ impl LocalStore {
 
     pub async fn save(json: String) -> Result<(), String> {
         run(move |db| save(db, &json))
+            .await
+            .map_err(StoreError::code)
+    }
+
+    pub async fn save_draft(
+        session: String,
+        id: String,
+        revision: u64,
+        draft_revision: u64,
+        text: String,
+    ) -> Result<(), String> {
+        run(move |db| drafts::save(db, &session, &id, revision, draft_revision, &text))
             .await
             .map_err(StoreError::code)
     }

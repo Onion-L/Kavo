@@ -404,6 +404,25 @@ fn failed_commit_preserves_the_previous_version_and_allows_a_retry() {
 }
 
 #[test]
+fn message_ids_must_be_nonempty_and_unique_on_short_and_long_turns() {
+    for count in [2usize, 4, 5, 64] {
+        let mut data = history(Path::new("/perf"));
+        let items = &mut data["sessions"][0]["turns"][0]["items"];
+        *items = (0..count)
+            .map(|i| json!({"id":i.to_string(), "kind":"reply", "nativeId":"", "text":"ok"}))
+            .collect();
+        assert!(Snapshot::parse(&data.to_string()).is_ok());
+        for id in ["", "0"] {
+            data["sessions"][0]["turns"][0]["items"][count - 1]["id"] = json!(id);
+            assert!(matches!(
+                Snapshot::parse(&data.to_string()),
+                Err(StoreError::Invalid)
+            ));
+        }
+    }
+}
+
+#[test]
 fn rejects_unrecognized_fields_and_changes_of_owner() {
     let root = Temp::new();
     let dir = &root.0;
@@ -1043,4 +1062,86 @@ fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
             .unwrap()
             .can_restore(&db, "s1", "t1")
     );
+}
+
+#[test]
+fn draft_text_is_atomic_with_navigation_reopen_and_full_writes() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let mut data = history(dir);
+    commit(dir, &data).unwrap();
+    let mut db = open(dir).unwrap();
+    db.execute_batch(
+        "CREATE TEMP TRIGGER no_snapshot BEFORE UPDATE ON workspace
+         BEGIN SELECT RAISE(ABORT, 'unexpected snapshot write'); END;",
+    )
+    .unwrap();
+    assert_eq!(
+        drafts::save(&mut db, "s2", "draft-s2", 2, 2, "wrong"),
+        Err(StoreError::StaleRevision)
+    );
+    assert_eq!(
+        drafts::save(&mut db, "s1", "draft-s2", 2, 3, "wrong"),
+        Err(StoreError::StaleDraft)
+    );
+    assert_eq!(
+        drafts::save(&mut db, "s1", "draft-s1", 2, 2, "old"),
+        Err(StoreError::StaleDraft)
+    );
+    assert_eq!(
+        drafts::save(&mut db, "s1", "draft-s1", 2, records::MAX_REVISION + 1, ""),
+        Err(StoreError::Invalid)
+    );
+    drafts::save(&mut db, "s1", "draft-s1", 2, 3, "first").unwrap();
+    assert_eq!(
+        drafts::save(&mut db, "s1", "draft-s1", 2, 4, "late"),
+        Err(StoreError::StaleRevision)
+    );
+    select(&mut db, "s2", 3).unwrap();
+    drafts::save(&mut db, "s2", "draft-s2", 4, 2, "").unwrap();
+    select(&mut db, "s1", 5).unwrap();
+    drafts::save(&mut db, "s1", "draft-s1", 6, 4, "最后一稿").unwrap();
+    drop(db);
+    assert_eq!(read(dir).unwrap(), data);
+    data["revision"] = json!(7);
+    assert_eq!(commit(dir, &data), Err(StoreError::StaleDraft));
+    data["revision"] = json!(6);
+    data["sessions"][0]["draft"]["revision"] = json!(4);
+    data["sessions"][0]["draft"]["text"] = json!("最后一稿");
+    data["sessions"][1]["draft"]["revision"] = json!(2);
+    data["sessions"][1]["draft"]["text"] = json!("");
+    assert_eq!(persisted(dir)["snapshot"], data);
+    data["revision"] = json!(7);
+    data["sessions"][0]["title"] = json!("改标题");
+    commit(dir, &data).unwrap();
+    assert_eq!(read(dir).unwrap(), data);
+    assert_eq!(persisted(dir)["snapshot"], data);
+}
+
+#[test]
+fn invalid_draft_overlay_cannot_replace_another_sessions_text() {
+    let root = Temp::new();
+    commit(&root.0, &history(&root.0)).unwrap();
+    let mut db = open(&root.0).unwrap();
+    db.execute(
+        "UPDATE draft_text SET draft_id='draft-s2', text='wrong', revision=5 WHERE session_id='s1'",
+        [],
+    )
+    .unwrap();
+    assert_eq!(load(&mut db), Err(StoreError::Incompatible));
+}
+
+#[test]
+fn text_only_writes_cannot_invalidate_skill_references() {
+    let root = Temp::new();
+    let mut data = history(&root.0);
+    let draft = &mut data["sessions"][0]["draft"];
+    draft["text"] = json!("$check file");
+    draft["skills"] = json!([{"name":"check","key":"./.agents/skills/check/SKILL.md"}]);
+    commit(&root.0, &data).unwrap();
+    assert_eq!(
+        drafts::save(&mut open(&root.0).unwrap(), "s1", "draft-s1", 2, 3, ""),
+        Err(StoreError::StaleDraft)
+    );
+    assert_eq!(persisted(&root.0)["snapshot"], data);
 }
