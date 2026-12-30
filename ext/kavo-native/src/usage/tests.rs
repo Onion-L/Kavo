@@ -62,6 +62,7 @@ fn local_today_at(now: i64, hh: u32, mm: u32) -> i64 {
 
 fn empty_roots() -> ScanRoots {
     ScanRoots {
+        agent_dir: None,
         codex_dirs: Vec::new(),
         claude_dirs: Vec::new(),
         opencode_dbs: Vec::new(),

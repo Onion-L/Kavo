@@ -1,5 +1,11 @@
 export const steerPrefix = "已补充到本轮\n";
-export const harnesses = ["codex", "opencode", "claude"] as const;
+export const extraHarnesses = ["glm", "kimi", "antigravity", "grok", "pi"] as const;
+export const harnesses = ["codex", "opencode", "claude", ...extraHarnesses] as const;
+export const defaultCommand = (h: Harness) => h === "glm" ? "glm-acp-agent" : h === "antigravity" ? "agy" : h === "grok" ? "kavo-grok" : h;
+export const cliPermissions = (h: Harness) => h === "kimi" || h === "antigravity" || h === "grok";
+export function byHarness<T>(create: (h: Harness) => T) {
+  return Object.fromEntries(harnesses.map((h) => [h, create(h)])) as Record<Harness, T>;
+}
 export type Harness = (typeof harnesses)[number];
 export type ModelOption = {
   id: string;
@@ -184,6 +190,7 @@ export type Snapshot = {
     leftWidth: number;
     rightWidth: number;
     command: string;
+    providers?: Partial<Record<(typeof extraHarnesses)[number], { command: string; favorites: string[] }>>;
     opencodeCommand?: string;
     opencodeFavorites?: string[];
     claudeCommand?: string;

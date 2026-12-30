@@ -48,6 +48,9 @@ import reply from "../../assets/icons/reply.svg";
 import compose from "../../assets/icons/square-pen.svg";
 import codex from "../../assets/providers/codex-dark.svg";
 import codexLight from "../../assets/providers/codex-light.svg";
+import glm from "../../assets/providers/glm.svg";
+import grok from "../../assets/providers/grok.svg";
+import pi from "../../assets/providers/pi.svg";
 import opencode from "../../assets/providers/opencode-dark.svg";
 import opencodeLight from "../../assets/providers/opencode-light.svg";
 import kimi from "../../assets/providers/kimi.svg";
@@ -117,7 +120,7 @@ import download from "../../assets/icons/download.svg";
 import upload from "../../assets/icons/upload.svg";
 import goal from "../../assets/icons/goal.svg";
 import power from "../../assets/icons/power.svg";
-const providerLogos = { codex, opencode, kimi, claude, antigravity };
+const providerLogos = { codex, opencode, kimi, claude, antigravity, glm, grok, pi };
 const icons = {
   ...providerLogos,
   archive,
@@ -349,7 +352,7 @@ export function Icon(p: { name: Glyph; size?: number; color?: string }) {
         flexShrink: 0,
         objectFit: provider() ? "contain" : undefined,
         pointerEvents: provider() ? "none" : undefined,
-        tintColor: provider() ? undefined : foreground(p.color ?? muted),
+        tintColor: p.name === "glm" || p.name === "grok" || p.name === "pi" ? foreground("#F6F6F6") : provider() ? undefined : foreground(p.color ?? muted),
       }}
     />
   );

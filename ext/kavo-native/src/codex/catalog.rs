@@ -55,6 +55,25 @@ impl Catalog {
         )
     }
 
+    pub(crate) fn agent(h: Harness, command: &str, identity: &str) -> Result<Self> {
+        if h == Harness::Opencode {
+            return Self::opencode(command, identity);
+        }
+        let home = env::home_dir()
+            .filter(|d| d.is_absolute())
+            .ok_or("无法核对 CLI 主目录。")?;
+        let path = crate::agents::executable(h, command)?;
+        let profile = crate::agents::profile(h, &home, &path)?;
+        Self::scoped(
+            path,
+            identity,
+            crate::store::data_directory()?,
+            h,
+            &profile,
+            home,
+        )
+    }
+
     pub(crate) fn claude(command: &str, identity: &str) -> Result<Self> {
         let home = crate::claude::data_home()?;
         let mut catalog = Self::scoped(
@@ -193,6 +212,8 @@ impl Catalog {
                 Some(crate::claude::VERSION.to_owned()),
             ),
             Harness::Gemini => return Err("Unsupported harness".into()),
+            Harness::Pi => crate::pi::list_models(Path::new(&self.cli), &self.path).await?,
+            h => crate::acp::agent_models(h, Path::new(&self.cli), &self.path).await?,
         };
         crate::projects::verify(cwd, identity)?;
         let raw = serde_json::to_string(&options).map_err(|e| e.to_string())?;
@@ -202,6 +223,8 @@ impl Catalog {
                     "无法保存 OpenCode 模型列表。".into()
                 } else if self.harness == Harness::Claude {
                     "无法保存 Claude Code 模型列表。".into()
+                } else if self.harness.extra() {
+                    format!("无法保存 {} 模型列表。", self.harness.label())
                 } else {
                     e
                 }

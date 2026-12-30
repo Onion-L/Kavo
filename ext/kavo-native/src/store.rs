@@ -21,7 +21,7 @@ use std::{
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KAVO");
-const VERSION: i32 = 15;
+const VERSION: i32 = 16;
 const DATABASE: &str = "daily.sqlite3";
 
 #[derive(Debug, PartialEq)]
@@ -138,6 +138,10 @@ fn database(dir: &Path, name: &str, read_only: bool) -> StoreResult<Connection> 
     )?)
 }
 
+pub(crate) fn agent_usage(dir: &Path, read_only: bool) -> Result<Connection, String> {
+    database(dir, "agent-usage-v1.sqlite3", read_only).map_err(StoreError::code)
+}
+
 pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, String> {
     database(dir, "codex-models-v1.sqlite3", read_only).map_err(StoreError::code)
 }
@@ -198,7 +202,7 @@ fn create_receipts(tx: &Transaction<'_>) -> StoreResult<()> {
             command TEXT NOT NULL,
             thread_id TEXT NOT NULL,
             phase TEXT NOT NULL CHECK (phase IN ('bound', 'possible')),
-            harness TEXT NOT NULL CHECK (harness IN ('codex', 'opencode', 'claude')),
+            harness TEXT NOT NULL CHECK (harness IN ('codex', 'opencode', 'claude', 'glm', 'kimi', 'antigravity', 'grok', 'pi')),
             PRIMARY KEY (session_id, binding_id, turn_key)
         );",
     )?;

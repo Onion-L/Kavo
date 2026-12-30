@@ -1,6 +1,8 @@
 import type { Glyph } from "../controls";
 
-export type UsageProvider = "codex" | "claude" | "opencode";
+import { extraHarnesses, type Harness } from "../contracts";
+
+export type UsageProvider = Harness;
 export type UsageMetric = "cost" | "tokens" | "limits";
 export type ChartMetric = "cost" | "tokens";
 
@@ -66,11 +68,16 @@ export interface UsageSummary {
   pricing: { knownModels: number; source: string };
 }
 
-export const PROVIDER_ORDER: readonly UsageProvider[] = ["codex", "claude", "opencode"];
+export const PROVIDER_ORDER: readonly UsageProvider[] = ["codex", "claude", "opencode", ...extraHarnesses];
 
 const PROVIDER_META: Record<string, { label: string; color: string; icon: Glyph }> = {
   codex: { label: "Codex", color: "#EDEDED", icon: "codex" },
   claude: { label: "Claude Code", color: "#D97757", icon: "claude" },
+  glm: { label: "GLM Agent", color: "#6E8FF0", icon: "glm" },
+  kimi: { label: "Kimi Code", color: "#97AAFD", icon: "kimi" },
+  antigravity: { label: "Antigravity", color: "#70BF82", icon: "antigravity" },
+  grok: { label: "Grok Build", color: "#B4AB99", icon: "grok" },
+  pi: { label: "Pi", color: "#CC80A7", icon: "pi" },
   opencode: { label: "OpenCode", color: "#5B9BBD", icon: "opencode" },
 };
 

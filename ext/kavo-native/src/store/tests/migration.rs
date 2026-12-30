@@ -771,3 +771,40 @@ fn v12_rejects_new_inbox_and_review_data_before_migration() {
         assert!(!dir.0.join("daily-v12").exists());
     }
 }
+
+#[test]
+fn v15_preserves_history_and_expands_the_receipt_constraint() {
+    let dir = Temp::new();
+    let mut data = history(&dir.0);
+    commit(&dir.0, &data).unwrap();
+    let db = open(&dir.0).unwrap();
+    db.execute_batch(
+        "DROP TABLE receipts;
+         CREATE TABLE receipts (
+            session_id TEXT NOT NULL, binding_id TEXT NOT NULL, turn_key TEXT NOT NULL,
+            identity TEXT NOT NULL, command TEXT NOT NULL, thread_id TEXT NOT NULL,
+            phase TEXT NOT NULL CHECK(phase IN ('bound', 'possible')),
+            harness TEXT NOT NULL CHECK(harness IN ('codex','opencode','claude')),
+            PRIMARY KEY(session_id,binding_id,turn_key));
+         PRAGMA user_version=15;",
+    ).unwrap();
+    let insert = "INSERT INTO receipts VALUES ('s','b','t','i','cli','thread','bound',?1)";
+    assert!(db.execute(insert, ["pi"]).is_err());
+    drop(db);
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    assert!(dir.0.join("daily-v15").join(DATABASE).is_file());
+    let mut db = open(&dir.0).unwrap();
+    for h in crate::agents::EXTRA {
+        let tx = db.transaction().unwrap();
+        tx.execute(insert, [h.id()]).unwrap();
+        tx.rollback().unwrap();
+    }
+    assert!(db.execute(insert, ["unknown"]).is_err());
+    data["revision"] = json!(2);
+    data["preferences"]["providers"] = json!({"pi":{"command":"/bin/pi","favorites":["local/x"]}});
+    data["preferences"]["lastHarness"] = json!("pi");
+    commit(&dir.0, &data).unwrap();
+    assert_eq!(persisted(&dir.0)["snapshot"], data);
+    db.pragma_update(None, "user_version", 15).unwrap();
+    assert_eq!(open(&dir.0).err(), Some(StoreError::Incompatible));
+}

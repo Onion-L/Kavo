@@ -1,57 +1,33 @@
-use super::{CLOSED, Connection, FRAME, INVALID, Result, explain, models::STALE};
+use super::{CLOSED, Connection, INVALID, Result, explain};
 use crate::{
     Harness,
-    codex::{self, Catalog, Delivery, Request},
-    store::{self, Phase},
+    codex::{Catalog, Delivery, Request},
+    store,
 };
 use serde_json::json;
 use std::{path::Path, time::Duration};
-use tokio::{
-    sync::mpsc,
-    time::{Instant, sleep_until},
-};
+use tokio::time::{Instant, sleep_until};
 
-const CANCELLED: &str = "已取消，本轮未发送。";
+use crate::agents::CANCELLED;
 
-pub(crate) fn spawn(cwd: String, command: String) -> Result<mpsc::Sender<Request>> {
-    let (tx, mut rx) = mpsc::channel::<Request>(1);
-    codex::run_worker(async move {
-        let mut thread = None;
-        while let Some(mut req) = rx.recv().await {
-            let result = run(&mut req, &cwd, &command, &mut thread).await;
-            req.end(result);
-        }
-    })?;
-    Ok(tx)
-}
-
-async fn run(
+pub(crate) async fn run(
     req: &mut Request,
     cwd: &str,
     command: &str,
     thread: &mut Option<String>,
+    catalog: &Catalog,
+    h: Harness,
 ) -> Result<String> {
-    if req.cancellation_pending() {
-        return Err(CANCELLED.into());
-    }
-    req.verify_binding(cwd, command, thread)?;
-    let dispatch = req
-        .dispatch
-        .as_ref()
-        .filter(|d| d.harness == Harness::Opencode)
-        .ok_or(INVALID)?;
-    let catalog = Catalog::opencode(command, &dispatch.identity)?;
-    if !dispatch.thread_id.is_empty() {
-        store::verify_cli_source("OpenCode", dispatch.binding(), catalog.source())?;
-    }
-    catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
-    let home = store::data_directory()?.join("opencode");
+    let home = store::data_directory()?.join(h.id());
     let mut conn = tokio::select! {
         biased;
         _=req.cancelled.recv()=>return Err(CANCELLED.into()),
-        c=Connection::start(Path::new(command),&home,cwd,req.mode)=>c?,
+        c=async{
+            if h==Harness::Opencode {Connection::start(Path::new(command),&home,cwd,req.mode).await}
+            else {Connection::agent(h,Path::new(command),cwd,Some((&req.model,&req.effort))).await}
+        }=>c?,
     };
-    let result = conn.dispatch(req, cwd, command, thread, &catalog).await;
+    let result = conn.dispatch(req, cwd, command, thread, catalog).await;
     conn.close().await;
     result
 }
@@ -80,42 +56,47 @@ impl Connection {
                     Some(store::opencode_transcript(d, command)?)
                 } else {None};
                 let (id,cfg)=self.session(cwd,&d.thread_id,replay).await?;
-                self.configure(&id,&cfg,&req.model,&req.effort).await?;
+                if self.harness==Harness::Opencode {
+                    self.configure(&id,&cfg,&req.model,&req.effort).await?;
+                }else{
+                    self.configure_agent(&id,cfg,&req.model,&req.effort,req.mode).await?;
+                }
                 Ok::<_,String>(id)
             }=>configured?,
         };
-        catalog.check(&req.model, &req.effort).map_err(|_| STALE)?;
-        d.verify(cwd, Some(&id))?;
-        if Catalog::opencode(command, &d.identity)?.source() != catalog.source() {
-            return Err("OpenCode 程序已变更，本轮未发送。".into());
-        }
-        store::bind_source(d, command, &id, catalog.source())?;
-        *thread = Some(id.clone());
-        req.emit("connected", &id, &req.model)?;
         self.sequence += 1;
         let turn = d.turn_key.clone();
         let prompt = json!({
             "jsonrpc":"2.0","id":self.sequence,"method":"session/prompt",
             "params":{"sessionId":id,"prompt":req.inputs()?}
         });
-        if serde_json::to_vec(&prompt).map_err(|_| INVALID)?.len() > FRAME {
-            return Err("请求超过 OpenCode 消息上限。".into());
-        }
-        if req.cancellation_pending() {
-            return Err(CANCELLED.into());
-        }
-        store::record_dispatch(d, command, &id, Phase::Possible)?;
-        if req.cancellation_pending() {
-            req.delivery = Delivery::InFlight;
-            store::retract_possible(d, command, &id)?;
-            req.delivery = Delivery::NotSent;
-            return Err(CANCELLED.into());
-        }
-        req.delivery = Delivery::InFlight;
+        let outcome = if self.harness == Harness::Kimi {
+            super::kimi::Outcome::watch(&id)
+        } else {
+            None
+        };
+        crate::agents::bind(
+            req,
+            cwd,
+            command,
+            thread,
+            catalog,
+            &id,
+            serde_json::to_vec(&prompt).map_err(|_| INVALID)?.len(),
+        )?;
         self.write(prompt).await?;
         req.emit("started", &turn, "")?;
-        self.stream(req, &id, &turn, cwd, Duration::from_secs(8))
-            .await
+        let result = self
+            .stream(req, &id, &turn, cwd, Duration::from_secs(8))
+            .await?;
+        if result == "completed"
+            && let Some(watch) = outcome
+            && let Some(error) = watch.failure().await
+        {
+            req.delivery = Delivery::Confirmed;
+            return Err(error.into());
+        }
+        Ok(result)
     }
 
     async fn stream(
@@ -132,6 +113,7 @@ impl Connection {
         let mut summaries = super::summary::Filter::new(id);
         let mut stopping = false;
         let mut activity = false;
+        let mut rejection = None;
         let mut deadline = Instant::now() + Duration::from_secs(180);
         loop {
             let msg = tokio::select! {
@@ -172,6 +154,14 @@ impl Connection {
                     }
                     if !stopping && msg["params"]["sessionId"] == id {
                         let accepted = match msg["method"].as_str() {
+                            Some("session/request_permission")
+                                if self.harness == Harness::Antigravity
+                                    && msg["params"]["toolCall"]["toolCallId"]
+                                        .as_str()
+                                        .is_some_and(|id| id.starts_with("interaction_")) =>
+                            {
+                                forms.request(req, &msg, turn, requests.len())?
+                            }
                             Some("session/request_permission") => {
                                 tools.request(req, cwd, &msg, turn, requests.len())?
                             }
@@ -209,10 +199,34 @@ impl Connection {
                     update["sessionUpdate"].as_str(),
                     Some("agent_message_chunk" | "tool_call" | "tool_call_update")
                 ) {
+                    if !activity
+                        && update["sessionUpdate"] == "agent_message_chunk"
+                        && update["content"]["type"] == "text"
+                        && let Some(text) = update["content"]["text"].as_str()
+                    {
+                        rejection = match (self.harness, text.trim()) {
+                            (
+                                Harness::Antigravity,
+                                "⚠ FAILED_PRECONDITION (code 400): User location is not supported for the API use.",
+                            ) => Some("Antigravity 当前所在地区不支持此 API。"),
+                            (
+                                Harness::Glm,
+                                "[error] No API key found. Set the Z_AI_API_KEY environment variable, or run `glm-acp-agent --setup` to store one.",
+                            ) => Some("GLM Agent 登录不可用，请在终端运行 glm-acp-agent --setup。"),
+                            _ => None,
+                        };
+                        if rejection.is_some() {
+                            continue;
+                        }
+                    }
                     activity = true;
                 }
                 if update["sessionUpdate"] == "config_option_update" {
-                    super::models::confirmed(update, &req.model, &req.effort)?;
+                    if self.harness == Harness::Opencode {
+                        super::models::confirmed(update, &req.model, &req.effort)?;
+                    } else {
+                        self.confirm_agent(update, &req.model, &req.effort, req.mode)?;
+                    }
                 }
                 if matches!(
                     update["sessionUpdate"].as_str(),
@@ -226,7 +240,9 @@ impl Connection {
                 {
                     let native_id = update["messageId"].as_str().filter(|v| !v.is_empty());
                     let text = update["content"]["text"].as_str().ok_or(INVALID)?;
-                    if !summaries.hide(req, native_id.unwrap_or_default())? {
+                    if self.harness != Harness::Opencode
+                        || !summaries.hide(req, native_id.unwrap_or_default())?
+                    {
                         req.delta(native_id.unwrap_or(turn), text)?;
                     }
                 }
@@ -235,13 +251,25 @@ impl Connection {
             if msg["id"] != self.sequence {
                 return Err(INVALID.into());
             }
-            if let Some(error) = super::response_error(&msg)? {
+            let error = super::response_error(&msg)?;
+            if let Some(message) = rejection
+                && !activity
+                && !stopping
+                && (error.is_some() || msg["result"]["stopReason"] == "end_turn")
+            {
+                req.delivery = Delivery::LoginRejected;
+                return Err(message.into());
+            }
+            if let Some(error) = error {
                 req.delivery = if !activity && !stopping && super::authentication_error(error) {
                     Delivery::LoginRejected
                 } else {
                     Delivery::Confirmed
                 };
                 return Err(explain(error));
+            }
+            if self.harness.extra() && msg["result"]["stopReason"].is_string() {
+                crate::usage::record(req, &msg["result"]["usage"], 0);
             }
             return match msg["result"]["stopReason"].as_str() {
                 Some("end_turn") => {
@@ -262,7 +290,8 @@ impl Connection {
 #[cfg(all(test, unix))]
 #[tokio::test]
 async fn acp_slow_consumer_preserves_tail_and_cancel_timeout_stays_unknown() {
-    use codex::Update;
+    use crate::codex::{self, Update};
+    use tokio::sync::mpsc;
     let home = std::env::temp_dir().join(format!("kavo stream {}", std::process::id()));
     let exe =
         super::executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();

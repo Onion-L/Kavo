@@ -57,7 +57,12 @@ fn sources(harness: &str, user: bool) -> Vec<&'static str> {
     let mut roots = vec![".agents/skills"];
     match (harness, user) {
         ("codex", _) => roots.extend([".codex/skills", ".codex/prompts"]),
-        ("claude", _) => roots.extend([".claude/skills", ".claude/commands"]),
+        ("pi", true) => roots.push(".pi/agent/skills"),
+        ("pi", false) => roots.push(".pi/skills"),
+        ("kimi", _) => roots.push(".kimi-code/skills"),
+        ("grok", _) => roots.push(".grok/skills"),
+        ("antigravity", _) => roots.push(".agent/skills"),
+        ("claude" | "glm", _) => roots.extend([".claude/skills", ".claude/commands"]),
         ("opencode", false) => roots.extend([".opencode/skills", ".opencode/commands"]),
         ("opencode", true) => {
             roots.extend([".config/opencode/skills", ".config/opencode/commands"])
@@ -192,9 +197,8 @@ pub(crate) fn append_skills(
     text: &mut String,
 ) -> Result<(), String> {
     let harness = match dispatch.harness {
-        Harness::Opencode => "opencode",
-        Harness::Claude => "claude",
-        _ => return Ok(()),
+        Harness::Codex | Harness::Gemini => return Ok(()),
+        h => h.id(),
     };
     if dispatch.skills.is_empty() {
         return Ok(());

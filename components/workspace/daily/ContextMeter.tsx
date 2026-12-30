@@ -76,7 +76,7 @@ export function ContextMeter(p: {
   function quotaHint() {
     if (codex.harness() === "opencode") return "OpenCode 暂未上报套餐限额";
     if (codex.harness() === "claude") return "等待 Claude Code 返回套餐限额";
-    return "等待 Codex 返回套餐限额";
+    return codex.harness() === "codex" ? "等待 Codex 返回套餐限额" : "当前执行端暂未上报套餐限额";
   }
 
   const popup = popupMotion("right", true);

@@ -1,6 +1,6 @@
-import { ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
+import { AgentModels, ClaudeModels, CodexModels, CodexSession, OpenCodeModels, type ApprovalInfo, type ToolInfo } from "kavo-native";
 import { signal } from "nsh";
-import { steerPrefix } from "./contracts";
+import { byHarness, steerPrefix } from "./contracts";
 import type { Dispatch, MessageQuestion, Prompt, Harness, ModelOption, Settings, StoredTool, Turn } from "./contracts";
 import { parsePlanText, type TodoItem } from "./daily/progress";
 import { harnessLabel } from "./handoff";
@@ -120,7 +120,12 @@ export function trackTools(target: Target) {
 }
 
 function modelCatalog(harness: Harness) {
-  const local = harness === "claude" ? ClaudeModels : OpenCodeModels;
+  const local = harness === "claude" ? ClaudeModels : harness === "opencode" ? OpenCodeModels : {
+    source: (command: string) => AgentModels.source(harness, command),
+    cached: (_cwd: string, command: string, identity: string) => AgentModels.cached(harness, command, identity),
+    list: (cwd: string, command: string, identity: string, binding: string, refresh: boolean) =>
+      AgentModels.list(harness, cwd, command, identity, binding, refresh),
+  };
   const api = harness === "codex" ? CodexModels : local;
   const options = signal<ModelOption[]>([]);
   const catalog = signal<string[]>([]);
@@ -233,7 +238,7 @@ let connectionOrder = 0;
 
 export function createHarnessChat(initial: Harness = "codex") {
   const harness = signal<Harness>(initial);
-  const providers = { codex: modelCatalog("codex"), opencode: modelCatalog("opencode"), claude: modelCatalog("claude") };
+  const providers = byHarness(modelCatalog);
   const models = (source = harness()) => providers[source];
   let client: CodexSession | undefined;
   const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
@@ -248,7 +253,7 @@ export function createHarnessChat(initial: Harness = "codex") {
   const model = signal("");
   const applied = signal("");
   const appliedEffort = signal("");
-  const appliedMode = signal<Settings["mode"]>("confirm");
+  const appliedMode = signal<Settings["mode"]>(initial === "pi" ? "readOnly" : "confirm");
   let executable = "";
   function resetModels() {
     if (!client) models().reset();
@@ -259,7 +264,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     client?.acknowledgeReview();
     needsReview.set(false);
   }
-  const mode = signal<Settings["mode"]>("confirm");
+  const mode = signal<Settings["mode"]>(initial === "pi" ? "readOnly" : "confirm");
   const threadId = signal("");
   const usage = signal<{ used: number; size: number; model: string }>();
   const quota = signal<{ id: string; label: string; percent: number; resetsAt?: number }[]>([]);

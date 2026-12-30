@@ -2,7 +2,7 @@ import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat, type QuestionRequest } from "./codex";
 import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
-import { harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type ReviewComment, type Settings, type SkillRef, type Snapshot, type Turn } from "./contracts";
+import { byHarness, cliPermissions, defaultCommand, extraHarnesses, harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type ReviewComment, type Settings, type SkillRef, type Snapshot, type Turn } from "./contracts";
 import {
   canPromote, changeQueue, destinationOf, enqueue, matches, ownsQueue, putBack, scopeFor, targetsCurrentTurn,
   type FollowUp, type QueueAction, type QueueScope,
@@ -49,7 +49,7 @@ function conversation(project: Project, initial: Harness = "codex") {
         revision: 0,
         text: "",
         files: [],
-        settings: { model: "", effort: "", mode: "confirm" },
+        settings: { model: "", effort: "", mode: codex.mode() },
       } as Draft,
       turns: [] as Turn[],
       retained: 0,
@@ -99,7 +99,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     preparing,
     runningSince: signal<number>(),
     busy: () => preparing() || codex.busy(),
-    lookup: { codex: 0, opencode: 0, claude: 0 },
+    lookup: byHarness(() => 0),
     cancelled: false,
     scrollY: 0,
     follow: true,
@@ -169,12 +169,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     right = signal(false),
     leftWidth = signal(254),
     rightWidth = signal(344);
-  const command = signal("codex"),
-    favorites = signal<string[]>([]);
-  const opencodeCommand = signal("opencode");
-  const opencodeFavorites = signal<string[]>([]);
-  const claudeCommand = signal("claude");
-  const claudeFavorites = signal<string[]>([]);
+  const commands = byHarness((h) => signal<string>(defaultCommand(h)));
+  const stars = byHarness(() => signal<string[]>([]));
+  const { codex: command, opencode: opencodeCommand, claude: claudeCommand } = commands;
+  const { codex: favorites, opencode: opencodeFavorites, claude: claudeFavorites } = stars;
   const lastHarness = signal<Harness>("codex");
   const openCodeScope = (p: Project) => isStandalone(p) ? "" : p.id;
   const lastOpenCode = new Map<string, { model: string; effort: string; command: string; updated: number }>();
@@ -184,8 +182,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (restoring && (lastOpenCode.get(scope)?.updated ?? -1) >= updated) return;
     lastOpenCode.set(scope, { model: c.codex.selected(), effort: c.codex.effort(), command: c.command, updated });
   }
-  const commands = { codex: command, opencode: opencodeCommand, claude: claudeCommand };
-  const stars = { codex: favorites, opencode: opencodeFavorites, claude: claudeFavorites };
   const providerCommand = (h: Harness) => commands[h];
   const providerFavorites = (h: Harness) => stars[h];
   function toggleFavorite(h: Harness, id: string) {
@@ -216,6 +212,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       opencodeFavorites: opencodeFavorites(),
       claudeCommand: claudeCommand(),
       claudeFavorites: claudeFavorites(),
+      providers: Object.fromEntries(extraHarnesses.map((h) => [h, { command: commands[h](), favorites: stars[h]() }])),
       lastHarness: lastHarness(),
       favorites: favorites(),
     },
@@ -271,6 +268,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         opencodeFavorites.set(p.opencodeFavorites ?? []);
         claudeCommand.set(p.claudeCommand ?? "claude");
         claudeFavorites.set(p.claudeFavorites ?? []);
+        for (const h of extraHarnesses) {
+          commands[h].set(p.providers?.[h]?.command ?? defaultCommand(h));
+          stars[h].set(p.providers?.[h]?.favorites ?? []);
+        }
         lastHarness.set(p.lastHarness ?? "codex");
         favorites.set(p.favorites);
         const summaries = new Map(openCodeSummaries);
@@ -337,12 +338,10 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     right();
     leftWidth();
     rightWidth();
-    command();
-    favorites();
-    opencodeCommand();
-    opencodeFavorites();
-    claudeCommand();
-    claudeFavorites();
+    for (const h of harnesses) {
+      commands[h]();
+      stars[h]();
+    }
     lastHarness();
     roots();
     for (const c of sessions()) {
@@ -381,11 +380,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     if (timer !== undefined) return;
     if (
       sessions().length ||
-      command() !== "codex" ||
-      opencodeCommand() !== "opencode" ||
-      opencodeFavorites().length ||
-      claudeCommand() !== "claude" ||
-      claudeFavorites().length ||
+      harnesses.some((h) => commands[h]() !== defaultCommand(h) || stars[h]().length) ||
       lastHarness() !== "codex" ||
       leftWidth() !== 254 ||
       !left() ||
@@ -481,7 +476,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       if (!disposed && generation === c.lookup[h]) {
         models.stale.set(true);
         models.discovery.set(undefined);
-        models.error.set(providerError(reason(e), source !== h));
+        models.error.set(providerError(reason(e), source !== defaultCommand(h)));
       }
     }
   }
@@ -500,7 +495,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       }
       c.error.set("");
       c.codex.clearTelemetry();
-      c.codex.mode.set(concurrent(c) || c.codex.mode() === "readOnly" ? "readOnly" : "confirm");
+      c.codex.mode.set(h === "pi" || concurrent(c) || c.codex.mode() === "readOnly" ? "readOnly" : "confirm");
       c.codex.harness.set(h);
     }
     lastHarness.set(h);
@@ -530,7 +525,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         const previous = staged?.target === h ? staged : undefined;
         c.handoff.set({
           target: h,
-          settings: { model, effort, mode: previous?.settings.mode ?? (concurrent(c) || c.codex.mode() === "readOnly" ? "readOnly" : "confirm") },
+          settings: { model, effort, mode: previous?.settings.mode ?? (h === "pi" || concurrent(c) || c.codex.mode() === "readOnly" ? "readOnly" : "confirm") },
           context: previous?.context ?? (device.values().includeHistory ? contextFor(c.log, h) : ""),
         });
       } else {
@@ -548,7 +543,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     return applied;
   }
   function setCommand(value: string, h: Harness = "codex") {
-    const source = value.trim() || h;
+    const source = value.trim() || defaultCommand(h);
     if (source === providerCommand(h)()) return;
     providerCommand(h).set(source);
     if (h === "opencode") lastOpenCode.clear();
@@ -570,7 +565,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
   }
   function newChatSettings(project: Project, harness: Harness, current: Chat | undefined, linked: boolean) {
     const mode = current?.handoff()?.settings.mode ?? current?.codex.mode();
-    const fallback: Settings = { model: "", effort: "", mode: mode === "readOnly" ? "readOnly" : "confirm" };
+    const fallback: Settings = { model: "", effort: "", mode: harness === "pi" || mode === "readOnly" ? "readOnly" : "confirm" };
     if (current?.nextHarness() !== harness) {
       const previous = harness === "opencode" && lastOpenCode.get(openCodeScope(project));
       if (!previous) return { settings: fallback, fallback };
@@ -1134,7 +1129,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     const harness = route?.harness ?? c.nextHarness();
     const providerSwitch: Settings | undefined = route && harness !== thread.harness() ? {
       model: route.model, effort: route.effort,
-      mode: concurrent(c) || thread.mode() === "readOnly" ? "readOnly" : "confirm",
+      mode: harness === "pi" || concurrent(c) || thread.mode() === "readOnly" ? "readOnly" : "confirm",
     } : undefined;
     const transfer: Handoff | undefined = providerSwitch && c.log.bindings.length ? {
       target: harness,
@@ -1200,6 +1195,14 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
     }
     if (harness === "claude" && ((settings.mode !== "readOnly" && settings.mode !== "confirm") || compact)) {
       c.error.set("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
+      return;
+    }
+    if (compact && harness !== "codex" && harness !== "opencode") {
+      c.error.set(harnessLabel(harness) + " 不支持手动压缩上下文。");
+      return;
+    }
+    if (cliPermissions(harness) && settings.mode !== "fullAccess") {
+      c.error.set("请先在权限菜单中确认使用 " + harnessLabel(harness) + " 的本机 CLI 权限。");
       return;
     }
     if (reviews.length && (compact || goal)) {

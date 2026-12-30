@@ -135,7 +135,7 @@ impl Request {
                     text.push_str(&json!({"name":file.name, "text":data}).to_string());
                 } else {
                     images.push(match harness {
-                        crate::Harness::Opencode => json!({"type":"image","mimeType":file.mime,"data":data}),
+                        crate::Harness::Opencode | crate::Harness::Glm | crate::Harness::Kimi | crate::Harness::Antigravity | crate::Harness::Grok | crate::Harness::Pi => json!({"type":"image","mimeType":file.mime,"data":data}),
                         crate::Harness::Codex => json!({"type":"image","url":format!("data:{};base64,{}",file.mime,data)}),
                         crate::Harness::Claude => json!({"type":"image","source":{"type":"base64","media_type":file.mime,"data":data}}),
                         crate::Harness::Gemini => return Err("当前执行端不支持附件。".into()),
@@ -160,12 +160,7 @@ impl Request {
         let Some(dispatch) = &self.dispatch else {
             return Ok((PriorTurns::new(), None));
         };
-        if !dispatch.attachments.is_empty()
-            && !matches!(
-                dispatch.harness,
-                crate::Harness::Codex | crate::Harness::Opencode | crate::Harness::Claude
-            )
-        {
+        if !dispatch.attachments.is_empty() && dispatch.harness == crate::Harness::Gemini {
             return Err("当前执行端暂不支持本机附件。".into());
         }
         if dispatch.mode != self.mode {

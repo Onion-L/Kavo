@@ -1,13 +1,14 @@
-import type { Harness } from "../contracts";
+import { defaultCommand, type Harness } from "../contracts";
 import type { Chat } from "../daily";
 
-const tested = { codex: "0.180.0", opencode: "1.19.6", claude: "2.1.358" };
+const tested: Partial<Record<Harness, string>> = { codex: "0.180.0", opencode: "1.19.6", claude: "2.1.358", glm: "1.21.1" };
 
 export function loginHint(h: Harness, custom: boolean) {
-  const args = h === "codex" ? "login" : "auth login";
+  if (h === "pi") return "在 Pi 中使用 /login 或配置模型提供商后重新检测。";
+  const args = h === "glm" ? "--setup" : h === "opencode" || h === "claude" ? "auth login" : "login";
   return custom
     ? "请在终端使用已配置的 CLI 执行 " + args + "，完成登录后重新检测。"
-    : "请在终端运行 " + h + " " + args + "，完成登录后重新检测。";
+    : "请在终端运行 " + defaultCommand(h) + " " + args + "，完成登录后重新检测。";
 }
 
 export function providerError(error: string, custom: boolean) {
@@ -28,6 +29,7 @@ export function providerStatus(h: Harness, version: string | null | undefined, c
   const reference = (h === "codex" ? "已验证 " : "仅支持 ") + tested[h];
   const login = error.includes("认证失败") || error.includes("登录不可用")
     ? "认证失败" : "登录未核实";
+  if (!tested[h]) return (version ? "检测到 " + version : cached ? "缓存列表" : "未检测到版本") + " · " + login;
   let summary = error ? reference : "未检测 · " + reference;
   if (version === null) summary = "未识别版本 · " + reference;
   else if (version === tested[h]) summary = "检测到已验证版本 " + version;

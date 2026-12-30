@@ -1,5 +1,7 @@
+mod agents;
 #[cfg(test)]
 mod tests;
+pub(crate) use agents::record;
 
 use nsh_core::prelude::{blocking, module};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -29,6 +31,7 @@ enum Provider {
     Codex,
     Claude,
     Opencode,
+    Agent(crate::Harness),
 }
 
 impl Provider {
@@ -37,6 +40,7 @@ impl Provider {
             Self::Codex => "codex",
             Self::Claude => "claude",
             Self::Opencode => "opencode",
+            Self::Agent(h) => h.id(),
         }
     }
 }
@@ -1404,6 +1408,7 @@ fn price_with_rate(mr_opt: Option<&ModelRate>, record: &Record) -> Priced {
 }
 
 struct ScanRoots {
+    agent_dir: Option<PathBuf>,
     codex_dirs: Vec<PathBuf>,
     claude_dirs: Vec<PathBuf>,
     opencode_dbs: Vec<PathBuf>,
@@ -1441,6 +1446,7 @@ fn default_roots() -> ScanRoots {
         opencode_dbs.push(xdg.join("opencode").join("opencode.db"));
     }
     ScanRoots {
+        agent_dir: crate::store::data_directory().ok(),
         codex_dirs,
         claude_dirs,
         opencode_dbs,
@@ -1675,6 +1681,11 @@ fn build_summary(
             .into_iter()
             .filter(|r| r.timestamp_ms >= since_ms && r.timestamp_ms <= until_ms),
     );
+    let agent_status = roots
+        .agent_dir
+        .as_ref()
+        .filter(|dir| dir.join("agent-usage-v1.sqlite3").exists())
+        .map(|dir| agents::scan(dir, since_ms, until_ms, &mut window_records));
     for scan in &held_scans {
         for snap in &scan.limits {
             merge_limit(&mut limits, snap.clone());
@@ -1789,7 +1800,7 @@ fn build_summary(
             "missing"
         }
     };
-    let sources = json!([
+    let mut sources = json!([
         {
             "provider": "codex",
             "status": source_status(codex_roots_seen, codex_errors),
@@ -1807,6 +1818,15 @@ fn build_summary(
         }
     ]);
 
+    if let Some(status) = agent_status
+        && let Some(rows) = sources.as_array_mut()
+    {
+        for h in crate::agents::EXTRA {
+            if status.is_err() || records.iter().any(|r| r.provider == Provider::Agent(h)) {
+                rows.push(json!({"provider":h.id(),"status":if status.is_ok(){"ok"}else{"partial"},"scannedFiles":1}));
+            }
+        }
+    }
     json!({
         "nowMs": now_ms,
         "days": days,
@@ -1839,6 +1859,7 @@ impl Usage {
             let isolated = crate::isolation::active() && !crate::store::LocalStore::is_test_store();
             let roots = if isolated {
                 ScanRoots {
+                    agent_dir: None,
                     codex_dirs: Vec::new(),
                     claude_dirs: Vec::new(),
                     opencode_dbs: Vec::new(),

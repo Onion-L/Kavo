@@ -13,8 +13,11 @@
 | `providers/kimi.svg` | [Kimi Code](https://www.kimi.com/code) 桌面版 1.4.2 | `Contents/Resources/desktop-dist/assets/main-BVDCsvvI.js` 的 `ch-logo` 内联 SVG，保留原 viewBox、渐变、路径及颜色，去掉组件样式标记和交互 |
 | `providers/claude.svg` | [Claude Code 文档](https://code.claude.com/docs/en/overview)的[横排标志](https://mintcdn.com/claude-code/c5r9_6tjPMzFdDDT/logo/light.svg) | 取首个独立星形 path，保留原色与坐标，画布为左侧 28×28 的图形区域 |
 | `providers/antigravity.svg` | [Google Antigravity](https://antigravity.google/) IDE 2.9.0 | 与应用内 `Contents/Resources/app/out/media/antigravity-gradient-logo.svg` 逐字节核对 |
+| `providers/glm.svg` | [GLM Agent 注册条目](https://github.com/agentclientprotocol/registry/tree/main/glm-acp-agent) | [注册表原图](https://cdn.agentclientprotocol.com/registry/v1/latest/glm-acp-agent.svg)，社区维护的 GLM Agent 使用 Z.ai 标志 |
+| `providers/grok.svg` | [xAI Grok Build 注册条目](https://github.com/agentclientprotocol/registry/tree/main/grok-build) | [注册表原图](https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg) |
+| `providers/pi.svg` | [Pi 官网](https://pi.dev/) | 取官方导航标志的单色组 `top_nav_logoMono`，保留画布与路径，用 currentColor 替换网页样式 |
 
-Kimi Code 和 Antigravity 的提供商标志仅用于预览。
+GLM Agent、Grok Build 和 Pi 的单色 SVG 保留原始路径，按主题使用前景色。
 
 ## 工作区打开方式
 

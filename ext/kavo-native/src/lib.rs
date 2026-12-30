@@ -1,10 +1,13 @@
 mod acp;
+mod agents;
 mod claude;
 mod cli_version;
 mod codex;
 mod fonts;
 mod isolation;
+mod pi;
 mod projects;
+mod stdio;
 mod store;
 #[cfg(unix)]
 mod terminal;
@@ -13,13 +16,20 @@ mod usage;
 use nsh_core::prelude::*;
 use tokio::sync::mpsc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Deserialize, serde::Serialize,
+)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Harness {
     Codex,
     Gemini,
     Opencode,
     Claude,
+    Glm,
+    Kimi,
+    Antigravity,
+    Grok,
+    Pi,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -46,6 +56,7 @@ fn native(registry: &mut Registry) {
         .fake("kavo/tests", std::sync::Arc::new(isolation::Headless))
         .class::<CodexSession>()
         .module::<CodexModels>()
+        .module::<AgentModels>()
         .module::<OpenCodeModels>()
         .module::<ClaudeModels>()
         .module::<store::LocalStore>()
@@ -228,29 +239,82 @@ impl CodexModels {
     }
 }
 
+fn node_bin(home: &std::path::Path) -> Option<std::path::PathBuf> {
+    fn components(version: &str) -> Option<Vec<u32>> {
+        let numbers = version
+            .trim()
+            .trim_start_matches('v')
+            .split('.')
+            .map(str::parse)
+            .collect::<Result<Vec<u32>, _>>()
+            .ok()?;
+        (numbers.len() <= 3).then_some(numbers)
+    }
+    let root = home.join(".nvm");
+    let alias = std::fs::read_to_string(root.join("alias/default")).ok()?;
+    let prefix = components(&alias)?;
+    std::fs::read_dir(root.join("versions/node"))
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let version = components(entry.file_name().to_str()?)?;
+            let bin = entry.path().join("bin");
+            (version.len() == 3 && version.starts_with(&prefix) && bin.join("node").is_file())
+                .then_some((version, bin))
+        })
+        .max()
+        .map(|(_, bin)| bin)
+}
+
+fn cli_dirs(
+    default: &str,
+    paths: &std::ffi::OsStr,
+    home: Option<&std::path::Path>,
+) -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let mut dirs: Vec<_> = std::env::split_paths(paths)
+        .filter(|d| d.is_absolute())
+        .collect();
+    if let Some(home) = home {
+        if default == "opencode" {
+            dirs.push(home.join(".opencode/bin"));
+        }
+        if default == "kimi" {
+            dirs.push(home.join(".kimi-code/bin"));
+        }
+        if default == "grok" {
+            dirs.push(home.join(".grok/bin"));
+        }
+        dirs.extend([home.join(".local/bin"), home.join(".bun/bin")]);
+    }
+    dirs.extend([
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ]);
+    if matches!(default, "pi" | "glm-acp-agent" | "kavo-grok")
+        && let Some(bin) = home.and_then(node_bin)
+    {
+        dirs.push(bin);
+    }
+    dirs
+}
+
+fn cli_search_path(default: &str) -> Vec<std::path::PathBuf> {
+    cli_dirs(
+        default,
+        &std::env::var_os("PATH").unwrap_or_default(),
+        std::env::home_dir().as_deref(),
+    )
+}
+
 fn find_cli(name: &str, default: &str, missing: &str) -> Result<std::path::PathBuf, String> {
-    use std::{
-        env,
-        path::{Path, PathBuf},
-    };
+    use std::path::Path;
     let path = if name == default {
         if crate::isolation::active() {
             return crate::isolation::default_cli();
         }
-        let mut dirs: Vec<_> = env::split_paths(&env::var_os("PATH").unwrap_or_default())
-            .filter(|d| d.is_absolute())
-            .collect();
-        if let Some(home) = env::home_dir() {
-            if default == "opencode" {
-                dirs.push(home.join(".opencode/bin"));
-            }
-            dirs.extend([home.join(".local/bin"), home.join(".bun/bin")]);
-        }
-        dirs.extend([
-            PathBuf::from("/opt/homebrew/bin"),
-            PathBuf::from("/usr/local/bin"),
-        ]);
-        dirs.into_iter()
+        cli_search_path(default)
+            .into_iter()
             .map(|d| d.join(default))
             .find(|p| p.is_file())
             .ok_or(missing)?
@@ -268,7 +332,7 @@ fn find_cli(name: &str, default: &str, missing: &str) -> Result<std::path::PathB
 
 async fn provider_source(
     command: String,
-    resolve: fn(&str) -> Result<std::path::PathBuf, String>,
+    resolve: impl FnOnce(&str) -> Result<std::path::PathBuf, String> + Send + 'static,
 ) -> Result<String, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     codex::run_worker(async move {
@@ -282,9 +346,13 @@ async fn provider_source(
     rx.await.map_err(|_| "找不到 CLI。")?
 }
 
-type ProviderCatalog = fn(&str, &str) -> Result<codex::Catalog, String>;
+trait ProviderCatalog: FnOnce(&str, &str) -> Result<codex::Catalog, String> + Send + 'static {}
+impl<T: FnOnce(&str, &str) -> Result<codex::Catalog, String> + Send + 'static> ProviderCatalog
+    for T
+{
+}
 
-async fn provider_cache(command: String, identity: String, build: ProviderCatalog) -> String {
+async fn provider_cache(command: String, identity: String, build: impl ProviderCatalog) -> String {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let _ = codex::run_worker(async move {
         let _ = tx.send(build(&command, &identity).ok().and_then(|c| c.read()));
@@ -299,7 +367,7 @@ async fn provider_list(
     binding: String,
     refresh: bool,
     label: &'static str,
-    build: ProviderCatalog,
+    build: impl ProviderCatalog,
 ) -> Result<String, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     codex::run_worker(async move {
@@ -325,6 +393,48 @@ async fn provider_list(
         let _ = tx.send(result);
     })?;
     rx.await.map_err(|_| format!("无法加载 {label} 模型。"))?
+}
+
+#[module]
+pub struct AgentModels;
+
+#[module]
+impl AgentModels {
+    pub async fn source(harness: String, command: String) -> Result<String, String> {
+        let h = agents::parse(&harness)?;
+        provider_source(command, move |path| agents::executable(h, path)).await
+    }
+
+    pub async fn cached(harness: String, command: String, identity: String) -> String {
+        let Ok(h) = agents::parse(&harness) else {
+            return String::new();
+        };
+        provider_cache(command, identity, move |cmd, id| {
+            codex::Catalog::agent(h, cmd, id)
+        })
+        .await
+    }
+
+    pub async fn list(
+        harness: String,
+        cwd: String,
+        command: String,
+        identity: String,
+        binding: String,
+        refresh: bool,
+    ) -> Result<String, String> {
+        let h = agents::parse(&harness)?;
+        provider_list(
+            cwd,
+            command,
+            identity,
+            binding,
+            refresh,
+            h.label(),
+            move |cmd, id| codex::Catalog::agent(h, cmd, id),
+        )
+        .await
+    }
 }
 
 #[module]
@@ -448,7 +558,12 @@ impl CodexSession {
             None => {
                 let spawn = match source {
                     Harness::Codex => codex::spawn,
-                    Harness::Opencode => acp::spawn,
+                    Harness::Opencode
+                    | Harness::Glm
+                    | Harness::Kimi
+                    | Harness::Grok
+                    | Harness::Antigravity
+                    | Harness::Pi => agents::spawn,
                     Harness::Claude => claude::spawn,
                     Harness::Gemini => return Err("Unsupported harness".into()),
                 };
@@ -586,4 +701,32 @@ impl CodexSession {
         self.cancel();
         self.worker = None;
     }
+}
+
+#[cfg(test)]
+#[test]
+fn gui_paths_include_only_the_default_node_version_for_node_agents() {
+    let home = std::env::temp_dir().join(format!("kavo-cli-dirs-{}", std::process::id()));
+    std::fs::create_dir_all(home.join(".nvm/alias")).unwrap();
+    for version in ["v22.9.0", "v22.22.1", "v24.1.1"] {
+        let bin = home.join(".nvm/versions/node").join(version).join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("node"), "").unwrap();
+    }
+    std::fs::write(home.join(".nvm/alias/default"), "22\n").unwrap();
+    let paths = std::ffi::OsStr::new("/usr/bin:/bin:.");
+    let expected = home.join(".nvm/versions/node/v22.22.1/bin");
+    for cmd in ["pi", "glm-acp-agent"] {
+        let dirs = cli_dirs(cmd, paths, Some(&home));
+        assert!(dirs.iter().all(|dir| dir.is_absolute()));
+        assert!(dirs.contains(&home.join(".local/bin")));
+        assert_eq!(
+            dirs.iter()
+                .filter(|dir| dir.starts_with(home.join(".nvm")))
+                .collect::<Vec<_>>(),
+            vec![&expected]
+        );
+    }
+    assert!(!cli_dirs("codex", paths, Some(&home)).contains(&expected));
+    std::fs::remove_dir_all(home).unwrap();
 }

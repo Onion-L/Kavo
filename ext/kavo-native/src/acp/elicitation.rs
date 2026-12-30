@@ -10,6 +10,7 @@ struct Form {
     rpc: Value,
     prompts: Vec<Question>,
     fields: Value,
+    choices: Option<HashMap<String, String>>,
 }
 
 fn options(field: &Value, titled: &str) -> Option<Vec<Value>> {
@@ -32,6 +33,44 @@ fn options(field: &Value, titled: &str) -> Option<Vec<Value>> {
 }
 
 impl Form {
+    fn antigravity(msg: &Value) -> Option<Self> {
+        let p = &msg["params"];
+        let call = &p["toolCall"];
+        let id = call["toolCallId"].as_str()?;
+        let options = p["options"].as_array()?;
+        if !id.starts_with("interaction_")
+            || p.to_string().len() > 65536
+            || p.get("subject").is_some()
+            || call.get("kind").is_some()
+            || call.get("rawInput").is_some_and(|v| v != &json!({}))
+            || !(2..=20).contains(&options.len())
+        {
+            return None;
+        }
+        let mut choices = HashMap::new();
+        let mut labels = Vec::new();
+        for option in options {
+            let label = option["name"].as_str()?;
+            let key = option["optionId"].as_str()?;
+            if option["kind"] != "allow_once"
+                || key.trim().is_empty()
+                || choices.values().any(|v| v == key)
+            {
+                return None;
+            }
+            labels.push(json!({"label":label}));
+            choices.insert(label.to_owned(), key.to_owned());
+        }
+        Some(Self {
+            rpc: msg["id"].clone(),
+            prompts: parse_questions(
+                &json!([{"id":id,"question":call["title"],"options":labels}]),
+            )?,
+            fields: Value::Null,
+            choices: Some(choices),
+        })
+    }
+
     fn parse(msg: &Value) -> Option<Self> {
         let p = &msg["params"];
         let schema = &p["requestedSchema"];
@@ -93,15 +132,24 @@ impl Form {
             rpc: msg["id"].clone(),
             prompts: parse_questions(&Value::Array(raw))?,
             fields: schema["properties"].clone(),
+            choices: None,
         })
     }
 
     fn result(&self, answers: &[Vec<String>]) -> Option<Value> {
         if answers.is_empty() {
-            return Some(json!({"action":"cancel"}));
+            return Some(if self.choices.is_some() {
+                json!({"outcome":{"outcome":"cancelled"}})
+            } else {
+                json!({"action":"cancel"})
+            });
         }
         if !valid_answers(&self.prompts, answers) {
             return None;
+        }
+        if let Some(choices) = &self.choices {
+            let option = choices.get(answers.first()?.first()?)?;
+            return Some(json!({"outcome":{"outcome":"selected","optionId":option}}));
         }
         let mut content = json!({});
         for (q, values) in self.prompts.iter().zip(answers) {
@@ -163,7 +211,12 @@ impl Forms {
         if self.0.len() == 8 {
             return Ok(false);
         }
-        let Some(form) = Form::parse(msg) else {
+        let form = if msg["method"] == "session/request_permission" {
+            Form::antigravity(msg)
+        } else {
+            Form::parse(msg)
+        };
+        let Some(form) = form else {
             return Ok(false);
         };
         let token = format!("{turn}/question/{ordinal}");
@@ -203,8 +256,10 @@ impl Forms {
 
     pub async fn cancel(&mut self, conn: &mut Connection) -> Result<()> {
         for (_, form) in self.0.drain() {
-            conn.write(json!({"jsonrpc":"2.0","id":form.rpc,"result":{"action":"cancel"}}))
-                .await?;
+            conn.write(
+                json!({"jsonrpc":"2.0","id":form.rpc,"result":form.result(&[]).ok_or(INVALID)?}),
+            )
+            .await?;
         }
         Ok(())
     }

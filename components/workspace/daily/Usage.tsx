@@ -612,9 +612,11 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
     return [...list].sort((a, b) => key(b) - key(a));
   });
 
+  const filters = computed(() => PROVIDER_ORDER.filter((h) =>
+    h === "codex" || h === "claude" || h === "opencode" || summary()?.buckets.some((b) => b.provider === h)));
   const providerFilterLabel = computed(() => {
     const h = hidden();
-    const visible = PROVIDER_ORDER.filter((pr) => !h.includes(pr));
+    const visible = filters().filter((pr) => !h.includes(pr));
     if (h.length === 0) return "所有提供方";
     if (visible.length === 0) return "未选提供方";
     if (visible.length === 1) return providerMeta(visible[0]).label;
@@ -712,7 +714,7 @@ export function UsageDialog(p: { app: Daily; close: () => void; width: number; h
               </View>
             }
           >
-            <Each of={PROVIDER_ORDER} key={(pr) => pr}>
+            <Each of={filters()} key={(pr) => pr}>
               {(pr) => (
                 <MenuItem
                   accessibilityLabel={"筛选 " + providerMeta(pr()).label}

@@ -261,7 +261,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   t.selected.set(row.draft.settings.model);
   t.effort.set(row.draft.settings.effort);
   const mode = row.draft.settings.mode;
-  t.mode.set(mode === "fullAccess" ? "confirm" : mode);
+  t.mode.set(t.harness() === "pi" ? "readOnly" : mode === "fullAccess" ? "confirm" : mode);
   t.needsReview.set(row.needsReview);
   const binding = activeBinding(row);
   if (binding) {
@@ -287,7 +287,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     t.models(target).selected.set(settings.model);
     t.models(target).effort.set(settings.effort);
     c.handoff.set(settings.mode === "fullAccess"
-      ? { ...staged, settings: { ...settings, mode: "confirm" } } : staged);
+      ? { ...staged, settings: { ...settings, mode: target === "pi" ? "readOnly" : "confirm" } } : staged);
   }
   const messages: Message[] = [...(row.fork?.messages ?? [])];
   for (const [index, turn] of row.turns.entries()) {

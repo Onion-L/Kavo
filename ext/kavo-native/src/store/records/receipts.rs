@@ -62,7 +62,7 @@ pub(in crate::store) fn read_version(
                 "codex" => Harness::Codex,
                 "opencode" => Harness::Opencode,
                 "claude" => Harness::Claude,
-                _ => return Err(StoreError::Incompatible),
+                name => crate::agents::parse(name).map_err(|_| StoreError::Incompatible)?,
             },
         };
         let session = snapshot
@@ -442,7 +442,7 @@ pub(in crate::store) fn change(
         return Err(StoreError::Invalid);
     }
     if let Change::BindSource(source) = change {
-        if !matches!(dispatch.harness, Harness::Opencode | Harness::Claude)
+        if matches!(dispatch.harness, Harness::Codex | Harness::Gemini)
             || existing != dispatch.thread_id
         {
             return Err(StoreError::Invalid);
@@ -487,12 +487,7 @@ pub(in crate::store) fn change(
             dispatch.identity,
             command,
             thread,
-            match dispatch.harness {
-                Harness::Codex => "codex",
-                Harness::Opencode => "opencode",
-                Harness::Claude => "claude",
-                Harness::Gemini => return Err(StoreError::Invalid),
-            },
+            dispatch.harness.id(),
         ],
     )?;
     if changed != 1 {

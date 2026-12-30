@@ -7,7 +7,7 @@ import { isStandalone, type Chat, type Daily } from "../daily";
 import { pressClass, pressTransition } from "../motion";
 import { menuCursor } from "../menu";
 import { ActionMenu, Body, Item, Pill, returnToComposer } from "../overlays";
-import type { Harness, Settings } from "../contracts";
+import { cliPermissions, type Harness, type Settings } from "../contracts";
 import { HandoffEditor } from "./HandoffEditor";
 import { harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
@@ -36,13 +36,15 @@ const permissions = {
 } as const;
 
 function permissionHint(mode: SelectableMode, source: Harness) {
+  if (cliPermissions(source)) return mode === "fullAccess" ? "按本机 CLI 配置执行，可能无需审批" : "暂停发送，直至确认本机 CLI 权限";
+  if (source === "pi" && mode === "readOnly") return "仅开放读取工具，不执行命令或写入";
   switch (mode) {
     case "readOnly":
       return "仅允许只读操作，可与同目录的写入任务并行";
     case "confirm":
       return source !== "codex" ? "修改文件和执行命令前询问" : "修改文件和执行非可信命令前询问";
     case "autoEdit":
-      return source === "opencode" ? "自动编辑项目文件，执行命令前询问。新会话沿用" : "可自动编辑项目文件并在沙箱内执行命令";
+      return source === "opencode" || source === "pi" ? "自动编辑项目文件，执行命令前询问。新会话沿用" : "可自动编辑项目文件并在沙箱内执行命令";
     case "fullAccess":
       return "可修改项目外文件、执行命令，无需确认";
   }
@@ -57,8 +59,12 @@ function PermissionDialog(p: {
   allow: () => void;
 }) {
   const full = p.mode === "fullAccess";
-  const action = "允许" + permissions[p.mode].label;
-  const message = (full
+  const action = cliPermissions(p.source) ? "使用本机 CLI 权限" : "允许" + permissions[p.mode].label;
+  const message = (cliPermissions(p.source)
+    ? harnessLabel(p.source) + " 将按本机配置运行，可能无需审批即可执行命令、联网和修改项目外文件。"
+    : p.source === "pi" && !full
+    ? "Pi 可直接编辑已核对的工作区文件，执行命令仍需逐次确认。"
+    : full
     ? "从下一轮起，" + harnessLabel(p.source) + " 可直接修改项目外的文件、执行命令和联网，无需再次确认。"
     : "从下一轮起，Codex 可直接修改项目文件，并在沙箱内执行命令。")
     + "从这里新建的会话会沿用此权限，包括其他项目。";
@@ -107,10 +113,17 @@ function Permissions(p: {
   effect(() => { if (!p.active) warning.set(undefined); });
   const selected = (): SelectableMode => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const available = () => {
-    const list = modes.slice(0, chat.nextHarness() === "claude" ? 1 : 3);
+    const h = chat.nextHarness();
+    if (cliPermissions(h)) return ["confirm", "fullAccess"] as SelectableMode[];
+    if (h === "pi") return ["readOnly", "confirm", "autoEdit", "fullAccess"] as SelectableMode[];
+    if (h === "glm") return ["confirm", "fullAccess", "readOnly"] as SelectableMode[];
+    const list = modes.slice(0, h === "claude" ? 1 : 3);
     if (selected() === "readOnly" || app.concurrent(chat)) list.push("readOnly");
     return list;
   };
+  const label = (mode: SelectableMode) => cliPermissions(chat.nextHarness())
+    ? mode === "fullAccess" ? "CLI 权限" : "待确认权限"
+    : permissions[mode].label;
   const current = () => permissions[selected()];
   function close() {
     p.change(false);
@@ -133,7 +146,7 @@ function Permissions(p: {
     const currentMode = selected();
     if (
       currentMode !== mode && currentMode !== "fullAccess" &&
-      (mode === "fullAccess" || (mode === "autoEdit" && chat.nextHarness() === "codex"))
+      (mode === "fullAccess" || (mode === "autoEdit" && (chat.nextHarness() === "codex" || chat.nextHarness() === "pi")))
     ) {
       warning.set({ mode, source: chat.nextHarness(), handoff: chat.handoff() });
       return;
@@ -155,7 +168,7 @@ function Permissions(p: {
         trigger={
           <>
             <Icon name={current().icon} size={14} color={current().tint ?? "#9A9A9A"} />
-            <Label color={current().tint ?? muted} size={12.5}>{current().label}</Label>
+            <Label color={current().tint ?? muted} size={12.5}>{label(selected())}</Label>
           </>
         }
       >
@@ -163,7 +176,7 @@ function Permissions(p: {
           {(mode, i) => (
             <Item
               id={"mode-" + mode()}
-              name={permissions[mode()].label}
+              name={label(mode())}
               icon={permissions[mode()].icon}
               tint={permissions[mode()].tint}
               detail={permissionHint(mode(), chat.nextHarness())}

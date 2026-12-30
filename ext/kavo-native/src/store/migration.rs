@@ -110,6 +110,9 @@ fn contents(tx: &Transaction<'_>, version: i32) -> StoreResult<(Option<String>, 
     if version < 15 && data.as_ref().is_some_and(Snapshot::has_excerpts) {
         return Err(StoreError::Incompatible);
     }
+    if version < 16 && data.as_ref().is_some_and(Snapshot::has_agents) {
+        return Err(StoreError::Incompatible);
+    }
     let receipts = receipts::read_version(tx, data.as_ref(), version == 1)?;
     let encoded = data
         .as_ref()
@@ -216,6 +219,15 @@ fn convert(
         if &contents(tx, 13)? != expected {
             return Err(StoreError::Incompatible);
         }
+    }
+    if version < 16 {
+        tx.execute_batch("ALTER TABLE receipts RENAME TO previous_receipts")?;
+        create_receipts(tx)?;
+        tx.execute_batch(
+            "INSERT INTO receipts SELECT session_id, binding_id, turn_key, identity, command,
+             thread_id, phase, harness FROM previous_receipts;
+             DROP TABLE previous_receipts;",
+        )?;
     }
     tx.pragma_update(None, "user_version", VERSION)?;
     if &contents(tx, VERSION)? != expected {

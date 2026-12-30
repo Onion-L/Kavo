@@ -16,6 +16,10 @@ export CODEX_HOME="$HOME/.codex" OPENCODE_CONFIG_DIR="$HOME/.config/opencode"
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_BASE_URL
 unset ANTHROPIC_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_FABLE_MODEL
 export CLAUDE_CONFIG_DIR="$HOME/.claude"
+unset Z_AI_API_KEY Z_AI_ORGANIZATION_ID Z_AI_PROJECT_ID ACP_GLM_BASE_URL ACP_GLM_MODEL ACP_GLM_AVAILABLE_MODELS KIMI_API_KEY KIMI_CODE_API_KEY
+unset GEMINI_API_KEY GOOGLE_CLOUD_PROJECT GOOGLE_CLOUD_LOCATION XAI_API_KEY GROK_API_KEY OPENAI_API_KEY
+unset GROK_BUILD_API_KEY CURSOR_API_KEY
+unset ZAI_API_KEY OPENROUTER_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY
 unset KAVO_DATA_DIR OPENCODE_CONFIG OPENCODE_CONFIG_CONTENT OPENCODE_AUTH_CONTENT
 mkdir -p "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin" "$CODEX_HOME" "$OPENCODE_CONFIG_DIR"
 mkdir -p "$HOME/aa"
@@ -32,7 +36,7 @@ SETTINGS
 echo '{"env":{"ANTHROPIC_BASE_URL":"https://project.invalid","ANTHROPIC_AUTH_TOKEN":"project"}}' >"$HOME/skills-claude/.claude/settings.json"
 touch "$KAVO_LAUNCH_LOG"
 for dir in "$work/bin" "$HOME/.local/bin" "$HOME/.cargo/bin" "$HOME/.opencode/bin"; do
-  for name in codex opencode claude; do
+  for name in codex opencode claude glm-acp-agent kimi agy grok pi; do
     cp tests/no-launch.sh "$dir/$name"
   done
 done
@@ -68,8 +72,9 @@ grep -E '^KAVO_PEER (new|next|first|end) [0-9]+ [0-9]+$' "$KAVO_LAUNCH_LOG" || t
 codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)
 acp=$(grep -c '^acp$' "$KAVO_LAUNCH_LOG" || true)
 claude=$(grep -c '^claude$' "$KAVO_LAUNCH_LOG" || true)
+agent=$(grep -c '^agent$' "$KAVO_LAUNCH_LOG" || true)
 unexpected=$(grep -c '^unexpected$' "$KAVO_LAUNCH_LOG" || true)
-echo "Local CLI starts: Codex $codex, ACP $acp, Claude $claude"
+echo "Local CLI starts: Codex $codex, ACP $acp, Claude $claude, agents $agent"
 echo "Unexpected CLI launches: $unexpected"
 test "$unexpected" = 0
 test "$status" = 0 || exit "$status"
@@ -84,5 +89,5 @@ if not any(case.find("skipped") is None for case in cases):
 PY
 fi
 if [ "$#" -eq 0 ]; then
-  test "$codex" -gt 0 && test "$acp" -gt 0 && test "$claude" -gt 0 || { echo 'Expected all local CLI fixtures to start' >&2; exit 1; }
+  test "$codex" -gt 0 && test "$acp" -gt 0 && test "$claude" -gt 0 && test "$agent" -gt 0 || { echo 'Expected all local CLI fixtures to start' >&2; exit 1; }
 fi

@@ -1,4 +1,4 @@
-use crate::Mode;
+use crate::{Harness, Mode, stdio::Pipe};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -6,25 +6,25 @@ use std::{
     process::Stdio,
     time::Duration,
 };
-use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    process::{Child, ChildStdin, ChildStdout, Command},
-    time::timeout,
-};
+use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 
+mod agent;
+mod antigravity;
+pub(crate) use agent::agent_models;
 mod elicitation;
+mod kimi;
 mod models;
 mod replay;
 pub(crate) mod summary;
 mod tools;
 mod turn;
 pub(crate) use models::list_models;
-pub(crate) use turn::spawn;
+pub(crate) use turn::run;
 
 type Result<T> = std::result::Result<T, String>;
-const FRAME: usize = 1 << 20;
+const FRAME: usize = crate::stdio::PROMPT_LIMIT;
 const STARTUP: Duration = Duration::from_secs(20);
-const WRITE: Duration = Duration::from_secs(2);
+
 const MISSING: &str = "找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。";
 const CLOSED: &str = "OpenCode 连接已断开。";
 const INVALID: &str = "OpenCode 返回了无效的 ACP 消息。";
@@ -94,7 +94,7 @@ fn command(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
     Ok(c)
 }
 
-async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>> {
+pub(crate) async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>> {
     timeout(STARTUP, async {
         let mut child = c.spawn().map_err(|_| MISSING)?;
         let mut bytes = Vec::new();
@@ -156,7 +156,9 @@ fn authentication_error(err: &Value) -> bool {
 
 fn explain(err: &Value) -> String {
     let msg = err["message"].as_str().unwrap_or("").to_lowercase();
-    if authentication_error(err) {
+    if msg == "grok sdk login required" {
+        "Grok Build SDK 登录不可用，请在 Kavo 项目中运行 bun run login:grok。"
+    } else if authentication_error(err) {
         "OpenCode 登录不可用，请在原 CLI 完成认证后重试。"
     } else if msg.contains("model is unavailable") {
         "当前 OpenCode 模型不可用，请切换模型或稍后再试。"
@@ -171,10 +173,10 @@ fn explain(err: &Value) -> String {
 }
 
 struct Connection {
-    child: Child,
-    input: ChildStdin,
-    out: BufReader<ChildStdout>,
-    frame: Vec<u8>,
+    pipe: Pipe,
+    harness: Harness,
+    version: Option<String>,
+    initial_models: Value,
     sequence: u64,
     images: bool,
     resume: bool,
@@ -194,17 +196,18 @@ impl Connection {
         deadline: Duration,
     ) -> Result<Self> {
         let mut c = checked(exe, home, mode).await?;
-        let mut child = c
-            .args(["acp", "--pure"])
+        c.args(["acp", "--pure"])
             .current_dir(cwd)
-            .stdin(Stdio::piped())
-            .spawn()
-            .map_err(|_| MISSING)?;
+            .stdin(Stdio::piped());
+        Self::initialize(Harness::Opencode, &mut c, deadline).await
+    }
+
+    async fn initialize(harness: Harness, c: &mut Command, deadline: Duration) -> Result<Self> {
         let mut conn = Self {
-            input: child.stdin.take().ok_or(CLOSED)?,
-            out: BufReader::new(child.stdout.take().ok_or(CLOSED)?),
-            child,
-            frame: Vec::new(),
+            pipe: Pipe::open(c, FRAME)?,
+            harness,
+            version: None,
+            initial_models: Value::Null,
             sequence: 0,
             images: false,
             resume: false,
@@ -222,6 +225,41 @@ impl Connection {
             conn.close().await;
             return Err("OpenCode ACP 版本不兼容。".into());
         }
+        let name = &init["agentInfo"]["name"];
+        let matches = match harness {
+            Harness::Glm => name == "glm-acp-agent",
+            Harness::Kimi => name == "Kimi Code CLI",
+            Harness::Antigravity => name == "Antigravity ACP Server",
+            Harness::Grok => {
+                init["_meta"]["modelState"]["availableModels"].is_array()
+                    && init["_meta"]["agentVersion"].is_string()
+            }
+            Harness::Opencode => true,
+            _ => false,
+        };
+        if !matches {
+            conn.close().await;
+            return Err(format!(
+                "CLI 与 {} 不匹配，请核对路径和版本。",
+                harness.label()
+            ));
+        }
+        if harness == Harness::Glm
+            && init["authMethods"]
+                .as_array()
+                .is_some_and(|methods| methods.iter().any(|m| m["id"] == "z-ai-api-key"))
+            && env::var_os("Z_AI_API_KEY").is_none_or(|v| v.is_empty())
+            && !env::home_dir().is_some_and(|home| crate::agents::glm_credentials(&home).is_file())
+        {
+            conn.close().await;
+            return Err("GLM Agent 登录不可用，请在终端运行 glm-acp-agent --setup。".into());
+        }
+        conn.version = init["agentInfo"]["version"]
+            .as_str()
+            .or_else(|| init["_meta"]["agentVersion"].as_str())
+            .filter(|v| v.len() <= 32 && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+            .map(str::to_owned);
+        conn.initial_models = init["_meta"]["modelState"].clone();
         conn.images = init["agentCapabilities"]["promptCapabilities"]["image"] == true;
         conn.resume = init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object();
         conn.load = init["agentCapabilities"]["loadSession"] == true;
@@ -264,43 +302,22 @@ impl Connection {
         Ok((id.to_owned(), result))
     }
 
-    async fn close(mut self) {
-        drop(self.input);
-        if timeout(Duration::from_secs(1), self.child.wait())
-            .await
-            .is_err()
-        {
-            let _ = self.child.kill().await;
-        }
+    async fn close(self) {
+        self.pipe.close().await;
     }
 
     async fn write(&mut self, msg: Value) -> Result<()> {
-        let mut bytes = serde_json::to_vec(&msg).map_err(|_| INVALID)?;
-        if bytes.len() > FRAME {
-            return Err("请求超过 OpenCode 消息上限。".into());
-        }
-        bytes.push(b'\n');
-        timeout(WRITE, self.input.write_all(&bytes))
-            .await
-            .map_err(|_| "OpenCode 写入超时。")?
-            .map_err(|_| CLOSED.into())
+        self.pipe.write(msg).await
     }
 
     async fn read(&mut self) -> Result<Value> {
-        let left = FRAME + 1 - self.frame.len();
-        let n = (&mut self.out)
-            .take(left as u64)
-            .read_until(b'\n', &mut self.frame)
-            .await
-            .map_err(|_| CLOSED)?;
-        if n == 0 {
-            return Err(CLOSED.into());
-        }
-        if !self.frame.ends_with(b"\n") {
-            return Err(INVALID.into());
-        }
-        let msg: Value = serde_json::from_slice(&self.frame).map_err(|_| INVALID)?;
-        self.frame.clear();
+        let msg = self.pipe.read().await.map_err(|e| {
+            if e.contains("断开") {
+                CLOSED
+            } else {
+                INVALID
+            }
+        })?;
         if msg["jsonrpc"] != "2.0" {
             return Err(INVALID.into());
         }

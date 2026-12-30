@@ -1,7 +1,7 @@
 import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
 import { Button, Dialog, Select, Switch, Tab, Tabs } from "nsh/base";
 import { Action, Icon, Label, muted, row, t, tones, tc } from "../controls";
-import { harnesses, type Harness } from "../contracts";
+import { byHarness, cliPermissions, defaultCommand, harnesses, type Harness } from "../contracts";
 import { harnessLabel } from "../handoff";
 import type { Daily } from "../daily";
 import { motion, popupMotion, popupStart } from "../motion";
@@ -43,7 +43,11 @@ function Provider(p: {
   const changed = () => command().trim() !== app.providerCommand(harness)();
   const loading = () => updating() || models()?.loading();
   const disabled = () => !target() || loading() || changed() || target()?.busy();
-  const custom = () => !!pinned() || command().trim() !== harness;
+  const sdk = () => {
+    const source = pinned() || command().trim();
+    return harness === "grok" && (source === "kavo-grok" || source.endsWith("/kavo-grok.mjs"));
+  };
+  const custom = () => !!pinned() || command().trim() !== defaultCommand(harness);
   const live = () => changed() || loading() ? undefined : models()?.discovery();
   const error = () => changed() || loading() ? "" : models()?.error() ?? "";
   const summary = () => providerStatus(harness, live()?.version, !changed() && !loading() && !!catalog().length, error());
@@ -118,15 +122,22 @@ function Provider(p: {
           class={field + " flex-1 border border-line"}
           autoFocus={p.focus}
           selectTextOnFocus
-          placeholder={harness}
+          placeholder={defaultCommand(harness)}
           value={command()}
           onChange={(e) => command.set(e.value)}
           onSubmit={p.apply}
         />
-        <If when={command() !== harness}>
-          <Action label={"恢复默认 " + name + " 命令"} icon="undo" onPress={() => command.set(harness)} />
+        <If when={command() !== defaultCommand(harness)}>
+          <Action label={"恢复默认 " + name + " 命令"} icon="undo" onPress={() => command.set(defaultCommand(harness))} />
         </If>
       </View>
+      <If when={harness === "grok"}>
+        <View class="flex-row items-center gap-3">
+          <Pill label="Grok Build SDK" primary={command() === "kavo-grok"} onPress={() => command.set("kavo-grok")} />
+          <Pill label="Grok CLI" primary={command() === "grok"} onPress={() => command.set("grok")} />
+          <Label flex size={12} color={muted}>SDK 和 CLI 分别登录，原会话沿用原执行端。</Label>
+        </View>
+      </If>
       <Button
         testID={harness + "-details"}
         accessibilityLabel={name + " 版本、登录和权限"}
@@ -152,9 +163,14 @@ function Provider(p: {
           <If when={history()}>
             {(text) => <Label literal middle size={12}>{text()}</Label>}
           </If>
-          <Body>{loginHint(harness, custom())}</Body>
-          <Body>{harness === "claude" ? "仅支持只读和逐次确认。" : "支持只读、逐次确认、自动编辑和完全访问。"}</Body>
-          <Body>刷新只读取模型列表。发送消息才会验证模型能否回复，可能消耗额度。</Body>
+          <Body>{sdk()
+            ? "在 Kavo 项目中运行 bun run setup:grok 安装 SDK，再运行 bun run login:grok 完成浏览器登录。"
+            : loginHint(harness, custom())}</Body>
+          <Body>{cliPermissions(harness) ? "使用前须确认本机 CLI 权限。CLI 配置可能允许直接执行命令、修改文件和联网。"
+            : harness === "pi" ? "默认只读。逐次确认会询问命令和写入，自动编辑只放行可核对的工作区文件。"
+            : harness === "glm" ? "支持只读、逐次确认和完全访问。使用社区维护的 GLM Agent。"
+            : harness === "claude" ? "仅支持只读和逐次确认。" : "支持只读、逐次确认、自动编辑和完全访问。"}</Body>
+          <Body>刷新可能创建空白会话，不发送对话内容。发送消息才会验证模型能否回复，可能消耗额度。</Body>
         </View>
       </If>
       <If when={expanded() && !changed() && catalog().length}>
@@ -358,11 +374,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const query = signal("");
   const search = () => query().trim().toLowerCase();
   const narrow = () => p.width < 990 || p.height < 675;
-  const commands = {
-    codex: signal(app.command()),
-    opencode: signal(app.providerCommand("opencode")()),
-    claude: signal(app.providerCommand("claude")()),
-  };
+  const commands = byHarness((h) => signal(app.providerCommand(h)()));
   let input: InputRef;
   let content: ScrollRef | undefined;
   const matches = (page: Page, ...terms: string[]) => search()

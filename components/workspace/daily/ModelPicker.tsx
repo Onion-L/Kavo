@@ -27,7 +27,7 @@ type Props = {
 };
 
 const recent = new WeakMap<object, Map<string, string>>();
-const shortcuts = { codex: "⌥←", opencode: "⌥→", claude: "⌥C" };
+const shortcuts: Partial<Record<Harness, string>> = { codex: "⌥←", opencode: "⌥→", claude: "⌥C" };
 
 const levelsOf = (model: ModelOption) => model.efforts.filter((e) => e.id !== "default");
 
@@ -295,7 +295,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
               <Tab
                 testID={h() + "-filter"}
                 accessibilityLabel={title(h())}
-                tooltip={<Tooltip>{title(h()) + "  " + shortcuts[h()]}</Tooltip>}
+                tooltip={<Tooltip>{title(h()) + (shortcuts[h()] ? "  " + shortcuts[h()] : "")}</Tooltip>}
                 class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-focus"}
                 selected={!favoritesOnly() && source() === h()}
                 onPress={() => browse(h())}

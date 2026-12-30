@@ -43,7 +43,16 @@ struct Project {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AgentPreference {
+    command: String,
+    favorites: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Preferences {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    providers: Option<std::collections::BTreeMap<String, AgentPreference>>,
     left: bool,
     right: bool,
     left_width: serde_json::Number,
@@ -695,6 +704,18 @@ impl Snapshot {
         self.drafts().any(|d| !d.quotes.is_empty())
     }
 
+    pub(super) fn has_agents(&self) -> bool {
+        self.preferences.providers.is_some()
+            || self.preferences.last_harness.is_some_and(Harness::extra)
+            || self
+                .drafts()
+                .any(|d| d.harness.extra() || d.handoff.as_ref().is_some_and(|h| h.target.extra()))
+            || self
+                .sessions
+                .iter()
+                .any(|s| s.bindings.iter().any(|b| b.harness.extra()))
+    }
+
     pub(super) fn has_claude(&self) -> bool {
         self.preferences.claude_command.is_some()
             || self.preferences.claude_favorites.is_some()
@@ -921,6 +942,11 @@ impl Snapshot {
             }
         }
         self.revision <= MAX_REVISION
+            && self
+                .preferences
+                .providers
+                .as_ref()
+                .is_none_or(|p| p.keys().all(|k| crate::agents::parse(k).is_ok()))
             && self.preferences.last_harness != Some(Harness::Gemini)
             && (self.current.is_empty() || sessions.contains(&self.current))
     }
