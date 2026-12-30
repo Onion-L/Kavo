@@ -645,7 +645,7 @@ export function Conversation(p: Props) {
     if (index < 0 || p.blocked) return;
     scroll.scrollToIndex({
       index,
-      viewOffset: -(minimapTargetOffset - (index ? turnGap() : 0)),
+      viewOffset: minimapTargetOffset - (index ? turnGap() : 0),
       animated: !reduceMotion(),
     });
   }

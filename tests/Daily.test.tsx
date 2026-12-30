@@ -1337,6 +1337,16 @@ test("daily reading: minimap groups visible turns when the window shrinks", asyn
   expect(app.viewStyle("minimap-inview-" + minimapMark(50, 100, marks))!.opacity).toBeCloseTo(0.55, 4);
 });
 
+test("daily reading: clicking the first minimap mark keeps the entire first bubble below the header", async () => {
+  const app = await readingWindow({ reducedMotion: false });
+  await app.setViewport(1250, 900);
+  await app.press("timeline-minimap", { position: { x: 4, y: 1 } });
+  await app.wait(500);
+  const first = app.layout("message-0")!;
+  expect(first.y - app.layout("transcript")!.y).toBeCloseTo(22, 0);
+  expect(first.clipped).toBe(false);
+});
+
 test("daily reading: hovering the minimap previews the turn under the pointer and a click jumps to it", async () => {
   const app = await readingWindow();
   const strip = app.layout("timeline-minimap")!;
@@ -1375,7 +1385,7 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   await app.press("timeline-minimap");
   await app.wait(300);
   const landed = app.layout("message-100")!.y - app.layout("transcript")!.y;
-  expect(landed >= -1 && landed < 60).toBe(true);
+  expect(landed).toBeCloseTo(24, 0);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBeCloseTo(0.55, 4);
   expect(app.count("minimap-inview-99")).toBe(0);
   expect(app.shows("回到底部")).toBe(true);
