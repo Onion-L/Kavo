@@ -152,7 +152,7 @@ export function CommandPicker(p: { picker: ReturnType<typeof commands>; anchor: 
       offset={6}
       margin={10}
       testID="command-picker"
-      class="rounded-[14px] border border-line bg-hover shadow-xl overflow-hidden"
+      class="rounded-[14px] border border-line bg-elevated shadow-xl overflow-hidden"
       onPosition={() => void room.measure()}
       style={[{ width: p.width }, room.pending()]}
       onPressOutside={c.close}

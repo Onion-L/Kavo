@@ -2286,6 +2286,15 @@ test("daily lifecycle: archive, restore, confirm deletion and re-add a removed p
   expect(setup.commands.length).toBe(1);
 });
 
+test("daily commands: the skill menu stays opaque with light window glass", async () => {
+  const storage = { "kavo.device.v1": JSON.stringify({ appearanceMode: "light", glassEnabled: true, glassOpacity: 60 }) };
+  const app = await workspace(false, undefined, false, "", { storage }).app;
+  await app.type("message", "$che");
+  await app.waitFor("command-check");
+  expect(app.viewStyle("command-picker")?.backgroundColor).toBe("#ffffffff");
+  expect(app.viewStyle("command-picker")?.effectiveOpacity).toBe(1);
+});
+
 test("daily commands: choose a skill or slash template without dispatching or replacing surrounding text", async () => {
   const setup = workspace(false);
   const app = await setup.app;

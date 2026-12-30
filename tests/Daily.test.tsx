@@ -875,11 +875,25 @@ async function readingWindow({ privateMode = false, reducedMotion = true, platfo
         "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
         "LocalStore.save": () => {},
         "LocalStore.select": () => {},
+        "Projects.prompts": () => [],
         "CodexModels.cached": () => "",
       },
     },
   });
 }
+
+test("daily commands: the slash menu covers the transcript with an opaque background", async () => {
+  const app = await readingWindow();
+  await app.waitFor("message-199");
+  await app.type("message", "/");
+  await app.waitFor("command-model");
+  const menu = app.layout("command-picker")!;
+  const reply = app.layout("message-199")!;
+  expect(menu.y).toBeLessThan(reply.y + reply.height);
+  expect(menu.y + menu.height).toBeGreaterThan(reply.y);
+  expect(app.viewStyle("command-picker")?.effectiveOpacity).toBe(1);
+  expect(app.viewStyle("command-picker")?.backgroundColor?.slice(-2)).toBe("ff");
+});
 
 test("daily input: returning to the last untouched editor reuses it without sharing drafts", async () => {
   const app = await readingWindow({
