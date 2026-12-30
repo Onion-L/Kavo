@@ -101,6 +101,16 @@ function PermissionDialog(p: {
   );
 }
 
+function permissionModes(app: Daily, chat: Chat) {
+  const h = chat.nextHarness();
+  if (cliPermissions(h)) return ["confirm", "fullAccess"] as SelectableMode[];
+  if (h === "pi") return ["readOnly", "confirm", "autoEdit", "fullAccess"] as SelectableMode[];
+  if (h === "glm") return ["confirm", "fullAccess", "readOnly"] as SelectableMode[];
+  const list = modes.slice(0, h === "claude" ? 1 : 3);
+  if ((chat.handoff()?.settings.mode ?? chat.codex.mode()) === "readOnly" || app.concurrent(chat)) list.push("readOnly");
+  return list;
+}
+
 function Permissions(p: {
   app: Daily;
   chat: Chat;
@@ -112,15 +122,7 @@ function Permissions(p: {
   const warning = signal<{ mode: ElevatedMode; source: Harness; handoff: ReturnType<Chat["handoff"]> }>();
   effect(() => { if (!p.active) warning.set(undefined); });
   const selected = (): SelectableMode => chat.handoff()?.settings.mode ?? chat.codex.mode();
-  const available = () => {
-    const h = chat.nextHarness();
-    if (cliPermissions(h)) return ["confirm", "fullAccess"] as SelectableMode[];
-    if (h === "pi") return ["readOnly", "confirm", "autoEdit", "fullAccess"] as SelectableMode[];
-    if (h === "glm") return ["confirm", "fullAccess", "readOnly"] as SelectableMode[];
-    const list = modes.slice(0, h === "claude" ? 1 : 3);
-    if (selected() === "readOnly" || app.concurrent(chat)) list.push("readOnly");
-    return list;
-  };
+  const available = () => permissionModes(app, chat);
   const label = (mode: SelectableMode) => cliPermissions(chat.nextHarness())
     ? mode === "fullAccess" ? "CLI 权限" : "待确认权限"
     : permissions[mode].label;
@@ -217,6 +219,7 @@ export function Composer(p: {
   height: number;
   branch: string;
   configure: (h: Harness) => void;
+  openLimits: () => void;
   worktrees: () => void;
   onEditQuote?: (id: string, anchor: Bounds) => void;
   onJumpToReply?: (start: number) => void;
@@ -226,7 +229,7 @@ export function Composer(p: {
 }) {
   const { app, chat } = p;
   const { codex } = chat;
-  const goal = () => (codex.harness() === "codex" ? codex.goal() : undefined);
+  const goal = () => (!chat.fresh() && codex.harness() === "codex" ? codex.goal() : undefined);
   function goalCommand(text: string) {
     if (!chat.busy() || chat.queueEdit()) {
       void app.sendControl(chat, text);
@@ -282,7 +285,11 @@ export function Composer(p: {
   let composer!: ViewRef;
   let attachmentButton: ViewRef | undefined;
   const files = references(app, chat, composing, focus);
-  const slash = commands(app, chat, composing, focus, (name) => setMenu(name, true));
+  const slash = commands(app, chat, composing, focus, (name) => {
+    if (name !== "usage-limits") setMenu(name, true);
+    else if (!chat.handoff() && codex.quota().length) setMenu("context", true);
+    else p.openLimits();
+  }, () => permissionModes(app, chat).length > 1);
   const isCurrent = () => app.chat() === chat;
   let resetOnSwitch = false;
   const showInput = linkedSignal(() => isCurrent() || !resetOnSwitch);
@@ -428,7 +435,7 @@ export function Composer(p: {
   const queueActionHint = () => keymap.label(chat.queueEdit() ? keys().send : keys().queue);
   const canSend = () => !chat.busy() && (chat.queueEdit() ? canFollow() :
     !chat.log.loading() && (!chat.log.before() || !!chat.log.turns.length) && readyInput());
-  const canSteer = () => !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
+  const canSteer = () => !chat.fresh() && !chat.queueEdit() && !chat.dequeueing() && readyInput() && codex.canSteer() && !!chat.draft().trim() &&
     !chat.draft().trimStart().startsWith("/") && !chat.handoff() && !chat.files().length &&
     !chat.attachments().length && !chat.skills().length && !chat.quotes().length && !chat.reviews().length;
   const queueTooltip = () => chat.busy() && !chat.queueEdit() && !canSteer()
@@ -449,6 +456,7 @@ export function Composer(p: {
   function send() {
     if (!canSend() || app.chat() !== chat) return;
     if (chat.queueEdit()) return queue();
+    if (slash.runLocal()) return;
     void app.send(chat);
     focus();
   }
@@ -456,7 +464,7 @@ export function Composer(p: {
     if (!isCurrent() || composing() || Date.now() - committed < 120) return;
     if (files.active()) return files.cursor.submit();
     if (slash.active()) {
-      if (chat.draft() !== "/compact") return slash.cursor.submit();
+      if (chat.draft() !== "/compact" && chat.draft() !== "/goal") return slash.cursor.submit();
       slash.close();
     }
     if (chat.queueEdit()) return queue();
@@ -590,6 +598,16 @@ export function Composer(p: {
         <If when={menu() === "handoff"}>
           <HandoffEditor chat={chat} close={() => { setMenu("handoff", false); focus(); }} />
         </If>
+      </If>
+      <If when={chat.fresh()}>
+        <View class="flex-row items-center gap-2 px-2 mb-1">
+          <Icon name="refresh" size={14} color={muted} />
+          <Label flex size={13} color={muted}>下一条消息使用新上下文，保留历史记录</Label>
+          <Pill id="cancel-clear" label="撤销" disabled={chat.preparing()} onPress={() => {
+            chat.fresh.set(false);
+            focus();
+          }} />
+        </View>
       </If>
       <GoalCard goal={goal} busy={chat.busy} onCommand={goalCommand} onEdit={editGoal} />
       <TaskChips
@@ -742,7 +760,7 @@ export function Composer(p: {
             change={(v) => setMenu("permissions", v)}
           />
           <View class="flex-1" />
-          <If when={app.device.values().contextMeter && !chat.handoff() && ((codex.harness() !== "claude" && codex.threadId()) || codex.quota().length > 0)}>
+          <If when={menu() === "context" || app.device.values().contextMeter && !chat.handoff() && ((codex.harness() !== "claude" && codex.threadId()) || codex.quota().length > 0)}>
             <ContextMeter
               chat={chat}
               active={menu() === "context"}

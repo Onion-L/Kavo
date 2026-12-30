@@ -19,7 +19,7 @@ export type ChatModel = PreviewModel | typeof codexModel;
 export type Message =
   | ToolGroup
   | { kind: "status" | "error"; text: string; images?: never }
-  | { kind: "user" | "reply" | "bullet"; text: string; turn?: Turn; itemId?: string; updatedAt?: number; images?: File[]; attachments?: Attachment[]; skills?: SkillRef[]; nativeId?: string; partial?: string; handoff?: string; requested?: import("./contracts").Settings; confirmed?: string }
+  | { kind: "user" | "reply" | "bullet"; text: string; turn?: Turn; itemId?: string; updatedAt?: number; images?: File[]; attachments?: Attachment[]; skills?: SkillRef[]; nativeId?: string; partial?: string; handoff?: string; fresh?: boolean; requested?: import("./contracts").Settings; confirmed?: string }
   | { kind: "route"; text: string; base: string; path: string }
   | { kind: "tool"; text: string; details: string };
 

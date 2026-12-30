@@ -370,7 +370,7 @@ test("daily settings: a foreground notice returns to the completed chat without 
   expect(app.value("message")).toBe("留在这里");
 });
 
-test("daily context: live window, hover, manual compaction and unsent draft", async () => {
+async function contextChat(prompt = "context-probe") {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
@@ -382,10 +382,103 @@ test("daily context: live window, hover, manual compaction and unsent draft", as
   await app.press("new-standalone");
   await app.waitFor("message");
   expect(app.shows("context-meter")).toBe(false);
-  await app.type("message", "context-probe");
+  await app.type("message", prompt);
   await app.press("send");
   await app.waitFor("final3");
   await app.waitFor("send");
+  return app;
+}
+
+test("daily commands: usage, undo, fresh thread, restored divider and fork stay local", async () => {
+  const app = await contextChat();
+  await app.type("message", "/usage-limits");
+  await app.keyboard.press("enter");
+  await app.waitFor("套餐用量限额 · Pro");
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("escape");
+  await app.type("message", "/clear");
+  await app.press("command-clear");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "保留草稿");
+  await app.press("cancel-clear");
+  expect(app.value("message")).toBe("保留草稿");
+  await app.clear("message");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-probe");
+  await app.press("send");
+  await app.waitUntil(() => app.count("final3") === 2);
+  await app.waitFor("send");
+  expect(app.shows("cancel-clear")).toBe(false);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await restored.waitFor("新上下文");
+  expect(restored.shows("context-probe")).toBe(true);
+  await restored.type("message", "/usage-limits");
+  await restored.keyboard.press("escape");
+  await restored.press("send");
+  await restored.waitFor("usage-limits");
+  await restored.keyboard.press("escape");
+  await restored.type("message", "/fork");
+  await restored.keyboard.press("enter");
+  await restored.waitFor("id:chat-title >> text:context-probe（2）");
+  expect(restored.shows("id:message-0 >> text:fresh-probe")).toBe(true);
+  expect(restored.count("final3")).toBe(1);
+  expect(restored.value("message")).toBe("");
+});
+
+test("daily commands: clear on a new fork skips inherited context even after editing the first message", async () => {
+  const app = await contextChat("context-probe-fork");
+  await app.type("message", "/fork");
+  await app.press("command-fork");
+  await app.waitFor("id:chat-title >> text:context-probe-fork（2）");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-probe");
+  await app.press("send");
+  await app.waitUntil(() => app.count("final3") === 2);
+  await app.waitFor("send");
+  await app.hover("message-2");
+  await app.press("从这里编辑");
+  await app.press("rewind-keep");
+  await app.waitUntil(() => app.value("message") === "fresh-probe");
+  await app.press("send");
+  await app.waitUntil(() => app.count("final3") === 2);
+  expect(app.shows("新上下文")).toBe(true);
+});
+
+test("daily commands: clear during execution queues the new context without steering", async () => {
+  const app = await contextChat();
+  await app.type("message", "slow-reply");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-probe");
+  await app.keyboard.press("enter");
+  await app.waitFor("新上下文 · fresh-probe");
+  expect(app.shows("cancel-clear")).toBe(false);
+  await app.waitUntil(() => app.count("final3") === 2);
+  expect(app.shows("final4")).toBe(true);
+});
+
+test("daily commands: selecting goal accepts arguments and runs the native command", async () => {
+  const app = await contextChat();
+  await app.type("message", "/go");
+  await app.keyboard.press("tab");
+  expect(app.value("message")).toBe("/goal ");
+  await app.type("message", "ship it");
+  expect(app.shows("command-picker")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitFor("goal continued");
+});
+
+test("daily context: live window, hover, manual compaction and unsent draft", async () => {
+  const app = await contextChat();
   await app.type("message", "保留草稿");
   await app.hover("context-meter");
   await app.waitFor("context-panel");
@@ -2845,7 +2938,9 @@ async function claudeTaskWindow() {
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
   await app.keyboard.press("escape");
+  await app.waitFor("claude-filter", { state: "gone" });
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-confirm");
   await app.press("mode-confirm");
   return app;
 }
@@ -2926,6 +3021,12 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
   await app.waitFor("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
   expect(app.value("message")).toBe("/compact");
   expect(save?.sessions[0].turns).toEqual([]);
+  await app.clear("message");
+  await app.type("message", "/");
+  await app.waitFor("command-model");
+  for (const name of ["goal", "compact", "usage-limits", "permissions"]) {
+    expect(app.shows("command-" + name)).toBe(false);
+  }
 });
 
 async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers = false) {

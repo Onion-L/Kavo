@@ -65,6 +65,7 @@ fn header(tx: &Transaction<'_>) -> StoreResult<Option<Header>> {
         || h.base.delete_session.is_some()
         || h.base.rewind.is_some()
         || h.base.move_session.is_some()
+        || h.base.fresh_session.is_some()
     {
         return Err(StoreError::Incompatible);
     }
@@ -532,6 +533,7 @@ fn save_single(tx: &Transaction<'_>, patch: &Changes) -> StoreResult<bool> {
         || patch.order.is_some()
         || data.delete_session.is_some()
         || data.move_session.is_some()
+        || data.fresh_session.is_some()
         || data.rewind.is_some()
         || !matches!(
             row.turns.as_slice(),
@@ -675,6 +677,7 @@ pub(in crate::store) fn save_changes(db: &mut Connection, raw: &str) -> StoreRes
     if let Some(id) = next
         .move_session
         .as_ref()
+        .or(next.fresh_session.as_ref())
         .or_else(|| next.rewind.as_ref().map(|r| &r.session_id))
         && !changed.contains(id)
     {
@@ -685,6 +688,7 @@ pub(in crate::store) fn save_changes(db: &mut Connection, raw: &str) -> StoreRes
             if row.turns.len() == 1
                 && next.delete_session.is_none()
                 && next.rewind.is_none()
+                && next.fresh_session.is_none()
                 && next.move_session.is_none() =>
         {
             View::Updating(row, prefixes.get(&row.id).copied().unwrap_or(0))

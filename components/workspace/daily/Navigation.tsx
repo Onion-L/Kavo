@@ -45,7 +45,7 @@ export function navigation(
   canvasWidth: () => number,
   locate?: (query: string, target: MessageTarget) => void,
 ) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "worktrees" | Chat | Prompt | RewindTarget | MoveTarget | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "limits" | "worktrees" | Chat | Prompt | RewindTarget | MoveTarget | undefined>();
   const creating = signal(false);
   const treeSource = signal<{ project: Project; create: boolean }>();
   function worktrees(project: Project, create = false) {
@@ -1427,8 +1427,8 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       <If when={nav.modal() === "settings" || nav.modal() === "projectSettings"}>
         <Settings nav={nav} width={p.width} height={p.height} />
       </If>
-      <If when={nav.modal() === "usage"}>
-        <UsageDialog app={nav.app} width={p.width} height={p.height} close={nav.close} />
+      <If when={nav.modal() === "usage" || nav.modal() === "limits"}>
+        <UsageDialog limits={nav.modal() === "limits"} app={nav.app} width={p.width} height={p.height} close={nav.close} />
       </If>
       <If when={rewind()}>{(target) => <RewindDialog app={nav.app} target={target()} close={nav.close} />}</If>
       <If when={move()}>{(target) => <MoveSessionDialog nav={nav} target={target()} height={p.height} />}</If>

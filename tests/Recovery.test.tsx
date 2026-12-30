@@ -5,6 +5,7 @@ import { fileLink } from "../components/workspace/daily/findText";
 import type {
   Draft,
   Harness,
+  Item,
   Receipt,
   Recovery,
   Settings,
@@ -1884,6 +1885,11 @@ test("handoff selection: retain user corrections ahead of long replies, require 
     },
     items: [{ id: "reply", nativeId: "", kind: "reply" as const, text: "长回复".repeat(1600) }],
   }));
+  const fresh = { turns, hiddenReplies: new Set<Item>(), contextStarts: [2, 7] };
+  const selection = handoffOptions(fresh, "opencode");
+  expect(selection.every((entry) => entry.turn >= 8)).toBe(true);
+  expect(contextFor(fresh, "opencode").includes("任务-9")).toBe(true);
+  expect(contextFor(fresh, "opencode").includes("任务-6")).toBe(false);
   const text = contextFor({ turns, hiddenReplies: new Set() }, "opencode");
   expect(text.includes("保留旧版接口，不改数据库")).toBe(true);
   expect(text.includes("任务-0")).toBe(true);

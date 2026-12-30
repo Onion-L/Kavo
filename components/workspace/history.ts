@@ -94,6 +94,7 @@ export function rowOf(c: Chat): RecordRow {
       ? c.codex.inbox().flatMap((form) => form.message ? [form.message] : []) : undefined,
     needsReview: c.codex.needsReview(),
     retained: c.log.retained || undefined,
+    contextStarts: c.log.contextStarts,
     opencodeRetained: c.log.opencodeRetained || undefined,
     retainedSummaries: c.log.retainedSummaries,
     turns,
@@ -211,7 +212,7 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
       draft.harness = handoff.target;
       draft.settings = handoff.settings;
     }
-    queue.splice(pending.index, 0, { key: pending.key, target: pending.target, draft });
+    queue.splice(pending.index, 0, { key: pending.key, target: pending.target, draft, fresh: row.contextStarts?.includes(row.turns.length - 1) });
     row.queue = queue;
   }
   if (turn.consumed.handoff) {
@@ -239,6 +240,8 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.log.fork = row.fork;
   c.log.turns = row.turns;
   c.log.retained = row.retained ?? 0;
+  c.log.contextStarts = row.contextStarts;
+  c.fresh.set(false);
   c.log.opencodeRetained = row.opencodeRetained ?? 0;
   c.log.retainedSummaries = row.retainedSummaries;
   c.log.bindings = row.bindings;
@@ -322,6 +325,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
           text: item.text,
           skills: turn.consumed.skills,
           handoff: handoffLabel(turn.consumed),
+          fresh: row.contextStarts?.includes(index),
           attachments: turn.consumed.attachments,
           requested: turn.request,
           confirmed: turn.confirmedModel,

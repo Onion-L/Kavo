@@ -133,7 +133,7 @@ export type Fork = {
   messages: ({ kind: "user"; text: string } | { kind: "reply"; text: string; updatedAt?: number })[];
 };
 export type QueueTarget = { harness: Harness; model: string; effort: string; source: string; history: boolean };
-export type QueueItem = { key: string; draft: Draft; target?: QueueTarget };
+export type QueueItem = { key: string; draft: Draft; target?: QueueTarget; fresh?: boolean };
 export type QueuePosition = { key: string; index: number; target?: QueueTarget };
 export type Prompt = {
   header?: string;
@@ -174,6 +174,7 @@ export type RecordRow = {
   bindings: Binding[];
   activeBindingId: string | null;
   retained?: number;
+  contextStarts?: number[];
   opencodeRetained?: number;
   retainedSummaries?: [string, string][];
   turns: Turn[];
@@ -182,6 +183,7 @@ export type RecordRow = {
 export type Snapshot = {
   deleteSession?: string;
   moveSession?: string;
+  freshSession?: string;
   rewind?: { sessionId: string; turnKey: string; restoreFiles: boolean };
   revision: number;
   projects: Project[];

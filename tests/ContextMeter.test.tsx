@@ -36,6 +36,11 @@ test("daily context: OpenCode without usage can compact the bound thread and kee
   await app.waitFor("OpenCode 未返回文字。请检查当前模型是否可用，或切换模型。");
   await app.waitFor("send");
   await app.type("message", "/");
+  await app.waitFor("command-compact");
+  expect(app.shows("command-goal")).toBe(false);
+  expect(app.shows("command-usage-limits")).toBe(false);
+  expect(app.shows("command-clear")).toBe(true);
+  expect(app.shows("command-permissions")).toBe(true);
   await app.keyboard.press("escape");
   await app.hover("context-meter");
   await app.waitFor("context-panel");
@@ -56,4 +61,13 @@ test("daily context: OpenCode without usage can compact the bound thread and kee
   expect(app.shows("15%")).toBe(true);
   expect(app.shows("已用 15,000 / 100,000 tokens · 剩余 85,000")).toBe(true);
   expect(app.texts("quota-section").join("")).toContain("OpenCode 暂未上报套餐限额");
+  await app.keyboard.press("escape");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-opencode");
+  await app.press("send");
+  await app.waitFor("text:echo:fresh-opencode");
+  expect(app.shows("新上下文")).toBe(true);
+  expect(app.shows("context-compacted")).toBe(true);
 });

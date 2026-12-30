@@ -328,6 +328,7 @@ function Session(
             height={p.height}
             branch={active() ? p.session.branch() : ""}
             configure={nav.configure}
+            openLimits={() => nav.modal.set("limits")}
             worktrees={() => nav.worktrees(chat.project, true)}
             onJumpToReply={(start) => jumpToReply?.(start)}
             finding={active() && !!p.session.finder.request()}

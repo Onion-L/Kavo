@@ -95,6 +95,41 @@ fn review_comments_are_validated_and_sent_from_the_consumed_snapshot_only() {
 }
 
 #[test]
+fn fresh_context_requires_a_new_pending_turn_and_excludes_the_old_thread() {
+    let root = Temp::new();
+    let mut db = open(&root.0).unwrap();
+    let mut data = history(&root.0);
+    save_data(&mut db, &data).unwrap();
+    data["revision"] = json!(2);
+    data["freshSession"] = json!("s1");
+    let row = &mut data["sessions"][0];
+    row["contextStarts"] = json!([1]);
+    row["retained"] = json!(1);
+    row["bindings"][0]["threadId"] = json!("");
+    row["bindings"][0]["confirmedModel"] = json!("");
+    assert!(save_data(&mut db, &data).is_err());
+    let row = &mut data["sessions"][0];
+    let pending = pending(&root.0, "");
+    let mut next = pending["sessions"][0]["turns"][0].clone();
+    next["key"] = json!("next");
+    next["items"][0]["id"] = json!("next/0");
+    next["consumed"]["revision"] = json!(3);
+    row["draft"]["revision"] = json!(4);
+    row["turns"].as_array_mut().unwrap().push(next);
+    let mut request = dispatch(&pending["sessions"][0]);
+    request.turn_key = "next".into();
+    let mut forged = data.clone();
+    forged["freshSession"] = Value::Null;
+    assert!(save_data(&mut db, &forged).is_err());
+    let mut reused = data.clone();
+    reused["sessions"][0]["bindings"][0]["threadId"] = json!("same-native-id");
+    assert!(save_data(&mut db, &reused).is_err());
+    save_data(&mut db, &data).unwrap();
+    let (prior, prefix, fork) = verify(&mut db, &request, "codex").unwrap();
+    assert!(prior.is_empty() && prefix.is_none() && fork.is_none());
+}
+
+#[test]
 fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
     let root = Temp::new();
     let mut data = history(&root.0);

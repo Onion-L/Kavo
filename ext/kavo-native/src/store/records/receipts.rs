@@ -191,7 +191,8 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
         } else {
             session.retained
         };
-        if end == 0
+        let start = session.context_starts.last().copied().unwrap_or_default();
+        if end <= start
             || session.turns[end..index]
                 .iter()
                 .any(|t| t.binding_id == turn.binding_id && t.status != Status::NotSent)
@@ -200,7 +201,7 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
         }
         let mut blocks = Vec::new();
         let mut room = 16_000;
-        for prev in session.turns[..end].iter().rev() {
+        for prev in session.turns[start..end].iter().rev() {
             if prev.binding_id != turn.binding_id || prev.status != Status::Completed {
                 continue;
             }
@@ -327,6 +328,7 @@ impl Fork {
 fn opening_fork(session: &Session, index: usize) -> Option<&Fork> {
     session.fork.as_ref().filter(|_| {
         session.retained == 0
+            && session.context_starts.is_empty()
             && session.turns[index].consumed.handoff.is_none()
             && session.turns[..index]
                 .iter()

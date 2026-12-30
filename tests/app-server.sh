@@ -244,6 +244,9 @@ while IFS= read -r msg; do
     *"ask-before-completing excerpt-queue"*) expect_excerpt=1 ;;
     *"review-followup"*)
       case "$msg" in *"review-probe"*|*"updated 10"*) exit 41 ;; esac ;;
+    *fresh-probe*)
+      case "$request" in *'"thread/start"'*) ;; *) exit 46 ;; esac
+      case "$msg" in *'"text":"fresh-probe"'*) ;; *) exit 46 ;; esac ;;
     *skill-wire*)
       case "$msg" in *'"text":"$check skill-wire"'*) ;; *) exit 36 ;; esac ;;
     *attachment-probe*)

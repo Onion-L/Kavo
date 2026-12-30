@@ -28,6 +28,8 @@ pub(super) struct Snapshot {
     #[serde(default, skip_serializing)]
     pub(super) move_session: Option<String>,
     #[serde(default, skip_serializing)]
+    pub(super) fresh_session: Option<String>,
+    #[serde(default, skip_serializing)]
     pub(super) rewind: Option<rewind::Rewind>,
     projects: Vec<Project>,
     sessions: Vec<Session>,
@@ -110,6 +112,8 @@ pub(super) struct Session {
     active_binding_id: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     retained: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    context_starts: Vec<usize>,
     #[serde(default, skip_serializing_if = "is_zero")]
     opencode_retained: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -135,6 +139,8 @@ struct MessageQuestion {
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct QueueItem {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fresh: bool,
     key: String,
     draft: Draft,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -621,6 +627,29 @@ impl Session {
         self.retained.max(self.opencode_retained)
     }
 
+    fn starts_fresh(&self, next: &Self) -> bool {
+        let index = self.turns.len();
+        let mut starts = self.context_starts.clone();
+        if starts.last() != Some(&index) {
+            starts.push(index);
+        }
+        !self.protected()
+            && !self.archived
+            && self.turn_offset == 0
+            && self.pending_questions.is_empty()
+            && self.queue_edit.is_none()
+            && next.context_starts == starts
+            && next.retained == index
+            && next.opencode_retained == 0
+            && next.turns.len() == index + 1
+            && next.turns[index].status == Status::Pending
+            && next.turns[index].consumed.handoff.is_none()
+            && next
+                .bindings
+                .iter()
+                .all(|b| b.thread_id.is_empty() && b.confirmed_model.is_empty())
+    }
+
     fn movable(&self) -> bool {
         !self.protected()
             && !self.archived
@@ -664,6 +693,7 @@ impl Session {
             && new.identity != self.identity
             && new.turns == self.turns
             && new.retained == self.retained
+            && new.context_starts == self.context_starts
             && new.draft == draft
             && new.fork == self.fork
             && new.active_binding_id == self.active_binding_id
@@ -936,6 +966,9 @@ impl Snapshot {
             let binding = s.active();
             if !s.valid_questions()
                 || s.retained_end() > s.turns.len()
+                || s.context_starts.last().is_some_and(|&i| i > s.retained)
+                || (s.context_starts.first() == Some(&0) && s.fork.is_none())
+                || s.context_starts.windows(2).any(|pair| pair[0] >= pair[1])
                 || (s.opencode_retained > 0
                     && (s.opencode_retained < s.retained
                         || !s.bindings.iter().any(|b| b.harness == Harness::Opencode)))
@@ -1072,6 +1105,14 @@ impl Snapshot {
         {
             return Err(StoreError::Invalid);
         }
+        if let Some(id) = &self.fresh_session
+            && (self.rewind.is_some()
+                || self.move_session.is_some()
+                || self.delete_session.is_some()
+                || previous.is_none_or(|old| !old.sessions.iter().any(|s| &s.id == id)))
+        {
+            return Err(StoreError::Invalid);
+        }
         if let Some(action) = &self.rewind {
             self.check_rewind(previous.ok_or(StoreError::Invalid)?, action)?;
         }
@@ -1147,9 +1188,16 @@ impl Snapshot {
             if self.rewind.as_ref().is_some_and(|r| r.session_id == old.id) {
                 continue;
             }
-            if new.retained != old.retained
-                || new.opencode_retained != old.opencode_retained
-                || new.retained_summaries != old.retained_summaries
+            let fresh = self.fresh_session.as_ref() == Some(&old.id);
+            let valid_context = if fresh {
+                old.starts_fresh(new)
+            } else {
+                new.retained == old.retained
+                    && new.opencode_retained == old.opencode_retained
+                    && new.retained_summaries == old.retained_summaries
+                    && new.context_starts == old.context_starts
+            };
+            if !valid_context
                 || new.turns.len() < old.turns.len()
                 || old.turns.iter().zip(&new.turns).any(|(before, after)| {
                     if before.status != Status::Pending {
@@ -1227,7 +1275,7 @@ impl Snapshot {
                 if b.id != bound.id
                     || b.harness != bound.harness
                     || (b.command != bound.command && !can_repair_command)
-                    || (!bound.thread_id.is_empty() && b.thread_id != bound.thread_id)
+                    || (!fresh && !bound.thread_id.is_empty() && b.thread_id != bound.thread_id)
                 {
                     return Err(StoreError::Invalid);
                 }

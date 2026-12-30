@@ -81,7 +81,8 @@ export function enqueue(c: Chat, key: string) {
       putEditor(c, edit.draft);
     } else {
       if (c.busy() && !c.queued().length) c.queueAfter.set(scopeFor(c, c.log.turns.at(-1)));
-      c.queued.update((list) => [...list, { key, draft }]);
+      c.queued.update((list) => [...list, { key, draft, fresh: c.fresh() || undefined }]);
+      c.fresh.set(false);
       putEditor(c);
     }
   });
@@ -101,7 +102,7 @@ export function changeQueue(c: Chat, item: QueueItem, action: QueueAction) {
     return;
   }
   if (action === "edit") {
-    if (c.importing() || c.handoff()) return;
+    if (c.importing() || c.handoff() || c.fresh()) return;
     const draft = draftOf(c);
     batch(() => {
       c.queueEdit.set({ key: item.key, draft });
@@ -130,7 +131,7 @@ export function targetsCurrentTurn(c: Chat, item: QueueItem) {
 
 export function canPromote(c: Chat, item: QueueItem) {
   const d = item.draft;
-  return !c.queueChoosing() && !c.dequeueing() && !c.queueEdit() && !c.handoff() &&
+  return !item.fresh && !c.fresh() && !c.queueChoosing() && !c.dequeueing() && !c.queueEdit() && !c.handoff() &&
     c.codex.canSteer() && targetsCurrentTurn(c, item) &&
     !d.files.length && !d.attachments?.length && !d.skills?.length && !d.quotes?.length &&
     !d.reviews?.length && !!d.text.trim() && !d.text.trimStart().startsWith("/");

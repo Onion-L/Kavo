@@ -405,6 +405,7 @@ fn persist(
     if let Some(id) = incoming
         .delete_session
         .as_ref()
+        .or(incoming.fresh_session.as_ref())
         .or_else(|| incoming.rewind.as_ref().map(|r| &r.session_id))
         && tx.table_exists(None, "cli_sources")?
     {

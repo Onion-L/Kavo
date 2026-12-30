@@ -11,7 +11,7 @@ export function handoffLabel(draft: Draft) {
   return draft.handoff && harnessLabel(draft.harness ?? "codex") + " → " + harnessLabel(draft.handoff.target);
 }
 
-type Log = Pick<Chat["log"], "turns" | "hiddenReplies">;
+type Log = Pick<Chat["log"], "turns" | "hiddenReplies"> & { contextStarts?: number[] };
 type Excerpt = {
   id: string;
   turn: number;
@@ -24,9 +24,9 @@ function excerptText(raw: string) {
   return maskSensitiveText(raw).replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/, "[私钥已隐藏]");
 }
 
-export function handoffOptions({ turns, hiddenReplies }: Log, target: Harness, expand = true, project = "") {
+export function handoffOptions({ turns, hiddenReplies, contextStarts }: Log, target: Harness, expand = true, project = "") {
   const groups: Excerpt[][] = [];
-  for (let i = turns.length - 1; i >= 0; i--) {
+  for (let i = turns.length - 1; i >= (contextStarts?.at(-1) ?? 0); i--) {
     const turn = turns[i];
     const { handoff, text, quotes, files } = turn.consumed;
     if (handoff?.target === target) {

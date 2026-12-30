@@ -135,7 +135,7 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
               const caption = () => [harnessLabel(dest().harness), dest().model, dest().effort,
                 entry().target?.history ? "切换时交接摘要" : "切换时不带摘要"].filter(Boolean).join(" · ");
               const position = () => chat.queued().indexOf(entry());
-              const title = () => titleOf(draft());
+              const title = () => (entry().fresh ? "新上下文 · " : "") + titleOf(draft());
               const attachments = () => draft().attachments?.length ?? 0;
               const reviews = () => draft().reviews?.length ?? 0;
               const quotes = () => draft().quotes?.length ?? 0;
@@ -159,7 +159,7 @@ export function MessageQueue(p: { app: Daily; chat: Chat; height: number; focus:
                   <If when={!editingThis()}>
                     <Button testID={id("model")} ref={(node) => { modelButton = node; }}
                       accessibilityLabel={"设置待发模型 · " + caption()}
-                      tooltip={<Tooltip>{caption()}</Tooltip>} hasPopup disabled={locked()}
+                      tooltip={<Tooltip>{caption()}</Tooltip>} hasPopup disabled={locked() || entry().fresh}
                       class="h-7 px-1 rounded-md flex-row items-center gap-1 shrink-0 hover:bg-hover disabled:opacity-40"
                       onPress={() => { if (modelButton) p.choose(entry().key, modelButton); }}>
                       <Icon name={dest().harness} size={14} color={tones().muted} />
