@@ -820,3 +820,9 @@ test("pure code wrap transform covers nested code blocks", () => {
   expect(JSON.stringify(wrapped)).toContain('"wrap":true');
   expect(JSON.stringify(doc)).not.toContain('"wrap":true');
 });
+
+test("restoring defaults and changing unrelated settings keep both palettes until their inputs change", async () => {
+  const app = await open("./AppearanceLoad.tsx", { platform: "macos", clock: {}, storage: {} });
+  await app.waitFor("loading", { state: "gone" });
+  expect(app.texts()).toEqual(["ready"]);
+});

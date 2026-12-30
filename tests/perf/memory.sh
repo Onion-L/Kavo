@@ -5,6 +5,7 @@ scenario=${1:-switch}
 interval=300
 case $scenario in
   switch|idle) steps="0:60 50:60 50:60 50:60 150:15 150:15 150:60" ;;
+  startup) steps="" ;;
   short) steps="0:6 50:10" ;;
   editor)
     interval=90
@@ -15,7 +16,7 @@ case $scenario in
   pages|pages-idle)
     interval=${2:-50}
     steps="0:7 600:10 600:10 600:30 600:10 1200:10 1200:10 1200:30 0:60" ;;
-  *) echo 'Usage: bun run perf:memory [switch|idle|short|editor|long|long-idle|pages|pages-idle]' >&2; exit 2 ;;
+  *) echo 'Usage: bun run perf:memory [startup|switch|idle|short|editor|long|long-idle|pages|pages-idle]' >&2; exit 2 ;;
 esac
 case $scenario in
   idle|long-idle|pages-idle) mode=idle ;;
@@ -51,6 +52,20 @@ sqlite3 "$db" "UPDATE workspace SET snapshot=json_set(snapshot,
 sqlite3 "$db" "SELECT snapshot FROM workspace WHERE id=1" >"$work/initial"
 CARGO_PROFILE_RELEASE_STRIP=none nsh package --target macos --name KavoBench \
   --id app.kavo.residency --sign - -o "$work/app"
+if [ "$scenario" = startup ]; then
+  echo "| 进程启动至输入框可用 ms | 静置 MB | 峰值 MB | 中断唤醒 次/s |"
+  echo "| ---: | ---: | ---: | ---: |"
+  for round in 1 2 3; do
+    home="$work/home-$round"
+    mkdir "$home"
+    cp -R "$work/kavo-test" "$home/data"
+    env -i HOME="$home" CFFIXED_USER_HOME="$home" KAVO_DATA_DIR="$home/data" \
+      CODEX_HOME="$home/.codex" XDG_CACHE_HOME="$home/cache" XDG_CONFIG_HOME="$home/config" \
+      XDG_DATA_HOME="$home/data-local" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+      "$work/observe" --startup "$work/app/KavoBench.app/Contents/MacOS/KavoBench"
+  done
+  exit 0
+fi
 mkdir "$work/home"
 HOME="$work/home" CFFIXED_USER_HOME="$work/home" KAVO_DATA_DIR="$work/kavo-test" \
   CODEX_HOME="$work/home/.codex" XDG_CACHE_HOME="$work/home/cache" \

@@ -1,4 +1,4 @@
-import { Notifications, signal, Storage } from "nsh";
+import { batch, Notifications, signal, Storage } from "nsh";
 import { harnessNames } from "../handoff";
 import {
   THEME_ROLES,
@@ -170,8 +170,11 @@ export function devicePreferences() {
   async function load() {
     try {
       const [raw, rawThemes] = await Promise.all([Storage.getItem(key), Storage.getItem(themesKey)]);
-      if (raw) values.set(sanitizePreferences(JSON.parse(raw)));
-      themes.set(parseStoredThemes(rawThemes));
+      batch(() => {
+        if (raw) values.set(sanitizePreferences(JSON.parse(raw)));
+        const restored = parseStoredThemes(rawThemes);
+        if (restored.length || themes().length) themes.set(restored);
+      });
     } catch {
       error.set("无法读取本机设置，已使用默认值。");
     }

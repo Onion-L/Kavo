@@ -1,5 +1,5 @@
 import {
-  Clipboard, computed, keymap, linkedSignal, List, platform, Scroll, signal, Text, View,
+  Clipboard, cleanup, computed, keymap, linkedSignal, List, platform, Scroll, signal, Text, View,
   type AnimatedNode, type ListRef, type Signal,
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
@@ -310,9 +310,28 @@ function sessionActions(nav: Navigation, chat: Chat) {
   return actions;
 }
 
+function SessionRows(p: { nav: Navigation; chats: Chat[]; popup: Signal<SidebarPopup | undefined> }) {
+  const row = (chat: Chat) => <SessionRow nav={p.nav} chat={chat} popup={p.popup} />;
+  return (
+    <If when={p.chats.length > 32} else={<Each of={p.chats}>{c => row(c())}</Each>}>
+      <List
+        viewport="parent"
+        each={p.chats}
+        keyExtractor={chat => chat.id}
+        estimatedItemSize={p.nav.app.device.values().compactRows ? 28 : 34}
+      >
+        {chat => <Each of={[chat()]}>{c => row(c())}</Each>}
+      </List>
+    </If>
+  );
+}
+
 function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup | undefined> }) {
   const { nav, chat, popup } = p;
   const { active, change } = rowPopup(popup, chat);
+  cleanup(() => {
+    if (popup()?.target === chat) popup.set(undefined);
+  });
   const title = computed(() => sessionTitle(chat));
   const state = computed(() => {
     const result = status(chat);
@@ -582,7 +601,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
         </Button>
       </View>
       <If when={!collapsed()}>
-        <Each of={chats()}>{(c) => <SessionRow nav={nav} chat={c()} popup={popup} />}</Each>
+        <SessionRows nav={nav} chats={chats()} popup={popup} />
       </If>
     </View>
   );
@@ -714,7 +733,7 @@ export function Sidebar(p: { nav: Navigation; open: boolean }) {
               </Button>
             </View>
             <If when={expanded()}>
-              <Each of={unassigned()}>{(c) => <SessionRow nav={nav} chat={c()} popup={popup} />}</Each>
+              <SessionRows nav={nav} chats={unassigned()} popup={popup} />
             </If>
           </View>
         </If>

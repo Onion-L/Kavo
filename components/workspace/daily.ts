@@ -263,7 +263,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       const { snapshot, receipts, openCodeSummaries }: Recovery = JSON.parse(raw);
       if (disposed) return;
       const interrupted = snapshot?.sessions.some((s) => s.turns.at(-1)?.status === "pending");
-      if (snapshot) {
+      if (snapshot) batch(() => {
         const { preferences: p } = snapshot;
         left.set(p.left);
         right.set(p.right);
@@ -294,7 +294,7 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         roots.set(snapshot.projects);
         sessions.set(chats);
         chat.set(chats.find((c) => c.id === snapshot.current && available(c)) ?? chats.find(available));
-      }
+      });
       commit = writer(
         image,
         options?.save ?? ((json) => LocalStore.save(json)),
