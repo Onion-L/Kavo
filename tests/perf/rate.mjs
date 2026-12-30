@@ -4,10 +4,11 @@ import { cpus, totalmem } from "node:os";
 import { run } from "./native.mjs";
 import { measure } from "./run.mjs";
 import { runAdapters } from "./probes.mjs";
-import { adapterResults, desktopResults, fixed, interactiveResults, workspaceResults } from "./score.mjs";
+import { adapterResults, applyProfile, desktopResults, fixed, interactiveResults, profileResults, workspaceResults } from "./score.mjs";
 import { render } from "./score-report.mjs";
 
 const file = "docs/perf/baseline-7becbc0.json";
+const packagedFile = "docs/perf/packaged-7becbc0.json";
 const command = (bin, ...args) => execFileSync(bin, args, { encoding: "utf8", maxBuffer: 24 * 1024 * 1024 }).trim();
 const git = (...args) => command("git", ...args);
 const read = path => JSON.parse(readFileSync(path, "utf8"));
@@ -41,6 +42,19 @@ function check() {
   }
 }
 
+function environment(hz) {
+  return {
+    os: command("sw_vers", "-productVersion"), arch: process.arch, cpu: cpus()[0].model, ram: totalmem() / 2 ** 30,
+    hz, nsh: command("nsh", "--version"), rust: command("rustc", "--version"), bun: Bun.version,
+  };
+}
+
+export function packagedBaseline(log) {
+  const hz = Number(command("osascript", "-l", "JavaScript", "-e", 'ObjC.import("AppKit"); $.NSScreen.mainScreen.maximumFramesPerSecond'));
+  const profile = profileResults(log);
+  return { schema: 3, commit: fixed, date: new Date().toISOString(), environment: environment(hz), profile };
+}
+
 function collect() {
   const commit = revision();
   const dirty = productChanged();
@@ -59,12 +73,11 @@ function collect() {
     const log = command("python3", "tests/perf/processes.py", "real");
     real.push(Object.fromEntries(log.split("\n").map(line => JSON.parse(line))));
   }
+  console.error("真实打包版首次启动、三轮进程冷启动、内存、CPU 与中断唤醒");
+  const profile = profileResults(command("sh", "tests/perf/memory.sh", "profile"));
   if (commit !== revision() || dirty !== productChanged()) throw new Error("测试过程中提交或产品状态已变更");
-  const environment = {
-    os: command("sw_vers", "-productVersion"), arch: process.arch, cpu: cpus()[0].model, ram: totalmem() / 2 ** 30,
-    hz: scroll[0][3], nsh: command("nsh", "--version"), rust: command("rustc", "--version"), bun: Bun.version,
-  };
-  return { schema: 1, date: new Date().toISOString(), commit, dirty, environment, passed: true, memory, scroll, rounds, real };
+  return applyProfile({ date: new Date().toISOString(), commit, dirty, environment: environment(scroll[0][3]),
+    passed: true, memory, scroll, rounds, real }, profile);
 }
 
 function main(args) {
@@ -75,13 +88,19 @@ function main(args) {
     return;
   }
   if (process.platform !== "darwin") throw new Error("完整评分需要 macOS 原生窗口和进程采样");
+  if (args[0] === "--packaged-baseline" && args.length === 1) {
+    const log = command("sh", "tests/perf/memory.sh", "profile", fixed);
+    console.log(JSON.stringify(packagedBaseline(log), null, 2));
+    return;
+  }
   if (args.length && !(args.length === 2 && args[0] === "--rolling"))
-    throw new Error("bun run perf:score [--rolling <snapshot.json> | --show]");
+    throw new Error("bun run perf:score [--rolling <snapshot.json> | --show | --packaged-baseline]");
   const baseline = read(file);
+  const supplement = read(packagedFile);
   const rolling = args[0] === "--rolling" ? read(args[1]) : undefined;
   render(baseline, baseline, rolling);
   const data = collect();
-  const report = render(data, baseline, rolling);
+  const report = render(data, baseline, rolling, supplement);
   const dir = "target/ratings/" + data.date.replaceAll(":", "-");
   mkdirSync(dir, { recursive: true });
   const json = JSON.stringify(data, null, 2) + "\n";
