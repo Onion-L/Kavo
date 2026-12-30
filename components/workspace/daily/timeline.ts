@@ -53,6 +53,7 @@ export function elapsed(ms: number, chinese: boolean) {
 }
 
 export function workLabel(turn: Turn | undefined, chinese: boolean) {
+  if (turn?.status === "notSent") return chinese ? "未发送" : "Not sent";
   if (turn?.durationMs === undefined || turn.items[0]?.kind !== "user" || turn.items[0].text === "/compact") return;
   const time = elapsed(turn.durationMs, chinese);
   switch (turn.status) {

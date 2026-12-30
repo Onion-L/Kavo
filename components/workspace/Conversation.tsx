@@ -6,7 +6,6 @@ import { Button, TextView, type TextViewRange, type TextViewRef } from "nsh/base
 import { Tooltip } from "../ui";
 import { Action, appearance, font, Icon, Label, muted, t, themePalette, tones, tc, foreground } from "./controls";
 import { projectTurns, type Turn } from "./turns";
-import type { Message } from "./preview";
 import type { Chat, Daily } from "./daily";
 import { ReviewCards } from "./daily/ReviewCards";
 import { Attachments } from "./daily/Attachments";
@@ -54,14 +53,6 @@ type Props = {
 
 function background(groups: Turn["tools"]) {
   return groups.flatMap((group) => group.calls()).filter((call) => call.value().background);
-}
-
-function unsentAttachments(message: Message) {
-  return message.kind === "status" ? message.attachments ?? [] : [];
-}
-
-function unsentReviews(message: Message) {
-  return message.kind === "status" ? message.reviews : undefined;
 }
 
 function statusText(text: string, turn: Turn) {
@@ -866,7 +857,7 @@ export function Conversation(p: Props) {
                           <Action label="查看本轮差异" icon="diff" size={24} glyphSize={13}
                             onPress={() => p.onFile?.("", true, user().turn?.key)} />
                         </If>
-                        <If when={user().turn && p.onRewind}>
+                        <If when={user().turn && user().turn?.status !== "notSent" && p.onRewind}>
                           <Action label="从这里编辑" icon="pen" size={24} glyphSize={13}
                             disabled={p.app.rewindBlocked(p.chat)}
                             onPress={() => {
@@ -939,10 +930,6 @@ export function Conversation(p: Props) {
                       </If>
                       <If when={item().message.kind === "error" ||
                         (item().message.kind === "status" && compactionTime(item().message.text) === undefined)}>
-                        <If when={unsentReviews(item().message)}>
-                          {(reviews) => <ReviewCards reviews={reviews()} />}
-                        </If>
-                        <Attachments app={p.app} files={unsentAttachments(item().message)} />
                         <Text
                           testID={"message-" + item().index}
                           style={{

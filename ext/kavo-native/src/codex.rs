@@ -1016,7 +1016,7 @@ impl Server {
             .map_err(|e| e.to_string())?;
         if self.frame.len() > limit {
             if limit == MAX_HISTORY_FRAME {
-                return Err("Codex 单页历史超过 16 MiB，已保留草稿，本轮未发送。".into());
+                return Err("Codex 单页历史超过 16 MiB，本轮未发送。".into());
             }
             return Err("Codex response exceeds the frame limit.".into());
         }

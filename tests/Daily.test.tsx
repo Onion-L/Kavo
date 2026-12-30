@@ -2115,8 +2115,8 @@ test("daily bridge: switching the CLI while saving cancels first dispatch", asyn
   await app.press("during-commit");
   await app.waitFor("执行端已变化，请核对后重新发送。");
   await app.waitFor("idle");
-  expect(app.shows("draft=expect-high")).toBe(true);
-  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=")).toBe(true);
+  expect(app.shows("messages=expect-high")).toBe(true);
   await app.press("inspect");
   await app.waitFor("disk=notSent/expect-high");
 });
@@ -2297,7 +2297,7 @@ test("daily handoff: interrupted and failed work reaches the next CLI without ra
   await app.waitFor("send");
 });
 
-test("daily handoff: rejected target restores the source and draft without replay", async () => {
+test("daily handoff: rejected target restores the source and leaves the message in the conversation", async () => {
   const app = await openCodeBridge("standalone");
   await app.setViewport(1700, 1120);
   await app.press("acp-first");
@@ -2306,8 +2306,9 @@ test("daily handoff: rejected target restores the source and draft without repla
   await app.press("same-peer");
   await app.waitFor("target=codex");
   await app.press("reject-switch");
-  await app.waitFor("draft=reject-turn");
+  await app.waitFor("messages=你好|echo:你好|reject-turn|turn/start: rejected turn");
   await app.waitFor("idle");
+  expect(app.shows("draft=")).toBe(true);
   await app.press("check-switch");
   await app.waitFor("opencode/2/opencode-completed/codex-failed");
   await app.press("acp-next");
@@ -2448,42 +2449,42 @@ test("daily OpenCode: the last delta reaches disk only with its terminal result"
   await app.waitFor("acp=opencode|a|completed");
 });
 
-test("daily OpenCode: cancelling the initial commit sends no prompt and restores the draft", async () => {
+test("daily OpenCode: cancelling during the initial commit keeps the unsent message in the conversation", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-cancel-before-dispatch");
   await app.waitFor("idle");
-  expect(app.shows("draft=保留原文")).toBe(true);
-  expect(app.shows("messages=")).toBe(true);
+  expect(app.shows("draft=")).toBe(true);
+  expect(app.shows("messages=保留原文")).toBe(true);
   await app.press("acp-inspect");
-  await app.waitFor("disk=notSent/保留原文");
+  await app.waitFor("disk=notSent/");
 });
 
-test("daily OpenCode: rejected configuration restores the unsubmitted draft", async () => {
+test("daily OpenCode: rejected configuration keeps the prompt and error in the conversation", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-stale");
-  await app.waitFor("OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
   await app.waitFor("idle");
-  expect(app.shows("messages=")).toBe(true);
-  expect(app.shows("draft=保留原文")).toBe(true);
+  expect(app.shows("draft=")).toBe(true);
+  expect(app.shows("messages=保留原文|OpenCode 模型或推理强度已变更，请刷新列表并重新选择。")).toBe(true);
   expect(app.shows("local/stale/")).toBe(true);
   await app.press("acp-inspect");
-  await app.waitFor("disk=notSent/保留原文");
+  await app.waitFor("disk=notSent/");
 });
 
 test("daily OpenCode: a conflicting config notification must block the prompt", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("config-conflict");
-  await app.waitFor("OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
+  await app.waitFor("messages=保留原文|OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
   await app.press("acp-inspect");
-  await app.waitFor("disk=notSent/保留原文");
+  await app.waitFor("disk=notSent/");
 });
 
-test("daily OpenCode: a provider login refusal restores the draft and references without resending", async () => {
+test("daily OpenCode: a provider login refusal keeps text and references only in the conversation", async () => {
   const app = await openCodeBridge("project");
   await app.press("login-error");
-  await app.waitFor("draft=login-expired");
-  await app.waitFor("refs=acp.py");
+  await app.waitFor("messages=@acp.py\nlogin-expired|OpenCode 登录不可用，请在原 CLI 完成认证后重试。");
   await app.waitFor("idle");
+  expect(app.shows("draft=")).toBe(true);
+  expect(app.shows("refs=")).toBe(true);
   await app.press("acp-inspect");
   await app.waitFor("acp=opencode|a|failed");
 });

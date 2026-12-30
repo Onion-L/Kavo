@@ -1770,8 +1770,8 @@ for (const when of ["drop-before-id", "drop-after-id"]) {
     await app.submit("message");
     await app.waitUntil(() => !app.shows("Stop"));
     expect(app.shows("Review previous turn")).toBe(true);
-    expect(app.value("message")).toBe(when);
-    await app.clear("message");
+    expect(app.value("message")).toBe("");
+    expect(app.shows(when)).toBe(true);
     await app.type("message", "send-two");
     await app.submit("message");
     expect(app.enabled("send")).toBe(false);

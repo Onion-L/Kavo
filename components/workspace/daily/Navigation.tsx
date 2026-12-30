@@ -274,7 +274,7 @@ function status(c: Chat): { filter: SessionFilter; icon: Glyph; color: string; l
     return { icon: "review", color: tones().waiting, filter: "Needs review", notice: "review:" + turn?.key };
   if (c.busy()) return { icon: "refresh", color: tones().running, filter: "Running" };
   const error = c.error() || c.modelError();
-  if (turn?.status === "failed" || error || c.messages().at(-1)?.kind === "error")
+  if (turn?.status === "failed" || turn?.status === "notSent" || error || c.messages().at(-1)?.kind === "error")
     return { icon: "info", color: tones().error, filter: "Failed", notice: `failed:${turn?.key}:${error}` };
   if (c.terminal.running()) return { icon: "terminal", color: tones().running, filter: "Running", label: "终端运行" };
 }

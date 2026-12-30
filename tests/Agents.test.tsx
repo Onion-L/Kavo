@@ -143,7 +143,8 @@ for (const [h, error] of [
     await app.waitFor(error);
     await app.waitFor("send");
     expect(app.shows("secret-detail")).toBe(false);
-    if (h === "glm") expect(app.value("message")).toBe("rejected");
+    expect(app.shows("id:message-0 >> text:rejected")).toBe(true);
+    expect(app.value("message")).toBe("");
   });
 }
 

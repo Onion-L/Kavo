@@ -212,16 +212,6 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
     queue.splice(pending.index, 0, { key: pending.key, target: pending.target, draft });
     row.queue = queue;
   }
-  if (
-    !pending && !row.queueEdit && !row.draft.text &&
-    !row.draft.files.length &&
-    !row.draft.quotes?.length &&
-    !row.draft.reviews?.length &&
-    !row.draft.attachments?.length &&
-    row.draft.revision === turn.consumed.revision + 1
-  ) {
-    row.draft = { ...turn.consumed, revision: row.draft.revision + 1 };
-  }
   if (turn.consumed.handoff) {
     const { harness, settings } = turn.consumed;
     const source = row.bindings.find((b) => b.harness === harness);
@@ -293,24 +283,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   let applied: Turn | undefined;
   for (let index = 0; index < row.turns.length; index++) {
     const turn = row.turns[index];
-    if (turn.status === "notSent") {
-      if (
-        row.draft.text !== turn.consumed.text ||
-        JSON.stringify(row.draft.attachments) !== JSON.stringify(turn.consumed.attachments) ||
-        JSON.stringify(row.draft.reviews) !== JSON.stringify(turn.consumed.reviews) ||
-        JSON.stringify(row.draft.quotes) !== JSON.stringify(turn.consumed.quotes) ||
-        JSON.stringify(row.draft.files) !== JSON.stringify(turn.consumed.files)
-      ) {
-        messages.push({
-          kind: "status",
-          reviews: turn.consumed.reviews,
-          attachments: turn.consumed.attachments,
-          text: "未发送 · " + turn.items.map((i) => (i.kind === "user" ? i.text : "")).join(""),
-        });
-      }
-      continue;
-    }
-    if (index >= c.log.retained && turn.bindingId === binding?.id) applied = turn;
+    if (turn.status !== "notSent" && index >= c.log.retained && turn.bindingId === binding?.id) applied = turn;
     const source = turn.bindingId === binding?.id ? binding : row.bindings.find((b) => b.id === turn.bindingId);
     const first = turn.items[0];
     const manual = first?.kind === "user" && first.text === "/compact";
@@ -352,8 +325,6 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
     if (turn.status === "unknown")
       messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });
   }
-  if (row.turns.length)
-    c.error.set(row.turns.at(-1)?.status === "notSent" ? "上次请求未发送，已保留原稿。" : "");
   if (applied) {
     t.turnId.set(applied.turnId);
     t.applied.set(applied.confirmedModel);

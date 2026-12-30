@@ -1188,16 +1188,6 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
       c.importing() || JSON.stringify(files) !== JSON.stringify(c.files()) ||
       quotes.length !== c.quotes().length || quotes.some((q, i) => q !== c.quotes()[i])
     );
-    function restoreInput() {
-      if (follow) return putBack(c, follow.item, queuedIndex);
-      if (c.queueEdit() || c.draft() || c.files().length || c.quotes().length || c.reviews().length || c.attachments().length || c.importing()) return false;
-      c.editDraft(original, skills);
-      c.files.set(files);
-      c.quotes.set(quotes);
-      c.reviews.set(reviews);
-      c.attachments.set(attachments);
-      return true;
-    }
     const body = original.trim() ? original : "";
     const prompt = [
       ...files.map((f) => "@" + f),
@@ -1384,29 +1374,20 @@ export function createDaily(options?: { isolated: true; save?: (json: string) =>
         const confirmed = thread.turnId() && thread.model() === settings.model ? thread.model() : undefined;
         c.messages.update((list) => withMessage(list, offset, { ...user, confirmed }));
       }
-      if (!keepDraft && restoreDraft) restoreInput();
-      if (result === "notSent") {
-        const last = c.messages().at(-1);
-        if (!staleSource)
-          c.error.set(last?.kind === "error" ? last.text : "未发送，请核对项目和模型。");
-        if (!thread.threadId()) {
-          c.command = "";
-          const prev = thread.selected(),
-            effort = thread.effort();
-          thread.disconnect();
-          thread.selected.set(prev);
-          thread.effort.set(effort);
-        }
-        if (keepDraft || restoreInput()) c.messages.update((list) => list.slice(0, offset));
+      if (follow && (result === "notSent" || restoreDraft)) putBack(c, follow.item, queuedIndex);
+      if (result === "notSent" && !thread.threadId()) {
+        c.command = "";
+        const prev = thread.selected(),
+          effort = thread.effort();
+        thread.disconnect();
+        thread.selected.set(prev);
+        thread.effort.set(effort);
       }
       if (transfer) {
         if (result === "notSent" || result === "failed") {
           c.log.bindings = rowOf(c).bindings;
           const sourceBinding = c.log.bindings.find((b) => b.harness === turn.consumed.harness)!;
-          batch(() => {
-            activate(c, sourceBinding, turn.consumed.settings);
-            if (!follow) restoreInput();
-          });
+          batch(() => activate(c, sourceBinding, turn.consumed.settings));
         } else {
           lastHarness.set(harness);
           if (harness === "opencode") rememberOpenCode(c);

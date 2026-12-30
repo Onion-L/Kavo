@@ -8,7 +8,7 @@ import { parseGoalCommand, readGoal, type Goal } from "./daily/goal";
 import { withMessage } from "./turns";
 import type { Message, Session } from "./preview";
 
-type Target = Pick<Session, "messages" | "draft">;
+type Target = Pick<Session, "messages">;
 const compactPrefix = "Context compacted at ";
 export function compactionTime(text: string) {
   return text.startsWith(compactPrefix) ? Date.parse(text.slice(compactPrefix.length)) : undefined;
@@ -524,10 +524,7 @@ export function createHarnessChat(initial: Harness = "codex") {
           : "unknown";
       if (outcome === "completed" && incoming.size)
         inbox.update((list) => [...list, ...Array.from(incoming.values(), messageForm)]);
-      if (outcome === "unknown") {
-        needsReview.set(true);
-        if (!settings && !target.draft()) target.draft.set(text);
-      }
+      if (outcome === "unknown") needsReview.set(true);
       if (result.status !== "completed" && result.status !== "interrupted")
         throw new Error(result.error || provider + " did not confirm completion.");
       tools.finish(result.status === "interrupted" ? "stopped" : "unknown");

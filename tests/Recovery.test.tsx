@@ -420,17 +420,23 @@ test("handoff: recovery restores the source only before possible delivery", asyn
     expect(saved.draft.handoff).toBe(undefined);
     expect(saved.needsReview).toBe(phase === "possible");
     expect(saved.turns[0].status).toBe(phase === "bound" ? "notSent" : "unknown");
-    expect(app.value("message")).toBe(phase === "bound" ? "first message" : "");
+    expect(app.value("message")).toBe("");
+    expect(app.shows("id:message-0 >> text:first message")).toBe(true);
     expect(lookups).toEqual([]);
   }
 });
 
-test("recovery: no dispatch restores the consumed draft without replacing a later draft", async () => {
+test("recovery: unsent messages remain in the conversation without replacing an empty or later draft", async () => {
   for (const phase of ["prepared", "bound"] as const) {
     const { app, saves, lookups } = await boot(fixture(phase));
     await app.wait(250);
-    expect(app.value("message")).toBe("first message");
-    expect(app.shows("remove-reference-draft.md")).toBe(true);
+    expect(app.value("message")).toBe("");
+    expect(app.shows("remove-reference-draft.md")).toBe(false);
+    expect(app.shows("id:message-0 >> text:first message")).toBe(true);
+    expect(app.shows("未发送")).toBe(true);
+    await app.hover("message-0");
+    expect(app.shows("复制消息")).toBe(true);
+    expect(app.shows("从这里编辑")).toBe(false);
     expect(app.shows("approval-bar")).toBe(false);
     expect(lookups).toEqual([]);
     expect(saves.at(-1)?.sessions[0].turns[0].status).toBe("notSent");
@@ -438,7 +444,21 @@ test("recovery: no dispatch restores the consumed draft without replacing a late
   }
   const { app } = await boot(fixture("bound", "later draft"));
   expect(app.value("message")).toBe("later draft");
-  expect(app.texts().some((t) => t.includes("first message"))).toBe(true);
+  expect(app.shows("id:message-0 >> text:first message")).toBe(true);
+});
+
+test("recovery: a recorded dispatch error stays with the message even if the draft matches it", async () => {
+  const history = fixture("prepared", "first message");
+  const row = history.snapshot!.sessions[0];
+  const turn = row.turns[0];
+  turn.status = "notSent";
+  turn.consumed.files = [];
+  turn.items.push({ id: "k/1", nativeId: "", kind: "error", text: "模型不可用" });
+  const { app } = await boot(history);
+  expect(app.shows("id:message-0 >> text:first message")).toBe(true);
+  expect(app.shows("未发送")).toBe(true);
+  expect(app.shows("模型不可用")).toBe(true);
+  expect(app.value("message")).toBe("first message");
 });
 
 test("recovery: a possible dispatch freezes sending and never replays an old approval", async () => {
@@ -796,7 +816,7 @@ test("recovery: quoting selected markdown into a skill draft adds chip and prese
   expect(saved.sessions[0].turns.length).toBe(1);
 });
 
-test("recovery: unsent draft quotes restore chips, pins, and comments across restart and crash", async () => {
+test("recovery: only independent draft quotes restore chips, pins, and comments", async () => {
   const quote = {
     id: "q-restored",
     turnStart: 0,
@@ -828,13 +848,16 @@ test("recovery: unsent draft quotes restore chips, pins, and comments across res
   row.turns[0].consumed.text = "";
   row.turns[0].consumed.files = [];
   row.turns[0].consumed.quotes = [quote];
+  row.turns[0].items[0] = { id: "k/0", nativeId: "", kind: "user", text: "> target\n保留评论" };
   row.draft.text = "";
   row.draft.files = [];
   row.draft.quotes = undefined;
   const restored = await boot(crashed);
   await restored.app.wait(250);
-  expect(restored.app.shows("quote-chip-1")).toBe(true);
-  expect(restored.saves.at(-1)?.sessions[0].draft.quotes).toEqual([quote]);
+  expect(restored.app.shows("quote-chip-1")).toBe(false);
+  expect(restored.app.texts().some((text) => text.includes("保留评论"))).toBe(true);
+  expect(restored.saves.at(-1)?.sessions[0].draft.quotes).toBeUndefined();
+  expect(restored.saves.at(-1)?.sessions[0].turns[0].consumed.quotes).toEqual([quote]);
 });
 
 test("recovery: review-only drafts stay separate from in-flight excerpts after a crash", async () => {
@@ -862,8 +885,10 @@ test("recovery: review-only drafts stay separate from in-flight excerpts after a
   row.turns[0].consumed.reviews = [review];
   const { app, saves } = await boot(history);
   await app.wait(250);
-  expect(app.shows("review-edit-0")).toBe(true);
-  expect(saves.at(-1)?.sessions[0].draft.reviews).toEqual([review]);
+  expect(app.shows("review-edit-0")).toBe(false);
+  expect(app.shows("review-view-0")).toBe(true);
+  expect(saves.at(-1)?.sessions[0].draft.reviews).toBeUndefined();
+  expect(saves.at(-1)?.sessions[0].turns[0].consumed.reviews).toEqual([review]);
 });
 
 test("recovery: switching models remembers the restored unsent effort over an older turn", async () => {
@@ -1095,13 +1120,14 @@ test("recovery: OpenCode preserves the draft when validation or the pre-dispatch
   }
 });
 
-test("recovery: OpenCode restores only unsent input, and freezes a possible dispatch without a turn ID", async () => {
+test("recovery: OpenCode keeps input in history and freezes a possible dispatch without a turn ID", async () => {
   for (const phase of ["prepared", "bound", "possible"] as const) {
     const { app, saves, lookups } = await boot(fixture(phase, "", "opencode"));
     const uncertain = phase === "possible";
     await app.wait(250);
-    expect(app.value("message")).toBe(uncertain ? "" : "first message");
-    expect(app.shows("remove-reference-draft.md")).toBe(!uncertain);
+    expect(app.value("message")).toBe("");
+    expect(app.shows("id:message-0 >> text:first message")).toBe(true);
+    expect(app.shows("remove-reference-draft.md")).toBe(false);
     expect(app.shows("acknowledge")).toBe(uncertain);
     expect(app.shows("approval-bar")).toBe(false);
     expect(lookups).toEqual([]);
@@ -1324,7 +1350,7 @@ test("daily lifecycle: failed deletion and unresolved turns both keep the origin
   }
 });
 
-test("attachments: recover only before dispatch and keep an attachment-only replacement draft", async () => {
+test("attachments: keep submitted files on the message and preserve an attachment-only replacement draft", async () => {
   const file = { name: "sample.txt", id: "one", size: 8, mime: "text/plain" as const };
   for (const phase of ["prepared", "bound", "possible"] as const) {
     const history = fixture(phase);
@@ -1332,7 +1358,10 @@ test("attachments: recover only before dispatch and keep an attachment-only repl
     row.turns[0].consumed.attachments = [file];
     const { app, saves, lookups } = await boot(history);
     await app.wait(230);
-    expect(saves.at(-1)?.sessions[0].draft.attachments).toEqual(phase === "possible" ? undefined : [file]);
+    expect(app.shows("attachment-sent-0")).toBe(true);
+    expect(app.shows("attachment-draft-0")).toBe(false);
+    expect(saves.at(-1)?.sessions[0].draft.attachments).toBeUndefined();
+    expect(saves.at(-1)?.sessions[0].turns[0].consumed.attachments).toEqual([file]);
     expect(saves.at(-1)?.sessions[0].needsReview).toBe(phase === "possible");
     expect(lookups).toEqual([]);
   }
