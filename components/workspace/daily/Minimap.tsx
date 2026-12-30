@@ -1,6 +1,6 @@
 import { displayText } from "../themeBridge";
 import {
-  computed, reduceMotion, signal, Text, View,
+  cleanup, computed, reduceMotion, signal, Text, View,
   type Bounds, type KeyEvent, type ViewRef,
 } from "nsh";
 import { TextView } from "nsh/base";
@@ -10,10 +10,10 @@ import { motion } from "../motion";
 import { skillParts } from "./mention";
 
 const spacing = 8;
-const stripWidth = 12;
+const stripWidth = 8;
+const expandedWidths = [24, 18, 13, 10];
 const minItems = 2;
 const minMarkSpacing = 5;
-const restingDistance = 3;
 const hitLeft = 12;
 const hitWidth = 40;
 const cardOffset = 32;
@@ -54,9 +54,9 @@ export function minimapHitStrip(gutter: number) {
   return { left, width: Math.min(hitWidth, room - left) };
 }
 
-export function minimapScale(distance: number | null) {
-  if (distance == null || distance === 0) return 1;
-  return distance === 1 ? 2 / 3 : distance === 2 ? 5 / 12 : 1 / 3;
+export function minimapScale(distance: number | null, room = expandedWidths[0]) {
+  const width = distance == null ? stripWidth : expandedWidths[distance] ?? stripWidth;
+  return Math.max(1, Math.min(width, room) / stripWidth);
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
@@ -113,12 +113,23 @@ export function TimelineMinimap(p: {
     }
     return result;
   });
+  const retracting = signal<number | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  cleanup(() => clearTimeout(timer));
+  function select(index: number | null) {
+    if (index === active()) return;
+    clearTimeout(timer);
+    const previous = index == null && !reduceMotion() ? activeMark() : null;
+    retracting.set(previous);
+    if (previous != null) timer = setTimeout(() => retracting.set(null), motion.hover);
+    active.set(index);
+  }
   const overlays = computed(() => {
     const marks = new Set(inView());
-    const focus = activeMark();
+    const focus = activeMark() ?? retracting();
     if (focus != null) {
-      const start = Math.max(0, focus - restingDistance);
-      const end = Math.min(total() - 1, focus + restingDistance);
+      const start = Math.max(0, focus - expandedWidths.length + 1);
+      const end = Math.min(total() - 1, focus + expandedWidths.length - 1);
       for (let i = start; i <= end; i++) marks.add(i);
     }
     return [...marks];
@@ -127,18 +138,14 @@ export function TimelineMinimap(p: {
     const n = total(), h = height(), color = colors().hoverSolid;
     return Array.from({ length: n - 1 }, (_, i) => ({ x: 0, y: minimapCenter(i + 1, n, h), color }));
   });
-  function stripStyle(distance: number | null) {
+  const stripRoom = computed(() => Math.max(1, hit().width - 4));
+  function stripStyle() {
     return {
       position: "absolute",
       left: 0,
-      width: Math.min(stripWidth, Math.max(1, hit().width - 4)),
+      width: Math.min(stripWidth, stripRoom()),
       height: 2,
       borderRadius: 1,
-      transform: "scaleX(" + minimapScale(distance) + ")",
-      transformOrigin: "left center",
-      transitionProperty: reduceMotion() ? "none" : "transform",
-      transitionDuration: motion.popup,
-      transitionTimingFunction: "ease",
     } as const;
   }
   const preview = computed(() => {
@@ -146,7 +153,7 @@ export function TimelineMinimap(p: {
     return i == null || i >= count() ? undefined : minimapPreview(p.turns()[i]);
   });
   function point(y: number) {
-    active.set(minimapIndexAt(y, height(), count()));
+    select(minimapIndexAt(y, height(), count()));
   }
   function jump(index: number, pointer: boolean) {
     if (!shown() || index < 0 || index >= count()) return;
@@ -155,13 +162,13 @@ export function TimelineMinimap(p: {
   }
   function key(e: KeyEvent) {
     const n = count();
-    const move = (i: number) => active.set(Math.max(0, Math.min(n - 1, i)));
+    const move = (i: number) => select(Math.max(0, Math.min(n - 1, i)));
     if (e.key === "ArrowDown") move(current() + 1);
     else if (e.key === "ArrowUp") move(current() - 1);
     else if (e.key === "Home") move(0);
     else if (e.key === "End") move(n - 1);
     else if (e.key === "Escape" && !e.modifiers.alt && !e.modifiers.control && !e.modifiers.platform && !e.modifiers.shift) {
-      active.set(null);
+      select(null);
     }
   }
   return (
@@ -186,8 +193,8 @@ export function TimelineMinimap(p: {
           }}
           onMouseEnter={(e) => point(e.position.y)}
           onMouseMove={(e) => point(e.position.y)}
-          onMouseLeave={() => active.set(null)}
-          onBlur={() => active.set(null)}
+          onMouseLeave={() => select(null)}
+          onBlur={() => select(null)}
           onPress={(e) => jump(e.clickCount ? minimapIndexAt(e.position.y, height(), count()) ?? current() : current(), e.clickCount > 0)}
           onKeyDown={key}
         />
@@ -206,36 +213,49 @@ export function TimelineMinimap(p: {
           <View
             testID="minimap-marks"
             style={{
-              ...stripStyle(activeMark() == null ? null : restingDistance),
+              ...stripStyle(),
               top: -1,
               backgroundColor: colors().hoverSolid,
               boxShadow: tickShadows(),
             }}
           />
           <Each of={overlays()} key={(i) => i}>
-            {(i) => (
-              <View
-                testID={"minimap-strip-" + i()}
-                style={{
-                  ...stripStyle(activeMark() == null ? null : Math.abs(i() - activeMark()!)),
-                  top: minimapCenter(i(), total(), height()) - 1,
-                  backgroundColor: activeMark() === i() ? colors().subtle : colors().hoverSolid,
-                }}
-              >
+            {(i) => {
+              const ready = signal(reduceMotion());
+              if (!ready()) {
+                const frame = requestAnimationFrame(() => ready.set(true));
+                cleanup(() => cancelAnimationFrame(frame));
+              }
+              const distance = () => !ready() || activeMark() == null ? null : Math.abs(i() - activeMark()!);
+              return (
                 <View
-                  testID={"minimap-inview-" + i()}
+                  testID={"minimap-strip-" + i()}
                   style={{
-                    width: "100%",
-                    height: 2,
-                    borderRadius: 1,
-                    backgroundColor: colors().ink,
-                    opacity: inView().has(i()) ? 0.55 : 0,
-                    transitionProperty: "opacity",
-                    transitionDuration: motion.popup,
+                    ...stripStyle(),
+                    transform: "scaleX(" + minimapScale(distance(), stripRoom()) + ")",
+                    transformOrigin: "left center",
+                    transitionProperty: reduceMotion() ? "none" : "transform",
+                    transitionDuration: motion.hover,
+                    transitionTimingFunction: motion.out,
+                    top: minimapCenter(i(), total(), height()) - 1,
+                    backgroundColor: activeMark() === i() ? colors().subtle : colors().hoverSolid,
                   }}
-                />
-              </View>
-            )}
+                >
+                  <View
+                    testID={"minimap-inview-" + i()}
+                    style={{
+                      width: "100%",
+                      height: 2,
+                      borderRadius: 1,
+                      backgroundColor: colors().ink,
+                      opacity: inView().has(i()) ? 0.55 : 0,
+                      transitionProperty: "opacity",
+                      transitionDuration: motion.popup,
+                    }}
+                  />
+                </View>
+              );
+            }}
           </Each>
           <If when={preview()}>
             {(item) => (
