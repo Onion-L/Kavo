@@ -361,6 +361,12 @@ for line in sys.stdin:
             sys.dont_write_bytecode = True
             from perf.peer import reply
             update = dict(sessionUpdate="agent_message_chunk", content=dict(type="text", text=text))
+            if text == "kavo-perf-cancel":
+                send(method="session/update", params=dict(sessionId=sid, update=update))
+                stop = json.loads(next(sys.stdin))
+                assert stop['method'] == 'session/cancel' and stop['params']['sessionId'] == sid
+                send(id=rid, result=dict(stopReason="cancelled"))
+                continue
             reply(received, text, lambda: send(method="session/update", params=dict(sessionId=sid, update=update)))
             send(id=rid, result=dict(stopReason="end_turn"))
             continue

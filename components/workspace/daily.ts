@@ -296,7 +296,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       if (disposed) return;
       const interrupted = new Set(snapshot?.sessions.filter((s) => s.turns.at(-1)?.status === "pending").map((s) => s.id));
       const omitted = new Map(deferred?.map((page) => [page.id, page]));
-      if (snapshot) {
+      if (snapshot) batch(() => {
         const { preferences: p } = snapshot;
         left.set(p.left);
         right.set(p.right);
@@ -330,7 +330,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
         roots.set(snapshot.projects);
         sessions.set(chats);
         chat.set(chats.find((c) => c.id === snapshot.current && available(c)) ?? chats.find(available));
-      }
+      });
       let normalized = false;
       const initial = deferred && sessions().map((c) => {
         const draft = c.log.draft;

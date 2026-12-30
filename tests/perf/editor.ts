@@ -3,10 +3,10 @@ import { expect, open, test } from "nsh/test";
 export function editor() {
   test("macOS: same text, empty drafts, undo/redo, selection and composition", async () => {
     const app = await open("../../App.tsx", { platform: "macos" });
-    await app.waitFor("message-199");
+    await app.waitFor("message-39");
     async function select(id: "s1" | "s2", settle = true) {
       await app.press("session-" + id);
-      await app.waitFor("message-199", { state: id === "s1" ? "shown" : "gone" });
+      await app.waitFor("message-39", { state: id === "s1" ? "shown" : "gone" });
       if (settle) await app.wait(100);
     }
     const value = () => app.value("message");

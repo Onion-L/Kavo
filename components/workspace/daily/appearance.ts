@@ -146,18 +146,22 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
     return merged;
   }
 
-  const lightPalette = computed(() => {
-    const pv = preview();
-    const colors = pv && pv.scheme === "light" ? pv.colors : mergedHalfColors(device.values().lightTheme, "light");
-    return buildPalette(colors, paletteOptions("light"));
-  });
+  function paletteFor(scheme: AppearanceScheme) {
+    let last = "";
+    return computed<Palette>((previous) => {
+      const pv = preview();
+      const id = scheme === "light" ? device.values().lightTheme : device.values().darkTheme;
+      const colors = pv?.scheme === scheme ? pv.colors : mergedHalfColors(id, scheme);
+      const options = paletteOptions(scheme);
+      const key = JSON.stringify([colors, options]);
+      if (previous && key === last) return previous;
+      last = key;
+      return buildPalette(colors, options);
+    });
+  }
 
-  const darkPalette = computed(() => {
-    const pv = preview();
-    const colors = pv && pv.scheme === "dark" ? pv.colors : mergedHalfColors(device.values().darkTheme, "dark");
-    return buildPalette(colors, paletteOptions("dark"));
-  });
-
+  const lightPalette = paletteFor("light");
+  const darkPalette = paletteFor("dark");
   const palette = (): Palette => (colorScheme() === "light" ? lightPalette() : darkPalette());
 
   function resolveFont(slot: FontSlot): FontValue {
@@ -210,7 +214,7 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
 
   let lastColorScheme: string = "";
   let lastFontScale = 0;
-  let lastThemeJson = "";
+  let applied: { light: Palette; dark: Palette; sansToken: string; monoToken: string } | undefined;
   let run = 0;
 
   function applyGlobals() {
@@ -236,13 +240,12 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
       const f = resolveFont("mono");
       return typeof f === "string" ? f : mono;
     })();
+    if (applied?.light === light && applied.dark === dark &&
+        applied.sansToken === sansToken && applied.monoToken === monoToken) return;
     const lightVars = { ...appearanceCssVars(light), "font-sans": sansToken, "font-mono": monoToken };
     const darkVars = { ...appearanceCssVars(dark), "font-sans": sansToken, "font-mono": monoToken };
-    const payload = JSON.stringify({ light: lightVars, dark: darkVars });
-    if (payload !== lastThemeJson) {
-      lastThemeJson = payload;
-      setTheme({ cssVars: { light: lightVars, dark: darkVars } });
-    }
+    setTheme({ cssVars: { light: lightVars, dark: darkVars } });
+    applied = { light, dark, sansToken, monoToken };
   }
 
   effect(() => {

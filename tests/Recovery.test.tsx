@@ -2306,3 +2306,64 @@ test("recovery: failed text autosave retries a full snapshot with the latest dra
   expect(saves[0].revision).toBe(8);
   expect(saves[0].sessions[0].draft.text).toBe("ab");
 });
+
+test("large sidebar recycles rows without mixing drafts or menu targets", async () => {
+  const history = fixture("finished", "first draft");
+  const sessions = history.snapshot!.sessions;
+  const first = sessions[0];
+  for (let i = 1; i <= 120; i++) {
+    sessions.push({
+      ...first, id: "row" + i, title: "Session " + i, turns: [], bindings: [],
+      activeBindingId: null, draft: { ...first.draft, id: "draft-" + i, text: "draft " + i },
+    });
+  }
+  const { app, selections, saves } = await boot(history);
+  expect(app.layout("session-row120")).toBeFalsy();
+  await app.scroll("projects", 6000);
+  await app.waitFor("session-row120");
+  await app.press("session-row120");
+  expect(app.value("message")).toBe("draft 120");
+  expect(selections.at(-1)?.current).toBe("row120");
+  await app.rightClick("session-row119");
+  await app.press("归档会话");
+  await app.press("confirm");
+  await app.waitFor("session-row119", { state: "gone" });
+  expect(saves.at(-1)?.sessions.find(c => c.archived)?.id).toBe("row119");
+  await app.scroll("projects", -6000);
+  await app.press("session-s");
+  expect(app.value("message")).toBe("first draft");
+  await app.scroll("projects", 6000);
+  await app.press("session-row120");
+  expect(app.value("message")).toBe("draft 120");
+});
+
+test("paging: pinning a recycled sidebar row preserves its unloaded history and draft", async () => {
+  const history = fixture("finished", "first draft");
+  const sessions = history.snapshot!.sessions;
+  const first = sessions[0];
+  for (let i = 1; i <= 120; i++) {
+    sessions.push({
+      ...first, id: "paged" + i, title: "Paged " + i, turns: [],
+      draft: { ...first.draft, id: "draft-" + i, text: "draft " + i },
+    });
+  }
+  history.deferred = sessions.slice(1).map(({ id }) => ({ id, before: 1, key: "k", status: "completed" }));
+  const { app, pages, patches, saves } = await boot(history);
+  expect(app.layout("session-paged120")).toBeFalsy();
+  await app.scroll("projects", 6000);
+  await app.waitFor("session-paged120");
+  await app.rightClick("session-paged120");
+  await app.press("置顶会话");
+  await app.scroll("projects", -6000);
+  await app.waitFor("id:pinned-sessions >> id:session-paged120");
+  expect(pages).toEqual([]);
+  expect(patches.at(-1)?.prefixes.paged120).toBe(1);
+  expect(patches.at(-1)?.snapshot.sessions.find(row => row.id === "paged120")?.turns).toEqual([]);
+  expect(saves).toEqual([]);
+  await app.press("session-paged120");
+  await app.waitFor("recorded answer");
+  expect(app.value("message")).toBe("draft 120");
+  expect(pages.map(page => page[0])).toEqual(["paged120"]);
+  await app.press("session-s");
+  expect(app.value("message")).toBe("first draft");
+});

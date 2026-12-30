@@ -4,7 +4,7 @@ import { cpus, totalmem } from "node:os";
 
 const warmup = 3;
 const samples = 20;
-const cases = {
+export const cases = {
   load1: "读取 1 条会话",
   save1: "修改草稿并完整保存 1 条会话",
   load200: "读取 200 条会话",
@@ -28,17 +28,23 @@ function run(command, ...args) {
   return (stdout + "\n" + stderr).trim();
 }
 
-function measure() {
+export function verifyOffline(log) {
+  if (!/^Local CLI starts: Codex 0, ACP 0, Claude 0, agents 0$/m.test(log) || !/^Unexpected CLI launches: 0$/m.test(log))
+    throw new Error("性能测试必须离线运行");
+}
+
+export function measure(extended = false) {
   const native = run("cargo", "test", "--locked", "--release", "--manifest-path",
-    "ext/kavo-native/Cargo.toml", "perf_store", "--", "--ignored", "--nocapture", "--test-threads=1");
+    "ext/kavo-native/Cargo.toml", extended ? "perf_" : "perf_store", "--", "--ignored", "--nocapture", "--test-threads=1", "--skip", "perf_desktop");
 
   mkdirSync("target", { recursive: true });
   const dir = mkdtempSync("target/perf-");
   try {
     const entry = dir + "/workspace.test.ts";
-    writeFileSync(entry, `import { suite } from "../../tests/perf/workspace"; suite(${warmup + samples});`);
+    writeFileSync(entry, `import { suite, streamSuite } from "../../tests/perf/workspace"; suite(${warmup + samples});` +
+      (extended ? `streamSuite(${warmup + samples});` : ""));
     const ui = run("sh", "tests/test.sh", entry, "--release");
-    if (!/^Local CLI starts: Codex 0, ACP 0, Claude 0, agents 0$/m.test(ui)) throw new Error("性能测试必须离线运行");
+    verifyOffline(ui);
     return (native + "\n" + ui).split("\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -47,7 +53,8 @@ function measure() {
 
 export function summarize(lines, id) {
   const prefix = "KAVO_PERF " + id + " ";
-  const times = lines.filter(line => line.startsWith(prefix)).map(line => Number(line.slice(prefix.length)));
+  const times = lines.map(line => line.replace(/^test [^ ]+ \.\.\. /, ""))
+    .filter(line => line.startsWith(prefix)).map(line => Number(line.slice(prefix.length)));
   if (times.length !== warmup + samples || times.some(n => !Number.isFinite(n) || n <= 0))
     throw new Error(`${id} 样本数或计时异常，得到 ${times.length} 个样本`);
   const sorted = times.slice(warmup).sort((a, b) => a - b);

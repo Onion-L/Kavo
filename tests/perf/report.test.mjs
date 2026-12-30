@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { delta, reference, summarize } from "./run.mjs";
 import { desktopReport, sends } from "./native.mjs";
+import { desktopResults } from "./score.mjs";
 import { pages } from "./pages.mjs";
 import { storageRows } from "./storage.mjs";
 
@@ -44,7 +45,8 @@ DefaultMallocZone_0x1 1M 1M 1M 0K 9 8K 1.5M 5% 10`;
 
 test("discard warmups before sorting and reject incomplete samples", () => {
   const lines = Array.from({ length: 23 }, (_, i) => "KAVO_PERF load1 " + (23 - i));
-  lines.push("KAVO_PERF load10 100");
+  lines[0] = "test store::load ... " + lines[0];
+  lines.push("KAVO_PERF load10 100", "error KAVO_PERF load1 999");
   expect(summarize(lines, "load1")).toEqual([10, 19, 20]);
   expect(() => summarize(lines.slice(1), "load1")).toThrow();
   for (const invalid of ["NaN", "0", "-16.667"]) {
@@ -99,6 +101,8 @@ test("keep idle, switch and rolling scroll readings separate", () => {
     log += "KAVO_STEPS 85\n";
   }
   const { memory, scroll } = desktopReport(log);
+  const result = desktopResults(log + "KAVO_TIME click 8\n".repeat(150));
+  expect(result.rounds[1]).toMatchObject({ heap: 2.2, heapGrowth: 0, nodes: 0, growth: 0 });
   expect(memory[1]).toEqual([1, 90, 60, 3, 3, 2.1, 120, 2.2, 305]);
   expect(desktopReport(log.replace("mem 70 MB heap 2.2 MB", "mem 95 MB heap -")).memory[0][1]).toBe(95);
   expect(() => desktopReport(log.replaceAll("nodes 305", "nodes -"))).toThrow();

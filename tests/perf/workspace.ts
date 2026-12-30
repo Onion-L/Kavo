@@ -128,3 +128,24 @@ export function suite(samples: number) {
     });
   }
 }
+
+export function streamSuite(samples: number) {
+  test("rich incremental transcript updates", async () => {
+    const app = await open("../../tests/perf/Stream.tsx", { platform: "macos", width: 1000, height: 800, clock: {} });
+    for (const id of ["prose", "code", "long"]) {
+      for (let n = 0; n < samples; n++) {
+        await measure(id, () => app.press(id));
+        expect(app.layout("message-1")!.height).toBeGreaterThan(0);
+      }
+    }
+  }, 90000);
+  for (let i = 0; i < samples; i++) {
+    test("long tool output " + i, async () => {
+      const app = await open("../../tests/ToolFlow.tsx", { platform: "macos", width: 680, height: 560, clock: {} });
+      await app.press("allow");
+      await app.press("tool-edit");
+      await measure("tool", () => app.press("long"));
+      expect(app.shows("输出已截断")).toBe(true);
+    });
+  }
+}

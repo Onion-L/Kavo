@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { environment } from "./run.mjs";
+import { environment, verifyOffline } from "./run.mjs";
 
-function run(mode) {
+export function run(mode) {
   mkdirSync("target", { recursive: true });
   const dir = mkdtempSync("target/perf-");
-  const desktop = mode === "desktop" || mode === "editor";
+  const desktop = mode === "desktop" || mode === "editor" || mode === "interactive";
   try {
     const entry = dir + "/native.test.ts";
     const env = { ...process.env, KAVO_PERF_DESKTOP: desktop ? "1" : "0", KAVO_PERF_SEND: desktop ? "0" : "1" };
@@ -26,10 +26,13 @@ function run(mode) {
     }
     const args = ["tests/test.sh", entry, "--target", "macos", "--release", "-v"];
     if (mode === "desktop") args.push("--fps");
-    const { status, stdout, stderr, error } = spawnSync("sh", args, { encoding: "utf8", env });
+    const watch = mode === "interactive";
+    const { status, stdout, stderr, error } = spawnSync(watch ? "python3" : "sh",
+      watch ? ["tests/perf/processes.py", "watch", "sh", ...args] : args, { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
     if (error) throw error;
     const log = stdout + "\n" + stderr;
     if (status !== 0) throw new Error(log);
+    if (desktop) verifyOffline(log);
     const counts = log.match(/Local CLI starts: Codex (\d+), ACP (\d+)/);
     if (!counts || (+counts[1] > 0) !== (mode === "codex") || (+counts[2] > 0) !== (mode === "opencode"))
       throw new Error("执行端启动记录与场景不符");

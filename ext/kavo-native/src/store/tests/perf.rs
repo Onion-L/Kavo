@@ -147,3 +147,44 @@ fn perf_store_draft() {
         assert_eq!(read(&dir.0).unwrap()["revision"], 1);
     }
 }
+
+#[test]
+#[ignore = "run with bun run perf:score"]
+fn perf_score_migration() {
+    let data = fixture(200);
+    let raw = data.to_string();
+    let original = Snapshot::parse(&raw).unwrap();
+    for _ in 0..23 {
+        let dir = Temp::new();
+        {
+            let mut db = open(&dir.0).unwrap();
+            let tx = db.transaction().unwrap();
+            tx.execute_batch(
+                "DROP TABLE draft_text; DROP TABLE sessions; DROP TABLE turns;
+                 DROP TABLE messages; DROP TABLE turn_files; PRAGMA user_version=16;",
+            )
+            .unwrap();
+            write_snapshot(&tx, &raw).unwrap();
+            write_selection(&tx, &original, None).unwrap();
+            tx.commit().unwrap();
+        }
+        let start = Instant::now();
+        let db = open(&dir.0).unwrap();
+        println!(
+            "KAVO_PERF migrate {}",
+            start.elapsed().as_secs_f64() * 1000.0
+        );
+        drop(db);
+        let backup = Connection::open_with_flags(
+            dir.0.join("daily-v16").join(DATABASE),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert!(!backup.table_exists(None, "sessions").unwrap());
+        let saved: String = backup
+            .query_row("SELECT snapshot FROM workspace", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, raw);
+        assert!(persisted(&dir.0)["snapshot"] == data);
+    }
+}
