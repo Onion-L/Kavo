@@ -1225,6 +1225,7 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
         ("expired", "sign in"),
         ("active-writer", "请关闭占用该线程的客户端后手动重试"),
         ("wrong-id", "different thread"),
+        ("wrong-cwd", "working directory"),
         ("wrong-model", "instead of"),
         ("wrong-policy", "approval policy"),
         ("conflict-id", "本地记录不一致"),
@@ -1277,7 +1278,7 @@ async fn recovery_requires_the_original_thread_and_ignores_replayed_items() {
     assert_eq!(
         calls,
         "thread/start\nturn/start\n".to_owned()
-            + &"thread/resume\n".repeat(10)
+            + &"thread/resume\n".repeat(11)
             + &"thread/resume\nturn/start\n".repeat(3)
     );
     assert_eq!(fs::read_dir(project).unwrap().count(), 0);

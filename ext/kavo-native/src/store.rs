@@ -399,6 +399,9 @@ fn persist(
     incoming.check_update(old.as_ref())?;
     incoming.reserve_writers(old.as_ref())?;
     receipts::settle(&tx, old.as_ref(), &mut incoming)?;
+    if let Some(id) = &incoming.move_session {
+        receipts::move_sources(&tx, old.as_ref().ok_or(StoreError::Invalid)?, &incoming, id)?;
+    }
     if let Some(id) = incoming
         .delete_session
         .as_ref()

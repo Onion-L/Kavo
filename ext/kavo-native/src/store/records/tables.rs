@@ -61,7 +61,11 @@ fn header(tx: &Transaction<'_>) -> StoreResult<Option<Header>> {
         return Ok(None);
     };
     let h: Header = decode(&raw)?;
-    if !h.base.sessions.is_empty() || h.base.delete_session.is_some() || h.base.rewind.is_some() {
+    if !h.base.sessions.is_empty()
+        || h.base.delete_session.is_some()
+        || h.base.rewind.is_some()
+        || h.base.move_session.is_some()
+    {
         return Err(StoreError::Incompatible);
     }
     Ok(Some(h))
@@ -199,8 +203,8 @@ pub(in crate::store) enum View<'a> {
 }
 
 fn can_update_tail(old: &Session, new: &Session) -> bool {
-    old.retained == 0
-        && new.retained == 0
+    old.retained_end() == 0
+        && new.retained_end() == 0
         && old.pending_questions.is_empty()
         && new.pending_questions.is_empty()
         && old.active_binding_id == new.active_binding_id
@@ -252,7 +256,7 @@ pub(in crate::store) fn read(
         }
         let required = status.as_deref() == Some("pending")
             || session.needs_review
-            || session.retained > 0
+            || session.retained_end() > 0
             || !session.pending_questions.is_empty()
             || !session.draft.quotes.is_empty()
             || session.draft.handoff.is_some()
@@ -275,7 +279,7 @@ pub(in crate::store) fn read(
             }
             View::Dispatch(target) if target == id => {
                 if status.as_deref() == Some("pending")
-                    && session.retained == 0
+                    && session.retained_end() == 0
                     && session.pending_questions.is_empty()
                     && session.fork.is_none()
                 {
@@ -285,7 +289,7 @@ pub(in crate::store) fn read(
             }
             View::Receipts
                 if status.as_deref() == Some("pending")
-                    && session.retained == 0
+                    && session.retained_end() == 0
                     && session.pending_questions.is_empty() =>
             {
                 total.saturating_sub(1)
@@ -527,6 +531,7 @@ fn save_single(tx: &Transaction<'_>, patch: &Changes) -> StoreResult<bool> {
     if patch.prefixes.len() != 1
         || patch.order.is_some()
         || data.delete_session.is_some()
+        || data.move_session.is_some()
         || data.rewind.is_some()
         || !matches!(
             row.turns.as_slice(),
@@ -535,7 +540,7 @@ fn save_single(tx: &Transaction<'_>, patch: &Changes) -> StoreResult<bool> {
                 ..
             }]
         )
-        || row.retained != 0
+        || row.retained_end() != 0
         || !row.pending_questions.is_empty()
         || row.queue_pending.is_some()
         || row.needs_review
@@ -667,13 +672,21 @@ pub(in crate::store) fn save_changes(db: &mut Connection, raw: &str) -> StoreRes
     if let Some(id) = &next.delete_session {
         changed.insert(id.clone());
     }
-    if let Some(action) = &next.rewind
-        && !changed.contains(&action.session_id)
+    if let Some(id) = next
+        .move_session
+        .as_ref()
+        .or_else(|| next.rewind.as_ref().map(|r| &r.session_id))
+        && !changed.contains(id)
     {
         return Err(StoreError::Invalid);
     }
     let view = match next.sessions.as_slice() {
-        [row] if row.turns.len() == 1 && next.delete_session.is_none() && next.rewind.is_none() => {
+        [row]
+            if row.turns.len() == 1
+                && next.delete_session.is_none()
+                && next.rewind.is_none()
+                && next.move_session.is_none() =>
+        {
             View::Updating(row, prefixes.get(&row.id).copied().unwrap_or(0))
         }
         _ => View::Editing(&changed),

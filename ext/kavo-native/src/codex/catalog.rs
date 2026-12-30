@@ -102,11 +102,7 @@ impl Catalog {
         profile: &str,
         home: PathBuf,
     ) -> Result<Self> {
-        let scope = if identity.starts_with("solo:") {
-            "solo"
-        } else {
-            identity
-        };
+        let scope = Self::project_scope(identity);
         let meta = cli.metadata().map_err(|_| "无法核对 CLI 程序。")?;
         #[cfg(unix)]
         let file = {
@@ -130,6 +126,23 @@ impl Catalog {
             harness,
             claude_settings: None,
         })
+    }
+
+    fn project_scope(identity: &str) -> &str {
+        if identity.starts_with("solo:") {
+            "solo"
+        } else {
+            identity
+        }
+    }
+
+    pub(crate) fn move_source(source: &str, from: &str, to: &str) -> Option<String> {
+        let (profile, cli, file, home, scope): (String, String, Value, String, String) =
+            serde_json::from_str(source).ok()?;
+        if scope != Self::project_scope(from) {
+            return None;
+        }
+        serde_json::to_string(&(profile, cli, file, home, Self::project_scope(to))).ok()
     }
 
     pub(crate) fn source(&self) -> &str {
@@ -439,10 +452,18 @@ fn acp_replacing_an_executable_at_the_same_path_changes_its_source() {
     let file = dir.join("opencode");
     std::fs::write(&file, "v1").unwrap();
     crate::isolation::register_peer(&file);
-    let source = || Catalog::opencode_in(file.to_str().unwrap(), "solo:one", dir.clone()).unwrap();
-    let before = source();
+    let source = |scope| Catalog::opencode_in(file.to_str().unwrap(), scope, dir.clone()).unwrap();
+    let before = source("solo:one");
+    let moved = Catalog::move_source(before.source(), "solo:one", "1:2").unwrap();
+    assert_eq!(moved, source("1:2").source());
+    assert!(Catalog::move_source(&moved, "1:3", "1:4").is_none());
+    assert_eq!(
+        Catalog::move_source(&moved, "1:2", "1:4").unwrap(),
+        source("1:4").source()
+    );
     std::fs::rename(&file, dir.join("old")).unwrap();
     std::fs::write(&file, "v2").unwrap();
-    assert_ne!(before.source(), source().source());
+    assert_ne!(before.source(), source("solo:one").source());
+    assert_ne!(moved, source("1:2").source());
     std::fs::remove_dir_all(dir).unwrap();
 }

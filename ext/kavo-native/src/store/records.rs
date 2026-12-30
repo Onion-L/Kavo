@@ -26,6 +26,8 @@ pub(super) struct Snapshot {
     #[serde(default, skip_serializing)]
     pub(super) delete_session: Option<String>,
     #[serde(default, skip_serializing)]
+    pub(super) move_session: Option<String>,
+    #[serde(default, skip_serializing)]
     pub(super) rewind: Option<rewind::Rewind>,
     projects: Vec<Project>,
     sessions: Vec<Session>,
@@ -108,6 +110,8 @@ pub(super) struct Session {
     active_binding_id: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     retained: usize,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    opencode_retained: usize,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retained_summaries: Vec<(String, String)>,
     #[serde(skip)]
@@ -613,6 +617,59 @@ impl Session {
                 .is_some_and(|t| t.status == Status::Pending)
     }
 
+    fn retained_end(&self) -> usize {
+        self.retained.max(self.opencode_retained)
+    }
+
+    fn movable(&self) -> bool {
+        !self.protected()
+            && !self.archived
+            && self.turn_offset == 0
+            && self.draft.files.is_empty()
+            && self.draft.skills.is_empty()
+            && self.draft.reviews.is_empty()
+            && self.draft.handoff.is_none()
+            && self.queued.is_none()
+            && self.queue.is_empty()
+            && self.queue_edit.is_none()
+            && self.queue_pending.is_none()
+            && self.pending_questions.is_empty()
+    }
+
+    fn can_move_to(&self, new: &Session) -> bool {
+        let mut draft = self.draft.clone();
+        draft.revision += 1;
+        if draft.settings.mode != Mode::ReadOnly {
+            draft.settings.mode = Mode::Confirm;
+        }
+        let mut bindings = self.bindings.clone();
+        if let Some(bound) = bindings
+            .iter_mut()
+            .find(|b| b.harness == Harness::Opencode && !b.thread_id.is_empty())
+        {
+            bound.thread_id.clear();
+            bound.confirmed_model.clear();
+            if new.opencode_retained != self.turns.len() {
+                return false;
+            }
+        } else if new.opencode_retained != self.opencode_retained
+            || new.retained_summaries != self.retained_summaries
+        {
+            return false;
+        }
+        self.movable()
+            && new.movable()
+            && !new.pinned
+            && new.project_id != self.project_id
+            && new.identity != self.identity
+            && new.turns == self.turns
+            && new.retained == self.retained
+            && new.draft == draft
+            && new.fork == self.fork
+            && new.active_binding_id == self.active_binding_id
+            && new.bindings == bindings
+    }
+
     fn binding(&self, id: &str) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.id == id)
     }
@@ -662,7 +719,7 @@ impl Snapshot {
     pub(super) fn has_timeline(&self) -> bool {
         self.rewind.is_some()
             || self.sessions.iter().any(|s| {
-                s.retained != 0
+                s.retained_end() != 0
                     || s.turns
                         .iter()
                         .any(|t| t.sent_at.is_some() || t.duration_ms.is_some())
@@ -878,9 +935,12 @@ impl Snapshot {
             }
             let binding = s.active();
             if !s.valid_questions()
-                || s.retained > s.turns.len()
+                || s.retained_end() > s.turns.len()
+                || (s.opencode_retained > 0
+                    && (s.opencode_retained < s.retained
+                        || !s.bindings.iter().any(|b| b.harness == Harness::Opencode)))
                 || s.retained_summaries.iter().any(|(key, id)| {
-                    !s.turns[..s.retained].iter().any(|t| {
+                    !s.turns[..s.retained_end()].iter().any(|t| {
                         t.key == *key
                             && s.binding(&t.binding_id)
                                 .is_some_and(|b| b.harness == Harness::Opencode)
@@ -889,7 +949,7 @@ impl Snapshot {
                                 .any(|i| i.id == *id && matches!(i.body, Body::Reply(_)))
                     })
                 })
-                || s.turns[..s.retained]
+                || s.turns[..s.retained_end()]
                     .iter()
                     .any(|turn| turn.status == Status::Pending)
                 || s.bindings.len() > 3
@@ -1015,6 +1075,13 @@ impl Snapshot {
         if let Some(action) = &self.rewind {
             self.check_rewind(previous.ok_or(StoreError::Invalid)?, action)?;
         }
+        if let Some(id) = &self.move_session
+            && (self.rewind.is_some()
+                || self.delete_session.is_some()
+                || previous.is_none_or(|old| !old.sessions.iter().any(|s| &s.id == id)))
+        {
+            return Err(StoreError::Invalid);
+        }
         let Some(previous) = previous else {
             return Ok(());
         };
@@ -1023,7 +1090,9 @@ impl Snapshot {
             let Some(new) = projects.get(&old.id) else {
                 if old.id.starts_with("solo:")
                     && previous.sessions.iter().any(|s| {
-                        s.project_id == old.id && Some(&s.id) == self.delete_session.as_ref()
+                        s.project_id == old.id
+                            && Some(&s.id)
+                                == self.delete_session.as_ref().or(self.move_session.as_ref())
                     })
                 {
                     continue;
@@ -1045,6 +1114,25 @@ impl Snapshot {
             if old.protected() && (new.archived || projects[&new.project_id].removed) {
                 return Err(StoreError::Invalid);
             }
+            if self.move_session.as_ref() == Some(&old.id) {
+                let target = projects[&new.project_id];
+                if !old.can_move_to(new)
+                    || target.removed
+                    || target.id.starts_with("solo:")
+                    || !previous
+                        .projects
+                        .iter()
+                        .any(|p| p.id == target.id && !p.removed)
+                    || previous
+                        .projects
+                        .iter()
+                        .any(|p| p.id == old.project_id && p.removed)
+                    || crate::projects::verify(&target.path, &target.identity).is_err()
+                {
+                    return Err(StoreError::Invalid);
+                }
+                continue;
+            }
             if new.project_id != old.project_id
                 || new.draft.id != old.draft.id
                 || new.fork != old.fork
@@ -1060,6 +1148,7 @@ impl Snapshot {
                 continue;
             }
             if new.retained != old.retained
+                || new.opencode_retained != old.opencode_retained
                 || new.retained_summaries != old.retained_summaries
                 || new.turns.len() < old.turns.len()
                 || old.turns.iter().zip(&new.turns).any(|(before, after)| {

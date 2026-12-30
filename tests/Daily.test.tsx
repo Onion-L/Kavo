@@ -452,6 +452,53 @@ test("daily bridge: model and effort follow each send, not the latest selection"
   expect(app.shows("no-effort/")).toBe(true);
 });
 
+for (const provider of ["codex", "opencode"] as const) {
+  test("session move: " + provider + " uses the approved thread in the destination after reopening", async () => {
+    const codex = provider === "codex";
+    const source = codex ? await setup() : await openCodeBridge("project");
+    if (codex) await source.press("default");
+    await source.press(codex ? "again" : "acp-first");
+    const reply = codex ? "final3" : "text:echo:你好";
+    await source.waitFor(reply);
+    await source.waitFor("idle");
+    await source.quitRequest();
+    await source.waitUntil(() => source.quit());
+
+    const openChat = () => open("../App.tsx", { platform: "macos", width: 1080, height: 760 });
+    const app = await openChat();
+    await app.waitFor(reply);
+    const destination = decodeURIComponent(new URL("../docs", import.meta.url).pathname);
+    await app.press("Add project");
+    await app.waitFor("folder-search");
+    await app.paste("folder-search", { text: destination });
+    await app.press("add-folder");
+    await app.waitFor("project-" + destination);
+    const title = codex ? "expect-default" : "你好";
+    await app.drag(title, "project-" + destination);
+    await app.waitFor("confirm-move");
+    if (!codex) await app.press("move-opencode");
+    await app.press("confirm-move");
+    await app.waitFor("move-project-search", { state: "gone" });
+    await app.press(title);
+    await app.waitFor(reply);
+    await app.quitRequest();
+    await app.waitUntil(() => app.quit());
+
+    const moved = await openChat();
+    await moved.waitFor(reply);
+    await moved.type("message", "continue-moved-" + provider);
+    await moved.press("send");
+    await moved.waitFor(codex ? "final4" : "text:echo:continued-in-docs");
+    expect(moved.shows(reply)).toBe(true);
+    if (!codex) {
+      await moved.waitFor("send");
+      await moved.type("message", "after-move");
+      await moved.press("send");
+      await moved.waitFor("text:echo:after-move");
+    }
+  });
+}
+
 test("daily bridge: fork and reply continue at the selected answer after reopening", async () => {
   const source = await setup();
   await source.press("high");

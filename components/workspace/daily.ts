@@ -11,7 +11,7 @@ import { skillMentions } from "./daily/mention";
 import { providerError } from "./daily/providerStatus";
 import { draftOf, hydrate, hydrateTurns, incremental, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import { withMessage } from "./turns";
-import { rewindRow } from "./daily/timeline";
+import { moveRow, rewindRow } from "./daily/timeline";
 import type { Message } from "./preview";
 import type { Turn as DisplayTurn } from "./turns";
 import { createTerminal } from "./daily/terminalState";
@@ -56,6 +56,7 @@ function conversation(project: Project, initial: Harness = "codex") {
       last: undefined as Pick<Turn, "key" | "status"> | undefined,
       loading: signal(false),
       retained: 0,
+      opencodeRetained: 0,
       retainedSummaries: undefined as [string, string][] | undefined,
       hiddenReplies: new Set<Item>(),
       bindings: [] as Binding[],
@@ -116,6 +117,18 @@ function conversation(project: Project, initial: Harness = "codex") {
 
 export type Chat = ReturnType<typeof conversation>;
 export type Daily = ReturnType<typeof createDaily>;
+export type SessionAnchor = { chat: Chat; after: boolean };
+
+export function moveBlocker(c: Chat) {
+  if (c.busy() || c.codex.needsReview() || c.codex.approvals().length || c.codex.questions().length)
+    return "请先结束任务、处理待回答的问题并核对未知结果。";
+  if (c.terminal.running()) return "请先结束这个会话的终端。";
+  if (c.importing()) return "请等待附件处理完成。";
+  if (c.queued().length || c.queueEdit() || c.dequeueing() || c.handoff())
+    return "请先处理待发消息和交接。";
+  if (c.files().length || c.skills().length || c.reviews().length)
+    return "请先移除草稿中的项目文件、技能和差异批注。";
+}
 
 export function isBlankSession(c: Chat) {
   return !c.pinned() && !c.unread() && c.title() === "新建会话" && !c.draft().trim() && !c.files().length &&
@@ -541,8 +554,10 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       const bound = h === c.codex.harness()
         ? { id: c.bindingId, threadId: c.codex.threadId() }
         : c.log.bindings.find((b) => b.harness === h);
-      const binding = pinned && bound && h !== "codex" ? JSON.stringify([c.id, bound.id, bound.threadId]) : "";
-      const count = await models.load(path, source, identity, pinned, refresh, binding);
+      const fresh = h !== "codex" && bound?.threadId === "" &&
+        (c.log.retained > 0 || (h === "opencode" && c.log.opencodeRetained > 0));
+      const binding = pinned && !fresh && bound && h !== "codex" ? JSON.stringify([c.id, bound.id, bound.threadId]) : "";
+      const count = await models.load(path, source, identity, pinned && !fresh, refresh, binding);
       if (disposed || generation !== c.lookup[h] || count === undefined) return;
       if (!count) models.error.set(harnessLabel(h) + " 暂无可用模型");
       else reconcileModels(c, h);
@@ -888,6 +903,64 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       if (ok && next && next !== current) void restoreModels(next);
       if (ok && !next) await standalone();
       return ok;
+    } finally {
+      managing.set(false);
+    }
+  }
+  async function placeSession(c: Chat, project: Project, anchor?: SessionAnchor, restartOpenCode = false) {
+    if (disposed || managing() || !ready() || !visibleSessions().includes(c)) return;
+    const moving = c.project !== project;
+    const pinned = !!anchor?.chat.pinned();
+    if (moving && (!projects().includes(project) || pinned)) return;
+    if (anchor && (anchor.chat === c || !visibleSessions().includes(anchor.chat) ||
+        (pinned ? !c.pinned() : anchor.chat.project !== project &&
+          !(isStandalone(project) && isStandalone(anchor.chat.project))))) return;
+    error.set("");
+    managing.set(true);
+    try {
+      if (moving) {
+        const issue = moveBlocker(c);
+        if (issue) throw new Error(issue);
+        await Projects.validate(project.path, project.identity, []);
+        if (c.log.before() && !await loadEarlier(c, true)) throw new Error(c.error());
+        if (!await flush()) return;
+      }
+      let placed: Chat | undefined;
+      await flush((data) => {
+        if (disposed || !visibleSessions().includes(c) || (moving && moveBlocker(c))) return;
+        const list = sessions().filter((item) => item !== c);
+        const index = anchor ? list.indexOf(anchor.chat) + Number(anchor.after)
+          : Math.max(0, list.findIndex((item) => item.project === project && !item.pinned() && available(item)));
+        const [row] = data.sessions.splice(sessions().indexOf(c), 1);
+        data.sessions.splice(index, 0, row);
+        if (moving) {
+          data.moveSession = c.id;
+          moveRow(row, project, c.log.hiddenReplies, restartOpenCode);
+          if (isStandalone(c.project) && !list.some((item) => item.project === c.project))
+            data.projects = data.projects.filter((p) => p !== c.project);
+        } else row.pinned = pinned || undefined;
+        return () => batch(() => {
+          let next = c;
+          if (moving) {
+            c.codex.detach();
+            next = conversation(project, row.draft.harness);
+            hydrate(next, row, summaries);
+            next.scrollY = c.scrollY;
+            next.follow = c.follow;
+            roots.set(data.projects);
+            if (chat() === c) {
+              chat.set(next);
+              void restoreModels(next);
+            }
+          } else c.pinned.set(pinned);
+          list.splice(index, 0, next);
+          sessions.set(list);
+          placed = next;
+        });
+      });
+      return placed;
+    } catch (e) {
+      error.set(reason(e));
     } finally {
       managing.set(false);
     }
@@ -1572,6 +1645,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     concurrent,
     archives,
     manage,
+    placeSession,
     managing,
     rewind,
     rewindBlocked,

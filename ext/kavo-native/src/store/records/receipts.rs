@@ -2,7 +2,7 @@ use super::{
     Body, Fork, ForkMessage, Harness, Session, Snapshot, Status, StoreError, StoreResult, Turn,
 };
 use crate::projects::Dispatch;
-use rusqlite::{Connection, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use std::collections::HashMap;
 
@@ -186,8 +186,13 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
     } else if let Some(fork) = opening_fork(session, index) {
         return Some(fork.prefix());
     } else {
-        if session.retained == 0
-            || session.turns[session.retained..index]
+        let end = if session.binding(&turn.binding_id)?.harness == Harness::Opencode {
+            session.retained_end()
+        } else {
+            session.retained
+        };
+        if end == 0
+            || session.turns[end..index]
                 .iter()
                 .any(|t| t.binding_id == turn.binding_id && t.status != Status::NotSent)
         {
@@ -195,7 +200,7 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
         }
         let mut blocks = Vec::new();
         let mut room = 16_000;
-        for prev in session.turns[..session.retained].iter().rev() {
+        for prev in session.turns[..end].iter().rev() {
             if prev.binding_id != turn.binding_id || prev.status != Status::Completed {
                 continue;
             }
@@ -398,7 +403,7 @@ pub(in crate::store) fn transcript(
     for (index, turn) in session.turns[..session.turns.len() - 1]
         .iter()
         .enumerate()
-        .skip(session.retained)
+        .skip(session.retained_end())
         .filter(|(_, t)| t.binding_id == d.binding_id && t.status != Status::NotSent)
     {
         if !turn.consumed.attachments.is_empty()
@@ -422,6 +427,50 @@ pub(in crate::store) fn transcript(
         }
     }
     Ok(out)
+}
+
+pub(in crate::store) fn move_sources(
+    tx: &Transaction<'_>,
+    before: &Snapshot,
+    after: &Snapshot,
+    id: &str,
+) -> StoreResult<()> {
+    if !tx.table_exists(None, "cli_sources")? {
+        return Ok(());
+    }
+    let old = before
+        .sessions
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or(StoreError::Invalid)?;
+    let new = after
+        .sessions
+        .iter()
+        .find(|s| s.id == id)
+        .ok_or(StoreError::Invalid)?;
+    for binding in &old.bindings {
+        if binding.harness == Harness::Opencode {
+            tx.execute(
+                "DELETE FROM cli_sources WHERE session_id=?1 AND binding_id=?2",
+                params![id, binding.id],
+            )?;
+            continue;
+        }
+        let source: Option<String> = tx.query_row(
+            "SELECT source FROM cli_sources WHERE session_id=?1 AND binding_id=?2 AND thread_id=?3",
+            params![id, binding.id, binding.thread_id],
+            |r| r.get(0),
+        ).optional()?;
+        if let Some(source) = source {
+            let moved = crate::codex::Catalog::move_source(&source, &old.identity, &new.identity)
+                .ok_or(StoreError::Invalid)?;
+            tx.execute(
+                "UPDATE cli_sources SET source=?1 WHERE session_id=?2 AND binding_id=?3",
+                params![moved, id, binding.id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 pub(in crate::store) fn verify_source(

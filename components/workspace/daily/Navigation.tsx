@@ -6,7 +6,7 @@ import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Action, font, Icon, Label, muted, row, t, themePalette, tones, type Glyph, tc, foreground } from "../controls";
 import type { Harness, Project } from "../contracts";
-import { isBlankSession, isStandalone, type Chat, type Daily } from "../daily";
+import { isBlankSession, isStandalone, type Chat, type Daily, type SessionAnchor } from "../daily";
 import type { Prompt } from "../preview";
 import { menuCursor, menuKeys, ranked, step } from "../menu";
 import { motion, pressClass, pressTransition } from "../motion";
@@ -16,6 +16,7 @@ import { displayText } from "../themeBridge";
 import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { RewindDialog, type RewindTarget } from "./Rewind";
+import { MoveSessionDialog, type MoveTarget } from "./MoveSession";
 import { workspacePanel } from "./WorkspaceCard";
 import { WorktreeDialog } from "./WorktreeDialog";
 import { TaskGlyph } from "./BackgroundTasks";
@@ -44,7 +45,7 @@ export function navigation(
   canvasWidth: () => number,
   locate?: (query: string, target: MessageTarget) => void,
 ) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "worktrees" | Chat | Prompt | RewindTarget | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "worktrees" | Chat | Prompt | RewindTarget | MoveTarget | undefined>();
   const creating = signal(false);
   const treeSource = signal<{ project: Project; create: boolean }>();
   function worktrees(project: Project, create = false) {
@@ -130,6 +131,24 @@ export function navigation(
     const group = isStandalone(project) ? null : project.id;
     collapsed.update((list) => list.filter((id) => id !== group));
   }
+  const draggable = computed(() => new Map(app.sessions().map((c) => [c.id, c])));
+  function dragSource(value: unknown) {
+    if (creating() || app.managing() || modal() || typeof value !== "string") return;
+    return draggable().get(value);
+  }
+  function move(chat: Chat, project?: Project, anchor?: SessionAnchor) {
+    if (creating() || app.managing() || modal() || !app.sessions().includes(chat)) return;
+    app.error.set("");
+    modal.set({ move: chat, project, anchor });
+  }
+  async function drop(value: unknown, project: Project, anchor?: SessionAnchor) {
+    const chat = dragSource(value);
+    if (!chat) return;
+    if (anchor?.chat.pinned() || isStandalone(project)) project = chat.project;
+    if (project !== chat.project) return move(chat, project, anchor);
+    const placed = await app.placeSession(chat, project, anchor);
+    if (placed) reveal(placed);
+  }
   function manage(action: Parameters<Daily["manage"]>[0], target: Chat | Project) {
     const label = "project" in target
       ? sessionTitle(target) + (isStandalone(target.project) ? "" : "\n" + target.project.path)
@@ -210,6 +229,10 @@ export function navigation(
       } else close();
     },
     modal,
+    move,
+    drop,
+    dragSource,
+    reveal,
     manage,
     creating,
     configure,
@@ -305,6 +328,7 @@ function sessionActions(nav: Navigation, chat: Chat) {
         { title: chat.pinned() ? "取消置顶" : "置顶会话", icon: "pin", run: () => chat.pinned.update((v) => !v) },
         { title: chat.unread() ? "标为已读" : "标为未读", icon: "inbox", run: () => chat.unread.update((v) => !v) },
         { title: t("Rename session"), icon: "pen", run: () => nav.modal.set(chat) },
+        { title: "移至项目…", icon: "folder", run: () => nav.move(chat) },
         { title: "归档会话", icon: "archive", run: () => nav.manage("archive", chat) },
       ];
   actions.push({ title: "删除会话", icon: "trash", run: () => nav.manage("delete", chat) });
@@ -334,6 +358,19 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
     if (popup()?.target === chat) popup.set(undefined);
   });
   const title = computed(() => sessionTitle(chat));
+  const edge = signal<"before" | "after">();
+  function accepts(value: unknown) {
+    const source = nav.dragSource(value);
+    if (!source || source === chat || chat.archived()) return false;
+    if (chat.pinned()) return source.pinned();
+    return !isStandalone(chat.project) || isStandalone(source.project);
+  }
+  function after({ value, y, height }: { value: unknown; y: number; height: number }) {
+    if (y !== height / 2) return y > height / 2;
+    const source = nav.dragSource(value);
+    const list = nav.visible();
+    return !!source && list.indexOf(source) < list.indexOf(chat);
+  }
   const state = computed(() => {
     const result = status(chat);
     return result?.notice && result.notice === chat.seenSidebarNotice() ? undefined : result;
@@ -352,9 +389,23 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
   ].filter(Boolean).join(" · "));
   return (
     <View
-      class="group"
+      class="group data-dragging:opacity-40"
       style={{ height: compact() ? 28 : 34 }}
       onContextMenu={() => change("menu", true)}
+      dragValue={chat.archived() ? undefined : chat.id}
+      dragPreview={
+        <View class="flex-row items-center gap-2 max-w-[220px] px-3 h-8 bg-elevated border border-line-strong rounded-lg shadow-lg">
+          <Icon name="chat" size={14} color={muted} />
+          <Label literal>{title()}</Label>
+        </View>
+      }
+      canDrop={accepts}
+      onDragOver={(event) => edge.set(after(event) ? "after" : "before")}
+      onDragLeave={() => edge.set(undefined)}
+      onDrop={(event) => {
+        edge.set(undefined);
+        if (accepts(event.value)) void nav.drop(event.value, chat.project, { chat, after: after(event) });
+      }}
     >
       <Button
         class="flex-row items-center rounded-[9px] group-hover:bg-hover active:bg-selected h-full pl-[34px] pr-[38px]"
@@ -437,6 +488,15 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
           )}
         </Each>
       </Menu>
+      <If when={edge()}>
+        <View
+          class="absolute left-2 right-2 h-0.5 rounded-full bg-brand pointer-events-none"
+          style={edge() === "before" ? { top: 0 } : { bottom: 0 }}
+          testID={"session-insert-" + edge() + "-" + chat.id}
+        >
+          <View class="absolute -left-1 -top-0.5 size-1.5 bg-brand rounded-full" />
+        </View>
+      </If>
     </View>
   );
 }
@@ -485,6 +545,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   const chats = () => nav.groups().byProject.get(project.id) ?? [];
   const pending = () => nav.counts().get(project.id) ?? 0;
   const duplicate = () => nav.duplicateNames().has(project.name);
+  const over = signal(false);
   function toggle() {
     popup.set(undefined);
     nav.toggleGroup(project.id);
@@ -498,7 +559,19 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
   }
   return (
     <View class="mb-3">
-      <View class="group mb-0.5">
+      <View
+        class="group mb-0.5 rounded-[10px] data-drag-over:bg-brand-soft"
+        canDrop={(value) => !!nav.dragSource(value)}
+        onDragEnter={() => {
+          popup.set(undefined);
+          over.set(true);
+        }}
+        onDragLeave={() => over.set(false)}
+        onDrop={({ value }) => {
+          over.set(false);
+          void nav.drop(value, project);
+        }}
+      >
         <HoverCard
           placement="right"
           align="start"
@@ -506,7 +579,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
           openDelay={460}
           closeDelay={220}
           open={active() === "info"}
-          onOpenChange={(e) => change("info", e.open)}
+          onOpenChange={(e) => change("info", e.open && !over())}
           popupClass={sidebarSurface}
           popupStyle={{ width: 336, transitionProperty: "opacity", transitionDuration: motion.hover }}
           popupStartingStyle={{ opacity: 0 }}
@@ -1304,13 +1377,17 @@ function Search(p: { nav: Navigation; height: number }) {
 
 export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
   const { nav } = p;
+  const move = () => {
+    const current = nav.modal();
+    return typeof current === "object" && "move" in current ? current : undefined;
+  };
   const rewind = () => {
     const current = nav.modal();
     return typeof current === "object" && "rewind" in current ? current : undefined;
   };
   const rename = () => {
     const current = nav.modal();
-    if (typeof current === "object" && "rewind" in current) return;
+    if (typeof current === "object" && ("rewind" in current || "move" in current)) return;
     if (typeof current === "object" && "accept" in current) return current;
     return typeof current === "object"
       ? {
@@ -1354,6 +1431,7 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
         <UsageDialog app={nav.app} width={p.width} height={p.height} close={nav.close} />
       </If>
       <If when={rewind()}>{(target) => <RewindDialog app={nav.app} target={target()} close={nav.close} />}</If>
+      <If when={move()}>{(target) => <MoveSessionDialog nav={nav} target={target()} height={p.height} />}</If>
       <If when={rename()}>{(prompt) => <Confirm close={nav.close} prompt={prompt()} />}</If>
     </>
   );

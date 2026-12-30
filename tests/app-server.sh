@@ -58,6 +58,7 @@ resume_fixture() {
   [ ! -L "$probe" ] && [ ! -L "$calls" ] || exit 18
   mkdir -p "$probe"
   thread=orig
+  directory=$(pwd -P)
   history='[]'
   mode=normal
   case "$request" in
@@ -75,6 +76,7 @@ resume_fixture() {
         expired) resume_error 'sign in required' ;;
         active-writer) resume_error 'thread orig already has an active writer' ;;
         wrong-id) thread=replacement ;;
+        wrong-cwd) directory="$directory/previous" ;;
         wrong-model) model=replacement ;;
         wrong-policy) policy=untrusted ;;
         normal|duplicate|reuse-turn|conflict-id|conflict-text|paged|paged-conflict|paged-loop) ;;
@@ -93,7 +95,7 @@ resume_fixture() {
       fi
       reply=resumed-reply ;;
   esac
-  printf '{"id":2,"result":{"thread":{"id":"%s","turns":%s},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$thread" "$history" "$model" "$(pwd -P)" "$policy"
+  printf '{"id":2,"result":{"thread":{"id":"%s","turns":%s},"model":"%s","cwd":"%s","sandbox":{"type":"readOnly","networkAccess":false},"approvalPolicy":"%s"}}\n' "$thread" "$history" "$model" "$directory" "$policy"
   id=3
   while IFS= read -r msg; do
     case "$msg" in
@@ -251,6 +253,10 @@ while IFS= read -r msg; do
       case "$msg" in *'"type":"image","url":"data:image/png;base64,iVBOR'*) ;; *) exit 34 ;; esac ;;
     *attachment-followup*)
       case "$msg" in *"quoted-example"*|*'"type":"image"'*) exit 35 ;; esac ;;
+    *continue-moved-codex*)
+      [ "${PWD##*/}" = docs ] || exit 43
+      case "$request" in *'"thread/resume"'*'"cwd":"'"$(pwd -P)"'"'*'"threadId":"a"'*) ;; *) exit 44 ;; esac
+      case "$msg" in *'"text":"continue-moved-codex"'*'"threadId":"a"'*) ;; *) exit 45 ;; esac ;;
     *"return to Codex"*)
       case "$request" in *'"thread/resume"'*) ;; *) exit 31 ;; esac
       case "$msg" in *"Claude first"*|*"independent"*) exit 32 ;; esac ;;

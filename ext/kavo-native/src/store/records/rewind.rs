@@ -61,6 +61,7 @@ impl Snapshot {
             || text == "/compact"
             || new.turns != old.turns[..index]
             || new.retained != index
+            || new.opencode_retained != 0
             || draft.revision <= old.draft.revision
             || draft.handoff.is_some()
             || draft.text != *if command { text } else { &input.text }

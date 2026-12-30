@@ -12,6 +12,153 @@ fn changes(data: &Value, index: usize, keep: usize) -> String {
     json!({"snapshot":snapshot,"prefixes":{(row["id"].as_str().unwrap()):keep}}).to_string()
 }
 
+#[cfg(unix)]
+#[test]
+fn move_session_checks_destination_and_preserves_history_without_file_restore() {
+    use std::os::unix::fs::MetadataExt;
+    let root = Temp::new();
+    let dir = &root.0;
+    let (source, mut data) = worktree_turn(dir, "confirm");
+    let destination = dir.join("destination");
+    fs::create_dir(&destination).unwrap();
+    let destination = destination.canonicalize().unwrap();
+    let meta = destination.metadata().unwrap();
+    let identity = format!("{}:{}", meta.dev(), meta.ino());
+    data["projects"].as_array_mut().unwrap().push(json!({
+        "id":"target", "path":destination, "identity":identity, "name":"destination"
+    }));
+    fs::write(source.join("tracked"), "settled").unwrap();
+    finish_worktree_turn(dir, &mut data);
+    let mut db = open(dir).unwrap();
+    let checkpoints = || {
+        open(dir)
+            .unwrap()
+            .query_one("SELECT count(*) FROM checkpoints", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
+    let diff = records::checkpoints::turn_diff(&db, "s1", "t1").unwrap();
+    assert_ne!(diff, "null");
+    let mut next = data.clone();
+    next["revision"] = json!(4);
+    let row = &mut next["sessions"][0];
+    row["projectId"] = json!("target");
+    row["identity"] = json!(identity);
+    row["draft"]["revision"] = json!(3);
+    assert!(commit(dir, &next).is_err());
+    next["moveSession"] = json!("s1");
+    let mut bad = next.clone();
+    bad["sessions"][0]["bindings"][0]["threadId"] = json!("");
+    assert!(commit(dir, &bad).is_err());
+    bad = next.clone();
+    bad["sessions"][0]["retained"] = json!(1);
+    assert!(commit(dir, &bad).is_err());
+    bad = next.clone();
+    bad["sessions"][0]["turns"][0]["items"][0]["text"] = json!("changed");
+    assert!(commit(dir, &bad).is_err());
+    bad = next.clone();
+    bad["sessions"][0]["draft"]["settings"]["mode"] = json!("autoEdit");
+    assert!(commit(dir, &bad).is_err());
+    let mut patch: Value = serde_json::from_str(&changes(&next, 0, 1)).unwrap();
+    patch["order"] = json!(["s2", "s1"]);
+    let patch = patch.to_string();
+    fs::rename(&destination, dir.join("original")).unwrap();
+    fs::create_dir(&destination).unwrap();
+    assert!(tables::save_changes(&mut db, &patch).is_err());
+    assert_eq!(read(dir), Some(data));
+    fs::remove_dir(&destination).unwrap();
+    fs::rename(dir.join("original"), &destination).unwrap();
+    assert_eq!(checkpoints(), 1);
+    tables::save_changes(&mut db, &patch).unwrap();
+    next.as_object_mut().unwrap().remove("moveSession");
+    next["sessions"].as_array_mut().unwrap().reverse();
+    assert_eq!(read(dir), Some(next.clone()));
+    assert_eq!(checkpoints(), 0);
+    assert_eq!(
+        records::checkpoints::turn_diff(&db, "s1", "t1").unwrap(),
+        diff
+    );
+    assert_eq!(
+        fs::read_to_string(source.join("tracked")).unwrap(),
+        "settled"
+    );
+    assert_eq!(destination.read_dir().unwrap().count(), 0);
+    next["revision"] = json!(5);
+    let row = &mut next["sessions"][1];
+    let turn = json!({
+        "key":"next", "turnId":"", "bindingId":"binding-s1", "status":"pending",
+        "confirmedModel":"", "request":row["draft"]["settings"], "consumed":row["draft"],
+        "items":[{"id":"next/0","nativeId":"","kind":"user","text":"继续"}]
+    });
+    row["draft"]["revision"] = json!(4);
+    row["turns"].as_array_mut().unwrap().push(turn);
+    tables::save_changes(&mut db, &changes(&next, 1, 1)).unwrap();
+    let mut dispatch: Dispatch = serde_json::from_value(json!({
+        "harness":"codex", "sessionId":"s1", "bindingId":"binding-s1", "turnKey":"next",
+        "identity":identity, "files":[], "threadId":"same-native-id"
+    }))
+    .unwrap();
+    dispatch.mode = crate::Mode::Confirm;
+    let verify = |db: &mut Connection, d: &Dispatch| {
+        records::receipts::verify(db, d, "codex", DispatchHistory::Replies)
+    };
+    let (prior, context, fork) = verify(&mut db, &dispatch).unwrap();
+    assert!(prior.contains_key("turn") && fork.is_none() && context.is_none());
+    dispatch.identity = next["projects"][0]["identity"].as_str().unwrap().to_owned();
+    assert!(verify(&mut db, &dispatch).is_err());
+    dispatch.identity = identity;
+    dispatch.thread_id.clear();
+    assert!(verify(&mut db, &dispatch).is_err());
+}
+
+#[test]
+#[cfg(unix)]
+fn moving_a_mixed_session_only_restarts_opencode() {
+    use std::os::unix::fs::MetadataExt;
+    let root = Temp::new();
+    let dir = &root.0;
+    let destination = dir.canonicalize().unwrap();
+    let meta = destination.metadata().unwrap();
+    let identity = format!("{}:{}", meta.dev(), meta.ino());
+    let mut data = history(dir);
+    data["projects"][1] = json!({
+        "id":"p2", "path":destination, "identity":identity, "name":"destination"
+    });
+    data["sessions"].as_array_mut().unwrap().truncate(1);
+    let bindings = data["sessions"][0]["bindings"].as_array_mut().unwrap();
+    bindings.push(json!({"id":"acp","threadId":"old","command":"opencode","harness":"opencode","confirmedModel":"model"}));
+    bindings.push(json!({"id":"other","threadId":"original","command":"claude","harness":"claude","confirmedModel":"model"}));
+    commit(dir, &data).unwrap();
+    let db = open(dir).unwrap();
+    db.execute_batch(
+        r#"CREATE TABLE cli_sources(session_id TEXT, binding_id TEXT, thread_id TEXT, source TEXT);
+        INSERT INTO cli_sources VALUES ('s1','acp','old','opencode'),
+        ('s1','other','original','["profile","cli",[1,2],"home","1:5"]');"#,
+    )
+    .unwrap();
+    data["revision"] = json!(2);
+    data["moveSession"] = json!("s1");
+    let row = &mut data["sessions"][0];
+    row["identity"] = json!(identity);
+    row["projectId"] = json!("p2");
+    row["draft"]["revision"] = json!(3);
+    assert!(commit(dir, &data).is_err());
+    let row = &mut data["sessions"][0];
+    row["opencodeRetained"] = json!(1);
+    row["bindings"][1]["threadId"] = json!("");
+    row["bindings"][1]["confirmedModel"] = json!("");
+    commit(dir, &data).unwrap();
+    let saved = read(dir).unwrap();
+    let session = &saved["sessions"][0];
+    assert_eq!(session["bindings"][0]["threadId"], "same-native-id");
+    assert!(session.get("retained").is_none());
+    assert_eq!(session["opencodeRetained"], 1);
+    let source = json!(["profile", "cli", [1, 2], "home", identity]).to_string();
+    records::receipts::verify_source(&db, ["s1", "other", "original"], &source).unwrap();
+    assert!(records::receipts::verify_source(&db, ["s1", "acp", "old"], "opencode").is_err());
+}
+
 #[test]
 fn v17_snapshot_and_newer_selection_and_draft_survive_migration() {
     migrate(2);

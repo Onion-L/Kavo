@@ -386,6 +386,11 @@ impl Snapshot {
                 remove.push((id, &turn.key));
             }
         }
+        if let Some(id) = &self.move_session
+            && tx.table_exists(None, "checkpoints")?
+        {
+            prune |= remove_session(tx, id)?;
+        }
         if self.delete_session.is_some() || !remove.is_empty() {
             if tx.table_exists(None, "turn_diffs")? {
                 if let Some(id) = &self.delete_session {

@@ -174,12 +174,14 @@ export type RecordRow = {
   bindings: Binding[];
   activeBindingId: string | null;
   retained?: number;
+  opencodeRetained?: number;
   retainedSummaries?: [string, string][];
   turns: Turn[];
   needsReview: boolean;
 };
 export type Snapshot = {
   deleteSession?: string;
+  moveSession?: string;
   rewind?: { sessionId: string; turnKey: string; restoreFiles: boolean };
   revision: number;
   projects: Project[];

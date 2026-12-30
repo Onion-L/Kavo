@@ -1,4 +1,4 @@
-import type { Item, RecordRow, Turn } from "../contracts";
+import type { Item, Project, RecordRow, Turn } from "../contracts";
 
 const linkPrefix = "kavo://prompt?text=";
 const maxPrompt = 8000;
@@ -63,6 +63,30 @@ export function workLabel(turn: Turn | undefined, chinese: boolean) {
   }
 }
 
+function retainSummaries(row: RecordRow, hidden: ReadonlySet<Item>) {
+  const summaries = row.turns.flatMap((t) =>
+    t.items.filter((item) => hidden.has(item)).map((item): [string, string] => [t.key, item.id]));
+  row.retainedSummaries = summaries.length ? summaries : undefined;
+}
+
+export function moveRow(row: RecordRow, project: Project, hidden: ReadonlySet<Item>, restartOpenCode: boolean) {
+  const bound = row.bindings.find((b) => b.harness === "opencode" && b.threadId);
+  if (bound) {
+    if (!restartOpenCode) throw new Error("请先确认 OpenCode 在新目录的续聊方式。");
+    row.bindings = row.bindings.map((b) => b === bound ? { ...b, threadId: "", confirmedModel: "" } : b);
+    row.opencodeRetained = row.turns.length || undefined;
+    retainSummaries(row, hidden);
+  }
+  row.projectId = project.id;
+  row.identity = project.identity;
+  row.pinned = undefined;
+  const { settings } = row.draft;
+  row.draft = {
+    ...row.draft, revision: row.draft.revision + 1,
+    settings: { ...settings, mode: settings.mode === "readOnly" ? "readOnly" : "confirm" },
+  };
+}
+
 export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidden: ReadonlySet<Item>) {
   const index = row.turns.indexOf(target);
   const binding = row.bindings.find((b) => b.id === target.bindingId);
@@ -80,12 +104,11 @@ export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidde
   row.updated = Date.now();
   row.turns = row.turns.slice(0, index);
   row.retained = index || undefined;
+  row.opencodeRetained = undefined;
   row.pendingQuestions = undefined;
   row.unread = undefined;
   row.dismissedFailure = undefined;
-  const summaries = row.turns.flatMap((t) =>
-    t.items.filter((item) => hidden.has(item)).map((item): [string, string] => [t.key, item.id]));
-  row.retainedSummaries = summaries.length ? summaries : undefined;
+  retainSummaries(row, hidden);
   row.activeBindingId = index ? binding.id : null;
   row.bindings = index ? row.bindings.map((b) => ({ ...b, threadId: "", confirmedModel: "" })) : [];
 }

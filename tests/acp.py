@@ -226,6 +226,7 @@ for line in sys.stdin:
         result = {}
     elif method in ('session/new', 'session/resume'):
         resumed = method == 'session/resume'
+        session_cwd = p['cwd']
         permission = json.loads(os.environ['OPENCODE_PERMISSION'])
         sid = 'a'
         if not resumed and (home / 'alternate-session').exists():
@@ -267,6 +268,13 @@ for line in sys.stdin:
                 text = 'image-received'
         if text == 'attachment-followup':
             assert len(p['prompt']) == 1 and resumed
+        if text.endswith('continue-moved-opencode'):
+            assert not resumed and 'echo:你好' in text
+            assert text.endswith('Current user request:\ncontinue-moved-opencode')
+            assert Path(session_cwd) == Path.cwd() and Path.cwd().name == 'docs'
+            text = 'continued-in-docs'
+        if text.endswith('after-move'):
+            assert resumed and text == 'after-move'
         if text.endswith('branch-opencode'):
             assert not resumed and 'echo:你好' in text and text.count('你好') == 2
             assert text.endswith('Current user request:\nbranch-opencode')

@@ -94,6 +94,7 @@ export function rowOf(c: Chat): RecordRow {
       ? c.codex.inbox().flatMap((form) => form.message ? [form.message] : []) : undefined,
     needsReview: c.codex.needsReview(),
     retained: c.log.retained || undefined,
+    opencodeRetained: c.log.opencodeRetained || undefined,
     retainedSummaries: c.log.retainedSummaries,
     turns,
     activeBindingId: bound ? c.bindingId : null,
@@ -238,6 +239,7 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.log.fork = row.fork;
   c.log.turns = row.turns;
   c.log.retained = row.retained ?? 0;
+  c.log.opencodeRetained = row.opencodeRetained ?? 0;
   c.log.retainedSummaries = row.retainedSummaries;
   c.log.bindings = row.bindings;
   c.files.set(row.draft.files);
@@ -289,15 +291,16 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
   if (binding && !c.log.before() && !binding.threadId && !row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent")) c.command = "";
   const t = c.codex;
   const messages: Message[] = [...(row.fork?.messages ?? [])];
+  const retained = binding?.harness === "opencode" ? c.log.opencodeRetained || c.log.retained : c.log.retained;
   let applied: Turn | undefined;
   for (const [index, turn] of turns.entries()) {
-    if (turn.status !== "notSent" && index >= c.log.retained && turn.bindingId === binding?.id) applied = turn;
+    if (turn.status !== "notSent" && index >= retained && turn.bindingId === binding?.id) applied = turn;
     const source = turn.bindingId === binding?.id ? binding : row.bindings.find((b) => b.id === turn.bindingId);
     const first = turn.items[0];
     const manual = first?.kind === "user" && first.text === "/compact";
     for (const item of turn.items) {
       if (item.kind === "reply" && source?.harness === "opencode" &&
-          (manual || (index < c.log.retained
+          (manual || (index < (c.log.opencodeRetained || c.log.retained)
             ? row.retainedSummaries?.some(([key, id]) => key === turn.key && id === item.id)
             : source.threadId && summaries.get(item.nativeId) === source.threadId))) {
         c.log.hiddenReplies.add(item);
@@ -327,7 +330,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
         messages.push({ kind: "reply", text: item.text, nativeId: item.nativeId, updatedAt: item.updatedAt });
       else {
         const time = item.kind === "status" ? compactionTime(item.text) : undefined;
-        if (!prepending && index >= c.log.retained && time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
+        if (!prepending && index >= retained && time !== undefined && turn.bindingId === binding?.id) t.lastCompact.set(time);
         messages.push({ kind: item.kind, text: item.text });
       }
     }

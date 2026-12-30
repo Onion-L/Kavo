@@ -345,6 +345,47 @@ test("session inbox: pending tasks cross projects without acknowledging requests
   expect(app.shows("session-failed")).toBe(true);
 });
 
+test("session move: load deferred background history and keep the active draft and unread marker", async () => {
+  const history = inboxFixture();
+  const background = history.snapshot!.sessions[1];
+  background.turns = [];
+  history.deferred = [{ id: background.id, before: 1, key: "k", status: "completed" }];
+  const { app, pages, patches, lookups } = await boot(history);
+  await app.hover("session-unread");
+  await app.press("session-menu-unread");
+  await app.press("移至项目…");
+  expect(pages).toEqual([]);
+  await app.press("move-to-second");
+  await app.press("confirm-move");
+  await app.waitFor("move-project-search", { state: "gone" });
+  expect(pages.map(([id, before, all]) => [id, before, all])).toEqual([["unread", 1, true]]);
+  const patch = patches.find((p) => p.snapshot.moveSession === "unread")!;
+  expect(patch.prefixes).toEqual({ unread: 1 });
+  expect(patch.snapshot.current).toBe("s");
+  const row = patch.snapshot.sessions[0];
+  expect(row.projectId).toBe("second");
+  expect(row.retained).toBeUndefined();
+  expect(row.bindings).toEqual(background.bindings);
+  expect(row.turns).toEqual([]);
+  expect(row.unread).toBe(true);
+  expect(app.value("message")).toBe("保留这份草稿");
+  expect(lookups).toEqual(["project"]);
+});
+
+test("session move: unresolved tasks and pending questions stay in their original project", async () => {
+  const { app, lookups, saves } = await boot(inboxFixture());
+  for (const id of ["review", "ask"]) {
+    await app.drag("session-" + id, "project-/second/project");
+    await app.waitFor("confirm-move");
+    expect(app.accessibility("confirm-move")?.disabled).toBe(true);
+    await app.press("move-to-second");
+    expect(app.shows("confirm-move")).toBe(true);
+    await app.keyboard.press("escape");
+  }
+  expect(lookups).toEqual([]);
+  expect(saves.some((s) => s.moveSession)).toBe(false);
+});
+
 test("sidebar: project and standalone pins share one list above projects and return to their own groups", async () => {
   const { app, lookups } = await boot(inboxFixture());
   expect(app.shows("pinned-sessions")).toBe(false);

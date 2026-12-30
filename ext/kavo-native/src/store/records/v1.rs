@@ -64,6 +64,7 @@ impl Snapshot {
                 active_binding_id: session.binding.as_ref().map(|b| b.id.clone()),
                 bindings: session.binding.into_iter().collect(),
                 retained: 0,
+                opencode_retained: 0,
                 retained_summaries: vec![],
                 turn_offset: 0,
                 turns: session.turns,
@@ -72,6 +73,7 @@ impl Snapshot {
         }
         let value = Snapshot {
             delete_session: None,
+            move_session: None,
             rewind: None,
             revision: old.revision,
             projects: old.projects,
