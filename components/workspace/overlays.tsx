@@ -223,6 +223,7 @@ export function Item(p: {
   path?: string;
   meta?: string;
   icon?: Glyph;
+  leading?: JSX.Element;
   detail?: string;
   hint?: string;
   tint?: string;
@@ -255,16 +256,23 @@ export function Item(p: {
       accessibilityLabel={p.name}
       onPress={p.onPress}
     >
-      <If when={p.icon}>
-        {(icon) => (
-          <View style={{ marginTop: p.detail ? 2 : 0 }}>
-            <Icon
-              name={icon()}
-              size={p.detail ? 15 : 15}
-              color={p.danger ? "#ff817c" : (p.tint ?? muted)}
-            />
-          </View>
-        )}
+      <If
+        when={p.leading}
+        else={
+          <If when={p.icon}>
+            {(icon) => (
+              <View style={{ marginTop: p.detail ? 2 : 0 }}>
+                <Icon
+                  name={icon()}
+                  size={p.detail ? 15 : 15}
+                  color={p.danger ? "#ff817c" : (p.tint ?? muted)}
+                />
+              </View>
+            )}
+          </If>
+        }
+      >
+        {p.leading}
       </If>
       <View class="flex-1 gap-0.5">
         <Label

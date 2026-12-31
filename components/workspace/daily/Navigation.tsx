@@ -1,5 +1,5 @@
 import {
-  Clipboard, cleanup, computed, keymap, linkedSignal, List, platform, Scroll, signal, Text, View,
+  Clipboard, cleanup, computed, keymap, linkedSignal, List, Picker, platform, Scroll, signal, Text, View,
   type AnimatedNode, type ListRef, type Signal,
 } from "nsh";
 import { Button, HoverCard, Menu, MenuItem, MenuSeparator } from "nsh/base";
@@ -17,6 +17,8 @@ import { Settings } from "./Settings";
 import { UsageDialog } from "./Usage";
 import { RewindDialog, type RewindTarget } from "./Rewind";
 import { MoveSessionDialog, type MoveTarget } from "./MoveSession";
+import { ProjectIcon } from "./ProjectIcon";
+import { ProjectLogoPickerDialog } from "./ProjectLogoPickerDialog";
 import { workspacePanel } from "./WorkspaceCard";
 import { WorktreeDialog } from "./WorktreeDialog";
 import { TaskGlyph } from "./BackgroundTasks";
@@ -46,6 +48,8 @@ export function navigation(
   locate?: (query: string, target: MessageTarget) => void,
 ) {
   const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "limits" | "worktrees" | Chat | Prompt | RewindTarget | MoveTarget | undefined>();
+  const logoTarget = signal<Project | undefined>();
+  const projectSettingsTarget = signal<Project | undefined>();
   const creating = signal(false);
   const treeSource = signal<{ project: Project; create: boolean }>();
   function worktrees(project: Project, create = false) {
@@ -126,9 +130,22 @@ export function navigation(
     return duplicates;
   });
   function close() {
+    logoTarget.set(undefined);
     modal.set(undefined);
     configuring.set(undefined);
     resume();
+  }
+  function closeLogoPicker() {
+    logoTarget.set(undefined);
+    if (!modal()) resume();
+  }
+  function openProjectSettings(project?: Project) {
+    projectSettingsTarget.set(project);
+    modal.set("projectSettings");
+  }
+  function openProjectLogoPicker(project: Project) {
+    if (creating() || app.managing() || isStandalone(project) || !app.ready()) return;
+    logoTarget.set(project);
   }
   function reveal(chat: Chat) {
     if (chat.pinned()) return;
@@ -219,6 +236,26 @@ export function navigation(
   function addFolder(path: string) {
     return start(() => app.add(path), true);
   }
+  async function chooseProjectLogo(project: Project): Promise<"saved" | "cancelled" | "failed"> {
+    if (creating() || app.managing() || isStandalone(project) || !app.ready()) return "failed";
+    try {
+      const picked = await Picker.pickFiles({
+        multiple: false,
+        maxSize: 12 * 1024 * 1024,
+        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "jfif", "webp", "svg", "icns"] }],
+      });
+      const entry = picked[0];
+      if (!entry) return "cancelled";
+      if (entry.status === "tooLarge" || !entry.file) {
+        app.error.set("图标文件不能超过 12 MiB。");
+        return "failed";
+      }
+      return (await app.setProjectLogo(project, entry.file)) ? "saved" : "failed";
+    } catch (e) {
+      app.error.set(e instanceof Error ? e.message : String(e));
+      return "failed";
+    }
+  }
   return {
     app,
     card: workspacePanel(app, canvasWidth),
@@ -234,6 +271,11 @@ export function navigation(
       } else close();
     },
     modal,
+    logoTarget,
+    closeLogoPicker,
+    openProjectLogoPicker,
+    projectSettingsTarget,
+    openProjectSettings,
     move,
     drop,
     dragSource,
@@ -256,6 +298,7 @@ export function navigation(
     select,
     add,
     addFolder,
+    chooseProjectLogo,
     chooseProject,
     newSession,
     standalone,
@@ -264,26 +307,6 @@ export function navigation(
   };
 }
 export type Navigation = ReturnType<typeof navigation>;
-
-function ProjectIcon(p: { project: Project }) {
-  const colors = [
-    ["#3B364D", "#D1C2FF"],
-    ["#273947", "#BAD8FA"],
-    ["#463222", "#F4CFAD"],
-  ];
-  const palette = () =>
-    colors[Array.from(p.project.path).reduce((n, c) => n + c.charCodeAt(0), 0) % colors.length];
-  return (
-    <View
-      class="size-[17px] rounded-[5px] items-center justify-center"
-      style={{ backgroundColor: palette()[0] }}
-    >
-      <Label literal color={palette()[1]} size={11} weight={600}>
-        {Array.from(p.project.name)[0]?.toUpperCase()}
-      </Label>
-    </View>
-  );
-}
 
 function hasDraft(c: Chat) {
   return !!(c.queued().length || c.draft().trim() || c.files().length || c.attachments().length || c.quotes().length || c.reviews().length);
@@ -519,7 +542,7 @@ function ProjectInfo(p: { nav: Navigation; project: Project; settings: () => voi
   return (
     <View class="p-1" testID={"project-info-" + p.project.path}>
       <View class="flex-row items-center gap-2 px-2 h-7">
-        <Icon name="folder" size={14} color={tc("#EDEDED")} />
+        <ProjectIcon project={p.project} logo={p.nav.app.projectLogo(p.project)} size={16} />
         <Label flex literal middle size={14} weight={500}>{p.project.name}</Label>
       </View>
       <View class="flex-row items-center gap-2 px-2 h-[26px]">
@@ -560,7 +583,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
     nav.toggleGroup(project.id);
   }
   function settings() {
-    nav.modal.set("projectSettings");
+    nav.openProjectSettings(project);
   }
   async function copyPath() {
     const result = await Clipboard.writeText(project.path).catch(() => "failed");
@@ -606,7 +629,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
                   accessibilityLabel={project.path}
                   onPress={toggle}
                 >
-                  <Icon name={collapsed() ? "folder" : "finder"} color={color()} />
+                  <ProjectIcon project={project} logo={nav.app.projectLogo(project)} size={17} />
                   <Label literal flex middle size={13.5} color={color()}>
                     {project.name}
                   </Label>
@@ -618,7 +641,7 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
                 </Button>
               </View>
               <If when={duplicate() || nav.app.device.values().projectPaths}>
-                <View class="pl-[34px] pr-2.5 mb-1">
+                <View class="pl-[35px] pr-2.5 mb-1">
                   <Label color={muted} size={12} literal middle>{project.path}</Label>
                 </View>
               </If>
@@ -647,6 +670,32 @@ function ProjectGroup(p: { nav: Navigation; project: Project; popup: Signal<Side
             <Icon name="settings" size={14} color={themePalette().inkSoft} />
             <Label>项目导航设置</Label>
           </MenuItem>
+          <MenuItem
+            class={sidebarItem}
+            testID={"project-logo-set-" + project.id}
+            accessibilityLabel="设置项目图标"
+            onSelect={() => {
+              popup.set(undefined);
+              nav.openProjectLogoPicker(project);
+            }}
+          >
+            <Icon name="upload" size={14} color={themePalette().inkSoft} />
+            <Label>设置项目图标…</Label>
+          </MenuItem>
+          <If when={nav.app.projectLogo(project)}>
+            <MenuItem
+              class={sidebarItem}
+              testID={"project-logo-reset-" + project.id}
+              accessibilityLabel="恢复默认图标"
+              onSelect={() => {
+                popup.set(undefined);
+                void nav.app.clearProjectLogo(project);
+              }}
+            >
+              <Icon name="undo" size={14} color={themePalette().inkSoft} />
+              <Label>恢复默认图标</Label>
+            </MenuItem>
+          </If>
           <MenuItem class={sidebarItem} onSelect={() => nav.worktrees(project)}>
             <Icon name="fork" size={14} color={themePalette().inkSoft} />
             <Label>Git 工作树</Label>
@@ -951,7 +1000,7 @@ export function Header(p: {
                   class="flex-row items-center gap-2 max-w-[42%]"
                   tooltip={<Tooltip>{chat().project.path}</Tooltip>}
                 >
-                  <ProjectIcon project={chat().project} />
+                  <ProjectIcon project={chat().project} logo={app.projectLogo(chat().project)} />
                   <If when={width() > 580}>
                     <View class="shrink">
                       <Label literal middle color={tc("#AAAAAA")}>
@@ -1113,7 +1162,12 @@ function Projects(p: { nav: Navigation; height: number }) {
                 name={project()?.name ?? t("No project")}
                 literal
                 path={project()?.path}
-                icon={project() ? "folder" : "folderDashed"}
+                leading={
+                  project()
+                    ? <ProjectIcon project={project()!} logo={nav.app.projectLogo(project()!)} size={18} />
+                    : undefined
+                }
+                icon={project() ? undefined : "folderDashed"}
                 meta={shortcut(project())}
                 hideCheck={fresh}
                 rowRef={(node) => cursor.row(i(), node)}
@@ -1502,6 +1556,17 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       <If when={rewind()}>{(target) => <RewindDialog app={nav.app} target={target()} close={nav.close} />}</If>
       <If when={move()}>{(target) => <MoveSessionDialog nav={nav} target={target()} height={p.height} />}</If>
       <If when={rename()}>{(prompt) => <Confirm close={nav.close} prompt={prompt()} />}</If>
+      <If when={nav.logoTarget()}>
+        {(project) => (
+          <ProjectLogoPickerDialog
+            app={nav.app}
+            project={project()}
+            height={p.height}
+            pickExternal={() => nav.chooseProjectLogo(project())}
+            close={nav.closeLogoPicker}
+          />
+        )}
+      </If>
     </>
   );
 }

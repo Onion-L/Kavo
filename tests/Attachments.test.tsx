@@ -246,3 +246,38 @@ test("queue attachments: OpenCode sends the image on its own turn, then resumes 
   expect(app.shows("text:echo:image-received")).toBe(true);
   expect(app.shows("queue-active")).toBe(false);
 });
+
+test("project logo: native image scan picks a project icon, persists and resets", async () => {
+  const app = await open("../App.tsx", window);
+  await app.waitFor("Settings");
+  await app.press("Settings");
+  await configureProviderFixtures(app, ["codex"]);
+  const destination = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
+  await app.press("Add project");
+  await app.waitFor("folder-search");
+  await app.paste("folder-search", { text: destination });
+  await app.press("add-folder");
+  await app.waitFor("id:project-row-" + destination + " >> text:T");
+  await app.hover("project-" + destination);
+  await app.press("project-menu-" + destination);
+  await app.press("设置项目图标");
+  await app.waitFor("project-logo-picker");
+  await app.waitFor("logo-thumb-pixel.png");
+  await app.press("logo-file-pixel.png");
+  await app.waitUntil(() => !!app.storage()["kavo.projectLogos.v1"]);
+  const saved = JSON.parse(app.storage()["kavo.projectLogos.v1"]) as Record<string, string>;
+  const projectId = Object.keys(saved)[0];
+  expect(saved[projectId].startsWith("data:image/png;base64,")).toBe(true);
+  await app.waitFor("id:project-row-" + destination + " >> id:project-logo-image-" + projectId);
+  expect(app.texts("project-row-" + destination)).toEqual(["tests"]);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const again = await open("../App.tsx", { ...window, storage: app.storage() });
+  await again.waitFor("id:project-row-" + destination + " >> id:project-logo-image-" + projectId);
+  await again.hover("project-" + destination);
+  await again.press("project-menu-" + destination);
+  await again.waitFor("恢复默认图标");
+  await again.press("恢复默认图标");
+  await again.waitFor("id:project-row-" + destination + " >> id:project-logo-default-" + projectId);
+  expect(JSON.parse(again.storage()["kavo.projectLogos.v1"])).toEqual({});
+});

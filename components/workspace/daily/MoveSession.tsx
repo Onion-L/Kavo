@@ -9,6 +9,7 @@ import { displayText } from "../themeBridge";
 import { SettingSwitch } from "./AppearanceControls";
 import { PickerDialog, pickerHeader } from "./Folders";
 import type { Navigation } from "./Navigation";
+import { ProjectIcon } from "./ProjectIcon";
 import { sessionTitle } from "./SessionInbox";
 
 export type MoveTarget = { move: Chat; project?: Project; anchor?: SessionAnchor };
@@ -86,7 +87,7 @@ export function MoveSessionDialog(p: { nav: Navigation; target: MoveTarget; heig
                 name={project().name}
                 path={displayText(project().path)}
                 literal
-                icon="folder"
+                leading={<ProjectIcon project={project()} logo={app.projectLogo(project())} size={18} />}
                 rowRef={(node) => cursor.row(i(), node)}
                 active={cursor.active() === i()}
                 selected={cursor.active() === i()}
