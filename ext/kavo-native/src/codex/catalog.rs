@@ -46,12 +46,12 @@ impl Catalog {
 
     fn opencode_in(command: &str, identity: &str, path: PathBuf) -> Result<Self> {
         Self::scoped(
-            crate::acp::executable(command)?,
+            crate::opencode::executable(command)?,
             identity,
             path,
             Harness::Opencode,
             "opencode-pure-v1",
-            crate::acp::data_home()?,
+            crate::opencode::data_home()?,
         )
     }
 
@@ -217,8 +217,9 @@ impl Catalog {
         let (options, version) = match self.harness {
             Harness::Codex => list_models(cwd, &self.cli).await?,
             Harness::Opencode => (
-                crate::acp::list_models(cwd, Path::new(&self.cli), refresh, &self.path).await?,
-                Some(crate::acp::VERSION.to_owned()),
+                crate::opencode::list_models(cwd, Path::new(&self.cli), refresh, &self.path)
+                    .await?,
+                Some(crate::opencode::VERSION.to_owned()),
             ),
             Harness::Claude => (
                 crate::claude::list_models(cwd, &self.cli, self.claude_settings()?).await?,
@@ -407,7 +408,8 @@ async fn acp_first_load_coalesces_and_a_failed_refresh_keeps_the_cache() {
     let meta = dir.metadata().unwrap();
     let id = format!("{}:{}", meta.dev(), meta.ino());
     let cli =
-        crate::acp::executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
+        crate::opencode::executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py"))
+            .unwrap();
     let catalog = Catalog {
         cli: cli.to_str().unwrap().into(),
         path: dir.clone(),

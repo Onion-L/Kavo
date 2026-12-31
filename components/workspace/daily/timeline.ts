@@ -87,6 +87,15 @@ export function moveRow(row: RecordRow, project: Project, hidden: ReadonlySet<It
   };
 }
 
+export function startFresh(row: RecordRow, hidden: ReadonlySet<Item>) {
+  const index = row.turns.length;
+  if (row.contextStarts?.at(-1) !== index) row.contextStarts = [...(row.contextStarts ?? []), index];
+  row.retained = index || undefined;
+  row.opencodeRetained = undefined;
+  row.bindings = row.bindings.map((b) => ({ ...b, threadId: "", confirmedModel: "" }));
+  retainSummaries(row, hidden);
+}
+
 export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidden: ReadonlySet<Item>) {
   const index = row.turns.indexOf(target);
   const binding = row.bindings.find((b) => b.id === target.bindingId);
@@ -103,6 +112,7 @@ export function rewindRow(row: RecordRow, target: Turn, readOnly: boolean, hidde
   };
   row.updated = Date.now();
   row.turns = row.turns.slice(0, index);
+  row.contextStarts = row.contextStarts?.filter((i) => i <= index);
   row.retained = index || undefined;
   row.opencodeRetained = undefined;
   row.pendingQuestions = undefined;

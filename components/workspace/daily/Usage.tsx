@@ -543,9 +543,9 @@ function LimitsView(p: { summary: UsageSummary; hidden: () => string[] }) {
   );
 }
 
-export function UsageDialog(p: { app: Daily; close: () => void; width: number; height: number }) {
+export function UsageDialog(p: { app: Daily; limits?: boolean; close: () => void; width: number; height: number }) {
   const windowDays = signal(7);
-  const metric = signal<UsageMetric>("tokens");
+  const metric = signal<UsageMetric>(p.limits ? "limits" : "tokens");
   const breakdown = signal<"model" | "time">("model");
   const hidden = signal<string[]>([]);
   const summary = signal<UsageSummary>();

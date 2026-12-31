@@ -5,7 +5,7 @@ mod records;
 
 use crate::projects::Dispatch;
 use nsh_core::prelude::{blocking, module};
-pub(crate) use records::receipts::{DispatchHistory, ForkPoint, Phase, PriorTurns, Transcript};
+pub(crate) use records::receipts::{DispatchHistory, ForkPoint, Phase, PriorTurns};
 use records::{
     Snapshot, drafts,
     receipts::{self, Change},
@@ -149,7 +149,7 @@ pub(crate) fn model_cache(dir: &Path, read_only: bool) -> Result<Connection, Str
 
 pub(crate) fn opencode_messages() -> Option<Connection> {
     let home = local_directory().ok()?.join("opencode");
-    let db = database(&home, crate::acp::summary::DATABASE, true).ok()?;
+    let db = database(&home, crate::opencode::legacy::DATABASE, true).ok()?;
     db.busy_timeout(std::time::Duration::from_millis(50)).ok()?;
     Some(db)
 }
@@ -371,7 +371,7 @@ fn recovery(
         open_code_summaries: Vec<(String, &'a str)>,
     }
     let open_code_summaries = snapshot.as_ref().map_or_else(Vec::new, |s| {
-        crate::acp::summary::history(s.opencode_threads())
+        crate::opencode::legacy::history(s.opencode_threads())
     });
     serde_json::to_string(&Recovery {
         snapshot: &snapshot,
@@ -405,6 +405,7 @@ fn persist(
     if let Some(id) = incoming
         .delete_session
         .as_ref()
+        .or(incoming.fresh_session.as_ref())
         .or_else(|| incoming.rewind.as_ref().map(|r| &r.session_id))
         && tx.table_exists(None, "cli_sources")?
     {
@@ -480,13 +481,6 @@ pub(crate) fn verify_dispatch(
         .and_then(|dir| connect(&dir, true))
         .and_then(|mut db| receipts::verify(&mut db, dispatch, command, history))
         .map_err(StoreError::code)
-}
-
-pub(crate) fn opencode_transcript(d: &Dispatch, command: &str) -> Result<Transcript, String> {
-    local_directory()
-        .and_then(|dir| connect(&dir, true))
-        .and_then(|mut db| receipts::transcript(&mut db, d, command))
-        .map_err(|_| "无法核对 OpenCode 的原始记录，已停止恢复。".into())
 }
 
 pub(crate) fn verify_cli_source(

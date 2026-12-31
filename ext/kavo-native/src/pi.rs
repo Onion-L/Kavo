@@ -147,7 +147,7 @@ pub(crate) async fn list_models(path: &Path, dir: &Path) -> Result<(Vec<Value>, 
     let cwd = dir.to_str().ok_or(INVALID)?;
     let mut version = agents::command(Harness::Pi, path, cwd)?;
     version.arg("--version").stdin(Stdio::null());
-    let bytes = crate::acp::output(version, 256)
+    let bytes = crate::stdio::output(version, 256)
         .await
         .map_err(|_| "无法检测 Pi 版本。")?;
     let version = std::str::from_utf8(bytes.trim_ascii())

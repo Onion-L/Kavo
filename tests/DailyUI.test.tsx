@@ -2313,12 +2313,15 @@ test("daily commands: choose a skill or slash template without dispatching or re
   await app.press("command-demo");
   expect(app.value("message")).toBe("请说明 src 的用法");
   await app.clear("message");
-  await app.type("message", "/review");
-  await app.keyboard.press("tab");
-  expect(app.value("message")?.startsWith("审查当前改动")).toBe(true);
-  await app.clear("message");
   await app.type("message", "/");
   await app.waitFor("command-model");
+  for (const name of ["review", "plan", "test", "fork", "side", "clear", "compact"]) {
+    expect(app.shows("command-" + name)).toBe(false);
+  }
+  expect(app.shows("command-goal")).toBe(true);
+  expect(app.shows("command-usage-limits")).toBe(true);
+  expect(app.layout("command-model")!.y < app.layout("command-permissions")!.y).toBe(true);
+  expect(app.layout("command-usage-limits")!.y < app.layout("command-model")!.y).toBe(true);
   expect(app.layout("command-picker")?.width).toBe(app.layout("composer")?.width);
   expect(app.layout("command-model")?.height).toBe(34);
   expect(app.shows("指令与技能")).toBe(false);

@@ -1,10 +1,11 @@
 import { expect, open, test } from "nsh/test";
-import { contextFor, handoffOptions } from "../components/workspace/handoff";
+import { contextFor, handoffOptions, sideActivity } from "../components/workspace/handoff";
 import { incremental, writer } from "../components/workspace/history";
 import { fileLink } from "../components/workspace/daily/findText";
 import type {
   Draft,
   Harness,
+  Item,
   Receipt,
   Recovery,
   Settings,
@@ -2141,6 +2142,27 @@ test("timeline: rewinding an OpenCode thread keeps legacy summaries hidden", asy
   expect(reopened.app.shows("internal auto")).toBe(false);
 });
 
+test("daily side: activity stays bounded, includes recent progress and excludes sensitive tool details", () => {
+  const items: Item[] = Array.from({ length: 16 }, (_, i) => ({
+    kind: "reply", id: String(i), nativeId: "", text: "进度-" + i + " " + "🌲".repeat(1000),
+  }));
+  items.push({ kind: "tools", id: "calls", nativeId: "", calls: [{
+    id: "call", action: "Run", target: "", invocation: "cargo test --token raw-argument",
+    state: "done", output: "private-output", cwd: "/repo", truncated: false, exitCode: 0,
+  }] });
+  items.push({ kind: "reply", id: "last", nativeId: "", text: "最新进展 password=private-value" });
+  const digest = sideActivity("任务 secret=private-key", items, "/repo");
+  expect(digest.length <= 8000).toBe(true);
+  expect(digest.includes("任务")).toBe(true);
+  expect(digest.includes("进度-0 ")).toBe(false);
+  expect(digest.includes("进度-15 ")).toBe(true);
+  expect(digest.includes("cargo test")).toBe(true);
+  expect(digest.includes("最新进展")).toBe(true);
+  expect(digest.includes("private-")).toBe(false);
+  expect(digest.includes("raw-argument")).toBe(false);
+  expect(/[\uD800-\uDFFF]/u.test(digest)).toBe(false);
+});
+
 test("handoff selection: retain user corrections ahead of long replies, require opt-in for sources", () => {
   const [turn] = fixture("finished").snapshot!.sessions[0].turns;
   const turns = Array.from({ length: 10 }, (_, i) => ({
@@ -2152,6 +2174,11 @@ test("handoff selection: retain user corrections ahead of long replies, require 
     },
     items: [{ id: "reply", nativeId: "", kind: "reply" as const, text: "长回复".repeat(1600) }],
   }));
+  const fresh = { turns, hiddenReplies: new Set<Item>(), contextStarts: [2, 7] };
+  const selection = handoffOptions(fresh, "opencode");
+  expect(selection.every((entry) => entry.turn >= 8)).toBe(true);
+  expect(contextFor(fresh, "opencode").includes("任务-9")).toBe(true);
+  expect(contextFor(fresh, "opencode").includes("任务-6")).toBe(false);
   const text = contextFor({ turns, hiddenReplies: new Set() }, "opencode");
   expect(text.includes("保留旧版接口，不改数据库")).toBe(true);
   expect(text.includes("任务-0")).toBe(true);

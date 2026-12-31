@@ -94,6 +94,7 @@ export function rowOf(c: Chat): RecordRow {
       ? c.codex.inbox().flatMap((form) => form.message ? [form.message] : []) : undefined,
     needsReview: c.codex.needsReview(),
     retained: c.log.retained || undefined,
+    contextStarts: c.log.contextStarts,
     opencodeRetained: c.log.opencodeRetained || undefined,
     retainedSummaries: c.log.retainedSummaries,
     turns,
@@ -211,7 +212,7 @@ export function recover(row: RecordRow, receipts: Receipt[]) {
       draft.harness = handoff.target;
       draft.settings = handoff.settings;
     }
-    queue.splice(pending.index, 0, { key: pending.key, target: pending.target, draft });
+    queue.splice(pending.index, 0, { key: pending.key, target: pending.target, draft, fresh: row.contextStarts?.includes(row.turns.length - 1) });
     row.queue = queue;
   }
   if (turn.consumed.handoff) {
@@ -239,6 +240,8 @@ export function hydrate(c: Chat, row: RecordRow, summaries: ReadonlyMap<string, 
   c.log.fork = row.fork;
   c.log.turns = row.turns;
   c.log.retained = row.retained ?? 0;
+  c.log.contextStarts = row.contextStarts;
+  c.fresh.set(false);
   c.log.opencodeRetained = row.opencodeRetained ?? 0;
   c.log.retainedSummaries = row.retainedSummaries;
   c.log.bindings = row.bindings;
@@ -290,7 +293,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
   const prepending = turns.length < row.turns.length;
   if (binding && !c.log.before() && !binding.threadId && !row.turns.some((v) => v.bindingId === binding.id && v.status !== "notSent")) c.command = "";
   const t = c.codex;
-  const messages: Message[] = [...(row.fork?.messages ?? [])];
+  const messages: Message[] = row.fork?.side ? [] : [...(row.fork?.messages ?? [])];
   const retained = binding?.harness === "opencode" ? c.log.opencodeRetained || c.log.retained : c.log.retained;
   let applied: Turn | undefined;
   for (const [index, turn] of turns.entries()) {
@@ -322,6 +325,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
           text: item.text,
           skills: turn.consumed.skills,
           handoff: handoffLabel(turn.consumed),
+          fresh: row.contextStarts?.includes(index),
           attachments: turn.consumed.attachments,
           requested: turn.request,
           confirmed: turn.confirmedModel,
@@ -338,7 +342,7 @@ export function hydrateTurns(c: Chat, row: RecordRow, summaries: ReadonlyMap<str
       messages.push({ kind: "status", text: "这一轮结果未知，请以原线程和实际文件为准。" });
   }
   if (prepending) {
-    const forkCount = row.fork?.messages.length ?? 0;
+    const forkCount = row.fork?.side ? 0 : row.fork?.messages.length ?? 0;
     if (row.turns.at(-1)?.status === "pending") c.log.offset += messages.length - forkCount;
     c.messages.set(messages.concat(c.messages().slice(forkCount)));
     if (c.error().startsWith("无法载入历史消息")) c.error.set("");

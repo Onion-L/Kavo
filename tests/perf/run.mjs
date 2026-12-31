@@ -29,7 +29,7 @@ function run(command, ...args) {
 }
 
 export function verifyOffline(log) {
-  if (!/^Local CLI starts: Codex 0, ACP 0, Claude 0, agents 0$/m.test(log) || !/^Unexpected CLI launches: 0$/m.test(log))
+  if (!/^Local CLI starts: Codex 0, OpenCode 0, Claude 0, agents 0$/m.test(log) || !/^Unexpected CLI launches: 0$/m.test(log))
     throw new Error("性能测试必须离线运行");
 }
 

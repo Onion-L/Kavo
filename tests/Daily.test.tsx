@@ -370,7 +370,7 @@ test("daily settings: a foreground notice returns to the completed chat without 
   expect(app.value("message")).toBe("留在这里");
 });
 
-test("daily context: live window, hover, manual compaction and unsent draft", async () => {
+async function openContextChat() {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
@@ -382,10 +382,226 @@ test("daily context: live window, hover, manual compaction and unsent draft", as
   await app.press("new-standalone");
   await app.waitFor("message");
   expect(app.shows("context-meter")).toBe(false);
-  await app.type("message", "context-probe");
+  return app;
+}
+
+async function contextChat(prompt = "context-probe") {
+  const app = await openContextChat();
+  await app.type("message", prompt);
   await app.press("send");
   await app.waitFor("final3");
   await app.waitFor("send");
+  return app;
+}
+
+test("daily commands: usage, undo, fresh thread, restored divider and fork stay local", async () => {
+  const app = await contextChat();
+  await app.type("message", "/usage-limits");
+  await app.keyboard.press("enter");
+  await app.waitFor("套餐用量限额 · Pro");
+  expect(app.value("message")).toBe("");
+  await app.keyboard.press("escape");
+  await app.type("message", "/clear");
+  await app.press("command-clear");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "保留草稿");
+  await app.press("cancel-clear");
+  expect(app.value("message")).toBe("保留草稿");
+  await app.clear("message");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-probe");
+  await app.press("send");
+  await app.waitUntil(() => app.count("final3") === 2);
+  await app.waitFor("send");
+  expect(app.shows("cancel-clear")).toBe(false);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
+  await restored.waitFor("新上下文");
+  expect(restored.shows("context-probe")).toBe(true);
+  await restored.type("message", "/usage-limits");
+  await restored.keyboard.press("escape");
+  await restored.press("send");
+  await restored.waitFor("usage-limits");
+  await restored.keyboard.press("escape");
+  await restored.type("message", "/fork");
+  await restored.keyboard.press("enter");
+  await restored.waitFor("id:chat-title >> text:context-probe（2）");
+  expect(restored.shows("id:message-0 >> text:fresh-probe")).toBe(true);
+  expect(restored.count("final3")).toBe(1);
+  expect(restored.value("message")).toBe("");
+});
+
+test("daily commands: clear on a new fork skips inherited context even after editing the first message", async () => {
+  const app = await contextChat("context-probe-fork");
+  await app.type("message", "/fork");
+  await app.press("command-fork");
+  await app.waitFor("id:chat-title >> text:context-probe-fork（2）");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-probe");
+  await app.press("send");
+  await app.waitUntil(() => app.count("final3") === 2);
+  await app.waitFor("send");
+  await app.hover("message-2");
+  await app.press("从这里编辑");
+  await app.press("rewind-keep");
+  await app.waitUntil(() => app.value("message") === "fresh-probe");
+  await app.press("send");
+  await app.waitUntil(() => app.count("final3") === 2);
+  expect(app.shows("新上下文")).toBe(true);
+});
+
+test("daily side: a native side reply stays out of the parent and reopens from its menu", async () => {
+  const app = await contextChat("context-probe-side");
+  await app.setViewport(1490, 860);
+  await app.type("message", "/si");
+  await app.keyboard.press("tab");
+  expect(app.value("message")).toBe("/side ");
+  await app.type("message", "side-question");
+  await app.keyboard.press("enter");
+  await app.waitFor("child-reply");
+  await app.waitFor("send");
+  expect(app.shows("side-parent-preview")).toBe(true);
+  expect(app.shows("id:side-parent-preview >> text:final3")).toBe(true);
+  expect(app.shows("id:message-0 >> text:side-question")).toBe(true);
+  await app.type("message", "/");
+  await app.waitFor("command-model");
+  expect(app.shows("command-side")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.clear("message");
+  await app.type("message", "旁支草稿");
+  await app.press("返回主会话");
+  await app.waitFor("id:chat-title >> text:context-probe-side");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("child-reply")).toBe(false);
+  await app.type("message", "主会话草稿");
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("../App.tsx", { platform: "macos", width: 860, height: 740 });
+  await restored.waitFor("旁支会话");
+  expect(restored.value("message")).toBe("主会话草稿");
+  expect(restored.shows("旁支 · side-question")).toBe(false);
+  await restored.press("旁支会话");
+  await restored.press("旁支 · side-question");
+  await restored.waitFor("child-reply");
+  expect(restored.value("message")).toBe("旁支草稿");
+  expect(restored.shows("side-parent-preview")).toBe(false);
+  await restored.press("返回主会话");
+  await restored.waitUntil(() => restored.value("message") === "主会话草稿");
+});
+
+test("daily side: a blank side does not send, survives restart and refuses nested commands", async () => {
+  const app = await contextChat("context-probe-blank");
+  await app.type("message", "/side");
+  await app.keyboard.press("enter");
+  await app.waitFor("开启旁支会话");
+  expect(app.value("message")).toBe("");
+  expect(app.shows("stop")).toBe(false);
+  await app.quitRequest();
+  await app.waitUntil(() => app.quit());
+  const restored = await open("../App.tsx", { platform: "macos", width: 1480, height: 760 });
+  await restored.waitFor("开启旁支会话");
+  await restored.waitFor("id:side-parent-preview >> text:final3");
+  await restored.type("message", "/side nested");
+  await restored.keyboard.press("enter");
+  await restored.waitFor("旁支中不能再创建旁支，请返回主会话。");
+  expect(restored.value("message")).toBe("/side nested");
+  await restored.press("返回主会话");
+  await restored.waitFor("id:chat-title >> text:context-probe-blank");
+  expect(restored.value("message")).toBe("");
+});
+
+test("daily side: the first running turn opens a read-only side with a masked activity digest", async () => {
+  const app = await openContextChat();
+  await app.type("message", "side-parent-first token=private-fixture");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.type("message", "/");
+  await app.waitFor("command-side");
+  expect(app.shows("command-fork")).toBe(false);
+  await app.press("command-side");
+  expect(app.value("message")).toBe("/side ");
+  await app.type("message", "first-branch");
+  await app.press("send-side");
+  await app.waitFor("返回主会话");
+  await app.waitFor("只读");
+  await app.waitFor("side-only");
+  expect(app.shows("id:message-0 >> text:first-branch")).toBe(true);
+  await app.press("返回主会话");
+  await app.waitFor("final3");
+  expect(app.shows("side-only")).toBe(false);
+  expect(app.value("message")).toBe("");
+});
+
+test("daily side: clear excludes the old native boundary before the first reply starts streaming", async () => {
+  const app = await contextChat("context-probe-old");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "side-parent-reset");
+  await app.press("send");
+  await app.waitFor("新上下文");
+  await app.type("message", "/side");
+  await app.waitFor("command-side");
+  await app.keyboard.press("enter");
+  await app.waitFor("开启旁支会话");
+  await app.type("message", "reset-branch");
+  await app.press("send");
+  await app.waitFor("side-only");
+  await app.press("返回主会话");
+  await app.waitUntil(() => app.count("final3") === 2);
+  expect(app.shows("side-only")).toBe(false);
+});
+
+test("daily side: a busy Codex parent forks natively at the last completed turn", async () => {
+  const app = await contextChat("context-probe-live");
+  await app.type("message", "side-parent-next");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.type("message", "/side live-branch");
+  await app.keyboard.press("enter");
+  await app.waitFor("返回主会话");
+  await app.waitFor("只读");
+  await app.waitFor("side-only");
+  await app.press("返回主会话");
+  await app.waitFor("final4");
+  expect(app.shows("side-only")).toBe(false);
+  expect(app.value("message")).toBe("");
+});
+
+test("daily commands: clear during execution queues the new context without steering", async () => {
+  const app = await contextChat();
+  await app.type("message", "slow-reply");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "fresh-probe");
+  await app.keyboard.press("enter");
+  await app.waitFor("新上下文 · fresh-probe");
+  expect(app.shows("cancel-clear")).toBe(false);
+  await app.waitUntil(() => app.count("final3") === 2);
+  expect(app.shows("final4")).toBe(true);
+});
+
+test("daily commands: selecting goal accepts arguments and runs the native command", async () => {
+  const app = await contextChat();
+  await app.type("message", "/go");
+  await app.keyboard.press("tab");
+  expect(app.value("message")).toBe("/goal ");
+  await app.type("message", "ship it");
+  expect(app.shows("command-picker")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitFor("goal continued");
+});
+
+test("daily context: live window, hover, manual compaction and unsent draft", async () => {
+  const app = await contextChat();
   await app.type("message", "保留草稿");
   await app.hover("context-meter");
   await app.waitFor("context-panel");
@@ -542,7 +758,7 @@ test("daily bridge: fork and reply continue at the selected answer after reopeni
   expect(restored.shows("child-reply")).toBe(false);
 });
 
-test("daily bridge: OpenCode forks into a new session and receives the quoted history only once", async () => {
+test("daily bridge: OpenCode forks the saved native session without duplicating the prompt history", async () => {
   const source = await openCodeBridge("standalone");
   await source.press("acp-first");
   await source.waitFor("text:echo:你好");
@@ -2533,7 +2749,7 @@ test("daily OpenCode: compact resumes the same session without consuming text or
   await app.waitFor("messages=你好|echo:你好");
   await app.waitFor("idle");
   await app.press("acp-compact");
-  await app.waitFor("compact|completed|user,status|15000|100000|保留原文|acp.py");
+  await app.waitFor("compact|completed|user,status|||保留原文|acp.py");
   expect(app.shows("draft=保留原文")).toBe(true);
   expect(app.shows("refs=acp.py")).toBe(true);
   await app.press("acp-next");
@@ -2593,7 +2809,7 @@ test("daily OpenCode: rejected configuration keeps the prompt and error in the c
   await app.waitFor("disk=notSent/");
 });
 
-test("daily OpenCode: a conflicting config notification must block the prompt", async () => {
+test("daily OpenCode: a conflicting server model ID must block the prompt", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("config-conflict");
   await app.waitFor("messages=保留原文|OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
@@ -2609,7 +2825,7 @@ test("daily OpenCode: a provider login refusal keeps text and references only in
   expect(app.shows("draft=")).toBe(true);
   expect(app.shows("refs=")).toBe(true);
   await app.press("acp-inspect");
-  await app.waitFor("acp=opencode|a|failed");
+  await app.waitUntil(() => app.texts().some((s) => /^acp=opencode\|[^|]+\|failed$/.test(s)));
 });
 
 test("daily OpenCode: ambiguous responses freeze both dispatch and login retries", async () => {
@@ -2716,7 +2932,7 @@ test("daily OpenCode approval: reused wire IDs need a new decision and only allo
   await app.waitFor("acp=opencode|a|completed|completed");
 });
 
-test("daily OpenCode approval: a permanent grant disguised as once is cancelled without a prompt", async () => {
+test("daily OpenCode approval: an edit for a different tool is rejected without a prompt", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-forged");
   await app.waitFor("text:echo:cancelled");
@@ -2884,7 +3100,9 @@ async function claudeTaskWindow() {
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
   await app.keyboard.press("escape");
+  await app.waitFor("claude-filter", { state: "gone" });
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-confirm");
   await app.press("mode-confirm");
   return app;
 }
@@ -2965,6 +3183,12 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
   await app.waitFor("Claude Code 仅支持逐次确认，无法手动压缩上下文。");
   expect(app.value("message")).toBe("/compact");
   expect(save?.sessions[0].turns).toEqual([]);
+  await app.clear("message");
+  await app.type("message", "/");
+  await app.waitFor("command-model");
+  for (const name of ["goal", "compact", "usage-limits", "permissions"]) {
+    expect(app.shows("command-" + name)).toBe(false);
+  }
 });
 
 async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers = false) {

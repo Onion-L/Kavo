@@ -3,6 +3,7 @@ import { Button } from "nsh/base";
 import { Tooltip } from "../../ui";
 import { Icon, Label, muted, tones, type Glyph, tc } from "../controls";
 import type { Chat, Daily } from "../daily";
+import { projectTurns } from "../turns";
 import { menuCursor, ranked } from "../menu";
 import { editedEnd, tokenWithBoundary } from "./mention";
 import { composerMenuRoom } from "./layout";
@@ -14,16 +15,48 @@ function builtin(name: string, icon: Glyph, color: string, description: string):
 }
 
 const builtins = [
+  builtin("compact", "compact", "#A9A1CD", "压缩当前线程的上下文"),
+  builtin("goal", "goal", "#CCB18A", "设置或管理当前线程的目标"),
+  builtin("fork", "fork", "#95B8CE", "从最近一次完成的回复分叉"),
+  builtin("side", "chat", "#A3BFAE", "从主会话开启旁支，共享工作目录"),
+  builtin("usage-limits", "usage", "#88B8B4", "查看套餐用量限额"),
+  builtin("clear", "refresh", "#B4ABCE", "下一条消息使用新上下文，保留历史记录"),
   builtin("model", "layers", "#9CB8DC", "选择提供商、模型和推理强度"),
   builtin("permissions", "shieldKeyhole", "#89B7A5", "查看或更改当前权限"),
-  builtin("compact", "compact", "#A9A1CD", "压缩当前线程的上下文"),
-  builtin("review", "review", "#95B8CE", "审查当前改动，按严重程度列出问题、文件位置和缺失的测试。"),
-  builtin("plan", "map", "#CCB18A", "先阅读相关代码，列出实施步骤、风险和验证方法，暂不修改文件。"),
-  builtin("test", "flask", "#88B8B4", "检查相关测试，说明覆盖缺口并给出可复现的验证步骤。"),
 ];
 
 export function commands(app: Daily, chat: Chat, composing: () => boolean,
-  focus: (caret?: number) => void, open: (name: "model" | "permissions") => void) {
+  focus: (caret?: number) => void, open: (name: "model" | "permissions" | "usage-limits") => void,
+  canChangePermissions: () => boolean) {
+  const turns = projectTurns();
+  function latest(side = false) {
+    const list = turns(chat.messages());
+    for (let i = list.length - 1; i >= 0; i--) {
+      const candidate = list[i];
+      if (app.canFork(chat, candidate) && (!side || candidate.user?.turn?.bindingId === chat.bindingId)) return candidate;
+      if (candidate.user?.fresh) break;
+    }
+    const active = list.at(-1);
+    if (side && active?.user?.turn?.status === "pending") return active;
+  }
+  const plain = () => !chat.importing() && !chat.files().length && !chat.quotes().length &&
+    !chat.reviews().length && !chat.attachments().length && !chat.skills().length;
+  function available(entry: Entry) {
+    const h = chat.nextHarness();
+    const thread = chat.codex;
+    const idle = !chat.busy() && !thread.needsReview() && !chat.handoff() && !chat.queueEdit();
+    switch (entry.name) {
+      case "compact": return idle && !chat.fresh() && plain() && !!thread.threadId() && (h === "codex" || h === "opencode");
+      case "goal": return h === "codex" && idle && plain();
+      case "fork": return plain() && !chat.queueEdit() && !chat.handoff() && !!latest();
+      case "side": return plain() && app.canSide(chat, latest(true));
+      case "usage-limits": return h === "codex" || (h === "claude" && !chat.handoff() && !!thread.quota().length);
+      case "clear": return !chat.fresh() && !chat.queueEdit() && !chat.handoff() && !thread.needsReview() &&
+        !thread.blocking() && !thread.inbox().length && !thread.stopping() && !!chat.messages().length;
+      case "permissions": return canChangePermissions();
+      default: return true;
+    }
+  }
   const token = signal<{ skill: boolean; query: string; args: string; prefix: string; suffix: string }>();
   const loading = signal(false), error = signal(""), catalog = signal<Entry[]>([]);
   const details = linkedSignal<Entry[]>(() => { void chat.nextHarness(); return []; });
@@ -45,8 +78,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     const t = token();
     if (!t) return [];
     const local = catalog().filter((entry) => !t.skill || entry.skill);
-    const items = t.skill ? local : [...builtins.filter((b) =>
-      b.name !== "compact" || chat.nextHarness() === "codex" || chat.nextHarness() === "opencode"), ...local];
+    const items = t.skill ? local : [...builtins.filter(available), ...local];
     if (t.args) return items.filter((entry) => entry.name === t.query);
     return ranked(items, t.query, (entry) => entry.name + "\n" + entry.description);
   });
@@ -80,13 +112,53 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     const end = editedEnd(before, text, selection);
     const match = text.match(/^(\/)([^\s/]*)(?: +([^\n]*))?$/) ??
       tokenWithBoundary(text, end, "$").match(/(?:^|\s)(\$)([^\s/$]*)$/);
-    if (!match) return close();
+    if (!match || (match[1] === "/" && match[3] !== undefined &&
+        (match[2] === "side" || (match[2] === "goal" && chat.nextHarness() === "codex")))) return close();
     const first = !token();
     const skill = match[1] === "$";
     const prefix = skill ? text.slice(0, end - match[2].length - 1) : "";
     token.set({ skill, query: match[2], args: match[3] ?? "", prefix, suffix: skill ? text.slice(end) : "" });
     if (first) void load(++generation);
     cursor.reset(match[2]);
+  }
+  const side = () => /^\/side(?:\s|$)/.test(chat.draft().trimStart());
+  function submitSide() {
+    if (!side() || app.chat() !== chat) return false;
+    close();
+    const turn = latest(true);
+    const draft = chat.draft();
+    const prompt = draft.trimStart().slice(5).trim();
+    if (chat.log.fork?.side || /^\/side(?:\s|$)/.test(prompt)) {
+      chat.error.set("旁支中不能再创建旁支，请返回主会话。");
+      return true;
+    }
+    if (!turn || !plain() || !app.canSide(chat, turn)) {
+      chat.error.set("请在主会话开始执行后，单独使用 /side 和问题正文。");
+      return true;
+    }
+    void app.fork(chat, turn, { draft, side: prompt });
+    return true;
+  }
+  function runLocal(name = chat.draft().trim().slice(1), args = "") {
+    if (!chat.draft().trim().startsWith("/") || app.chat() !== chat) return false;
+    const entry = builtins.find((b) => b.name === name);
+    if (!entry || name === "goal" || name === "side" || name === "compact") return false;
+    close();
+    if (!available(entry) || (name === "fork" && args)) {
+      chat.error.set("当前无法使用 /" + name + "，请检查会话状态和输入内容。");
+      return true;
+    }
+    if (name === "fork") {
+      const turn = latest();
+      if (turn) void app.fork(chat, turn, { draft: chat.draft() });
+      return true;
+    }
+    chat.editDraft(args);
+    if (name === "clear") {
+      chat.fresh.set(true);
+      focus(args.length);
+    } else if (name === "model" || name === "permissions" || name === "usage-limits") open(name);
+    return true;
   }
   async function choose(entry?: Entry) {
     const t = token();
@@ -103,25 +175,26 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       focus(t.args ? draft.length : prefix.length);
       return;
     }
-    let body = entry.description;
-    if (entry.key) {
-      const id = ++generation;
-      const before = chat.draft();
-      const harness = chat.nextHarness();
-      try {
-        body = await app.expand(chat, entry.key);
-      } catch (e) {
-        if (id === generation) error.set(e instanceof Error ? e.message : String(e));
-        return;
-      }
-      if (generation !== id || token() !== t || app.chat() !== chat || before !== chat.draft() ||
-          chat.nextHarness() !== harness) return;
-    } else if (entry.name === "model" || entry.name === "permissions") {
+    if (!entry.key) {
+      if (runLocal(entry.name, t.args) || !available(entry)) return;
       close();
-      chat.editDraft(t.args);
-      open(entry.name);
+      const draft = entry.name === "compact" ? "/compact" : "/" + entry.name + " " + t.args;
+      chat.editDraft(draft);
+      focus(draft.length);
       return;
-    } else if (entry.name === "compact") body = "/compact";
+    }
+    let body: string;
+    const id = ++generation;
+    const before = chat.draft();
+    const harness = chat.nextHarness();
+    try {
+      body = await app.expand(chat, entry.key);
+    } catch (e) {
+      if (id === generation) error.set(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    if (generation !== id || token() !== t || app.chat() !== chat || before !== chat.draft() ||
+        chat.nextHarness() !== harness) return;
     close();
     const expanded = body.includes("$ARGUMENTS") ? body.replaceAll("$ARGUMENTS", () => t.args)
       : body + (t.args ? "\n" + t.args : "");
@@ -132,7 +205,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
     if (!active()) return;
     return keymap.bind({ escape: close, tab: cursor.submit }, { when: "always", overFocused: true });
   });
-  return { active, token, skills, rich, cursor, matches, edit, close, loading, error, choose };
+  return { active, token, skills, rich, cursor, matches, edit, close, loading, error, choose, runLocal, side, submitSide };
 }
 
 const commandRowHeight = 34;

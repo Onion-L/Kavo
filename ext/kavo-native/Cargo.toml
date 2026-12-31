@@ -7,6 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
+reqwest = { version = "0.12.28", default-features = false, features = ["json"] }
+getrandom = "0.3"
 indexmap = { version = "2", features = ["serde"] }
 nsh-core = "0.11.1"
 regex-syntax = { version = "0.8", default-features = false, features = ["unicode-case"] }

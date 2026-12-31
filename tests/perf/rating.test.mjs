@@ -34,7 +34,7 @@ test("absolute grades and changes have separate inclusive boundaries", () => {
 });
 
 test("a missing count, an external CLI or a missing timing sample cannot pass", () => {
-  const text = "Local CLI starts: Codex 0, ACP 0, Claude 0, agents 0\nUnexpected CLI launches: 0";
+  const text = "Local CLI starts: Codex 0, OpenCode 0, Claude 0, agents 0\nUnexpected CLI launches: 0";
   verifyOffline(text);
   expect(() => verifyOffline(text.replace("agents 0", "agents 1"))).toThrow();
   expect(() => verifyOffline(text.replace(", agents 0", ""))).toThrow();

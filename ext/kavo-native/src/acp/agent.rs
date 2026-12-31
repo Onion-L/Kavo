@@ -1,4 +1,4 @@
-use super::{Connection, Result, STARTUP, models::STALE};
+use super::{Connection, Result, STALE, STARTUP};
 use crate::{Harness, Mode, agents};
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
@@ -136,7 +136,7 @@ pub(crate) async fn agent_models(
         let cfg = if h == Harness::Grok && conn.initial_models["availableModels"].is_array() {
             json!({"models":conn.initial_models})
         } else {
-            conn.session(cwd, "", None).await?.1
+            conn.session(cwd, "").await?.1
         };
         let mut options = models(&cfg, conn.images)?;
         if matches!(h, Harness::Glm | Harness::Kimi) && option(&cfg, "model")?.is_some() {

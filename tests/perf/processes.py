@@ -1,8 +1,11 @@
+import base64
 import ctypes
+import http.client
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import select
 import shutil
 import signal
@@ -86,7 +89,7 @@ def watch(args):
 
 commands = {
     "codex": ["codex", "app-server", "--listen", "stdio://"],
-    "opencode": ["opencode", "acp", "--pure"],
+    "opencode": ["opencode", "serve", "--pure", "--hostname", "127.0.0.1", "--port", "0"],
     "claude": ["claude", "-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json",
                "--include-partial-messages", "--replay-user-messages", "--safe-mode", "--restricted",
                "--strict-mcp-config", "--disable-slash-commands", "--permission-mode", "dontAsk",
@@ -134,7 +137,23 @@ def response(name, msg):
     return "ok" if result.get("protocolVersion") == 1 and isinstance(result.get("agentCapabilities"), dict) else "invalid"
 
 
-def handshake(proc, name, deadline):
+def handshake(proc, name, deadline, password):
+    if name == "opencode":
+        if not select.select([proc.stdout], [], [], max(0, deadline - time.monotonic()))[0]:
+            return "timeout"
+        ready = re.fullmatch(rb"opencode server listening on http://127\.0\.0\.1:(\d+)", proc.stdout.readline(4096).strip())
+        if not ready:
+            return "invalid"
+        client = http.client.HTTPConnection("127.0.0.1", int(ready[1]), timeout=3)
+        try:
+            auth = base64.b64encode(("opencode:" + password).encode()).decode()
+            client.request("GET", "/global/health", headers={"Authorization": "Basic " + auth})
+            result = client.getresponse()
+            return "ok" if result.status == 200 and json.load(result).get("healthy") is True else "invalid"
+        except (OSError, http.client.HTTPException):
+            return "exit"
+        finally:
+            client.close()
     proc.stdin.write(json.dumps(request(name)).encode() + b"\n")
     proc.stdin.flush()
     pending = b""
@@ -186,13 +205,14 @@ def probe(name, command, home, seconds):
         Path(home, ".kimi-code").mkdir()
     policy = '(version 1)(allow default)(deny network*)(deny file-write* (subpath ' + json.dumps(str(Path.home())) + '))'
     if name == "opencode":
+        env["OPENCODE_SERVER_PASSWORD"] = secrets.token_urlsafe(24)
         policy += '(allow network-bind network-inbound (local ip "localhost:*"))(allow network-outbound (remote ip "localhost:*"))'
     argv = ["/usr/bin/sandbox-exec", "-p", policy, binary, *command[1:]]
     start = time.monotonic()
     p = sp.Popen(argv, cwd=home, env=env, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.DEVNULL, start_new_session=True)
     result = {}
     try:
-        result["status"] = handshake(p, name, start + 12)
+        result["status"] = handshake(p, name, start + 12, env.get("OPENCODE_SERVER_PASSWORD"))
         if result["status"] == "ok":
             result["ms"] = (time.monotonic() - start) * 1000
             ready = time.monotonic()
@@ -212,6 +232,8 @@ def probe(name, command, home, seconds):
             p.stdin.close()
         except BrokenPipeError:
             pass
+        if name == "opencode" and p.poll() is None:
+            p.terminate()
         try:
             p.wait(timeout=2)
         except sp.TimeoutExpired:

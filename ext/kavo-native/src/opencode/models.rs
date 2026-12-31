@@ -1,23 +1,18 @@
-use super::{Connection, Result, command, output};
+use super::{Result, command};
+use crate::stdio::output;
 use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::HashSet, path::Path};
-
 const BAD: &str = "OpenCode 模型列表格式无效，请检查 CLI 版本。";
-pub(super) const STALE: &str = "OpenCode 模型或推理强度已变更，请刷新列表并重新选择。";
-
 pub(crate) async fn list_models(
-    cwd: &str,
+    _cwd: &str,
     exe: &Path,
     refresh: bool,
     dir: &Path,
 ) -> Result<Vec<Value>> {
     let home = dir.join("opencode");
-    Connection::start(exe, &home, cwd, crate::Mode::ReadOnly)
-        .await?
-        .close()
-        .await;
+    super::verify_version(exe, &home).await?;
     let mut c = command(exe, &home, crate::Mode::ReadOnly)?;
     c.args(["models", "--pure", "--verbose"]);
     if refresh {
@@ -105,68 +100,6 @@ fn parse(mut rest: &str) -> Result<Vec<Value>> {
         return Err("OpenCode 暂无可用模型，请检查登录后手动刷新。".into());
     }
     Ok(out)
-}
-
-fn selected<'a>(config: &'a Value, id: &str, value: &str, current: bool) -> Result<&'a Value> {
-    let mut matches = config["configOptions"]
-        .as_array()
-        .ok_or(STALE)?
-        .iter()
-        .filter(|v| v["id"] == id);
-    let opt = matches.next().ok_or(STALE)?;
-    if matches.next().is_some()
-        || opt["type"] != "select"
-        || (current && opt["currentValue"] != value)
-        || !opt["options"]
-            .as_array()
-            .is_some_and(|a| a.iter().any(|o| o["value"] == value))
-    {
-        return Err(STALE.into());
-    }
-    Ok(opt)
-}
-
-impl Connection {
-    pub(super) async fn configure(
-        &mut self,
-        sid: &str,
-        config: &Value,
-        model: &str,
-        effort: &str,
-    ) -> Result<()> {
-        selected(config, "model", model, false)?;
-        let mut cfg = self
-            .call(
-                "session/set_config_option",
-                json!({"sessionId":sid,"configId":"model","value":model}),
-            )
-            .await?;
-        selected(&cfg, "model", model, true)?;
-        if !effort.is_empty() {
-            selected(&cfg, "effort", effort, false)?;
-            cfg = self
-                .call(
-                    "session/set_config_option",
-                    json!({"sessionId":sid,"configId":"effort","value":effort}),
-                )
-                .await?;
-        }
-        confirmed(&cfg, model, effort)
-    }
-}
-
-pub(super) fn confirmed(cfg: &Value, model: &str, effort: &str) -> Result<()> {
-    selected(cfg, "model", model, true)?;
-    if !effort.is_empty() {
-        selected(cfg, "effort", effort, true)?;
-    } else if cfg["configOptions"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|v| v["id"] == "effort"))
-    {
-        return Err(STALE.into());
-    }
-    selected(cfg, "mode", "build", true)?;
-    Ok(())
 }
 
 #[cfg(test)]

@@ -60,6 +60,7 @@ async fn fork_rejects_the_parent_and_an_incorrect_tip_before_sending() {
     let point = ForkPoint {
         thread: "a".into(),
         turn: "first".into(),
+        opencode: None,
     };
     let open = OpenThread::Fork(&point);
     let parent = open_peer(READY, Mode::ReadOnly, open).await;

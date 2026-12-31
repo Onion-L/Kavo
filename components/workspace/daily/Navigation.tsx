@@ -45,7 +45,7 @@ export function navigation(
   canvasWidth: () => number,
   locate?: (query: string, target: MessageTarget) => void,
 ) {
-  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "worktrees" | Chat | Prompt | RewindTarget | MoveTarget | undefined>();
+  const modal = signal<"folders" | "projects" | "new" | "search" | "inbox" | "settings" | "projectSettings" | "usage" | "limits" | "worktrees" | Chat | Prompt | RewindTarget | MoveTarget | undefined>();
   const creating = signal(false);
   const treeSource = signal<{ project: Project; create: boolean }>();
   function worktrees(project: Project, create = false) {
@@ -88,7 +88,8 @@ export function navigation(
     const selected = filter();
     if (selected === "Archived") return app.archives();
     if (selected === "Blank sessions") return app.sessions().filter((c) => matchesFilter(c, selected));
-    return selected === "All" ? history() : history().filter((c) => matchesFilter(c, selected));
+    return selected === "All" ? history().filter((c) => c.pinned() || !app.sideParent(c))
+      : history().filter((c) => matchesFilter(c, selected));
   });
   const groups = computed(() => {
     const pinned: Chat[] = [];
@@ -362,6 +363,10 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
     if (popup()?.target === chat) popup.set(undefined);
   });
   const title = computed(() => sessionTitle(chat));
+  const selected = () => {
+    const current = nav.app.chat();
+    return current === chat || (!!current && !current.pinned() && nav.filter() === "All" && nav.app.sideParent(current) === chat);
+  };
   const edge = signal<"before" | "after">();
   function accepts(value: unknown) {
     const source = nav.dragSource(value);
@@ -427,7 +432,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
         }
         accessibilityLabel={title()}
         accessibilityDescription={description() || undefined}
-        selected={nav.app.chat() === chat}
+        selected={selected()}
         selectedStyle={{ backgroundColor: tc("#222222") }}
         onPress={() => nav.select(chat)}
       >
@@ -438,7 +443,7 @@ function SessionRow(p: { nav: Navigation; chat: Chat; popup: Signal<SidebarPopup
         <Text
           style={{
             flex: 1, fontFamily: font.regular, fontSize: 13, numberOfLines: 1, textOverflow: "ellipsis",
-            color: nav.app.chat() === chat || chat.unread() ? tc("#F5F5F5") : tc("#AAAAAA"),
+            color: selected() || chat.unread() ? tc("#F5F5F5") : tc("#AAAAAA"),
           }}
           onTextLayout={({ lines }) => clipped.set(lines[0]?.text !== title())}
         >
@@ -922,6 +927,10 @@ export function Header(p: {
   const { nav } = p;
   const app = nav.app;
   const width = signal(1000);
+  const sides = computed(() => {
+    const parent = app.chat();
+    return parent ? app.sessions().filter((c) => app.sideParent(c) === parent) : [];
+  });
   const height = () => (p.height < 680 || !app.chat()?.messages().length ? 48 : 66);
   return (
     <View
@@ -977,6 +986,26 @@ export function Header(p: {
                 <Icon name="down" size={14} />
               </NavigationMenu>
             </View>
+            <If when={app.sideParent(chat())}>
+              {(parent) => (
+                <Button testID="返回主会话" accessibilityLabel="返回主会话" onPress={() => nav.select(parent())}
+                  class={row + " h-7 px-2 gap-1.5 rounded-lg hover:bg-hover"}>
+                  <Icon name="undo" size={14} color={muted} />
+                  <Label size={12.5}>主会话</Label>
+                </Button>
+              )}
+            </If>
+            <If when={sides().length}>
+              <NavigationMenu label="旁支会话" hint="切换旁支会话" class="flex-row items-center h-7 gap-1.5 px-2" end
+                options={sides().map((c) => ({
+                  title: sessionTitle(c), icon: status(c)?.icon ?? "chat", run: () => nav.select(c),
+                }))}>
+                <Icon name="chat" size={14} color={muted} />
+                <Label size={12.5}>旁支</Label>
+                <If when={sides().some((c) => c.unread() || taskOf(c))}><UnreadDot /></If>
+                <Icon name="down" size={12} />
+              </NavigationMenu>
+            </If>
             <View class="flex-row gap-1" ref={(node) => { nav.card.anchor = node; }}>
               <Button
                 testID="workspace-card-toggle"
@@ -1467,8 +1496,8 @@ export function Dialogs(p: { nav: Navigation; height: number; width: number }) {
       <If when={nav.modal() === "settings" || nav.modal() === "projectSettings"}>
         <Settings nav={nav} width={p.width} height={p.height} />
       </If>
-      <If when={nav.modal() === "usage"}>
-        <UsageDialog app={nav.app} width={p.width} height={p.height} close={nav.close} />
+      <If when={nav.modal() === "usage" || nav.modal() === "limits"}>
+        <UsageDialog limits={nav.modal() === "limits"} app={nav.app} width={p.width} height={p.height} close={nav.close} />
       </If>
       <If when={rewind()}>{(target) => <RewindDialog app={nav.app} target={target()} close={nav.close} />}</If>
       <If when={move()}>{(target) => <MoveSessionDialog nav={nav} target={target()} height={p.height} />}</If>

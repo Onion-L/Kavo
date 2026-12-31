@@ -1,135 +1,32 @@
-use crate::{Harness, Mode, stdio::Pipe};
-use serde_json::{Value, json};
-use std::{
-    env,
-    path::{Path, PathBuf},
-    process::Stdio,
-    time::Duration,
+use crate::{Harness, stdio::Pipe};
+#[cfg(test)]
+use crate::{
+    Mode,
+    opencode::{command, executable, verify_version},
 };
-use tokio::{io::AsyncReadExt, process::Command, time::timeout};
+use serde_json::{Value, json};
+use std::env;
+use std::time::Duration;
+#[cfg(test)]
+use std::{path::Path, process::Stdio};
+use tokio::{process::Command, time::timeout};
 
 mod agent;
 mod antigravity;
 pub(crate) use agent::agent_models;
 mod elicitation;
-mod idle;
 mod kimi;
-mod models;
-mod replay;
-pub(crate) mod summary;
-mod tools;
+const STALE: &str = "OpenCode 模型或推理强度已变更，请刷新列表并重新选择。";
+pub(crate) mod tools;
 mod turn;
-pub(crate) use models::list_models;
-pub(crate) use turn::{Worker, run};
+pub(crate) use turn::run;
 
 type Result<T> = std::result::Result<T, String>;
 const FRAME: usize = crate::stdio::PROMPT_LIMIT;
 const STARTUP: Duration = Duration::from_secs(20);
 
-const MISSING: &str = "找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。";
 const CLOSED: &str = "OpenCode 连接已断开。";
 const INVALID: &str = "OpenCode 返回了无效的 ACP 消息。";
-pub(crate) const VERSION: &str = "1.19.6";
-
-pub(crate) fn executable(name: &str) -> Result<PathBuf> {
-    crate::find_cli(name, "opencode", MISSING)
-}
-
-pub(crate) fn data_home() -> Result<PathBuf> {
-    env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|p| p.join(".local/share")))
-        .filter(|p| p.is_absolute())
-        .ok_or_else(|| MISSING.into())
-}
-
-fn command(exe: &Path, home: &Path, mode: Mode) -> Result<Command> {
-    crate::isolation::check(exe.to_str().ok_or(MISSING)?)?;
-    std::fs::create_dir_all(home).map_err(|_| "无法准备 OpenCode 数据目录。")?;
-    let (edit, bash, external) = match mode {
-        Mode::ReadOnly => ("deny", "deny", "deny"),
-        Mode::Confirm => ("ask", "ask", "deny"),
-        Mode::AutoEdit => ("allow", "ask", "deny"),
-        Mode::FullAccess => ("allow", "allow", "allow"),
-    };
-    let permissions = json!({"*":"deny","read":"allow","glob":"allow","grep":"allow","list":"allow",
-        "edit":edit,"bash":bash,"external_directory":external});
-    let mut c = Command::new(exe);
-    c.env_clear();
-    for k in [
-        "PATH",
-        "LANG",
-        "TMPDIR",
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY",
-        "SSL_CERT_FILE",
-        "KAVO_LAUNCH_LOG",
-    ] {
-        if let Some(v) = env::var_os(k) {
-            c.env(k, v);
-        }
-    }
-    let data = data_home()?;
-    c.env("HOME", home)
-        .env("XDG_DATA_HOME", data)
-        .env("XDG_CONFIG_HOME", home.join("config"))
-        .env("XDG_STATE_HOME", home.join("state"))
-        .env("XDG_CACHE_HOME", home.join("cache"))
-        .env("OPENCODE_DB", home.join(summary::DATABASE))
-        .env("OPENCODE_DISABLE_AUTOUPDATE", "true")
-        .env("OPENCODE_DISABLE_PROJECT_CONFIG", "true")
-        .env("OPENCODE_DISABLE_DEFAULT_PLUGINS", "true")
-        .env("OPENCODE_DISABLE_CLAUDE_CODE", "true")
-        .env("OPENCODE_PERMISSION", permissions.to_string())
-        .env(
-            "OPENCODE_CONFIG_CONTENT",
-            json!({"share":"disabled","permission":permissions,"lsp":false,"formatter":false})
-                .to_string(),
-        )
-        .current_dir(home)
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped());
-    Ok(c)
-}
-
-pub(crate) async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>> {
-    timeout(STARTUP, async {
-        let mut child = c.spawn().map_err(|_| MISSING)?;
-        let mut bytes = Vec::new();
-        child
-            .stdout
-            .take()
-            .ok_or(CLOSED)?
-            .take(limit as u64 + 1)
-            .read_to_end(&mut bytes)
-            .await
-            .map_err(|_| CLOSED)?;
-        if bytes.len() > limit {
-            return Err("OpenCode 输出过大，请缩小模型范围。".into());
-        }
-        if !child.wait().await.map_err(|_| CLOSED)?.success() {
-            return Err("OpenCode 命令失败，请检查 CLI 配置和登录。".into());
-        }
-        Ok(bytes)
-    })
-    .await
-    .map_err(|_| "OpenCode 启动超时。")?
-}
-
-async fn verify_version(exe: &Path, home: &Path) -> Result<()> {
-    let mut version = command(exe, home, Mode::ReadOnly)?;
-    version.arg("--version");
-    let raw = output(version, 256).await?;
-    crate::cli_version::require(
-        "OpenCode",
-        std::str::from_utf8(raw.trim_ascii()).ok(),
-        VERSION,
-    )
-}
-
 fn response_error(msg: &Value) -> Result<Option<&Value>> {
     let Some(error) = msg.get("error") else {
         return Ok(None);
@@ -180,16 +77,15 @@ struct Connection {
     sequence: u64,
     images: bool,
     resume: bool,
-    supports_close: bool,
-    reusable: bool,
-    load: bool,
 }
 
 impl Connection {
+    #[cfg(test)]
     async fn start(exe: &Path, home: &Path, cwd: &str, mode: Mode) -> Result<Self> {
         Self::connect(exe, home, cwd, mode, STARTUP).await
     }
 
+    #[cfg(test)]
     async fn connect(
         exe: &Path,
         home: &Path,
@@ -203,27 +99,11 @@ impl Connection {
             .await
     }
 
-    async fn start_turn(exe: &Path, home: &Path, cwd: &str, mode: Mode) -> Result<Self> {
-        let (version, peer) = tokio::join!(
-            biased;
-            verify_version(exe, home),
-            async { Self::launch(exe, home, cwd, mode) },
-        );
-        if let Err(error) = version {
-            if let Ok(mut peer) = peer {
-                peer.pipe.kill().await;
-            }
-            return Err(error);
-        }
-        peer?.initialize(STARTUP).await
-    }
-
+    #[cfg(test)]
     fn launch(exe: &Path, home: &Path, cwd: &str, mode: Mode) -> Result<Self> {
         let mut c = command(exe, home, mode)?;
-        c.args(["acp", "--pure"])
-            .current_dir(cwd)
-            .stdin(Stdio::piped());
-        Self::open(Harness::Opencode, &mut c)
+        c.arg("acp").current_dir(cwd).stdin(Stdio::piped());
+        Self::open(Harness::Kimi, &mut c)
     }
 
     fn open(harness: Harness, c: &mut Command) -> Result<Self> {
@@ -235,9 +115,6 @@ impl Connection {
             sequence: 0,
             images: false,
             resume: false,
-            supports_close: false,
-            reusable: false,
-            load: false,
         })
     }
 
@@ -264,7 +141,6 @@ impl Connection {
                 init["_meta"]["modelState"]["availableModels"].is_array()
                     && init["_meta"]["agentVersion"].is_string()
             }
-            Harness::Opencode => true,
             _ => false,
         };
         if !matches {
@@ -292,17 +168,10 @@ impl Connection {
         self.initial_models = init["_meta"]["modelState"].clone();
         self.images = init["agentCapabilities"]["promptCapabilities"]["image"] == true;
         self.resume = init["agentCapabilities"]["sessionCapabilities"]["resume"].is_object();
-        self.supports_close = init["agentCapabilities"]["sessionCapabilities"]["close"].is_object();
-        self.load = init["agentCapabilities"]["loadSession"] == true;
         Ok(self)
     }
 
-    async fn session(
-        &mut self,
-        cwd: &str,
-        original: &str,
-        history: Option<crate::store::Transcript>,
-    ) -> Result<(String, Value)> {
+    async fn session(&mut self, cwd: &str, original: &str) -> Result<(String, Value)> {
         let mut params = json!({"cwd":cwd,"mcpServers":[]});
         let method = if original.is_empty() {
             "session/new"
@@ -310,19 +179,11 @@ impl Connection {
             params["sessionId"] = json!(original);
             if self.resume {
                 "session/resume"
-            } else if self.load && history.is_some() {
-                "session/load"
             } else {
                 return Err("当前 OpenCode 不支持恢复原线程。".into());
             }
         };
-        let mut replay = history.map(|h| replay::Replay::new(original, h));
-        let result = self
-            .rpc_checked(method, params, STARTUP, replay.as_mut())
-            .await?;
-        if let Some(replay) = replay {
-            replay.finish()?;
-        }
+        let result = self.call(method, params).await?;
         let id = match result.get("sessionId") {
             None => original,
             Some(v) => v.as_str().ok_or(INVALID)?,
@@ -378,16 +239,6 @@ impl Connection {
     }
 
     async fn rpc(&mut self, method: &str, params: Value, deadline: Duration) -> Result<Value> {
-        self.rpc_checked(method, params, deadline, None).await
-    }
-
-    async fn rpc_checked(
-        &mut self,
-        method: &str,
-        params: Value,
-        deadline: Duration,
-        mut replay: Option<&mut replay::Replay<'_>>,
-    ) -> Result<Value> {
         self.sequence += 1;
         let id = self.sequence;
         self.write(json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}))
@@ -407,11 +258,9 @@ impl Connection {
                         let options = msg["params"]["update"]["configOptions"].take();
                         if !options.is_array() || announced.as_ref().is_some_and(|v| v != &options)
                         {
-                            return Err(models::STALE.into());
+                            return Err(STALE.into());
                         }
                         announced = Some(options);
-                    } else if let Some(check) = replay.as_deref_mut() {
-                        check.observe(&msg)?;
                     }
                     continue;
                 }
@@ -425,7 +274,7 @@ impl Connection {
                     return Err(INVALID.into());
                 }
                 if announced.is_some_and(|v| v != msg["result"]["configOptions"]) {
-                    return Err(models::STALE.into());
+                    return Err(STALE.into());
                 }
                 return Ok(msg["result"].take());
             }
@@ -448,33 +297,6 @@ mod tests {
             "当前 OpenCode 模型不可用，请切换模型或稍后再试。"
         );
         assert!(!authentication_error(&err));
-    }
-
-    #[tokio::test]
-    async fn turn_start_rechecks_version_before_any_protocol_input() {
-        let exe = executable(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/acp.py")).unwrap();
-        let home = env::temp_dir().join(format!("kavo startup gate {}", std::process::id()));
-        std::fs::create_dir(&home).unwrap();
-        for name in ["version-barrier", "bad-version"] {
-            std::fs::write(home.join(name), "").unwrap();
-        }
-        let cwd = home.to_str().unwrap();
-        let error = Connection::start_turn(&exe, &home, cwd, Mode::Confirm)
-            .await
-            .err()
-            .unwrap();
-        assert!(error.contains("1.19.7"));
-        assert!(!home.join("received").exists());
-        let pid = std::fs::read_to_string(home.join("peer-started")).unwrap();
-        assert!(
-            !std::process::Command::new("/bin/kill")
-                .args(["-0", pid.trim()])
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[tokio::test]
@@ -539,32 +361,11 @@ mod tests {
         let mut c = Connection::start(&exe, &home, home.to_str().unwrap(), Mode::ReadOnly)
             .await
             .unwrap();
-        let (id, config) = c.session(home.to_str().unwrap(), "", None).await.unwrap();
+        let (id, _) = c.session(home.to_str().unwrap(), "").await.unwrap();
         assert_eq!(id, "a");
-        for (model, effort, ok) in [
-            ("basic", "", true),
-            ("smart", "high", true),
-            ("smart", "default", true),
-            ("basic", "", true),
-            ("smart", "", false),
-            ("smart", "missing", false),
-            ("basic", "low", false),
-            ("unsupported", "", false),
-        ] {
-            assert_eq!(
-                c.configure(&id, &config, &format!("local/{model}"), effort)
-                    .await
-                    .is_ok(),
-                ok
-            );
-        }
+        assert!(c.session(home.to_str().unwrap(), "wrong").await.is_err());
         assert!(
-            c.session(home.to_str().unwrap(), "wrong", None)
-                .await
-                .is_err()
-        );
-        assert!(
-            c.session(home.to_str().unwrap(), "invalid-id", None)
+            c.session(home.to_str().unwrap(), "invalid-id")
                 .await
                 .is_err()
         );

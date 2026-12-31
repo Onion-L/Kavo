@@ -819,10 +819,10 @@ export function Conversation(p: Props) {
                 paddingTop: i() ? turnGap() : 0,
               }}
             >
-              <If when={turn().user?.handoff}>
+              <If when={turn().user?.fresh || turn().user?.handoff}>
                 <View class="select-none flex-row items-center gap-3 mb-4">
                   <View class="flex-1 h-px bg-[#FFFFFF12]" />
-                  <Label color={muted} size={12}>{turn().user?.handoff}</Label>
+                  <Label color={muted} size={12}>{turn().user?.fresh ? "新上下文" : turn().user?.handoff}</Label>
                   <View class="flex-1 h-px bg-[#FFFFFF12]" />
                 </View>
               </If>

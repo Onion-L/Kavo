@@ -178,6 +178,14 @@ fn with_reviews(turn: &Turn, mut prefix: Option<String>) -> Option<String> {
     prefix
 }
 
+fn retained_count(session: &Session, harness: Harness) -> usize {
+    if harness == Harness::Opencode {
+        session.retained_end()
+    } else {
+        session.retained
+    }
+}
+
 fn history_prefix(session: &Session, index: usize) -> Option<String> {
     let turn = &session.turns[index];
     let retained;
@@ -186,12 +194,9 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
     } else if let Some(fork) = opening_fork(session, index) {
         return Some(fork.prefix());
     } else {
-        let end = if session.binding(&turn.binding_id)?.harness == Harness::Opencode {
-            session.retained_end()
-        } else {
-            session.retained
-        };
-        if end == 0
+        let end = retained_count(session, session.binding(&turn.binding_id)?.harness);
+        let start = session.context_starts.last().copied().unwrap_or_default();
+        if end <= start
             || session.turns[end..index]
                 .iter()
                 .any(|t| t.binding_id == turn.binding_id && t.status != Status::NotSent)
@@ -200,7 +205,7 @@ fn history_prefix(session: &Session, index: usize) -> Option<String> {
         }
         let mut blocks = Vec::new();
         let mut room = 16_000;
-        for prev in session.turns[..end].iter().rev() {
+        for prev in session.turns[start..end].iter().rev() {
             if prev.binding_id != turn.binding_id || prev.status != Status::Completed {
                 continue;
             }
@@ -264,20 +269,31 @@ fn quoted_context(context: &str) -> String {
 pub(crate) struct ForkPoint {
     pub thread: String,
     pub turn: String,
+    pub opencode: Option<OpenCodeOrigin>,
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct OpenCodeOrigin {
+    pub session: String,
+    pub binding: String,
+    pub answer: String,
 }
 
 impl Fork {
-    fn codex_point(&self, snapshot: &Snapshot, d: &Dispatch, command: &str) -> Option<ForkPoint> {
+    fn native_point(&self, snapshot: &Snapshot, d: &Dispatch, command: &str) -> Option<ForkPoint> {
         let key = self.turn_key.as_ref()?;
         let source = snapshot.sessions.iter().find(|s| s.id == self.session_id)?;
-        if d.harness != Harness::Codex || source.identity != d.identity || source.protected() {
+        if !matches!(d.harness, Harness::Codex | Harness::Opencode)
+            || source.identity != d.identity
+            || source.needs_review
+        {
             return None;
         }
-        let turn = source.turns[source.retained..]
+        let turn = source.turns[retained_count(source, d.harness)..]
             .iter()
             .find(|t| t.key == *key)?;
         let binding = source.binding(&turn.binding_id)?;
-        if binding.harness != Harness::Codex
+        if binding.harness != d.harness
             || binding.command != command
             || binding.thread_id.is_empty()
             || turn.turn_id.is_empty()
@@ -288,16 +304,25 @@ impl Fork {
         let ForkMessage::Reply(selected) = self.messages.last()? else {
             return None;
         };
-        let answer = turn.items.iter().rev().find_map(|item| match &item.body {
-            Body::Reply(r) if !r.text.trim().is_empty() => Some(r),
+        let (answer, id) = turn.items.iter().rev().find_map(|item| match &item.body {
+            Body::Reply(r) if !r.text.trim().is_empty() => Some((r, &item.native_id)),
             _ => None,
         })?;
-        if selected != answer {
+        if selected != answer || (d.harness == Harness::Opencode && id.is_empty()) {
             return None;
         }
         Some(ForkPoint {
             thread: binding.thread_id.clone(),
-            turn: turn.turn_id.clone(),
+            turn: if d.harness == Harness::Opencode {
+                id.clone()
+            } else {
+                turn.turn_id.clone()
+            },
+            opencode: (d.harness == Harness::Opencode).then(|| OpenCodeOrigin {
+                session: self.session_id.clone(),
+                binding: turn.binding_id.clone(),
+                answer: answer.text.clone(),
+            }),
         })
     }
 
@@ -320,6 +345,9 @@ impl Fork {
             bytes = limit - text.len();
         }
         parts.reverse();
+        if !self.activity.is_empty() {
+            parts.push(self.activity.clone());
+        }
         quoted_context(&parts.join("\n\n"))
     }
 }
@@ -327,6 +355,7 @@ impl Fork {
 fn opening_fork(session: &Session, index: usize) -> Option<&Fork> {
     session.fork.as_ref().filter(|_| {
         session.retained == 0
+            && session.context_starts.is_empty()
             && session.turns[index].consumed.handoff.is_none()
             && session.turns[..index]
                 .iter()
@@ -357,7 +386,7 @@ pub(in crate::store) fn verify(
         if session.turn_offset > 0 {
             prior = super::tables::prior_turns(&tx, session, &dispatch.binding_id, history)?;
         } else {
-            for turn in session.turns[session.retained..index]
+            for turn in session.turns[retained_count(session, dispatch.harness)..index]
                 .iter()
                 .filter(|turn| turn.binding_id == dispatch.binding_id && !turn.turn_id.is_empty())
             {
@@ -372,61 +401,20 @@ pub(in crate::store) fn verify(
         }
     }
     tx.commit()?;
-    if let Some(point) =
-        opening_fork(session, index).and_then(|fork| fork.codex_point(&snapshot, dispatch, command))
+    if let Some(fork) = opening_fork(session, index)
+        && let Some(point) = fork.native_point(&snapshot, dispatch, command)
     {
         prior.insert(point.turn.clone(), None);
         return Ok((
             prior,
-            with_reviews(&session.turns[index], None),
+            with_reviews(
+                &session.turns[index],
+                (!fork.activity.is_empty()).then(|| quoted_context(&fork.activity)),
+            ),
             thread.is_empty().then_some(point),
         ));
     }
     Ok((prior, context_prefix(session, index), None))
-}
-
-pub(crate) type Transcript = std::collections::VecDeque<(Option<String>, String)>;
-
-pub(in crate::store) fn transcript(
-    db: &mut Connection,
-    d: &Dispatch,
-    command: &str,
-) -> StoreResult<Transcript> {
-    let tx = db.transaction()?;
-    let snapshot = super::tables::for_session(&tx, &d.session_id)?.ok_or(StoreError::Invalid)?;
-    let (thread, session, _) = pending_history(&snapshot, d, command)?;
-    if thread != d.thread_id || thread.is_empty() {
-        return Err(StoreError::Invalid);
-    }
-    let mut out = Transcript::new();
-    let mut ids = std::collections::HashSet::new();
-    for (index, turn) in session.turns[..session.turns.len() - 1]
-        .iter()
-        .enumerate()
-        .skip(session.retained_end())
-        .filter(|(_, t)| t.binding_id == d.binding_id && t.status != Status::NotSent)
-    {
-        if !turn.consumed.attachments.is_empty()
-            || !turn.consumed.skills.is_empty()
-            || final_replies(turn).is_none()
-        {
-            return Err(StoreError::Invalid);
-        }
-        for item in &turn.items {
-            match &item.body {
-                Body::User { text } => out.push_back((
-                    None,
-                    context_prefix(session, index).unwrap_or_default() + text,
-                )),
-                Body::Reply(reply) if ids.insert(&item.native_id) => {
-                    out.push_back((Some(item.native_id.clone()), reply.text.clone()))
-                }
-                Body::Reply(_) => return Err(StoreError::Invalid),
-                _ => {}
-            }
-        }
-    }
-    Ok(out)
 }
 
 pub(in crate::store) fn move_sources(

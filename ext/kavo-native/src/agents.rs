@@ -285,6 +285,10 @@ pub(crate) fn prepare(
         return Err(CANCELLED.into());
     }
     req.verify_binding(cwd, command, thread, crate::store::DispatchHistory::Context)?;
+    verified_catalog(req, command)
+}
+
+pub(crate) fn verified_catalog(req: &Request, command: &str) -> AgentResult<(Harness, Catalog)> {
     let dispatch = req
         .dispatch
         .as_ref()

@@ -206,29 +206,12 @@ impl Shell {
     }
 }
 
-fn options(input: &Value) -> Option<(String, String)> {
-    let mut once = None;
-    let mut reject = None;
-    let mut ids = HashSet::new();
-    for entry in input.as_array()? {
-        let id = entry["optionId"].as_str()?;
-        if id.is_empty() || !ids.insert(id) {
-            return None;
-        }
-        match (entry["kind"].as_str()?, id) {
-            ("allow_once", "once") => once = Some(id.to_owned()),
-            ("reject_once", "reject") => reject = Some(id.to_owned()),
-            ("allow_always", "always") => {}
-            _ => return None,
-        }
-    }
-    Some((once?, reject?))
+pub(crate) enum Permission<'a> {
+    Acp(&'a Value),
+    Opencode { id: &'a Value, call: &'a Value },
 }
 
 fn permission_options(h: Harness, input: &Value) -> Option<(String, String)> {
-    if h == Harness::Opencode {
-        return options(input);
-    }
     let mut allow = None;
     let mut deny = None;
     let mut ids = HashSet::new();
@@ -419,13 +402,13 @@ fn proposal(cwd: &str, call: &Value, tool: &Tool) -> Option<(PathBuf, Option<Str
 }
 
 #[derive(Default)]
-pub(super) struct Tools {
+pub(crate) struct Tools {
     calls: HashMap<String, Tool>,
     pending: Option<Pending>,
 }
 
 impl Tools {
-    pub(super) fn update(&mut self, req: &mut Request, cwd: &str, u: &Value) -> Result<()> {
+    pub(crate) fn update(&mut self, req: &mut Request, cwd: &str, u: &Value) -> Result<()> {
         let normalized;
         let harness = req.dispatch.as_ref().map(|d| d.harness);
         let u = if harness == Some(Harness::Antigravity) {
@@ -532,31 +515,38 @@ impl Tools {
         tool.emit(req, id, cwd, output)
     }
 
-    pub(super) fn request(
+    pub(crate) fn request(
         &mut self,
         req: &mut Request,
         cwd: &str,
-        msg: &Value,
+        permission: Permission<'_>,
         turn: &str,
         ordinal: usize,
     ) -> Result<bool> {
-        let rpc = &msg["id"];
         if self.pending.is_some() || !(req.mode.asks() || cli_asks(req)) {
             return Ok(false);
         }
-        let p = &msg["params"];
-        let call = &p["toolCall"];
-        let Some(item) = call["toolCallId"].as_str() else {
-            return Ok(false);
-        };
-        let Some(tool) = self.calls.get_mut(item) else {
-            return Ok(false);
-        };
         let h = req
             .dispatch
             .as_ref()
             .map_or(Harness::Opencode, |d| d.harness);
-        let Some((once, reject)) = permission_options(h, &p["options"]) else {
+        let (rpc, call, subject, once, reject) = match permission {
+            Permission::Opencode { id, call } if h == Harness::Opencode => {
+                (id, call, None, "once".to_owned(), "reject".to_owned())
+            }
+            Permission::Acp(msg) if h != Harness::Opencode => {
+                let p = &msg["params"];
+                let Some((once, reject)) = permission_options(h, &p["options"]) else {
+                    return Ok(false);
+                };
+                (&msg["id"], &p["toolCall"], p.get("subject"), once, reject)
+            }
+            _ => return Ok(false),
+        };
+        let Some(item) = call["toolCallId"].as_str() else {
+            return Ok(false);
+        };
+        let Some(tool) = self.calls.get_mut(item) else {
             return Ok(false);
         };
         if tool.allowed || tool.state != "running" {
@@ -578,7 +568,7 @@ impl Tools {
                 if call.get("rawInput").is_none() && call.get("rawOutput").is_none() {
                     value["rawInput"] = json!({"command":shell.command,"cwd":shell.directory});
                 }
-                if let Some(subject) = p.get("subject")
+                if let Some(subject) = subject
                     && subject["command"] != shell.command
                 {
                     return Ok(false);
@@ -689,7 +679,7 @@ impl Tools {
         Ok(true)
     }
 
-    pub(super) fn waiting(&self) -> bool {
+    pub(crate) fn waiting(&self) -> bool {
         self.pending.is_some()
     }
 
@@ -699,6 +689,23 @@ impl Tools {
         req: &Request,
         cwd: &str,
         answer: Option<Answer>,
+    ) -> Result<()> {
+        self.resolve(req, cwd, answer, |rpc, option| {
+            let outcome = match option {
+                Some(id) => json!({"outcome":"selected","optionId":id}),
+                None => json!({"outcome":"cancelled"}),
+            };
+            conn.write(json!({"jsonrpc":"2.0","id":rpc,"result":{"outcome":outcome}}))
+        })
+        .await
+    }
+
+    pub(crate) async fn resolve<F: Future<Output = Result<()>>>(
+        &mut self,
+        req: &Request,
+        cwd: &str,
+        answer: Option<Answer>,
+        send: impl FnOnce(Value, Option<String>) -> F,
     ) -> Result<()> {
         let Some(p) = self.pending.as_ref() else {
             return Ok(());
@@ -734,12 +741,11 @@ impl Tools {
                     Action::Run(shell) => tool.command.as_ref() == Some(shell) && shell.valid(cwd),
                 });
         let outcome = match choice {
-            "allow" if valid => json!({"outcome":"selected","optionId":p.once}),
-            "deny" => json!({"outcome":"selected","optionId":p.reject}),
-            _ => json!({"outcome":"cancelled"}),
+            "allow" if valid => Some(p.once),
+            "deny" => Some(p.reject),
+            _ => None,
         };
-        conn.write(json!({"jsonrpc":"2.0","id":p.rpc,"result":{"outcome":outcome}}))
-            .await?;
+        send(p.rpc, outcome).await?;
         tool.allowed = choice == "allow" && valid;
         req.emit("resolved", &p.token, if valid { choice } else { "cancel" })?;
         if !valid {
@@ -784,7 +790,7 @@ mod tests {
             ("reject", "once"),
             ("once", "always"),
         ] {
-            assert!(options(&json!([{"kind":"allow_once","optionId":allow},{"kind":"reject_once","optionId":deny}])).is_none());
+            assert!(permission_options(Harness::Kimi, &json!([{"kind":"allow_once","optionId":allow},{"kind":"reject_once","optionId":deny}])).is_none());
         }
         let approved = Tool {
             allowed: true,
@@ -881,9 +887,10 @@ mod tests {
         fs::remove_file(&alias).unwrap();
         assert!(!check(&call));
         fs::remove_dir_all(root).unwrap();
-        assert!(options(&json!([{"kind":"allow_always","optionId":"a"},{"kind":"reject_once","optionId":"d"}])).is_none());
+        assert!(permission_options(Harness::Kimi, &json!([{"kind":"allow_always","optionId":"a"},{"kind":"reject_once","optionId":"d"}])).is_none());
         assert!(
-            options(
+            permission_options(
+                Harness::Kimi,
                 &json!([{"kind":"allow_once","optionId":"a"},{"kind":"reject_once","optionId":"a"}])
             )
             .is_none()

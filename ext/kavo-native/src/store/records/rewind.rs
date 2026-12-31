@@ -61,6 +61,10 @@ impl Snapshot {
             || text == "/compact"
             || new.turns != old.turns[..index]
             || new.retained != index
+            || new
+                .context_starts
+                .iter()
+                .ne(old.context_starts.iter().take_while(|&&i| i <= index))
             || new.opencode_retained != 0
             || draft.revision <= old.draft.revision
             || draft.handoff.is_some()
