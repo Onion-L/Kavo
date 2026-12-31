@@ -1820,6 +1820,20 @@ test("daily: only the project name in the greeting opens the picker and underlin
   expect(app.shows("project-search")).toBe(true);
 });
 
+test("daily standalone: the start without project link underlines on hover without a background", async () => {
+  const app = await workspace(false).app;
+  await add(app, "/work/Kavo");
+  const link = "start-without-project";
+  const label = "id:start-without-project >> text:或不使用项目开始";
+  const before = app.layout(link);
+  await app.hover(link);
+  expect(app.viewStyle(link)?.backgroundColor).toBeFalsy();
+  expect(app.spanStyle(label).underline).toBe(true);
+  expect(app.layout(link)).toEqual(before);
+  await app.hover("message");
+  expect(app.spanStyle(label).underline).toBe(false);
+});
+
 test("daily standalone: long project headings fit beside the inspector and can start a separate draft", async () => {
   const setup = workspace(false);
   const app = await setup.app;

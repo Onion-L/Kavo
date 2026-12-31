@@ -64,6 +64,8 @@ function Notice(p: { text: string }) {
   );
 }
 
+const greetingLink = "cursor-pointer hover:underline focus-visible:underline";
+
 function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: boolean }) {
   const { nav, chat } = p;
   const solo = isStandalone(chat.project);
@@ -104,14 +106,18 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
             testID="choose-project"
             accessibilityLabel={t("Choose project") + " " + chat.project.name}
             tooltip={<Tooltip class="no-underline">{chat.project.path}</Tooltip>}
-            class="min-w-0 shrink cursor-pointer underline-offset-4 hover:underline focus-visible:underline"
+            class={greetingLink + " min-w-0 shrink underline-offset-4"}
             onPress={nav.chooseProject}
           >
             <Label literal middle size={size()} weight={500}>{chat.project.name}</Label>
           </Button>
           <Label size={size()} weight={350}>中构建什么？</Label>
         </View>
-        <Button testID="start-without-project" class={row + " h-7 px-2"} onPress={nav.standalone}>
+        <Button
+          testID="start-without-project"
+          class={greetingLink + " flex-row items-center h-7 px-2 underline-offset-2"}
+          onPress={nav.standalone}
+        >
           <Label size={14} color={tc("#A1A1A1")}>或不使用项目开始</Label>
         </Button>
       </If>
