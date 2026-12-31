@@ -1,6 +1,6 @@
 46b09d58bd200ef5612ce11b28b6a850c93eb77ff3d764614e51956f18ed0c16  ./Icons-LICENSE.txt
 3c57143f22dac950efebf84002e360bba5458c7b90fe583b0667aaaef1a7256e  ./Lucide-LICENSE.txt
-a0cf1cc5475420a59b0b776f6bb54da3cb44288e439fbe3ddca506fedba848dc  ./NOTICE.md
+5038db6d6915ebb5fa4b1fe045ee39a53b894575aa161fb319f3ec2e86437270  ./NOTICE.md
 652128cf55a28bb958563ee372d0bd00208d9e6fd446f523f77aafd811eef8ca  ./editors/antigravity.svg
 0e3815f4e3fd8710eebab85e0f423778d97e2a8d9bd8d894e978dcf41920fb02  ./editors/cursor.svg
 dd21e248b54f627d67dbc791158d18e5c8ae4399657f9610702f77d45a018e70  ./editors/finder.png
@@ -98,6 +98,8 @@ ddc6c75dda15b011116cd569b6fb3123241229489697466394384edf1d0f5a2b  ./icons/trash-
 e00db983a63f2c13dffeec411ab043cdc6cb6171844a80e5c5c276290de3afed  ./icons/upload.svg
 6307defa7e3d0f8d3aaddade7b25862d90629c01eedf1ce1c5dbf4c33f8035bb  ./icons/x.svg
 eb3808374074f08fafb5b705613827067c1003265c36b56ec371eac626489ac1  ./icons/zap.svg
+90d3f561ba05a952df086c7c7334295b2bc4711ce0ba5c18fd67de94aac393c4  ./kavo/app-icon.png
+e85bb65c4153ff7cb71bcfc0de997e5de9b8dd437db673a8f6833d3309bfd9fc  ./kavo/app-icon.svg
 b8d8d7f0fd1bcd0e7c8a987ffd7a8c6358d327530e1f584fb050526193d98c09  ./kavo/commands/compact.svg
 ed79b5c2d88f7a5f85c2f7f69ba7686d68fe587b5f3449dd67fceed1eb1d8f5b  ./kavo/commands/model.svg
 c456eb2ad28b4224183eb0d88800fad683bacbc5854b17b97c8ee92944d492a7  ./kavo/commands/permissions.svg
@@ -108,6 +110,8 @@ a9290b195388710c90e70cf0cb29689dd695ae226afc0ecc3931757447babc9b  ./kavo/command
 52b985210a8e048ca60f3566de3aea3a36331287720f627e43bc224303b1969f  ./kavo/commands/test.svg
 71d3694c45cfdf048913e46981e1b52d85d0b07f45bc41b5229de2fc1be25f64  ./kavo/folder-dashed.svg
 2310fb8412f1e0a54c443ff9ffe55eee4c6e840af7e9b119443a4734df66d40c  ./kavo/link.svg
+be92044eda350f85c15fbc3bfd7022d6d52131caeb0957aba23e03e6d91eaf58  ./kavo/mascot.png
+27ce9144ddc62e9ace8fd13141d3395362606a4f3b47677d65a8dfe1abf35ec3  ./kavo/mascot.svg
 4c2c1040f9ebbb8ad2208c2ba315eb26219fa6cd2dd77f1e2799b6c09c44ccb0  ./kavo/progress-done.svg
 f94ce8fdc97f9ceeef6f2cc84d7d5c69f4ef5862a88d32b4d6413bdfbaa46347  ./kavo/progress-list.svg
 d264859776da9146e9a3bcc14fba97c9367890d2b10c988dd0ae13687645d5d1  ./kavo/split-horizontal.svg

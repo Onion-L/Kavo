@@ -1,6 +1,7 @@
 {
   "name": "Kavo",
   "id": "app.kavo.desktop",
+  "icon": "assets/kavo/app-icon.png",
   "schemes": ["kavo"],
   "version": "1.0.0",
   "build": 1,

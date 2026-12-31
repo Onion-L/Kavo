@@ -15,6 +15,11 @@ verify() (
 )
 
 verify assets
+icon=$(bun -p 'require("./nsh.json").icon')
+test "$icon" = "assets/kavo/app-icon.png" && test -s "$icon" || {
+  echo "Kavo application icon is missing or misconfigured" >&2
+  exit 1
+}
 cp -R assets "$work/copy"
 touch "$work/copy/icons/unlisted.svg"
 if verify "$work/copy" >/dev/null 2>&1; then exit 1; fi

@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1254" height="1254" viewBox="0 0 1254 1254">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#FCFCFD"/>
+      <stop offset=".15" stop-color="#F0F6FC"/>
+      <stop offset=".31" stop-color="#D9EDFB"/>
+      <stop offset=".49" stop-color="#BADFFB"/>
+      <stop offset=".66" stop-color="#96CDFB"/>
+      <stop offset=".81" stop-color="#71BAF9"/>
+      <stop offset=".93" stop-color="#55A8F5"/>
+      <stop offset=".977" stop-color="#4DA1F3"/>
+      <stop offset=".993" stop-color="#63AFF8"/>
+      <stop offset="1" stop-color="#57A3F2"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#9EABBA"/>
+      <stop offset=".25" stop-color="#97B8D8"/>
+      <stop offset=".86" stop-color="#4476A6"/>
+      <stop offset="1" stop-color="#346CA8"/>
+    </linearGradient>
+    <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="259" x2="0" y2="1024">
+      <stop stop-color="#181922"/>
+      <stop offset=".36" stop-color="#10111B"/>
+      <stop offset=".68" stop-color="#090913"/>
+      <stop offset=".82" stop-color="#090A17"/>
+      <stop offset=".91" stop-color="#0E1424"/>
+      <stop offset="1" stop-color="#243A55"/>
+    </linearGradient>
+    <radialGradient id="forehead" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(609 878) scale(459 421)">
+      <stop offset=".62" stop-color="#889DBA" stop-opacity="0"/>
+      <stop offset=".705" stop-color="#889DBA" stop-opacity=".06"/>
+      <stop offset=".77" stop-color="#889DBA" stop-opacity=".35"/>
+      <stop offset=".84" stop-color="#889DBA" stop-opacity=".84"/>
+      <stop offset=".925" stop-color="#889DBA" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#889DBA" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="crest" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(886 145) rotate(-43.4) scale(912 139)">
+      <stop offset=".39" stop-color="#97A5B9" stop-opacity=".87"/>
+      <stop offset=".51" stop-color="#97A5B9" stop-opacity=".78"/>
+      <stop offset=".66" stop-color="#97A5B9" stop-opacity=".5"/>
+      <stop offset=".81" stop-color="#97A5B9" stop-opacity=".19"/>
+      <stop offset=".94" stop-color="#97A5B9" stop-opacity=".02"/>
+      <stop offset="1" stop-color="#97A5B9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glint" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(900 458) rotate(-32) scale(271 105)">
+      <stop offset=".38" stop-color="#97A5B9" stop-opacity=".6"/>
+      <stop offset=".5" stop-color="#97A5B9" stop-opacity=".54"/>
+      <stop offset=".66" stop-color="#97A5B9" stop-opacity=".34"/>
+      <stop offset=".82" stop-color="#97A5B9" stop-opacity=".13"/>
+      <stop offset=".94" stop-color="#97A5B9" stop-opacity=".02"/>
+      <stop offset="1" stop-color="#97A5B9" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="temple" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(372 583) rotate(-34) scale(293 106)">
+      <stop stop-color="#95A1B1" stop-opacity=".84"/>
+      <stop offset=".46" stop-color="#95A1B1" stop-opacity=".6"/>
+      <stop offset=".75" stop-color="#95A1B1" stop-opacity=".19"/>
+      <stop offset="1" stop-color="#95A1B1" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="upper-contour">
+      <use xlink:href="#long-ear"/>
+      <use xlink:href="#head"/>
+    </clipPath>
+  </defs>
+  <g id="tile" fill="url(#sky)" stroke="url(#rim)" stroke-width="3">
+    <path id="outline" d="
+      M420 94H812
+      C922 94 968 96 1022 124
+      C1077 153 1117 202 1135 262
+      C1154 322 1156 370 1156 459
+      V784
+      C1156 878 1153 922 1134 975
+      C1113 1037 1072 1091 1018 1119
+      C958 1150 909 1158 812 1158
+      H420
+      C323 1158 274 1150 214 1119
+      C160 1091 119 1037 98 975
+      C79 922 77 878 77 784
+      V459
+      C77 370 79 322 98 262
+      C117 202 157 153 212 124
+      C266 96 310 94 420 94Z"/>
+    <use xlink:href="#outline" transform="translate(7.4 7.5) scale(.988)" fill="none" stroke="#FFFFFF" stroke-width="9" opacity=".13"/>
+  </g>
+  <g id="mascot">
+    <g id="body" fill="url(#ink)">
+      <path id="long-ear" d="
+        M439 620
+        C501 598 514 586 609 500
+        C749 373 861 259 941 259
+        C993 259 1026 296 1026 344
+        C1026 413 968 448 867 488
+        C749 538 655 598 655 639
+        C655 652.73 662.4 659.84 674.04 659.84
+        C639 752 493 732 439 620Z"/>
+      <path id="short-ear" d="
+        M674.04 659.84
+        C681.05 659.84 689.6 657.26 699 652
+        C767 613 902 484 970 484
+        C1013 484 1041 513 1041 554
+        C1041 620 974 651 917 667
+        C849 687 783 705 783 735
+        C736 811 632 741 674.04 659.84Z"/>
+      <path id="head" d="
+        M526 1034
+        C334 1034 236 973 236 858
+        C236 772 303 668 439 620
+        C533 598 606 646 674.04 659.84
+        C729 674 769 691 783 735
+        C783 749 827 782 827 857
+        C827 978 725 1034 526 1034Z"/>
+    </g>
+    <g id="reflections">
+      <use xlink:href="#head" fill="url(#forehead)"/>
+      <g clip-path="url(#upper-contour)">
+        <rect width="1254" height="1254" fill="url(#temple)"/>
+        <rect width="1254" height="1254" fill="url(#crest)"/>
+      </g>
+      <use xlink:href="#short-ear" fill="url(#glint)"/>
+    </g>
+    <g id="eyes" fill="#FFFFFF">
+      <path id="left-eye" d="M369 735C386 735 399 758 399 793C399 845 369 908 346 908C328 908 316 882 316 847C316 794 342 735 369 735Z"/>
+      <path id="right-eye" d="M552 704C573 704 582 724 582 753C582 813 535 900 496 900C479 900 468 881 468 851C468 790 512 704 552 704Z"/>
+    </g>
+  </g>
+</svg>
