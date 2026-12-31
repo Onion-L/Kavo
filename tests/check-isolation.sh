@@ -26,3 +26,17 @@ for probe in default fallback; do
   grep -qx 'Unexpected CLI launches: 8' "$work/result"
 done
 echo 'Test runner rejected default and fallback CLI launches'
+
+HOME="$work" OPENCODE_PERMISSION='{}' OPENCODE_SERVER_PASSWORD='isolated-fixture-password' python3 -I -B - <<'PY'
+import sys
+from unittest.mock import patch
+
+sys.path.insert(0, 'tests')
+from opencode_server import serve
+
+sys.argv = ['acp.py', 'serve', '--pure', '--hostname', '127.0.0.1', '--port', '0']
+with patch('socket.getfqdn', side_effect=AssertionError('OpenCode fixture must not resolve host names')), \
+     patch('socketserver.BaseServer.serve_forever') as run:
+    serve()
+    run.assert_called_once()
+PY

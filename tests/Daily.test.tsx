@@ -2616,6 +2616,7 @@ test("daily handoff: interrupted and failed work reaches the next CLI without ra
   await app.press("Settings");
   await configureProviderFixtures(app, ["opencode"]);
   await app.keyboard.press("alt+m");
+  await app.waitFor("opencode-filter");
   await app.press("opencode-filter");
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
@@ -3111,8 +3112,10 @@ async function claudeTaskWindow() {
   await configureProviderFixtures(app, ["codex", "claude"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
+  await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
   await app.waitFor("message");
   await app.keyboard.press("alt+m");
+  await app.waitFor("claude-filter");
   await app.press("claude-filter");
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
@@ -3214,8 +3217,10 @@ async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers
   await configureProviderFixtures(app, providers ? ["codex", "claude", "opencode"] : ["codex"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
+  await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
   await app.waitFor("message");
   await app.keyboard.press("alt+m");
+  await app.waitFor("codex-filter");
   await app.press("codex-filter");
   await app.waitFor("model-other-folder");
   await app.press("model-other-folder");
@@ -3287,8 +3292,10 @@ for (const harness of ["opencode", "claude"] as const) {
     await app.waitFor("skills-" + harness);
     await app.press("skills-" + harness);
     await app.press("add-folder");
+    await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
     await app.waitFor("message");
     await app.keyboard.press("alt+m");
+    await app.waitFor(harness + "-filter");
     await app.press(harness + "-filter");
     await app.waitFor("model-local/basic");
     await app.press("model-local/basic");
@@ -3550,6 +3557,7 @@ test("queue keys: a first queued message can start on its chosen provider", asyn
   await app.type("message", "queue-without-context");
   await app.keyboard.press("mod+enter");
   await app.press("queue-model");
+  await app.waitFor("claude-filter");
   await app.press("claude-filter");
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
@@ -3847,10 +3855,12 @@ for (const history of [true, false]) {
     await app.type("message", "independent");
     expect(app.shows("queue-model-1")).toBe(true);
     await app.press("queue-model-1");
+    await app.waitFor("model-catalog");
     const queueChip = app.layout("queue-model-1")!;
     const queueMenu = app.layout("model-catalog")!;
     expect(queueMenu.y + queueMenu.height).toBe(queueChip.y - 6);
     expect(queueMenu.x + queueMenu.width).toBe(queueChip.x + queueChip.width);
+    await app.waitFor("claude-filter");
     await app.press("claude-filter");
     await app.waitFor("model-local/basic");
     await app.press("model-local/basic");
@@ -3858,6 +3868,7 @@ for (const history of [true, false]) {
     if (!history) await app.press("queue-history");
     await app.keyboard.press("escape");
     await app.press("model-picker");
+    await app.waitFor("model-catalog");
     const liveChip = app.layout("model-picker")!;
     const liveMenu = app.layout("model-catalog")!;
     expect(liveMenu.y + liveMenu.height).toBe(liveChip.y - 6);
@@ -3898,6 +3909,7 @@ test("queue routing: hand off to OpenCode with the chosen variant", async () => 
   const app = await routedQueue();
   await addQueued(app, "queue-opencode");
   await app.press("queue-model");
+  await app.waitFor("opencode-filter");
   await app.press("opencode-filter");
   await app.waitFor("model-local/smart");
   await app.press("model-local/smart");
@@ -3915,6 +3927,7 @@ test("queue routing: resume the source after removing a rejected handoff", async
   const app = await routedQueue();
   await addQueued(app, "login-expired", "source still works");
   await app.press("queue-model");
+  await app.waitFor("opencode-filter");
   await app.press("opencode-filter");
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");

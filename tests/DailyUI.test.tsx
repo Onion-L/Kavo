@@ -2333,6 +2333,7 @@ test("daily models: keyboard selection and Escape in a compact split never send"
   await app.type("message", "草稿");
   const before = setup.calls.length;
   await app.keyboard.press("alt+m");
+  await app.waitFor("model-catalog");
   const popup = app.layout("model-catalog")!;
   const trigger = app.layout("model-picker")!;
   expect(popup.clipped).toBe(false);
@@ -2444,6 +2445,7 @@ test("daily models: a long compact catalog scrolls the ninth choice into view", 
   await app.setViewport(800, 600);
   await app.paste("message", { text: "长草稿\n".repeat(40) });
   await app.press("model-picker");
+  await app.waitFor("model-catalog");
   await app.keyboard.press("alt+9");
   expect(app.accessibility("model-picker")?.name).toBe("Codex · Model 7");
   expect(app.layout("model-m7")?.clipped).toBe(false);

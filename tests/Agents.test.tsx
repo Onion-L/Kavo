@@ -13,6 +13,7 @@ async function agent(h: Harness) {
   await configureProviderFixtures(app, [h]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
+  await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
   await app.waitFor("message");
   await app.keyboard.press("alt+m");
   await app.waitFor(h + "-filter");
@@ -58,6 +59,7 @@ for (const h of extraHarnesses) {
 test("agent bridge GLM honors a one-time approval", async () => {
   const app = await agent("glm");
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-confirm");
   await app.press("mode-confirm");
   await app.type("message", "approval");
   await app.press("send");
@@ -83,6 +85,7 @@ for (const h of ["pi", "glm"] as const) {
 test("agent bridge GLM read-only declines execution without prompting", async () => {
   const app = await agent("glm");
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-readOnly");
   await app.press("mode-readOnly");
   await app.type("message", "blocked");
   await app.press("send");
@@ -152,6 +155,7 @@ for (const [h, error] of [
 test("agent bridge Pi requires explicit permission to enable shell tools and restores read-only on relaunch", async () => {
   const app = await agent("pi");
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-fullAccess");
   await app.press("mode-fullAccess");
   await app.press("cancel-permission");
   await app.type("message", "restricted");
@@ -159,6 +163,7 @@ test("agent bridge Pi requires explicit permission to enable shell tools and res
   await app.waitFor("pi first restricted");
   await app.waitFor("send");
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-fullAccess");
   await app.press("mode-fullAccess");
   await app.press("allow-permission");
   await app.type("message", "enabled");
@@ -177,6 +182,7 @@ test("agent bridge Pi requires explicit permission to enable shell tools and res
 test("agent bridge Pi binds one-time approvals to the original command and stops pending calls", async () => {
   const app = await agent("pi");
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-confirm");
   await app.press("mode-confirm");
   for (const choice of ["allow", "deny", "mismatch", "stop"]) {
     await app.type("message", "guard-" + choice);
@@ -195,6 +201,7 @@ test("agent bridge Pi binds one-time approvals to the original command and stops
 test("agent bridge Pi auto edit permits a verified workspace file and still asks for shell", async () => {
   const app = await agent("pi");
   await app.keyboard.press("alt+p");
+  await app.waitFor("mode-autoEdit");
   await app.press("mode-autoEdit");
   await app.press("allow-permission");
   await app.type("message", "guard-write");

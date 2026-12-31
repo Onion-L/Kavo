@@ -5,9 +5,10 @@ import os
 import sys
 import time
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from queue import Queue
+from socketserver import ThreadingTCPServer
 from threading import Event
 from urllib.parse import parse_qs, urlparse
 
@@ -416,8 +417,9 @@ class Handler(BaseHTTPRequestHandler):
 def serve():
     assert sys.argv[1:] == ['serve', '--pure', '--hostname', '127.0.0.1', '--port', '0']
     assert len(password) >= 24
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    if (home / 'version-barrier').exists():
-        (home / 'peer-started').write_text(str(os.getpid()))
-    print('opencode server listening on http://127.0.0.1:' + str(server.server_port), flush=True)
-    server.serve_forever()
+    with ThreadingTCPServer(('127.0.0.1', 0), Handler) as server:
+        server.daemon_threads = True
+        if (home / 'version-barrier').exists():
+            (home / 'peer-started').write_text(str(os.getpid()))
+        print('opencode server listening on http://127.0.0.1:' + str(server.server_address[1]), flush=True)
+        server.serve_forever()
