@@ -1,7 +1,6 @@
+import { configureProviderFixtures } from "./providerFixtures";
 import { expect, open, test } from "nsh/test";
 import { formatReset } from "../components/workspace/daily/ContextMeter";
-
-const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
 
 test("quota reset formatting matches relative and absolute windows", () => {
   const now = new Date(2026, 11, 28, 0, 0, 0).getTime();
@@ -17,12 +16,7 @@ async function openCodeChat() {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: project + "/app-server.sh" });
-  await app.clear("opencode-command");
-  await app.paste("opencode-command", { text: project + "/acp.py" });
-  await app.press("confirm");
+  await configureProviderFixtures(app, ["codex", "opencode"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("context-meter", { state: "gone" });

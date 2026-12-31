@@ -1,3 +1,4 @@
+import { configureProviderFixtures } from "./providerFixtures";
 import { expect, open, test } from "nsh/test";
 
 const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
@@ -8,14 +9,7 @@ async function editor(source: "codex" | "opencode" | "claude", model: string) {
   const app = await open("../App.tsx", window);
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  const paths = [["codex-command", "app-server.sh"], ["opencode-command", "acp.py"]];
-  if (source === "claude") paths.push(["claude-command", "claude.py"]);
-  for (const [field, file] of paths) {
-    await app.clear(field);
-    await app.paste(field, { text: project + "/" + file });
-  }
-  await app.press("confirm");
+  await configureProviderFixtures(app, source === "claude" ? ["codex", "opencode", "claude"] : ["codex", "opencode"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");

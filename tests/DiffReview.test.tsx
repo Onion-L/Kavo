@@ -1,3 +1,4 @@
+import { configureProviderFixtures } from "./providerFixtures";
 import { expect, open, test } from "nsh/test";
 import { reviewAnchors } from "../components/workspace/daily/reviewAnchors";
 import type { ReviewComment } from "../components/workspace/contracts";
@@ -307,13 +308,9 @@ const config = { platform: "macos" as const, width: 1250, height: 900 };
 
 async function queueReview(name: string) {
   const app = await open("../App.tsx", config);
-  const command = decodeURIComponent(new URL("./app-server.sh", import.meta.url).pathname);
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: command });
-  await app.press("confirm");
+  await configureProviderFixtures(app, ["codex"]);
   await app.press("Add project");
   await app.waitFor("aa");
   await app.paste("folder-search", { text: "~/.kavo-diff" });

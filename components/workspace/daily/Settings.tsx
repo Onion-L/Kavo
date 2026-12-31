@@ -1,216 +1,19 @@
-import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef, type Signal } from "nsh";
+import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef } from "nsh";
 import { Button, Dialog, Select, Tab, Tabs } from "nsh/base";
-import { Action, Icon, Label, muted, row, t, tones, tc } from "../controls";
-import { byHarness, cliPermissions, defaultCommand, harnesses, type Harness } from "../contracts";
+import { Action, Icon, Label, muted, row, t, themePalette, tones, tc } from "../controls";
+import { byHarness, defaultCommand, harnesses, type Harness } from "../contracts";
 import { harnessLabel } from "../handoff";
 import type { Daily } from "../daily";
-import { motion, popupMotion, popupStart } from "../motion";
-import { Body, field, Pill, LiteralInput } from "../overlays";
+import { popupMotion, popupStart } from "../motion";
+import { Body, Pill, LiteralInput } from "../overlays";
 import type { Navigation } from "./Navigation";
-import { loginHint, previousRun, providerStatus } from "./providerStatus";
+import { ProviderSettings } from "./ProviderSettings";
 import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
 import { SettingSwitch } from "./AppearanceControls";
 import { AppearanceSettings, appearanceHasMatches } from "./AppearanceSettings";
 import { ThemeStudio, type StudioMode } from "./ThemeStudio";
 import { nextKey, previousKey } from "./TerminalTools";
 import { composerKeys } from "./followUp";
-
-function Provider(p: {
-  app: Daily;
-  harness: Harness;
-  command: Signal<string>;
-  focus: boolean;
-  clean: boolean;
-  apply: () => void;
-}) {
-  const { app, harness, command } = p;
-  const codex = harness === "codex";
-  const name = harnessLabel(harness);
-  const target = app.chat;
-  const models = () => {
-    const c = target();
-    return c && app.providerModels(c, harness);
-  };
-  const pinned = () => {
-    const chat = target();
-    return chat && app.pinnedSource(chat, harness);
-  };
-  const updating = signal(false);
-  const updated = signal(false);
-  const expanded = signal(false);
-  const details = signal(false);
-  const favorites = app.providerFavorites(harness);
-  const catalog = () => models()?.choices() ?? [];
-  const changed = () => command().trim() !== app.providerCommand(harness)();
-  const loading = () => updating() || models()?.loading();
-  const disabled = () => !target() || loading() || changed() || target()?.busy();
-  const sdk = () => {
-    const source = pinned() || command().trim();
-    return harness === "grok" && (source === "kavo-grok" || source.endsWith("/kavo-grok.mjs"));
-  };
-  const custom = () => !!pinned() || command().trim() !== defaultCommand(harness);
-  const live = () => changed() || loading() ? undefined : models()?.discovery();
-  const error = () => changed() || loading() ? "" : models()?.error() ?? "";
-  const summary = () => providerStatus(harness, live()?.version, !changed() && !loading() && !!catalog().length, error());
-  const history = () => {
-    const chat = target();
-    return chat && pinned() && previousRun(chat, harness);
-  };
-  const canChoose = () => {
-    const chat = target();
-    return p.clean && chat && !chat.busy() && !chat.command && !chat.log.turns.length &&
-      !chat.log.fork && !chat.handoff() && !chat.log.bindings.length && !chat.codex.needsReview() && !chat.codex.approvals().length;
-  };
-  const status = () => {
-    if (changed()) return "先应用 CLI 路径";
-    if (loading()) return "正在更新…";
-    if (models()?.stale()) return "更新失败";
-    const count = models()?.choices().length;
-    return count ? (updated() ? "已更新 · " : "") + count + " 个模型" : "尚未加载";
-  };
-  async function refresh() {
-    const chat = target();
-    if (!chat || disabled()) return;
-    updating.set(true);
-    updated.set(false);
-    try {
-      updated.set(!!(await app.loadProvider(chat, harness, true)));
-    } finally {
-      updating.set(false);
-    }
-  }
-  return (
-    <View class={box + " px-4 py-3 gap-2"}>
-      <View class="flex-row items-center gap-2">
-        <Icon name={harness} size={18} />
-        <Label size={14} weight={500} literal>{name}</Label>
-        <Button
-          testID={harness + "-catalog"}
-          accessibilityLabel={name + " 模型列表"}
-          class={row + " gap-1 h-7 px-2"}
-          disabled={!catalog().length || changed()}
-          expanded={expanded()}
-          onPress={() => expanded.update((v) => !v)}
-        >
-          <Label size={12} color={models()?.stale() ? tones().error : muted}>{status()}</Label>
-          <If when={catalog().length && !changed()}>
-            <View
-              style={{
-                transform: expanded() ? "rotate(90deg)" : "none",
-                transitionProperty: reduceMotion() ? "none" : "transform",
-                transitionDuration: motion.popup,
-                transitionTimingFunction: motion.out,
-              }}
-            >
-              <Icon name="right" size={12} />
-            </View>
-          </If>
-        </Button>
-        <View class="flex-1" />
-        <Pill
-          id={codex ? "provider-refresh" : harness + "-refresh"}
-          label={models()?.stale() ? "重新检测" : "刷新模型"}
-          icon="refresh"
-          disabled={disabled()}
-          onPress={refresh}
-        />
-      </View>
-      <View class="flex-row items-center gap-3">
-        <Label size={12.5} color={tc("#BDBDBD")}>CLI 路径</Label>
-        <LiteralInput
-          testID={harness + "-command"}
-          accessibilityLabel={name + " CLI 路径"}
-          class={field + " flex-1 border border-line"}
-          autoFocus={p.focus}
-          selectTextOnFocus
-          placeholder={defaultCommand(harness)}
-          value={command()}
-          onChange={(e) => command.set(e.value)}
-          onSubmit={p.apply}
-        />
-        <If when={command() !== defaultCommand(harness)}>
-          <Action label={"恢复默认 " + name + " 命令"} icon="undo" onPress={() => command.set(defaultCommand(harness))} />
-        </If>
-      </View>
-      <If when={harness === "grok"}>
-        <View class="flex-row items-center gap-3">
-          <Pill label="Grok Build SDK" primary={command() === "kavo-grok"} onPress={() => command.set("kavo-grok")} />
-          <Pill label="Grok CLI" primary={command() === "grok"} onPress={() => command.set("grok")} />
-          <Label flex size={12} color={muted}>SDK 和 CLI 分别登录，原会话沿用原执行端。</Label>
-        </View>
-      </If>
-      <Button
-        testID={harness + "-details"}
-        accessibilityLabel={name + " 版本、登录和权限"}
-        class={row + " gap-1.5 h-5"}
-        expanded={details()}
-        onPress={() => details.update((open) => !open)}
-      >
-        <Label flex color={muted} size={12}>{summary()}</Label>
-        <Label color={tc("#BDBDBD")} size={12}>登录与权限</Label>
-        <Icon name={details() ? "down" : "right"} size={12} />
-      </Button>
-      <If when={pinned()}>
-        {(path) => <Label literal middle color={muted} size={12}>{"刷新当前会话绑定的 CLI · " + path()}</Label>}
-      </If>
-      <If when={!pinned() && live()?.cli}>
-        {(path) => <Label literal middle color={muted} size={12}>{"本次检测 · " + path()}</Label>}
-      </If>
-      <If when={error()}>
-        {(message) => <Body color={tones().error}>{message()}</Body>}
-      </If>
-      <If when={details()}>
-        <View class={line + " pt-2 gap-1"}>
-          <If when={history()}>
-            {(text) => <Label literal middle size={12}>{text()}</Label>}
-          </If>
-          <Body>{sdk()
-            ? "在 Kavo 项目中运行 bun run setup:grok 安装 SDK，再运行 bun run login:grok 完成浏览器登录。"
-            : loginHint(harness, custom())}</Body>
-          <Body>{cliPermissions(harness) ? "使用前须确认本机 CLI 权限。CLI 配置可能允许直接执行命令、修改文件和联网。"
-            : harness === "pi" ? "默认只读。逐次确认会询问命令和写入，自动编辑只放行可核对的工作区文件。"
-            : harness === "glm" ? "支持只读、逐次确认和完全访问。使用社区维护的 GLM Agent。"
-            : harness === "claude" ? "仅支持只读和逐次确认。" : "支持只读、逐次确认、自动编辑和完全访问。"}</Body>
-          <Body>刷新可能创建空白会话，不发送对话内容。发送消息才会验证模型能否回复，可能消耗额度。</Body>
-        </View>
-      </If>
-      <If when={expanded() && !changed() && catalog().length}>
-        <View class={line + " pt-2"}>
-          <Each of={catalog()}>
-            {(model) => (
-              <View class="flex-row items-center gap-1">
-                <Button
-                  testID={"settings-favorite-" + harness + "-" + model().id}
-                  class={row + " flex-1 h-8 px-2 gap-2"}
-                  accessibilityLabel={(favorites().includes(model().id) ? "取消收藏 " : "收藏 ") + model().name}
-                  selected={favorites().includes(model().id)}
-                  onPress={() => app.toggleFavorite(harness, model().id)}
-                >
-                  <Icon name={favorites().includes(model().id) ? "starred" : "star"} size={14} />
-                  <Label literal flex>{model().name}</Label>
-                  <View class="max-w-[48%]">
-                    <Label literal middle color={muted} size={12}>{model().id}</Label>
-                  </View>
-                </Button>
-                <If when={canChoose()}>
-                  <Pill
-                    id={"settings-select-" + harness + "-" + model().id}
-                    label="选用"
-                    disabled={disabled()}
-                    onPress={() => {
-                      const chat = target();
-                      if (chat && canChoose() && app.apply(chat, model().id, model().defaultEffort, harness)) p.apply();
-                    }}
-                  />
-                </If>
-              </View>
-            )}
-          </Each>
-        </View>
-      </If>
-    </View>
-  );
-}
 
 const pages = [
   ["General", "通用", "tuning"],
@@ -320,7 +123,9 @@ function Control(p: { app: Daily; setting: Setting; first: boolean; narrow: bool
             testID={"preference-" + id}
             accessibilityLabel={p.setting[1]}
             value={String(value())}
-            items={Object.entries(items()).map(([k, title]) => ({ value: k, title }))}
+            items={Object.entries(items())
+              .filter(([k]) => id !== "newChat" || k === "last" || p.app.enabledProviders().some((h) => h === k))
+              .map(([k, title]) => ({ value: k, title }))}
             align="end"
             offset={5}
             onChange={(e) => { if (e.value !== null) update(e.value); }}
@@ -360,6 +165,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const query = signal("");
   const search = () => query().trim().toLowerCase();
   const narrow = () => p.width < 990 || p.height < 675;
+  const expandedProvider = signal<Harness | undefined>(nav.configuring());
   const commands = byHarness((h) => signal(app.providerCommand(h)()));
   let input: InputRef;
   let content: ScrollRef | undefined;
@@ -373,8 +179,10 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
   const keys = computed(() => shortcuts(composerKeys(device.values().commandEnter)).map(([title, entries]) => ({
     title, rows: entries.filter(([label, combo]) => matches("Shortcuts", title, label, combo)),
   })).filter((g) => g.rows.length));
-  const sources = computed(() => app.device.values().streamerMode ? [] : harnesses.filter((h) => matches("Providers", "模型 CLI 命令 路径 刷新 登录 认证 版本 权限", harnessLabel(h))));
-  const dirty = () => !app.device.values().streamerMode && harnesses.some((h) => commands[h]().trim() !== app.providerCommand(h)());
+  const sources = computed(() => device.values().streamerMode ? [] : harnesses.filter((h) =>
+    matches("Providers", "模型 CLI 命令 路径 刷新 检测 登录 认证 版本 权限 启用 停用 收藏", harnessLabel(h), defaultCommand(h)),
+  ));
+  const dirty = computed(() => !device.values().streamerMode && harnesses.some((h) => commands[h]().trim() !== app.providerCommand(h)()));
   const keyboardLabel = (combo: string) => {
     if (combo === "@") return combo;
     if (combo === "alt+1…9") return keymap.label("alt+1") + " – " + keymap.label("alt+9");
@@ -519,22 +327,9 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
                 <View class="px-4 py-4" testID="streamer-providers-hidden"><Body>主播模式已开启，模型提供商的 CLI 路径与配置已隐藏。</Body></View>
               </Section>
             </If>
-            <If when={sources().length}>
-              <View class="gap-3">
-                <View class="px-4 gap-1">
-                  <Label size={15} weight={600}>模型提供商</Label>
-                  <Body>任选一个已安装的 CLI，在终端登录后刷新模型。点模型数量展开列表，新对话可直接选用。</Body>
-                </View>
-                <Each of={sources()}>
-                  {(h) => (
-                    <Provider app={app} harness={h()} command={commands[h()]}
-                      focus={!search() && nav.configuring() === h()} clean={!dirty()} apply={apply} />
-                  )}
-                </Each>
-                <View class="px-3">
-                  <Body>点模型数量可查看和收藏模型。CLI 路径请填绝对路径，不带参数。应用后只影响尚未绑定的会话。</Body>
-                </View>
-              </View>
+            <If when={sources().length > 0}>
+              <ProviderSettings app={app} sources={sources()} commands={commands} expanded={expandedProvider}
+                searching={!!search()} clean={!dirty()} apply={apply} />
             </If>
             <Each of={keys()}>
               {(group) => (
@@ -561,11 +356,15 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
             </If>
           </View>
         </Scroll>
-        <If when={sources().length || dirty()}>
+        <If when={dirty()}>
           <View class="flex-row items-center justify-end gap-2 px-5 h-14 border-t border-line">
-            <Label flex size={12} color={muted}>{dirty() ? "CLI 路径尚未应用" : ""}</Label>
+            <Label flex size={12} color={muted}>CLI 路径尚未应用</Label>
             <Pill label="Cancel" onPress={nav.close} />
-            <Pill id="confirm" label="Apply" primary onPress={apply} />
+            <Button testID="confirm" accessibilityLabel="应用路径" onPress={apply}
+              class="h-[30px] px-3 justify-center rounded-[7px] hover:opacity-90 active:opacity-80 focus-visible:ring-2 focus-visible:ring-focus"
+              style={{ backgroundColor: themePalette().primary }}>
+              <Label size={12.5} weight={500} color={themePalette().onPrimary}>应用路径</Label>
+            </Button>
           </View>
         </If>
           </View>

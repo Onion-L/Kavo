@@ -1,19 +1,11 @@
+import { configureProviderFixtures } from "./providerFixtures";
 import { expect, open, test } from "nsh/test";
 
-const project = decodeURIComponent(new URL(".", import.meta.url).pathname.slice(0, -1));
-
-async function openQuestions(prompt = "structured-input", source = "codex") {
+async function openQuestions(prompt = "structured-input", source: "codex" | "opencode" | "claude" = "codex") {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: project + "/app-server.sh" });
-  if (source !== "codex") {
-    await app.clear(source + "-command");
-    await app.paste(source + "-command", { text: project + (source === "claude" ? "/claude.py" : "/acp.py") });
-  }
-  await app.press("confirm");
+  await configureProviderFixtures(app, source === "codex" ? ["codex"] : ["codex", source]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
@@ -114,7 +106,7 @@ test("Codex skip replies to the question without stopping the turn", async () =>
   await app.waitFor("final3");
 });
 
-for (const source of ["claude", "opencode"]) {
+for (const source of ["claude", "opencode"] as const) {
   test(source + " structured input submits through the original form, separate from approvals", async () => {
     const app = await openQuestions("ask-colors", source);
     expect(app.shows("approval-bar")).toBe(false);

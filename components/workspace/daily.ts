@@ -217,6 +217,19 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     lastOpenCode.set(scope, { model: c.codex.selected(), effort: c.codex.effort(), command: c.command, updated });
   }
   const providerCommand = (h: Harness) => commands[h];
+  const enabledProviders = computed(() => harnesses.filter((h) => !device.values().disabledProviders.includes(h)));
+  function setProviderEnabled(h: Harness, enabled: boolean) {
+    if (enabled === enabledProviders().includes(h) || (!enabled && enabledProviders().length === 1)) return;
+    const { disabledProviders, newChat } = device.values();
+    void device.update({
+      disabledProviders: enabled ? disabledProviders.filter((item) => item !== h) : [...disabledProviders, h],
+      newChat: !enabled && newChat === h ? "last" : newChat,
+    });
+  }
+  function offersProvider(c: Chat, h: Harness, item?: QueueItem) {
+    return enabledProviders().includes(h) || c.codex.harness() === h || c.nextHarness() === h ||
+      c.log.bindings.some((b) => b.harness === h) || (!!item && destinationOf(item).harness === h);
+  }
   const providerFavorites = (h: Harness) => stars[h];
   function toggleFavorite(h: Harness, id: string) {
     providerFavorites(h).update((list) =>
@@ -624,7 +637,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     void restoreModels(c);
   }
   function apply(c: Chat, model: string, effort: string, h = c.nextHarness()) {
-    if (disposed || !ready() || c !== chat()) return false;
+    if (disposed || !ready() || c !== chat() || !offersProvider(c, h)) return false;
     const models = providerModels(c, h);
     if (models.loading() || models.stale() || !models.options().length) return false;
     if (!valid(c, model, effort, h)) {
@@ -677,7 +690,9 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   }
   function newChatHarness() {
     const choice = device.values().newChat;
-    return harnesses.find((h) => h === choice) ?? chat()?.nextHarness() ?? lastHarness();
+    const enabled = enabledProviders();
+    const recent = chat()?.nextHarness() ?? lastHarness();
+    return enabled.find((h) => h === choice) ?? (enabled.includes(recent) ? recent : enabled[0]);
   }
   function concurrent(c: Chat) {
     return !!c.writerId() || sessions().some((peer) =>
@@ -1244,7 +1259,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   function targetQueue(c: Chat, item: QueueItem, h: Harness, model: string, effort: string, history: boolean) {
     if (disposed || managing() || !ready() || c !== chat() || unsaved() || c.dequeueing() ||
         item.fresh || c.queueEdit() || c.handoff() || c.queueChoosing() !== item.key || !c.queued().includes(item) ||
-        !valid(c, model, effort, h) || c.codex.models(h).loading()) return false;
+        !offersProvider(c, h, item) || !valid(c, model, effort, h) || c.codex.models(h).loading()) return false;
     const target = { harness: h, model, effort, history, source: sourceOf(c, h) };
     c.queued.update((list) => list.map((q) => q === item ? { ...q, target } : q));
     c.error.set("");
@@ -1751,6 +1766,10 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     leftWidth,
     rightWidth,
     setCommand,
+    enabledProviders,
+    offersProvider,
+    setProviderEnabled,
+    newChatHarness,
     providerCommand,
     providerFavorites,
     toggleFavorite,

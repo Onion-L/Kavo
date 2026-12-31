@@ -1,3 +1,4 @@
+import { configureProviderFixtures } from "./providerFixtures";
 import { expect, open, test } from "nsh/test";
 import { replyDocuments } from "../components/workspace/Conversation";
 import { projectTurns, toolGroups, withMessage } from "../components/workspace/turns";
@@ -341,10 +342,7 @@ test("daily settings: a foreground notice returns to the completed chat without 
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("preference-inApp");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: project + "/app-server.sh" });
-  await app.press("confirm");
+  await configureProviderFixtures(app, ["codex"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
@@ -374,10 +372,7 @@ async function openContextChat() {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: project + "/app-server.sh" });
-  await app.press("confirm");
+  await configureProviderFixtures(app, ["codex"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
@@ -2617,10 +2612,7 @@ test("daily handoff: interrupted and failed work reaches the next CLI without ra
   await app.waitFor("failed normally");
   await app.waitFor("send");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("opencode-command");
-  await app.paste("opencode-command", { text: project + "/acp.py" });
-  await app.press("confirm");
+  await configureProviderFixtures(app, ["opencode"]);
   await app.keyboard.press("alt+m");
   await app.press("opencode-filter");
   await app.waitFor("model-local/basic");
@@ -3086,12 +3078,7 @@ async function claudeTaskWindow() {
   });
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: project + "/app-server.sh" });
-  await app.clear("claude-command");
-  await app.paste("claude-command", { text: project + "/claude.py" });
-  await app.press("confirm");
+  await configureProviderFixtures(app, ["codex", "claude"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
@@ -3194,16 +3181,7 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
 async function startCommandChat(app: Awaited<ReturnType<typeof open>>, providers = false) {
   await app.waitUntil(() => app.accessibility("Settings")?.disabled === false);
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.clear("codex-command");
-  await app.paste("codex-command", { text: project + "/app-server.sh" });
-  if (providers) {
-    for (const [h, file] of [["claude", "claude.py"], ["opencode", "acp.py"]]) {
-      await app.clear(h + "-command");
-      await app.paste(h + "-command", { text: project + "/" + file });
-    }
-  }
-  await app.press("confirm");
+  await configureProviderFixtures(app, providers ? ["codex", "claude", "opencode"] : ["codex"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");
@@ -3268,16 +3246,13 @@ test("daily commands: only a short skill mention is saved, reopened and sent", a
   await again.waitUntil(() => again.quit());
 });
 
-for (const harness of ["opencode", "claude"]) {
+for (const harness of ["opencode", "claude"] as const) {
   test("daily commands: " + harness + " sends a selected skill privately and reopens the short message", async () => {
     const launch = () => open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
     const app = await launch();
     await app.waitFor("Settings");
     await app.press("Settings");
-    await app.press("settings-Providers");
-    await app.clear(harness + "-command");
-    await app.paste(harness + "-command", { text: project + (harness === "opencode" ? "/acp.py" : "/claude.py") });
-    await app.press("confirm");
+    await configureProviderFixtures(app, [harness]);
     await app.press("Add project");
     await app.waitFor("skills-" + harness);
     await app.press("skills-" + harness);
@@ -3549,6 +3524,16 @@ test("queue keys: a first queued message can start on its chosen provider", asyn
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");
   await app.press("effort-high");
+  await app.keyboard.press("escape");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("provider-enabled-claude");
+  await app.press("Close settings");
+  await app.press("model-picker");
+  expect(app.shows("claude-filter")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.press("queue-model");
+  expect(app.accessibility("claude-filter")?.selected).toBe(true);
   await app.keyboard.press("escape");
   await app.type("message", "another draft");
   await app.press("queue-resume");

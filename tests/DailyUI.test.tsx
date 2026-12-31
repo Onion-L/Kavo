@@ -1,4 +1,6 @@
 import { expect, open, test } from "nsh/test";
+import { harnesses } from "../components/workspace/contracts";
+import { sanitizePreferences } from "../components/workspace/daily/preferences";
 import { mention } from "../components/workspace/daily/mention";
 import { effortLabel } from "../components/workspace/daily/modelLabels";
 import { matchVariantIndex, variantDimensions } from "../components/workspace/daily/modelVariants";
@@ -317,6 +319,7 @@ test("daily: toolbar actions only expose supported panels and preserve the draft
   await app.type("message", "保留草稿");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   expect(app.shows("codex-command")).toBe(true);
   await app.press("settings-Shortcuts");
   expect(app.shows("codex-command")).toBe(false);
@@ -751,6 +754,7 @@ test("daily settings: Esc dismisses the open menu and CLI paths can contain slas
   await app.keyboard.press("escape");
   expect(app.shows("settings-search")).toBe(true);
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   await app.clear("codex-command");
   await app.keyboard.press("/");
   await app.keyboard.press("x");
@@ -789,12 +793,14 @@ test("daily: setting a CLI is explicit and never launches it on apply or cancel"
   const app = await setup.app;
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   await app.clear("codex-command");
   await app.type("codex-command", "/path with space/codex");
   expect(app.accessibility("provider-refresh")?.disabled).toBe(true);
   await app.press("Cancel");
   await app.keyboard.press("mod+,");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   expect(app.value("codex-command")).toBe("codex");
   await app.clear("codex-command");
   await app.type("codex-command", "/path with space/codex");
@@ -807,6 +813,115 @@ test("daily: setting a CLI is explicit and never launches it on apply or cancel"
   await app.keyboard.press("escape");
   await app.keyboard.press("x");
   expect(app.value("message")).toBe("draftx");
+});
+
+test("daily providers: local path checks, single expansion and search never run a CLI", async () => {
+  const paths: string[] = [];
+  let installed = false;
+  const setup = workspace(false, undefined, false, "", {
+    native: {
+      "CodexModels.source": (command: string) => {
+        paths.push(command);
+        return "/my tools/codex";
+      },
+      "OpenCodeModels.source": (command: string) => {
+        paths.push(command);
+        if (!installed) throw new Error("missing");
+        return "/tools/opencode";
+      },
+      "ClaudeModels.source": (command: string) => { paths.push(command); return "/tools/claude"; },
+      "AgentModels.source": (_: string, command: string) => { paths.push(command); return "/tools/" + command; },
+    },
+  });
+  const app = await setup.app;
+  await app.press("Settings");
+  expect(paths).toEqual([]);
+  await app.press("settings-Providers");
+  await app.waitFor("/my tools/codex");
+  expect(paths).toEqual(["codex", "opencode", "claude", "glm-acp-agent", "kimi", "agy", "kavo-grok", "pi"]);
+  expect(app.shows("未找到 opencode")).toBe(true);
+  expect(app.shows("codex-command")).toBe(false);
+  expect(app.layout("provider-expand-pi")?.clipped).toBe(false);
+  installed = true;
+  await app.press("refresh-providers");
+  await app.waitFor("/tools/opencode");
+  expect(paths.length).toBe(16);
+  await app.press("provider-expand-codex");
+  await app.clear("codex-command");
+  await app.type("codex-command", "/path with space/codex");
+  await app.press("provider-expand-opencode");
+  expect(app.shows("codex-command")).toBe(false);
+  expect(app.shows("opencode-command")).toBe(true);
+  await app.type("settings-search", "codex");
+  expect(app.shows("provider-expand-opencode")).toBe(false);
+  await app.press("provider-expand-codex");
+  expect(app.value("codex-command")).toBe("/path with space/codex");
+  await app.press("Cancel");
+  expect(paths.includes("/path with space/codex")).toBe(false);
+  expect(setup.commands).toEqual([]);
+});
+
+test("daily providers: disabling filters defaults and shortcuts without redirecting an existing draft", async () => {
+  const setup = workspace(false, catalog, false, catalog(), {
+    storage: { "kavo.device.v1": JSON.stringify({ newChat: "codex" }) },
+  });
+  const app = await setup.app;
+  await app.waitFor("Pro");
+  await app.type("message", "原稿");
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  await app.press("provider-enabled-codex");
+  await app.press("provider-enabled-claude");
+  await app.press("settings-General");
+  await app.press("preference-newChat");
+  expect(app.shows("Codex")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+  expect(app.value("message")).toBe("原稿");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · Low");
+  await app.press("model-picker");
+  expect(app.shows("codex-filter")).toBe(true);
+  expect(app.shows("claude-filter")).toBe(false);
+  await app.keyboard.press("alt+c");
+  expect(app.accessibility("codex-filter")?.selected).toBe(true);
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitUntil(() => app.accessibility("model-picker")?.name === "OpenCode · 选择模型");
+  await app.press("model-picker");
+  expect(app.shows("codex-filter")).toBe(false);
+  await app.keyboard.press("alt+left");
+  expect(app.accessibility("opencode-filter")?.selected).toBe(true);
+  expect(setup.commands).toEqual([]);
+  const again = await workspace(false, undefined, false, "", { storage: app.storage() }).app;
+  await again.waitFor("message");
+  expect(again.accessibility("model-picker")?.name).toBe("OpenCode · 选择模型");
+  await again.press("Settings");
+  await again.press("settings-Providers");
+  expect(again.accessibility("provider-enabled-codex")?.checked).toBe("false");
+  await again.press("provider-enabled-codex");
+  expect(again.accessibility("provider-enabled-codex")?.checked).toBe("true");
+});
+
+test("daily providers: keep one enabled provider and recover malformed preferences", async () => {
+  expect(sanitizePreferences({ disabledProviders: harnesses }).disabledProviders).toEqual([]);
+  const disabledProviders = [...harnesses.slice(1), "pi", null, "unknown"];
+  const saved = { disabledProviders, newChat: "claude" };
+  const prefs = sanitizePreferences(saved);
+  expect(prefs.disabledProviders).toEqual(harnesses.slice(1));
+  expect(prefs.newChat).toBe("last");
+  const app = await workspace(false, undefined, false, "", {
+    storage: { "kavo.device.v1": JSON.stringify(saved) },
+  }).app;
+  await app.press("Settings");
+  await app.press("settings-Providers");
+  expect(app.accessibility("provider-enabled-codex")?.disabled).toBe(true);
+  await app.press("provider-enabled-claude");
+  expect(app.accessibility("provider-enabled-codex")?.disabled).toBe(false);
+  await app.press("provider-enabled-codex");
+  expect(app.accessibility("provider-enabled-claude")?.disabled).toBe(true);
+  await app.press("Close settings");
+  await app.keyboard.press("mod+alt+n");
+  await app.waitUntil(() => app.accessibility("model-picker")?.name === "Claude Code");
 });
 
 test("daily providers: first run guides one explicit refresh and preserves drafts across login recovery", async () => {
@@ -846,6 +961,7 @@ test("daily providers: first run guides one explicit refresh and preserves draft
   expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · Low");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   expect(app.shows("本次检测 · /my tools/codex")).toBe(true);
   await app.clear("codex-command");
   await app.type("codex-command", "/new/codex");
@@ -864,7 +980,9 @@ test("daily providers: cached models are not a live version or login check", asy
   expect(app.shows("setup-provider")).toBe(false);
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   expect(app.shows("缓存列表 · 已验证 0.180.0 · 登录未核实")).toBe(true);
+  await app.press("provider-expand-claude");
   await app.press("claude-details");
   expect(app.shows("仅支持只读和逐次确认。")).toBe(true);
   expect(setup.commands).toEqual([]);
@@ -892,14 +1010,20 @@ test("daily providers: choose OpenCode directly from setup without probing the d
   await app.waitFor("message");
   await app.type("message", "保留草稿");
   await app.press("setup-provider");
+  await app.press("provider-expand-opencode");
   await app.press("opencode-refresh");
   await app.waitFor("检测到已验证版本 1.19.6 · 登录未核实");
   await app.press("opencode-catalog");
+  await app.press("provider-expand-codex");
   await app.clear("codex-command");
   await app.type("codex-command", "/tools/codex");
+  await app.press("provider-expand-opencode");
+  expect(app.shows("settings-favorite-opencode-basic")).toBe(true);
   expect(app.shows("settings-select-opencode-basic")).toBe(false);
+  await app.press("provider-expand-codex");
   await app.clear("codex-command");
   await app.type("codex-command", "codex");
+  await app.press("provider-expand-opencode");
   await app.press("settings-select-opencode-basic");
   expect(app.shows("settings-dialog")).toBe(false);
   expect(app.value("message")).toBe("保留草稿");
@@ -913,6 +1037,7 @@ test("daily providers: an explicitly refreshed CLI reports its version and only 
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   await app.clear("codex-command");
   await app.paste("codex-command", { text: folder + "/app-server.sh" });
   await app.press("confirm");
@@ -920,6 +1045,7 @@ test("daily providers: an explicitly refreshed CLI reports its version and only 
   await app.waitFor("message");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   await app.press("provider-refresh");
   await app.waitFor("检测到已验证版本 0.180.0 · 登录未核实");
   await app.keyboard.press("escape");
@@ -929,10 +1055,38 @@ test("daily providers: an explicitly refreshed CLI reports its version and only 
   await app.waitFor("send");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-opencode");
   await app.press("opencode-details");
   expect(app.shows("此会话上次收到回复 · other-folder")).toBe(false);
+  await app.press("provider-expand-codex");
   await app.press("codex-details");
   expect(app.shows("此会话上次收到回复 · other-folder")).toBe(true);
+});
+
+test("daily providers: expanded controls stay in view at minimum window size", async () => {
+  const app = await workspace().app;
+  await app.setViewport(780, 520);
+  await app.keyboard.press("mod+,");
+  await app.press("settings-Providers");
+  for (const provider of ["opencode", "grok", "pi"]) {
+    await app.press("provider-expand-" + provider);
+    await app.wait(60);
+    const panel = app.layout("settings-content")!;
+    const button = app.layout(provider + "-details")!;
+    expect(button.y + button.height <= panel.y + panel.height).toBe(true);
+    expect(app.layout(provider + "-command")!.y >= panel.y).toBe(true);
+    expect(app.shows("confirm")).toBe(false);
+    if (provider === "grok") {
+      await app.press("Grok CLI");
+      await app.wait(350);
+      expect(app.value("grok-command")).toBe("grok");
+      const footer = app.layout("settings-content")!;
+      const details = app.layout("grok-details")!;
+      expect(details.y + details.height <= footer.y + footer.height).toBe(true);
+      await app.press("Grok Build SDK");
+      expect(app.value("grok-command")).toBe("kavo-grok");
+    }
+  }
 });
 
 test("daily providers: settings keep CLI paths and refresh failures separate in a narrow window", async () => {
@@ -968,13 +1122,13 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   await app.type("message", "保留原稿");
   await app.keyboard.press("mod+,");
   await app.press("settings-Providers");
+  await app.press("provider-expand-opencode");
   await app.waitFor("opencode-command");
   expect(app.shows("provider-logo-codex")).toBe(true);
   expect(app.shows("provider-logo-opencode")).toBe(true);
   expect(app.value("opencode-command")).toBe("opencode");
   expect(app.layout("opencode-refresh")?.clipped).toBe(false);
-  expect(app.layout("confirm")?.clipped).toBe(false);
-  const applyY = app.layout("confirm")!.y;
+  expect(app.shows("confirm")).toBe(false);
   const search = app.layout("settings-search")!;
   expect(search.y).toBeGreaterThan(38);
   const close = app.layout("Close settings")!;
@@ -984,31 +1138,42 @@ test("daily providers: settings keep CLI paths and refresh failures separate in 
   await app.waitFor("找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。");
   await app.clear("opencode-command");
   await app.paste("opencode-command", { text: "/my tools/opencode" });
+  expect(app.layout("confirm")?.clipped).toBe(false);
+  const applyY = app.layout("confirm")!.y;
   expect(app.accessibility("opencode-refresh")?.disabled).toBe(true);
+  await app.press("provider-expand-codex");
   expect(app.accessibility("provider-refresh")?.disabled).toBe(false);
   await app.press("confirm");
   expect(calls).toEqual(["opencode refresh"]);
   await app.keyboard.press("mod+,");
   await app.press("settings-Providers");
+  await app.press("provider-expand-opencode");
   expect(app.value("opencode-command")).toBe("/my tools/opencode");
+  await app.press("provider-expand-codex");
   expect(app.value("codex-command")).toBe("codex");
+  await app.press("provider-expand-opencode");
   await app.press("opencode-refresh");
   await app.waitFor("OpenCode 登录不可用，请在原 CLI 完成认证后重试。");
-  expect(app.layout("confirm")!.y).toBe(applyY);
   expect(app.shows("重新检测")).toBe(true);
+  await app.press("provider-expand-codex");
   await app.press("provider-refresh");
   await app.waitFor("已更新 · 2 个模型");
+  await app.press("provider-expand-opencode");
   expect(app.shows("OpenCode 登录不可用，请在原 CLI 完成认证后重试。")).toBe(true);
   expect(app.layout("opencode-command")?.clipped).toBe(false);
-  expect(app.layout("confirm")?.clipped).toBe(false);
   await app.press("opencode-refresh");
   await app.waitFor("已更新 · 1 个模型");
+  await app.press("provider-expand-codex");
   expect(app.shows("已更新 · 2 个模型")).toBe(true);
+  await app.press("provider-expand-opencode");
   await app.clear("opencode-command");
   await app.type("opencode-command", "cancelled");
+  expect(app.layout("confirm")?.clipped).toBe(false);
+  expect(app.layout("confirm")!.y).toBe(applyY);
   await app.press("Cancel");
   await app.keyboard.press("mod+,");
   await app.press("settings-Providers");
+  await app.press("provider-expand-opencode");
   expect(app.value("opencode-command")).toBe("/my tools/opencode");
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("保留原稿");
@@ -1498,6 +1663,7 @@ test("daily models: use saved options until an explicit provider refresh, includ
   await app.type("message", "保留草稿");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   expect(app.shows("提供商")).toBe(true);
   expect(app.shows("2 个模型")).toBe(true);
   await app.press("codex-catalog");
@@ -1506,7 +1672,7 @@ test("daily models: use saved options until an explicit provider refresh, includ
   expect(setup.commands).toEqual([]);
   await app.press("provider-refresh");
   await app.waitFor("已更新 · 1 个模型");
-  await app.press("Cancel");
+  await app.press("Close settings");
   expect(app.value("message")).toBe("保留草稿");
   expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
   await app.keyboard.press("mod+alt+n");
@@ -2137,6 +2303,7 @@ async function localProject() {
   await app.waitFor("Settings");
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-codex");
   await app.clear("codex-command");
   await app.paste("codex-command", { text: root + "tests/app-server.sh" });
   await app.press("confirm");

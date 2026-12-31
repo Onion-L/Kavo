@@ -83,6 +83,7 @@ test("session move: OpenCode requires explicit consent before starting in the de
   expect(moved.opencodeRetained).toBe(1);
   await app.press("Settings");
   await app.press("settings-Providers");
+  await app.press("provider-expand-opencode");
   await app.press("opencode-refresh");
   await app.waitUntil(() => !!catalogs.length);
   expect(catalogs).toEqual([["/work/Beacon", "dir-Beacon", ""]]);

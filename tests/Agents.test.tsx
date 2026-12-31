@@ -1,8 +1,7 @@
+import { configureProviderFixtures } from "./providerFixtures";
 import { harnessLabel } from "../components/workspace/handoff";
 import { expect, open, test } from "nsh/test";
-import { cliPermissions, defaultCommand, extraHarnesses, type Harness } from "../components/workspace/contracts";
-
-const peer = decodeURIComponent(new URL("agents.py", import.meta.url).pathname);
+import { cliPermissions, extraHarnesses, type Harness } from "../components/workspace/contracts";
 
 async function agent(h: Harness) {
   const app = await open("../App.tsx", {
@@ -11,12 +10,7 @@ async function agent(h: Harness) {
   });
   await app.waitFor("Settings");
   await app.press("Settings");
-  await app.press("settings-Providers");
-  await app.waitFor(h + "-command");
-  if (app.value(h + "-command") !== peer) expect(app.value(h + "-command")).toBe(defaultCommand(h));
-  await app.clear(h + "-command");
-  await app.paste(h + "-command", { text: peer });
-  await app.press("confirm");
+  await configureProviderFixtures(app, [h]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
   await app.waitFor("message");

@@ -99,6 +99,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
   const entry = () => queueKey ? chat.queued().find((q) => q.key === queueKey) : undefined;
   const dest = () => entry() && destinationOf(entry()!);
   const chosen = () => dest()?.harness ?? chat.nextHarness();
+  const providers = computed(() => harnesses.filter((h) => app.offersProvider(chat, h, entry())));
   const source = signal<Harness>(chosen());
   const models = () => app.providerModels(chat, source());
   const selected = () => queueKey ? (source() === chosen() ? dest()?.model : undefined) : models().selected();
@@ -109,6 +110,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     !!(chat.busy() || chat.codex.needsReview() || chat.codex.approvals().length);
   if (queueKey && !models().choices().length && !models().error()) void app.loadProvider(chat, source());
   function browse(h: Harness) {
+    if (!providers().includes(h)) return;
     source.set(h);
     group(false);
     if (!locked() && !models().error() && !models().choices().length) void app.loadProvider(chat, h);
@@ -377,7 +379,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
             <Icon name="star" color={favoritesOnly() ? "#FFFFFF" : "#BBBBBB"} size={17} />
           </Tab>
           <View class="w-[26px] h-px mb-0.5 bg-hover" />
-          <Each of={harnesses}>
+          <Each of={providers()} key={(h) => h}>
             {(h) => (
               <Tab
                 testID={h() + "-filter"}

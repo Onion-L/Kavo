@@ -1,4 +1,5 @@
 import { batch, Notifications, signal, Storage } from "nsh";
+import { harnesses, type Harness } from "../contracts";
 import { harnessNames } from "../handoff";
 import {
   THEME_ROLES,
@@ -23,6 +24,7 @@ export const defaults = {
   expandTools: false,
   contextMeter: true,
   newChat: "last",
+  disabledProviders: [] as Harness[],
   includeHistory: true,
   projectPaths: false,
   changesFirst: false,
@@ -129,6 +131,12 @@ export function sanitizePreferences(raw: unknown): Preferences {
   for (const k of Object.keys(defaults) as Preference[]) {
     if (!Object.hasOwn(saved, k)) continue;
     const value = saved[k];
+    if (k === "disabledProviders") {
+      if (!Array.isArray(value)) continue;
+      const disabled = harnesses.filter((h) => value.includes(h));
+      if (disabled.length < harnesses.length) prefs.disabledProviders = disabled;
+      continue;
+    }
     if (k === "scripts") {
       if (!value || typeof value !== "object" || Array.isArray(value)) continue;
       const scripts: Record<string, ProjectScript[]> = Object.create(null);
@@ -154,6 +162,7 @@ export function sanitizePreferences(raw: unknown): Preferences {
     if (k in longStrings && typeof value === "string" && value.length > longStrings[k]!) continue;
     Object.assign(prefs, { [k]: value });
   }
+  if (prefs.disabledProviders.some((h) => h === prefs.newChat)) prefs.newChat = "last";
   return prefs;
 }
 

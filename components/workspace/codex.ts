@@ -148,13 +148,21 @@ function modelChoice() {
   return { selected: signal(""), effort: signal(""), error: signal("") };
 }
 
-function modelCatalog(harness: Harness, { selected, effort, error }: ReturnType<typeof modelChoice>) {
-  const local = harness === "claude" ? ClaudeModels : harness === "opencode" ? OpenCodeModels : {
+function localModels(harness: Harness) {
+  return harness === "claude" ? ClaudeModels : harness === "opencode" ? OpenCodeModels : {
     source: (command: string) => AgentModels.source(harness, command),
     cached: (_cwd: string, command: string, identity: string) => AgentModels.cached(harness, command, identity),
     list: (cwd: string, command: string, identity: string, binding: string, refresh: boolean) =>
       AgentModels.list(harness, cwd, command, identity, binding, refresh),
   };
+}
+
+export function providerSource(harness: Harness, command: string) {
+  return (harness === "codex" ? CodexModels : localModels(harness)).source(command);
+}
+
+function modelCatalog(harness: Harness, { selected, effort, error }: ReturnType<typeof modelChoice>) {
+  const local = localModels(harness);
   const api = harness === "codex" ? CodexModels : local;
   const options = signal<ModelOption[]>([]);
   const catalog = signal<string[]>([]);

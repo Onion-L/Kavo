@@ -775,12 +775,15 @@ test("streamer mode hides provider settings and persists", async () => {
   expect(JSON.parse(app.storage()["kavo.device.v1"]).streamerMode).toBe(true);
   await app.press("settings-Providers");
   await app.waitFor("streamer-providers-hidden");
+  expect(app.shows("provider-expand-codex")).toBe(false);
   expect(app.shows("codex-command")).toBe(false);
 
   await app.press("settings-Appearance");
   await app.waitFor("appearance-hero");
   await app.press("preference-streamerMode");
   await app.press("settings-Providers");
+  await app.waitFor("provider-expand-codex");
+  await app.press("provider-expand-codex");
   await app.waitFor("codex-command");
   expect(app.shows("streamer-providers-hidden")).toBe(false);
 });
