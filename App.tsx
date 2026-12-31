@@ -98,19 +98,19 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
         </Button>
       </If>
       <If when={!solo}>
-        <Button
-          testID="choose-project"
-          accessibilityLabel={t("Choose project")}
-          tooltip={<Tooltip>{chat.project.path}</Tooltip>}
-          class={row + " max-w-full px-1.5"}
-          onPress={nav.chooseProject}
-        >
-          <View class="shrink">
-            <Label literal middle size={size()} weight={350}>
-              {"要在 " + chat.project.name + " 中构建什么？"}
-            </Label>
-          </View>
-        </Button>
+        <View class="flex-row items-center max-w-full gap-1.5 px-1.5">
+          <Label size={size()} weight={350}>要在</Label>
+          <Button
+            testID="choose-project"
+            accessibilityLabel={t("Choose project") + " " + chat.project.name}
+            tooltip={<Tooltip class="no-underline">{chat.project.path}</Tooltip>}
+            class="min-w-0 shrink cursor-pointer underline-offset-4 hover:underline focus-visible:underline"
+            onPress={nav.chooseProject}
+          >
+            <Label literal middle size={size()} weight={500}>{chat.project.name}</Label>
+          </Button>
+          <Label size={size()} weight={350}>中构建什么？</Label>
+        </View>
         <Button testID="start-without-project" class={row + " h-7 px-2"} onPress={nav.standalone}>
           <Label size={14} color={tc("#A1A1A1")}>或不使用项目开始</Label>
         </Button>

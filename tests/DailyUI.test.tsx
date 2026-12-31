@@ -230,9 +230,8 @@ test("daily: adding a folder loads only its Codex models and reports a missing C
   await app.press("add-folder");
   await app.waitFor("Codex CLI 未安装");
   expect(app.shows("folder-search")).toBe(false);
-  expect(app.shows("choose-project")).toBe(true);
-  expect(app.shows("项目 A")).toBe(true);
-  expect(app.shows("要在 项目 A 中构建什么？")).toBe(true);
+  expect(app.shows("id:sidebar >> text:项目 A")).toBe(true);
+  expect(app.texts("choose-project")).toEqual(["项目 A"]);
   expect(app.shows("或不使用项目开始")).toBe(true);
   expect(app.shows(path)).toBe(true);
   expect(app.shows("greeting")).toBe(false);
@@ -363,7 +362,7 @@ test("daily: project row reveals its shortcut without moving or toggling the pro
   expect(app.viewStyle(header)?.backgroundColor).toBe(highlight);
   expect(app.viewStyle(shortcut)?.opacity).toBe(1);
   await app.press(shortcut);
-  await app.waitFor("要在 project 中构建什么？");
+  await app.waitFor("id:choose-project >> text:project");
   expect(app.value("message")).toBe("");
   expect(app.shows("保留原稿")).toBe(true);
   await app.hover("message");
@@ -571,7 +570,7 @@ test("daily: new session picks a new project chat or no project without touching
   await app.press("New session");
   await app.type("project-search", "first");
   await app.submit("project-search");
-  expect(app.shows("id:choose-project >> text:要在 work 中构建什么？")).toBe(true);
+  expect(app.texts("choose-project")).toEqual(["work"]);
   expect(app.shows("composer-project")).toBe(false);
   expect(app.value("message")).toBe("");
   await app.keyboard.press("mod+b");
@@ -649,7 +648,7 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   await app.type("project-search", "first");
   await app.submit("project-search");
   expect(app.value("message")).toBe("甲的草稿");
-  expect(app.shows("id:choose-project >> text:要在 work 中构建什么？")).toBe(true);
+  expect(app.texts("choose-project")).toEqual(["work"]);
   expect(app.shows("composer-project")).toBe(false);
   await app.press("choose-project");
   await app.press("jump-project-/other/work");
@@ -662,7 +661,7 @@ test("daily: switching projects and finding untitled drafts never rebinds or sta
   await app.press("New session");
   await app.submit("project-search");
   expect(app.value("message")).toBe("");
-  expect(app.shows("id:choose-project >> text:要在 work 中构建什么？")).toBe(true);
+  expect(app.texts("choose-project")).toEqual(["work"]);
   await app.press("乙的草稿");
   expect(app.value("message")).toBe("乙的草稿");
 });
@@ -1799,6 +1798,28 @@ test("daily standalone: a project is optional and changing context preserves bot
   expect(setup.commands).toEqual(["codex"]);
 });
 
+test("daily: only the project name in the greeting opens the picker and underlines on hover", async () => {
+  const app = await workspace(false).app;
+  await add(app, "/work/Kavo");
+  const name = "id:choose-project >> text:Kavo";
+  const before = app.layout("choose-project");
+  await app.hover("choose-project");
+  expect(app.viewStyle("choose-project")?.backgroundColor).toBeFalsy();
+  expect(app.texts("choose-project")).toEqual(["Kavo"]);
+  expect(app.spanStyle(name).underline).toBe(true);
+  expect(app.layout("choose-project")).toEqual(before);
+  const path = "text:/^\\/work\\/Kavo$/";
+  await app.waitFor(path);
+  expect(app.spanStyle(path).underline).toBe(false);
+  for (const text of ["要在", "中构建什么？"]) {
+    await app.hover(text);
+    expect(app.spanStyle(name).underline).toBe(false);
+    await expect(app.press(text)).rejects.toMatchObject({ code: "ERR_NSH_TEST_NOT_FOUND" });
+  }
+  await app.press("choose-project");
+  expect(app.shows("project-search")).toBe(true);
+});
+
 test("daily standalone: long project headings fit beside the inspector and can start a separate draft", async () => {
   const setup = workspace(false);
   const app = await setup.app;
@@ -1809,8 +1830,12 @@ test("daily standalone: long project headings fit beside the inspector and can s
   await app.type("message", "项目里的草稿");
   const title = app.layout("choose-project")!;
   const editor = app.layout("composer")!;
+  const prefix = app.layout("要在")!;
+  const suffix = app.layout("中构建什么？")!;
   expect(title.clipped).toBe(false);
-  expect(title.width).toBeLessThanOrEqual(editor.width);
+  expect(title.width).toBeGreaterThan(0);
+  expect(prefix.x).toBeGreaterThanOrEqual(editor.x);
+  expect(suffix.x + suffix.width).toBeLessThanOrEqual(editor.x + editor.width);
   expect(app.layout("start-without-project")?.clipped).toBe(false);
   expect(app.layout("send")?.clipped).toBe(false);
   await app.press("start-without-project");
@@ -2373,7 +2398,7 @@ test("daily: existing home folder opens by click, search and pasted path", async
   await app.paste("folder-search", { text: "~//aa" });
   expect(app.shows("id:folder-target >> text:~/aa")).toBe(true);
   await app.press("add-folder");
-  await app.waitFor("要在 aa 中构建什么？");
+  await app.waitFor("id:choose-project >> text:aa");
 });
 
 test("daily models: returning to a loading provider applies its model when ready", async () => {
