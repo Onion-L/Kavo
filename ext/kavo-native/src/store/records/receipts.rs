@@ -271,7 +271,7 @@ impl Fork {
     fn codex_point(&self, snapshot: &Snapshot, d: &Dispatch, command: &str) -> Option<ForkPoint> {
         let key = self.turn_key.as_ref()?;
         let source = snapshot.sessions.iter().find(|s| s.id == self.session_id)?;
-        if d.harness != Harness::Codex || source.identity != d.identity || source.protected() {
+        if d.harness != Harness::Codex || source.identity != d.identity || source.needs_review {
             return None;
         }
         let turn = source.turns[source.retained..]
@@ -321,6 +321,9 @@ impl Fork {
             bytes = limit - text.len();
         }
         parts.reverse();
+        if !self.activity.is_empty() {
+            parts.push(self.activity.clone());
+        }
         quoted_context(&parts.join("\n\n"))
     }
 }
@@ -374,13 +377,16 @@ pub(in crate::store) fn verify(
         }
     }
     tx.commit()?;
-    if let Some(point) =
-        opening_fork(session, index).and_then(|fork| fork.codex_point(&snapshot, dispatch, command))
+    if let Some(fork) = opening_fork(session, index)
+        && let Some(point) = fork.codex_point(&snapshot, dispatch, command)
     {
         prior.insert(point.turn.clone(), None);
         return Ok((
             prior,
-            with_reviews(&session.turns[index], None),
+            with_reviews(
+                &session.turns[index],
+                (!fork.activity.is_empty()).then(|| quoted_context(&fork.activity)),
+            ),
             thread.is_empty().then_some(point),
         ));
     }

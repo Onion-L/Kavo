@@ -1,5 +1,5 @@
 import { expect, open, test } from "nsh/test";
-import { contextFor, handoffOptions } from "../components/workspace/handoff";
+import { contextFor, handoffOptions, sideActivity } from "../components/workspace/handoff";
 import { incremental, writer } from "../components/workspace/history";
 import { fileLink } from "../components/workspace/daily/findText";
 import type {
@@ -1872,6 +1872,27 @@ test("timeline: rewinding an OpenCode thread keeps legacy summaries hidden", asy
   const reopened = await boot({ snapshot, receipts: [] });
   expect(reopened.app.shows("recorded answer")).toBe(true);
   expect(reopened.app.shows("internal auto")).toBe(false);
+});
+
+test("daily side: activity stays bounded, includes recent progress and excludes sensitive tool details", () => {
+  const items: Item[] = Array.from({ length: 16 }, (_, i) => ({
+    kind: "reply", id: String(i), nativeId: "", text: "进度-" + i + " " + "🌲".repeat(1000),
+  }));
+  items.push({ kind: "tools", id: "calls", nativeId: "", calls: [{
+    id: "call", action: "Run", target: "", invocation: "cargo test --token raw-argument",
+    state: "done", output: "private-output", cwd: "/repo", truncated: false, exitCode: 0,
+  }] });
+  items.push({ kind: "reply", id: "last", nativeId: "", text: "最新进展 password=private-value" });
+  const digest = sideActivity("任务 secret=private-key", items, "/repo");
+  expect(digest.length <= 8000).toBe(true);
+  expect(digest.includes("任务")).toBe(true);
+  expect(digest.includes("进度-0 ")).toBe(false);
+  expect(digest.includes("进度-15 ")).toBe(true);
+  expect(digest.includes("cargo test")).toBe(true);
+  expect(digest.includes("最新进展")).toBe(true);
+  expect(digest.includes("private-")).toBe(false);
+  expect(digest.includes("raw-argument")).toBe(false);
+  expect(/[\uD800-\uDFFF]/u.test(digest)).toBe(false);
 });
 
 test("handoff selection: retain user corrections ahead of long replies, require opt-in for sources", () => {

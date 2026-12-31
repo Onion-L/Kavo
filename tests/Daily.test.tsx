@@ -370,7 +370,7 @@ test("daily settings: a foreground notice returns to the completed chat without 
   expect(app.value("message")).toBe("留在这里");
 });
 
-async function contextChat(prompt = "context-probe") {
+async function openContextChat() {
   const app = await open("../App.tsx", { platform: "macos", width: 1120, height: 740 });
   await app.waitFor("Settings");
   await app.press("Settings");
@@ -382,6 +382,11 @@ async function contextChat(prompt = "context-probe") {
   await app.press("new-standalone");
   await app.waitFor("message");
   expect(app.shows("context-meter")).toBe(false);
+  return app;
+}
+
+async function contextChat(prompt = "context-probe") {
+  const app = await openContextChat();
   await app.type("message", prompt);
   await app.press("send");
   await app.waitFor("final3");
@@ -510,9 +515,51 @@ test("daily side: a blank side does not send, survives restart and refuses neste
   expect(restored.value("message")).toBe("");
 });
 
-test("daily side: a running parent continues while its read-only side uses only the completed excerpt", async () => {
+test("daily side: the first running turn opens a read-only side with a masked activity digest", async () => {
+  const app = await openContextChat();
+  await app.type("message", "side-parent-first token=private-fixture");
+  await app.press("send");
+  await app.waitFor("B-start");
+  await app.type("message", "/");
+  await app.waitFor("command-side");
+  expect(app.shows("command-fork")).toBe(false);
+  await app.press("command-side");
+  expect(app.value("message")).toBe("/side ");
+  await app.type("message", "first-branch");
+  await app.press("send-side");
+  await app.waitFor("返回主会话");
+  await app.waitFor("只读");
+  await app.waitFor("side-only");
+  expect(app.shows("id:message-0 >> text:first-branch")).toBe(true);
+  await app.press("返回主会话");
+  await app.waitFor("final3");
+  expect(app.shows("side-only")).toBe(false);
+  expect(app.value("message")).toBe("");
+});
+
+test("daily side: clear excludes the old native boundary before the first reply starts streaming", async () => {
+  const app = await contextChat("context-probe-old");
+  await app.type("message", "/clear");
+  await app.keyboard.press("enter");
+  await app.waitFor("cancel-clear");
+  await app.type("message", "side-parent-reset");
+  await app.press("send");
+  await app.waitFor("新上下文");
+  await app.type("message", "/side");
+  await app.waitFor("command-side");
+  await app.keyboard.press("enter");
+  await app.waitFor("开启旁支会话");
+  await app.type("message", "reset-branch");
+  await app.press("send");
+  await app.waitFor("side-only");
+  await app.press("返回主会话");
+  await app.waitUntil(() => app.count("final3") === 2);
+  expect(app.shows("side-only")).toBe(false);
+});
+
+test("daily side: a busy Codex parent forks natively at the last completed turn", async () => {
   const app = await contextChat("context-probe-live");
-  await app.type("message", "slow-reply");
+  await app.type("message", "side-parent-next");
   await app.press("send");
   await app.waitFor("B-start");
   await app.type("message", "/side live-branch");

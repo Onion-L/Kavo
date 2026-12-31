@@ -1,7 +1,7 @@
 import { Fonts as NativeFonts, LocalStore, Projects, Usage as NativeUsage } from "kavo-native";
 import { batch, cleanup, computed, effect, signal } from "nsh";
 import { createHarnessChat, type QuestionRequest } from "./codex";
-import { activate, contextFor, handoffLabel, harnessLabel } from "./handoff";
+import { activate, contextFor, handoffLabel, harnessLabel, sideActivity } from "./handoff";
 import { byHarness, cliPermissions, defaultCommand, extraHarnesses, harnesses, type Attachment, type Binding, type Draft, type Fork, type Handoff, type Harness, type Item, type Project, type QueueItem, type QueuePosition, type Recovery, type ReviewComment, type Settings, type SkillRef, type Snapshot, type Turn } from "./contracts";
 import {
   canPromote, changeQueue, destinationOf, enqueue, matches, ownsQueue, putBack, scopeFor, targetsCurrentTurn,
@@ -734,9 +734,10 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   }
   function canSide(c: Chat, turn?: DisplayTurn) {
     const origin = turn?.user?.turn;
-    return !!turn && !!origin && canFork(c, turn) && !c.log.fork?.side && !c.fresh() &&
-      !c.queueEdit() && !c.handoff() && !cliPermissions(c.nextHarness()) &&
-      origin.bindingId === c.bindingId && !c.codex.blocking() && !c.codex.stopping();
+    if (!turn || !origin || origin.bindingId !== c.bindingId || c.log.fork?.side || c.fresh() ||
+        c.queueEdit() || c.handoff() || cliPermissions(c.nextHarness()) || c.codex.needsReview() ||
+        c.codex.blocking() || c.codex.stopping()) return false;
+    return canFork(c, turn) || (origin.status === "pending" && c.log.turns.at(-1) === origin && c.codex.busy());
   }
   function forkTitle(c: Chat, sidePrompt?: string) {
     const title = c.title();
@@ -754,19 +755,24 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   async function fork(c: Chat, turn: DisplayTurn, command?: { draft: string; side?: string }) {
     const side = command?.side !== undefined;
     const commandDraft = command?.draft;
-    if (side && !canSide(c, turn)) return;
-    if (disposed || !ready() || managing() || chat() !== c || !available(c) || !canFork(c, turn)) return;
-    let source = c.messages();
-    if (source[turn.start] !== turn.user || source[turn.answerIndex]?.text !== turn.answer) return;
-    let end = turn.answerIndex;
-    if (c.log.before() && turn.user?.turn) {
-      if (!await loadEarlier(c, true) || chat() !== c || managing()) return;
-      end += c.messages().length - source.length;
-      source = c.messages();
-      if (source[end]?.text !== turn.answer) return;
-    }
+    const allowed = () => side ? canSide(c, turn) : canFork(c, turn);
+    if (disposed || !ready() || managing() || chat() !== c || !available(c) || !allowed()) return;
     const origin = turn.user?.turn;
+    const digestOnly = side && origin?.status === "pending";
+    let source = c.messages();
+    if (source[turn.start] !== turn.user || (!digestOnly && source[turn.answerIndex]?.text !== turn.answer)) return;
+    let end = digestOnly ? -1 : turn.answerIndex;
+    if (!digestOnly && c.log.before() && origin) {
+      if (!await loadEarlier(c, true) || chat() !== c || managing()) return;
+      const answer = source[end];
+      source = c.messages();
+      end = source.indexOf(answer);
+      if (end < 0 || answer?.text !== turn.answer) return;
+    }
     if (origin && !c.log.turns.includes(origin)) return;
+    const live = c.log.turns.at(-1);
+    const activity = side && live?.status === "pending" && live.bindingId === c.bindingId
+      ? sideActivity(live.consumed.text, itemsOf(c, live), c.project.path) : undefined;
     const harness = c.log.bindings.find((b) => b.id === origin?.bindingId)?.harness ?? c.codex.harness();
     const branch = conversation(c.project, harness);
     const prompt = command?.side ?? "";
@@ -786,13 +792,13 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
         messages.push({ kind: "reply", text: m.text, updatedAt: m.updatedAt });
       }
     }
-    branch.log.fork = { sessionId: c.id, turnKey: origin?.key, messages, side: side || undefined };
+    branch.log.fork = { sessionId: c.id, turnKey: digestOnly ? undefined : origin?.key, messages, side: side || undefined, activity };
     if (side) branch.editDraft(prompt);
     else branch.messages.set([...messages]);
     managing.set(true);
     try {
       await flush((snapshot) => {
-        if (chat() !== c || !canFork(c, turn) || (side && !canSide(c, turn))) return;
+        if (chat() !== c || !allowed()) return;
         const source = snapshot.sessions.find((s) => s.id === c.id)!;
         if (commandDraft !== undefined) {
           if (c.draft() !== commandDraft) return;

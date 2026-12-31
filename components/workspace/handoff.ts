@@ -1,7 +1,7 @@
 import { handoffEvidence } from "./handoffEvidence";
 import { maskSensitiveText } from "./redaction";
 import { steerPrefix } from "./contracts";
-import type { Binding, Draft, Harness, Settings } from "./contracts";
+import type { Binding, Draft, Harness, Item, Settings } from "./contracts";
 import type { Chat } from "./daily";
 
 export const contextLimit = 16000;
@@ -22,6 +22,34 @@ type Excerpt = {
 
 function excerptText(raw: string) {
   return maskSensitiveText(raw).replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/, "[私钥已隐藏]");
+}
+
+export function sideActivity(request: string, items: readonly Item[], project: string) {
+  const summary = (text: string, limit: number) => clip(excerptText(text).replace(/\s+/g, " ").trim(), limit);
+  const heading = "主会话仍在执行。以下是未完成的活动摘要，仅供参考。请回答旁支问题，不要接手或重复主任务。";
+  const prompt = summary(request, 2000);
+  const header = prompt ? heading + "\n用户：" + prompt : heading;
+  let remaining = 8000 - header.length;
+  const lines: string[] = [];
+  function add(label: string, value: string) {
+    const text = summary(value, 1200);
+    if (!text || remaining <= label.length + 1) return;
+    const line = clip("\n" + label + text, remaining);
+    lines.push(line);
+    remaining -= line.length;
+  }
+  for (let i = items.length - 1; i >= 0 && remaining > 1; i--) {
+    const item = items[i];
+    if (item.kind === "reply") add("助手（未完成）：", item.text);
+    if (item.kind === "status" && item.text.startsWith(steerPrefix)) add("用户补充：", item.text.slice(steerPrefix.length));
+    if (item.kind === "tools") {
+      for (let j = item.calls.length - 1; j >= 0 && remaining > 1; j--) {
+        const evidence = handoffEvidence(item.calls[j], project);
+        if (evidence) add("工具：", evidence.summary);
+      }
+    }
+  }
+  return header + lines.reverse().join("");
 }
 
 export function handoffOptions({ turns, hiddenReplies, contextStarts }: Log, target: Harness, expand = true, project = "") {

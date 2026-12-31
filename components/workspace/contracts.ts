@@ -129,6 +129,7 @@ export type Turn = {
 };
 export type Fork = {
   side?: boolean;
+  activity?: string;
   sessionId: string;
   turnKey?: string;
   messages: ({ kind: "user"; text: string } | { kind: "reply"; text: string; updatedAt?: number })[];

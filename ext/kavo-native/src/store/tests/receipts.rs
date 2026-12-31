@@ -129,11 +129,9 @@ fn fresh_context_requires_a_new_pending_turn_and_excludes_the_old_thread() {
     assert!(prior.is_empty() && prefix.is_none() && fork.is_none());
 }
 
-#[test]
-fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
-    let root = Temp::new();
-    let mut data = history(&root.0);
-    let mut child = pending(&root.0, "")["sessions"][0].clone();
+fn fork_fixture(root: &Path) -> (Value, Dispatch) {
+    let mut data = history(root);
+    let mut child = pending(root, "")["sessions"][0].clone();
     child["id"] = json!("child");
     child["bindings"][0]["id"] = json!("branch");
     child["activeBindingId"] = json!("branch");
@@ -154,6 +152,69 @@ fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
         .push(later);
     let request = dispatch(&child);
     data["sessions"].as_array_mut().unwrap().push(child);
+    (data, request)
+}
+
+#[test]
+fn busy_fork_uses_only_a_verified_completed_boundary() {
+    let root = Temp::new();
+    let (mut data, request) = fork_fixture(&root.0);
+    data["sessions"][0]["turns"][1]["status"] = json!("pending");
+    for (field, value, native) in [
+        ("status", json!("completed"), true),
+        ("turnId", json!(""), false),
+        ("status", json!("interrupted"), false),
+    ] {
+        let mut candidate = data.clone();
+        candidate["sessions"][0]["turns"][0][field] = value;
+        let isolated = Temp::new();
+        let mut db = open(&isolated.0).unwrap();
+        save_data(&mut db, &candidate).unwrap();
+        let (_, prefix, point) = verify(&mut db, &request, "codex").unwrap();
+        assert_eq!(point.is_some(), native);
+        assert_eq!(prefix.is_none(), native);
+        if let Some(point) = point {
+            assert_eq!(point.turn, "same-native-id");
+        }
+    }
+    data["sessions"][0]["needsReview"] = json!(true);
+    data["sessions"][0]["turns"][1]["status"] = json!("unknown");
+    let mut db = open(&root.0).unwrap();
+    save_data(&mut db, &data).unwrap();
+    let (_, _, point) = verify(&mut db, &request, "codex").unwrap();
+    assert!(point.is_none());
+}
+
+#[test]
+fn only_a_side_chat_can_start_from_an_activity_digest_without_a_turn() {
+    let root = Temp::new();
+    let (mut data, request) = fork_fixture(&root.0);
+    let index = 2;
+    data["sessions"][index]["fork"] = json!({
+        "sessionId":"s1", "side":true, "activity":"当前任务", "messages":[]
+    });
+    for (field, value) in [
+        ("side", json!(false)),
+        ("turnKey", json!("t1")),
+        ("activity", json!(" ")),
+        ("activity", json!("界".repeat(8_001))),
+    ] {
+        let mut invalid = data.clone();
+        invalid["sessions"][index]["fork"][field] = value;
+        assert!(records::Snapshot::parse(&invalid.to_string()).is_err());
+    }
+    let mut db = open(&root.0).unwrap();
+    save_data(&mut db, &data).unwrap();
+    let (prior, prefix, point) = verify(&mut db, &request, "codex").unwrap();
+    assert!(prior.is_empty() && point.is_none());
+    let prefix = prefix.unwrap();
+    assert!(prefix.contains("当前任务") && !prefix.contains("已读。"));
+}
+
+#[test]
+fn fork_starts_at_the_selected_native_turn_or_carries_only_quoted_history() {
+    let root = Temp::new();
+    let (mut data, request) = fork_fixture(&root.0);
     let mut db = open(&root.0).unwrap();
     save_data(&mut db, &data).unwrap();
     let (_, prefix, fork) = verify(&mut db, &request, "codex").unwrap();

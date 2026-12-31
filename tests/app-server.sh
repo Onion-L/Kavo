@@ -152,13 +152,19 @@ case "$request" in
     case "$goal" in *'"thread/goal/get"'*'"threadId":"child"'*) ;; *) exit 41 ;; esac
     echo '{"id":4,"result":{"goal":null}}'
     IFS= read -r msg
+    reply=child-reply
     case "$msg" in
+      *'"turn/start"'*side-parent-next*B-start*live-branch*'"threadId":"child"'*)
+        case "$request" in *'"approvalPolicy":"never"'*'"sandbox":"read-only"'*) ;; *) exit 47 ;; esac
+        case "$msg" in *context-probe-live*|*final3*) exit 47 ;; esac
+        reply=side-only
+        : > "$KAVO_LAUNCH_LOG.side-next" ;;
       *'"turn/start"'*'"text":"> final3\nfork-probe"'*'"threadId":"child"'*) ;;
       *'"turn/start"'*'"text":"side-question"'*'"threadId":"child"'*) ;;
       *) exit 42 ;;
     esac
     echo '{"id":5,"result":{"turn":{"id":"next"}}}'
-    echo '{"method":"item/completed","params":{"threadId":"child","turnId":"next","item":{"type":"agentMessage","id":"m","text":"child-reply"}}}'
+    printf '{"method":"item/completed","params":{"threadId":"child","turnId":"next","item":{"type":"agentMessage","id":"m","text":"%s"}}}\n' "$reply"
     echo '{"method":"turn/completed","params":{"threadId":"child","turn":{"id":"next","status":"completed"}}}'
     exit 0 ;;
 esac
@@ -248,10 +254,15 @@ while IFS= read -r msg; do
     *"ask-before-completing excerpt-queue"*) expect_excerpt=1 ;;
     *"review-followup"*)
       case "$msg" in *"review-probe"*|*"updated 10"*) exit 41 ;; esac ;;
-    *live-branch*)
-      case "$request" in *'"thread/start"'*'"sandbox":"read-only"'*) ;; *) exit 47 ;; esac
-      case "$msg" in *slow-reply*|*B-start*) exit 47 ;; esac
-      case "$msg" in *context-probe-live*final3*live-branch*) ;; *) exit 47 ;; esac ;;
+    *live-branch*) exit 47 ;;
+    *first-branch*|*reset-branch*)
+      case "$request" in *'"thread/start"'*'"approvalPolicy":"never"'*'"sandbox":"read-only"'*) ;; *) exit 47 ;; esac
+      case "$msg" in *private-fixture*|*context-probe-old*|*final3*) exit 47 ;; esac
+      case "$msg" in
+        *side-parent-first*B-start*first-branch*) : > "$KAVO_LAUNCH_LOG.side-first" ;;
+        *side-parent-reset*reset-branch*) : > "$KAVO_LAUNCH_LOG.side-reset" ;;
+        *) exit 47 ;;
+      esac ;;
     *fresh-probe*)
       case "$request" in *'"thread/start"'*) ;; *) exit 46 ;; esac
       case "$msg" in *'"text":"fresh-probe"'*) ;; *) exit 46 ;; esac ;;
@@ -366,6 +377,16 @@ while IFS= read -r msg; do
         interrupt "$answer"
         continue
       fi ;;
+    *'"text":"side-parent-'*)
+      case "$msg" in *side-parent-next*) gate=next ;; *side-parent-reset*) gate=reset ;; *) gate=first ;; esac
+      if [ "$gate" != reset ]; then
+        printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"B-start"}}\n' "$turn"
+      fi
+      attempts=0
+      while [ ! -f "$KAVO_LAUNCH_LOG.side-$gate" ] && [ "$attempts" -lt 120 ]; do
+        attempts=$((attempts+1))
+        sleep 0.05
+      done ;;
     *slow-reply*)
       printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"B-start"}}\n' "$turn"
       sleep 1.5 ;;
@@ -381,7 +402,7 @@ while IFS= read -r msg; do
     *fail-turn*) printf '{"method":"turn/completed","params":{"threadId":"a","turn":{"id":"t%s","status":"failed","error":{"message":"failed normally"}}}}\n' "$turn"; exit 0 ;;
   esac
   case "$msg" in
-    *live-branch*) printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"side-only"}}}\n' "$turn" ;;
+    *first-branch*|*reset-branch*) printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"side-only"}}}\n' "$turn" ;;
     *) printf '{"method":"item/completed","params":{"threadId":"a","turnId":"t%s","item":{"type":"agentMessage","id":"m","text":"final%d"}}}\n' "$turn" "$((id - goal_rpcs))" ;;
   esac
   printf '{"method":"item/agentMessage/delta","params":{"threadId":"a","turnId":"t%s","itemId":"m","delta":"tail"}}\n' "$turn"

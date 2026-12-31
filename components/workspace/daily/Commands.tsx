@@ -18,7 +18,7 @@ const builtins = [
   builtin("compact", "compact", "#A9A1CD", "压缩当前线程的上下文"),
   builtin("goal", "goal", "#CCB18A", "设置或管理当前线程的目标"),
   builtin("fork", "fork", "#95B8CE", "从最近一次完成的回复分叉"),
-  builtin("side", "chat", "#A3BFAE", "从最近完成的回复开启旁支，共享工作目录"),
+  builtin("side", "chat", "#A3BFAE", "从主会话开启旁支，共享工作目录"),
   builtin("usage-limits", "usage", "#88B8B4", "查看套餐用量限额"),
   builtin("clear", "refresh", "#B4ABCE", "下一条消息使用新上下文，保留历史记录"),
   builtin("model", "layers", "#9CB8DC", "选择提供商、模型和推理强度"),
@@ -29,12 +29,15 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
   focus: (caret?: number) => void, open: (name: "model" | "permissions" | "usage-limits") => void,
   canChangePermissions: () => boolean) {
   const turns = projectTurns();
-  function latest() {
+  function latest(side = false) {
     const list = turns(chat.messages());
     for (let i = list.length - 1; i >= 0; i--) {
-      if (app.canFork(chat, list[i])) return list[i];
-      if (list[i].user?.fresh) break;
+      const candidate = list[i];
+      if (app.canFork(chat, candidate) && (!side || candidate.user?.turn?.bindingId === chat.bindingId)) return candidate;
+      if (candidate.user?.fresh) break;
     }
+    const active = list.at(-1);
+    if (side && active?.user?.turn?.status === "pending") return active;
   }
   const plain = () => !chat.importing() && !chat.files().length && !chat.quotes().length &&
     !chat.reviews().length && !chat.attachments().length && !chat.skills().length;
@@ -46,7 +49,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       case "compact": return idle && !chat.fresh() && plain() && !!thread.threadId() && (h === "codex" || h === "opencode");
       case "goal": return h === "codex" && idle && plain();
       case "fork": return plain() && !chat.queueEdit() && !chat.handoff() && !!latest();
-      case "side": return plain() && app.canSide(chat, latest());
+      case "side": return plain() && app.canSide(chat, latest(true));
       case "usage-limits": return h === "codex" || (h === "claude" && !chat.handoff() && !!thread.quota().length);
       case "clear": return !chat.fresh() && !chat.queueEdit() && !chat.handoff() && !thread.needsReview() &&
         !thread.blocking() && !thread.inbox().length && !thread.stopping() && !!chat.messages().length;
@@ -122,7 +125,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
   function submitSide() {
     if (!side() || app.chat() !== chat) return false;
     close();
-    const turn = latest();
+    const turn = latest(true);
     const draft = chat.draft();
     const prompt = draft.trimStart().slice(5).trim();
     if (chat.log.fork?.side || /^\/side(?:\s|$)/.test(prompt)) {
@@ -130,7 +133,7 @@ export function commands(app: Daily, chat: Chat, composing: () => boolean,
       return true;
     }
     if (!turn || !plain() || !app.canSide(chat, turn)) {
-      chat.error.set("请在主会话有已完成回复后，单独使用 /side 和问题正文。");
+      chat.error.set("请在主会话开始执行后，单独使用 /side 和问题正文。");
       return true;
     }
     void app.fork(chat, turn, { draft, side: prompt });

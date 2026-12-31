@@ -177,10 +177,29 @@ struct QueuePosition {
 struct Fork {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     side: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    activity: String,
     session_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     turn_key: Option<String>,
     messages: Vec<ForkMessage>,
+}
+
+impl Fork {
+    fn valid(&self) -> bool {
+        if !self.activity.is_empty()
+            && (!self.side
+                || self.activity.trim().is_empty()
+                || self.activity.chars().count() > 8_000)
+        {
+            return false;
+        }
+        if self.messages.is_empty() {
+            return self.side && self.turn_key.is_none() && !self.activity.is_empty();
+        }
+        matches!(self.messages.first(), Some(ForkMessage::User { .. }))
+            && matches!(self.messages.last(), Some(ForkMessage::Reply(r)) if !r.text.trim().is_empty())
+    }
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq)]
@@ -948,11 +967,9 @@ impl Snapshot {
         let mut bindings = HashSet::new();
         for s in &self.sessions {
             if s.id.is_empty()
-                || s.fork.as_ref().is_some_and(|f| {
-                    f.session_id.is_empty() || f.session_id == s.id
-                        || !matches!(f.messages.first(), Some(ForkMessage::User { .. }))
-                        || !matches!(f.messages.last(), Some(ForkMessage::Reply(r)) if !r.text.trim().is_empty())
-                })
+                || s.fork
+                    .as_ref()
+                    .is_some_and(|f| f.session_id.is_empty() || f.session_id == s.id || !f.valid())
                 || ((s.archived || projects.get(&s.project_id).is_some_and(|p| p.removed))
                     && (s.id == self.current || s.protected()))
                 || !sessions.insert(&s.id)
