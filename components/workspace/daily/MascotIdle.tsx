@@ -2,12 +2,13 @@ import { AnimatedValue, Canvas, Easing, effect, signal, type AnimatedNode, type 
 import { motion } from "../motion";
 
 const pickup = 800;
-const duration = pickup + 3200 + pickup;
+const roundMs = pickup + 3200 + pickup;
+const duration = 2 * roundMs;
 const ice = "#A7D8FF";
 const blue = "#538FCA";
 const ease = Easing.inOut(Easing.sin);
 type Pen = CanvasRenderingContext2D;
-type Action = { time: AnimatedNode; unpack: AnimatedNode; tucked: AnimatedNode };
+type Action = { time: AnimatedNode; elapsed: AnimatedNode; unpack: AnimatedNode; tucked: AnimatedNode };
 type Pose = {
   name: string;
   lift?: AnimatedNode;
@@ -63,8 +64,8 @@ function sip({ time, unpack, tucked }: Action): Pose {
   };
 }
 
-function laptop({ time, unpack, tucked }: Action): Pose {
-  const lid = curve(time, [120, 660, 2620, 3080], [0, 1, 1, 0]);
+function laptop({ time, elapsed, unpack, tucked }: Action): Pose {
+  const lid = curve(elapsed, [120, 660, roundMs + 2620, roundMs + 3080], [0, 1, 1, 0]);
   const tap = curve(time, [710, 920, 1430, 1610, 1830, 1970, 2390, 2580], [0, 1, 1, 0, 0, 1, 1, 0]);
   const keys = curve(time.mod(350), [0, 175, 350], [-1, 1, -1]).mul(tap);
   const gripX = curve(unpack, [0, 0.32, 0.74], [12, 2, -3]);
@@ -110,7 +111,7 @@ function skip({ time, unpack, tucked }: Action): Pose {
   const cycle = time.interpolate({ inputRange: [400, 2800], outputRange: [0, 3] }).mod(1);
   const lift = curve(cycle, [0.15, 0.5, 0.85], [0, -7, 0]);
   const spread = curve(time, [-150, 320, 2880, 3350], [0, 1, 1, 0]);
-  const coil = curve(time, [-420, -150, 320, 2880, 3350, 3620], [0, 1, 0, 0, 1, 0]);
+  const coil = curve(unpack, [0.48, 0.81], [0, 1]).mul(spread.mul(-1).add(1));
   const bow = curve(cycle, [0, 0.5, 1], [-56, 0, -56]).mul(spread).add(34);
   const front = curve(cycle, [0.47, 0.53, 0.96, 1], [1, 0, 0, 1])
     .mul(curve(time, [240, 400, 2800, 2960], [0, 1, 1, 0]));
@@ -154,7 +155,8 @@ export function mascotIdle(enabled: () => boolean) {
   const unpack = time.interpolate({ inputRange: [0, pickup, duration - pickup, duration], outputRange: [0, 1, 1, 0] });
   const tucked = curve(unpack, [0.32, 0.88, 1], [1, -0.08, 0]);
   const reach = curve(unpack, [0, 0.34, 1], [0, 1, 0]);
-  const action = { time: time.sub(pickup), unpack, tucked };
+  const blinkBetween = curve(time, [roundMs - 120, roundMs, roundMs + 120], [1, 0.12, 1]);
+  const action = { time: time.mod(roundMs).sub(pickup), elapsed: time.sub(pickup), unpack, tucked };
   let next = Math.floor(Math.random() * activities.length);
   effect(() => {
     if (!enabled()) return;
@@ -168,6 +170,7 @@ export function mascotIdle(enabled: () => boolean) {
       const activity = activities[next](action);
       pose.set({
         ...activity,
+        eyes: blinkBetween.mul(activity.eyes ?? 1),
         tilt: reach.mul(-7).add(activity.tilt ?? 0),
         stretch: reach.mul(-0.11).add(1).mul(activity.stretch ?? 1),
       });

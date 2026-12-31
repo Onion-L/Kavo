@@ -199,7 +199,7 @@ test("daily: the mascot rests on the new composer without shifting it or taking 
   }
 });
 
-test("daily motion: the idle mascot takes three different breaks and stops when grabbed or typing", async () => {
+test("daily motion: the idle mascot takes three different 9.6-second breaks and stops when grabbed or typing", async () => {
   const app = await workspace(false, undefined, false, "", { native: { "LocalStore.saveDraft": () => {} } }).app;
   const clock = app.clock!;
   await clock.pause();
@@ -217,10 +217,12 @@ test("daily motion: the idle mascot takes three different breaks and stops when 
     const rabbit = app.layout("composer-mascot")!;
     expect(prop.y + prop.height).toBe(rabbit.y + rabbit.height);
     expect(app.layout("composer")).toEqual(box);
+    await clock.runFor(3800);
+    expect(actions()).toEqual([action]);
+    await clock.runFor(4600);
+    expect(actions()).toEqual([action]);
     if (i < 2) {
-      await clock.runFor(3300);
-      expect(actions()).toEqual([action]);
-      await clock.runFor(700);
+      await clock.runFor(400);
       expect(actions()).toEqual([]);
     }
   }
