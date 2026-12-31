@@ -31,7 +31,15 @@ lipo -verify_arch arm64 "$app/Contents/MacOS/Kavo"
   nsh --version
   echo "Bun $(bun --version)"
   shasum -a 256 bun.lock nsh.lock ext/kavo-native/Cargo.lock scripts/source-check/Cargo.lock
+  shasum -a 256 scripts/dmg/requirements.txt scripts/dmg/background.svg
 } > "$out/BUILD.txt"
+packages=("$archive")
+if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
+  bash scripts/dmg/setup.sh
+  image="${archive%.zip}.dmg"
+  "$RUNNER_TEMP/dmg-tools/bin/python" -I scripts/dmg/build.py "$app" "$out/$image"
+  packages+=("$image")
+fi
 cd "$out"
-shasum -a 256 "$archive" BUILD.txt > SHA256SUMS
+shasum -a 256 "${packages[@]}" BUILD.txt > SHA256SUMS
 shasum -a 256 -c SHA256SUMS

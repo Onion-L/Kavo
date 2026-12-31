@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import config from "../nsh.json" with { type: "json" };
@@ -27,21 +27,134 @@ test("a branch push or malformed release tag cannot select a package version", (
   }
 });
 
-function draft(tag, { moved = false, exists = false, corrupt = false } = {}) {
+test("only a tag build that passed signing and notarization can reach the draft", () => {
+  const workflow = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
+  const { build, sign, draft } = workflow.jobs;
+  expect(build.secrets).toBeUndefined();
+  expect(sign.needs).toBe("build");
+  expect(sign.if).toBe("github.event_name == 'push'");
+  expect(sign.environment).toBe("macos-release");
+  expect(draft.needs).toBe("sign");
+  const output = sign.steps.at(-1).with.name;
+  expect(output).not.toBe(sign.steps.find((s) => s.uses?.startsWith("actions/download-artifact")).with.name);
+  expect(draft.steps[0].with.name).toBe(output);
+});
+
+function sign(fault) {
+  const cwd = mkdtempSync(join(tmpdir(), "kavo-sign-"));
+  const archive = "Kavo-v0.1.0-alpha.1-macos-arm64.zip";
+  const image = archive.replace(".zip", ".dmg");
+  const input = join(cwd, "release");
+  const output = join(cwd, "notarized");
+  try {
+    mkdirSync(join(cwd, "dmg-tools/bin"), { recursive: true });
+    writeFileSync(join(cwd, "dmg-tools/bin/python"), `#!/bin/bash
+      set -eu
+      test "$1" = -I
+      test -f "$2"
+      test -f "$3/ticket"
+      test "$(umask)" = 0022
+      echo image > "$4"
+    `, { mode: 0o755 });
+    mkdirSync(join(input, "Kavo.app/Contents"), { recursive: true });
+    writeFileSync(join(input, "Kavo.app/Contents/Info.plist"), '{"CFBundleIdentifier":"app.kavo.desktop"}');
+    execFileSync("ditto", ["-c", "-k", "--keepParent", "Kavo.app", archive], { cwd: input });
+    writeFileSync(join(input, "BUILD.txt"), "Kavo v0.1.0-alpha.1 (build 1), macOS arm64, ad hoc signed\nSource: original\n");
+    writeFileSync(join(input, "SHA256SUMS"), execFileSync("shasum", ["-a", "256", archive, "BUILD.txt"], { cwd: input }));
+    const fixture = `
+      umask 077
+      security() { echo '1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Developer ID Application: Test (TEAM)"'; }
+      codesign() {
+        if [[ "$1" == --verify ]]; then return; fi
+        [[ "$*" == *"--timestamp --sign AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"* ]]
+        if [[ "$*" == *.dmg ]]; then
+          [[ "$*" == *"--identifier app.kavo.desktop.dmg"* ]]
+          touch "$RUNNER_TEMP/dmg-signed"
+        else
+          [[ "$*" == *"--options runtime"* ]]
+          touch "$RUNNER_TEMP/signed"
+        fi
+      }
+      xcrun() {
+        case "$1 $2" in
+          "notarytool submit")
+            test -f "$RUNNER_TEMP/signed"
+            test -s "$3"
+            if [[ "$3" == *.dmg ]]; then
+              test -f "$RUNNER_TEMP/dmg-signed"
+              echo "{\\"id\\":\\"image-id\\",\\"status\\":\\"$DMG_RESULT\\"}"
+            else
+              echo "{\\"id\\":\\"example\\",\\"status\\":\\"$RESULT\\"}"
+            fi ;;
+          "stapler staple")
+            if [[ "$3" == *.dmg ]]; then echo ticket >> "$3"; else touch "$3/ticket"; fi ;;
+          "stapler validate")
+            if [[ "$3" == *.dmg ]]; then
+              grep -qx ticket "$3"
+              test "$FAULT" != invalid-dmg-ticket
+            else
+              test -f "$3/ticket"
+              test "$FAULT" != invalid-ticket
+            fi ;;
+          *) exit 1 ;;
+        esac
+      }
+      spctl() {
+        if [[ "$*" == *.dmg ]]; then
+          [[ "$*" == *"--type open --context context:primary-signature"* ]]
+          test "$FAULT" != dmg-denied
+        else
+          test "$FAULT" != denied
+        fi
+      }
+    `;
+    const result = spawnSync("bash", ["-c", fixture + readFileSync("scripts/sign-macos.sh", "utf8"), "sign", "test.keychain"], {
+      cwd,
+      env: {
+        PATH: "/usr/bin:/bin", RUNNER_TEMP: cwd, GITHUB_REF_NAME: "v0.1.0-alpha.1", GITHUB_RUN_NUMBER: "1",
+        GITHUB_WORKSPACE: process.cwd(), GITHUB_SHA: "original", APPLE_TEAM_ID: fault === "identity" ? "OTHER" : "TEAM",
+        DMG_RESULT: fault === "dmg-rejected" ? "Invalid" : "Accepted",
+        RESULT: fault === "rejected" ? "Invalid" : "Accepted", FAULT: fault,
+      },
+    });
+    if (!fault) {
+      expect(result.status, result.stderr.toString()).toBe(0);
+      expect(readFileSync(join(output, "BUILD.txt"), "utf8")).toContain("Notarization: example");
+      expect(readFileSync(join(output, "BUILD.txt"), "utf8")).toContain("DMG notarization: image-id");
+      expect(readFileSync(join(output, "SHA256SUMS"), "utf8")).toContain(image);
+      execFileSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: output });
+    } else {
+      expect(result.status).not.toBe(0);
+      expect(existsSync(join(output, "SHA256SUMS"))).toBe(false);
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+test("both the app and the DMG must pass notarization, stapling and Gatekeeper before checksums", () => {
+  for (const fault of ["", "identity", "rejected", "invalid-ticket", "denied", "dmg-rejected", "invalid-dmg-ticket", "dmg-denied"]) sign(fault);
+});
+
+function draft(tag, { moved = false, exists = false, corrupt, unsigned = false, missingTicket = false } = {}) {
   const workflow = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
   const step = workflow.jobs.draft.steps.find((item) => item.id === "draft");
   const cwd = mkdtempSync(join(tmpdir(), "kavo-draft-"));
   try {
     const archive = "Kavo-" + tag + "-macos-arm64.zip";
+    const image = "Kavo-" + tag + "-macos-arm64.dmg";
     writeFileSync(join(cwd, archive), "package");
-    writeFileSync(join(cwd, "BUILD.txt"), "Source: original\n");
-    const sums = execFileSync("shasum", ["-a", "256", archive, "BUILD.txt"], { cwd });
+    writeFileSync(join(cwd, image), "image");
+    const signing = unsigned ? "ad hoc signed" : "Developer ID signed and notarized";
+    const ticket = missingTicket ? "" : "DMG notarization: image-id\n";
+    writeFileSync(join(cwd, "BUILD.txt"), `Kavo ${tag} (build 1), macOS arm64, ${signing}\nSource: original\nNotarization: example\n${ticket}`);
+    const sums = execFileSync("shasum", ["-a", "256", archive, image, "BUILD.txt"], { cwd });
     writeFileSync(join(cwd, "SHA256SUMS"), sums);
-    if (corrupt) writeFileSync(join(cwd, archive), "modified");
+    if (corrupt) writeFileSync(join(cwd, corrupt === "zip" ? archive : image), "modified");
     const fixture = `
       gh() {
         case "$1 $2" in
-          "api repos/test/Kavo/commits/tags/$GITHUB_REF_NAME") echo "$TARGET" ;;
+          "api repos/test/Kavo/commits/refs/tags/$GITHUB_REF_NAME") echo "$TARGET" ;;
           "api --paginate") echo "$EXISTING" ;;
           "release create") echo "$@" ;;
           *) exit 1 ;;
@@ -64,7 +177,7 @@ function draft(tag, { moved = false, exists = false, corrupt = false } = {}) {
 test("stable and preview tags create drafts with the verified package", () => {
   const stable = draft("v0.1.0");
   expect(stable.status).toBe(0);
-  expect(stable.stdout).toContain("release create v0.1.0 Kavo-v0.1.0-macos-arm64.zip BUILD.txt SHA256SUMS");
+  expect(stable.stdout).toContain("release create v0.1.0 Kavo-v0.1.0-macos-arm64.dmg Kavo-v0.1.0-macos-arm64.zip BUILD.txt SHA256SUMS");
   expect(stable.stdout).toContain("--draft");
   expect(stable.stdout).not.toContain("--prerelease");
   const preview = draft("v1.2.3-rc.1");
@@ -73,8 +186,8 @@ test("stable and preview tags create drafts with the verified package", () => {
   expect(preview.stdout).toContain("--prerelease");
 });
 
-test("moved tags, existing releases and damaged packages stop before release creation", () => {
-  for (const fault of [{ moved: true }, { exists: true }, { corrupt: true }]) {
+test("moved tags, existing releases, ad hoc and damaged packages stop before release creation", () => {
+  for (const fault of [{ moved: true }, { exists: true }, { corrupt: "zip" }, { corrupt: "dmg" }, { unsigned: true }, { missingTicket: true }]) {
     const result = draft("v1.2.3", fault);
     expect(result.status).not.toBe(0);
     expect(result.stdout).not.toContain("release create");
