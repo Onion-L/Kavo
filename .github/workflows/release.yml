@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.created
+    uses: ./.github/workflows/ci.yml
+    with:
+      package: true
+
+  draft:
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: Kavo-macos-arm64
+          path: release
+
+      - name: Verify assets and create a release draft
+        id: draft
+        working-directory: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          archive="Kavo-$tag-macos-arm64.zip"
+          shasum -a 256 "$archive" BUILD.txt | diff -u SHA256SUMS -
+          commit=$(gh api "repos/$GH_REPO/commits/tags/$tag" --jq .sha)
+          if ! grep -Fxq "Source: $commit" BUILD.txt; then
+            echo "::error::Tag $tag no longer points to the packaged commit"
+            exit 1
+          fi
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "$tag" <<< "$existing"; then
+            echo "::error::Release or draft already exists for $tag"
+            exit 1
+          fi
+          flags=()
+          if [[ "$tag" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$tag" "$archive" BUILD.txt SHA256SUMS \
+            --verify-tag --draft "${flags[@]}" --title "Kavo $tag" --generate-notes \
+            --notes "适用于 Apple Silicon Mac。此包仅做了本地签名，未经 Apple 公证，首次启动可能被 macOS 拦截。"

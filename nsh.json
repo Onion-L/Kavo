@@ -3,7 +3,7 @@
   "id": "app.kavo.desktop",
   "icon": "assets/kavo/app-icon.png",
   "schemes": ["kavo"],
-  "version": "1.0.0",
+  "version": "0.1.0",
   "build": 1,
   "dependencies": {
     "kavo-native": {
