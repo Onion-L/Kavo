@@ -177,6 +177,152 @@ test("daily: empty startup and keyboard navigation stay local", async () => {
   expect(setup.calls).toEqual(["folders ~"]);
 });
 
+test("daily: the mascot rests on the new composer without shifting it or taking focus", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await workspace(false, undefined, false, "", { reducedMotion }).app;
+    expect(app.shows("composer-mascot")).toBe(true);
+    await add(app, "/work");
+    await app.setViewport(780, 520);
+    const box = app.layout("composer")!;
+    const mascot = app.layout("composer-mascot")!;
+    expect(mascot.clipped).toBe(false);
+    expect(Math.abs(mascot.y + mascot.height - box.y)).toBeLessThan(2);
+    expect(mascot.x + mascot.width).toBeLessThan(box.x + box.width);
+    const link = app.layout("start-without-project")!;
+    expect(mascot.x).toBeGreaterThan(link.x + link.width);
+    await app.wait(2500);
+    expect(app.layout("composer")).toEqual(box);
+    await app.keyboard.press("a");
+    expect(app.value("message")).toBe("a");
+    expect(app.layout("composer-mascot")).toEqual(mascot);
+    expect(app.layout("composer")).toEqual(box);
+  }
+});
+
+test("daily motion: the idle mascot takes three different breaks and stops when grabbed or typing", async () => {
+  const app = await workspace(false, undefined, false, "", { native: { "LocalStore.saveDraft": () => {} } }).app;
+  const clock = app.clock!;
+  await clock.pause();
+  const box = app.layout("composer");
+  const actions = () => ["sip", "laptop", "skip"].filter((name) => app.shows("mascot-" + name));
+  const seen = new Set<string>();
+  for (let i = 0; i < 3; i++) {
+    await clock.runFor(i ? 19000 : 7200);
+    expect(actions()).toEqual([]);
+    await clock.runFor(1800);
+    expect(actions().length).toBe(1);
+    const action = actions()[0];
+    seen.add(action);
+    const prop = app.layout("mascot-" + action)!;
+    const rabbit = app.layout("composer-mascot")!;
+    expect(prop.y + prop.height).toBe(rabbit.y + rabbit.height);
+    expect(app.layout("composer")).toEqual(box);
+    if (i < 2) {
+      await clock.runFor(3300);
+      expect(actions()).toEqual([action]);
+      await clock.runFor(700);
+      expect(actions()).toEqual([]);
+    }
+  }
+  expect(seen.size).toBe(3);
+  await app.dragAndHold("composer-mascot", { x: -80, y: -120 }, { hold: 0 });
+  expect(actions()).toEqual([]);
+  await app.drop();
+  await clock.runFor(11000);
+  expect(actions().length).toBe(1);
+  await app.keyboard.press("a");
+  expect(app.value("message")).toBe("a");
+  expect(actions()).toEqual([]);
+  await clock.runFor(9000);
+  expect(actions()).toEqual([]);
+  await clock.resume();
+});
+
+test("daily motion: reduced motion keeps the idle mascot still", async () => {
+  const app = await workspace(false, undefined, false, "", { reducedMotion: true }).app;
+  await app.wait(9000);
+  expect(app.shows("composer-mascot")).toBe(true);
+  for (const name of ["sip", "laptop", "skip"]) expect(app.shows("mascot-" + name)).toBe(false);
+});
+
+test("daily settings: the new chat mascot can be hidden, stays hidden on restart and can be shown again", async () => {
+  const app = await workspace(false, undefined, false, "", { native: { "LocalStore.saveDraft": () => {} } }).app;
+  await app.type("message", "保留草稿");
+  expect(app.shows("composer-mascot")).toBe(true);
+  await app.press("Settings");
+  expect(app.accessibility("preference-showMascot")?.checked).toBe("true");
+  await app.press("preference-showMascot");
+  await app.keyboard.press("escape");
+  expect(app.shows("composer-mascot")).toBe(false);
+  expect(app.value("message")).toBe("保留草稿");
+
+  const again = await workspace(false, undefined, false, "", { storage: app.storage() }).app;
+  await again.waitFor("message");
+  expect(again.shows("composer-mascot")).toBe(false);
+  await again.press("Settings");
+  await again.type("settings-search", "吉祥物");
+  expect(again.accessibility("preference-showMascot")?.checked).toBe("false");
+  await again.press("preference-showMascot");
+  await again.keyboard.press("escape");
+  await again.keyboard.press("escape");
+  expect(again.shows("composer-mascot")).toBe(true);
+});
+
+test("daily motion: mascot returns from near and far drops in the same time and leaves the draft alone", async () => {
+  const app = await workspace(false, undefined, false, "", { native: { "LocalStore.saveDraft": () => {} } }).app;
+  await app.type("message", "保留草稿");
+  const home = app.layout("composer-mascot")!;
+  const clock = app.clock!;
+  await clock.pause();
+  for (const [x, y, effect] of [[0, 48, "mascot-rocket"], [-180, 240, "mascot-rocket"], [-500, -190, "mascot-parachute"]] as const) {
+    await app.drag("composer-mascot", { x, y });
+    await clock.runFor(720);
+    expect(app.shows("mascot-long-ear")).toBe(true);
+    expect(app.shows("mascot-short-ear")).toBe(true);
+    expect(app.shows("mascot-smile")).toBe(effect === "mascot-parachute");
+    await clock.runFor(1080);
+    expect(app.shows(effect)).toBe(true);
+    await clock.runFor(650);
+    expect(app.shows(effect)).toBe(false);
+    expect(app.shows("mascot-long-ear")).toBe(false);
+    expect(app.shows("mascot-short-ear")).toBe(false);
+    expect(app.layout("composer-mascot")).toEqual(home);
+  }
+  await clock.resume();
+  await app.keyboard.press("a");
+  expect(app.value("message")).toBe("保留草稿a");
+});
+
+test("daily motion: grabbing the mascot again interrupts its return and reduced motion skips the flight", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await workspace(false, undefined, false, "", { reducedMotion }).app;
+    const clock = app.clock!;
+    await clock.pause();
+    await app.drag("composer-mascot", { x: -80, y: -140 });
+    await clock.runFor(440);
+    expect(app.shows("mascot-long-ear")).toBe(!reducedMotion);
+    expect(app.shows("mascot-short-ear")).toBe(!reducedMotion);
+    await clock.runFor(600);
+    expect(app.shows("mascot-parachute")).toBe(!reducedMotion);
+    expect(app.shows("mascot-smile")).toBe(!reducedMotion);
+    if (!reducedMotion) {
+      expect(app.layout("mascot-parachute")!.width).toBeGreaterThan(app.layout("composer-mascot")!.width * 1.5);
+    }
+    await app.dragAndHold("composer-mascot", { x: 0, y: 225 }, { hold: 0 });
+    expect(app.shows("mascot-long-ear")).toBe(false);
+    expect(app.shows("mascot-short-ear")).toBe(false);
+    expect(app.shows("mascot-parachute")).toBe(false);
+    expect(app.shows("mascot-smile")).toBe(false);
+    await app.drop();
+    await clock.runFor(280);
+    expect(app.shows("mascot-rocket")).toBe(!reducedMotion);
+    expect(app.shows("mascot-long-ear")).toBe(!reducedMotion);
+    await clock.runFor(2170);
+    expect(app.shows("mascot-rocket")).toBe(false);
+    await clock.resume();
+  }
+});
+
 test("daily: folder search keeps the add target and button in place in a small window", async () => {
   const setup = workspace();
   const app = await setup.app;
@@ -229,6 +375,7 @@ test("daily: adding a folder loads only its Codex models and reports a missing C
   await app.paste("folder-search", { text: path });
   await app.press("add-folder");
   await app.waitFor("Codex CLI 未安装");
+  expect(app.shows("composer-mascot")).toBe(false);
   expect(app.shows("folder-search")).toBe(false);
   expect(app.shows("id:sidebar >> text:项目 A")).toBe(true);
   expect(app.texts("choose-project")).toEqual(["项目 A"]);
@@ -1846,6 +1993,8 @@ test("daily standalone: long project headings fit beside the inspector and can s
   const editor = app.layout("composer")!;
   const prefix = app.layout("要在")!;
   const suffix = app.layout("中构建什么？")!;
+  const link = app.layout("start-without-project")!;
+  expect(app.layout("composer-mascot")!.x).toBeGreaterThan(link.x + link.width);
   expect(title.clipped).toBe(false);
   expect(title.width).toBeGreaterThan(0);
   expect(prefix.x).toBeGreaterThanOrEqual(editor.x);

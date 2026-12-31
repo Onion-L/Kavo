@@ -24,6 +24,7 @@ export const defaults = {
   expandTools: false,
   contextMeter: true,
   newChat: "last",
+  showMascot: true,
   disabledProviders: [] as Harness[],
   includeHistory: true,
   projectPaths: false,

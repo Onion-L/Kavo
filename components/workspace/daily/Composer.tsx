@@ -15,6 +15,7 @@ import { cliPermissionNotice } from "./providerStatus";
 import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
+import { ComposerMascot } from "./ComposerMascot";
 import { Attachments } from "./Attachments";
 import { ReviewCards } from "./ReviewCards";
 import { QuoteChips, ReplyBanner } from "./Quotes";
@@ -542,6 +543,8 @@ export function Composer(p: {
   }
   const conflict = () => chat.error() || chat.modelError() ? undefined : app.writerConflict(chat);
   const notice = () => chat.error() || chat.modelError() || conflict()?.message;
+  const showMascot = () => app.device.values().showMascot && isCurrent() && width() >= 360 && !chat.busy() && !chat.messages().length &&
+    !chat.log.before() && !chat.log.fork?.side && !chat.handoff() && !goal() && !notice();
   function openWriter() {
     const owner = conflict()?.owner;
     if (owner && app.chat() === chat && !p.blocked) {
@@ -640,6 +643,9 @@ export function Composer(p: {
         }}
         onLayout={(e) => width.set(e.bounds.size.width)}
       >
+        <If when={showMascot()}>
+          <ComposerMascot idle={app.visibility.reading() && !p.blocked && !p.finding && !menu() && !composing() && !chat.draft()} />
+        </If>
         <If when={chat.queued().length > 0}>
           <View
             class="border-b border-line mb-2"

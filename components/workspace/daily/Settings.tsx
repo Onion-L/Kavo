@@ -41,6 +41,7 @@ const groups: { page: Page; title: string; rows: Setting[] }[] = [
   {
     page: "General", title: "新会话", rows: [
       ["newChat", "默认提供商", "仅影响新建会话，已有会话继续使用原来的提供商。"],
+      ["showMascot", "显示小兔吉祥物", "小兔会停在输入框右上角，拖动后松手，它会自己飞回来。"],
     ],
   },
   {
