@@ -109,12 +109,6 @@ function Catalog(p: Props & { anchor: ViewRef }) {
   const locked = () => queueKey ? !entry() : source() !== chat.codex.harness() &&
     !!(chat.busy() || chat.codex.needsReview() || chat.codex.approvals().length);
   if (queueKey && !models().choices().length && !models().error()) void app.loadProvider(chat, source());
-  function browse(h: Harness) {
-    if (!providers().includes(h)) return;
-    source.set(h);
-    group(false);
-    if (!locked() && !models().error() && !models().choices().length) void app.loadProvider(chat, h);
-  }
   let input!: InputRef;
   const room = composerMenuRoom(p.anchor);
   const popup = popupMotion("right", p.animate, room.ready);
@@ -186,7 +180,10 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     return () => cancelAnimationFrame(frame);
   });
 
+  let choice = 0;
+  cleanup(() => { choice++; });
   function reset() {
+    choice++;
     effortIndex.set(-1);
     activeId.set(undefined);
   }
@@ -207,8 +204,16 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     void app.loadProvider(chat, source(), true);
     input.focus();
   }
-  let choice = 0;
-  cleanup(() => { choice++; });
+  async function selectProvider(h: Harness) {
+    if (!providers().includes(h)) return;
+    source.set(h);
+    group(false);
+    if (locked() || models().error()) return;
+    const ticket = choice;
+    if (!models().choices().length || models().loading()) await app.loadProvider(chat, h);
+    if (ticket !== choice || !p.active || queueKey || h === chosen() || models().error()) return;
+    choose(matches().find((model) => model.id === selected()));
+  }
   function choose(o: ModelOption | undefined, enterLevels = false, index?: number) {
     if (!o || loading() || app.chat() !== chat || !matches().includes(o)) return;
     const ticket = ++choice;
@@ -282,9 +287,9 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     if (composing()) return;
     const bindings: Record<string, () => void> = {
       escape: close,
-      "alt+left": () => browse("codex"),
-      "alt+right": () => browse("opencode"),
-      "alt+c": () => browse("claude"),
+      "alt+left": () => selectProvider("codex"),
+      "alt+right": () => selectProvider("opencode"),
+      "alt+c": () => selectProvider("claude"),
       "mod+f": () => {
         effortIndex.set(-1);
         input.focus();
@@ -387,7 +392,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
                 tooltip={<Tooltip>{title(h()) + (shortcuts[h()] ? "  " + shortcuts[h()] : "")}</Tooltip>}
                 class={row + " size-9 justify-center rounded-[9px] focus-visible:ring-1 focus-visible:ring-focus"}
                 selected={!favoritesOnly() && source() === h()}
-                onPress={() => browse(h())}
+                onPress={() => selectProvider(h())}
               >
                 <If when={chosen() === h()}>
                   <View class="absolute left-[-8px] w-0.5 h-[14px] rounded-sm bg-brand" />

@@ -2809,6 +2809,34 @@ test("daily OpenCode: a conflicting server model ID must block the prompt", asyn
   await app.waitFor("disk=notSent/");
 });
 
+for (const [harness, prompt, guidance] of [
+  ["claude", "empty-balance", "Claude Code 账户余额不足，请核对当前账户的计费和可用额度。"],
+  ["opencode", "unavailable-model", "当前 OpenCode 模型不可用，请切换模型或稍后再试。"],
+] as const) {
+  test("daily providers: actionable rejection for " + harness, async () => {
+    const app = await open("../App.tsx", {
+      platform: "macos", width: 1120, height: 740,
+      storage: { "kavo.device.v1": JSON.stringify({ newChat: harness }) },
+    });
+    await app.waitFor("Settings");
+    await app.press("Settings");
+    await configureProviderFixtures(app, [harness]);
+    await app.hover("project-no-project");
+    await app.press("new-standalone");
+    await app.waitFor("message");
+    await app.press("model-picker");
+    await app.waitFor("model-local/basic");
+    await app.press("model-local/basic");
+    await app.keyboard.press("escape");
+    await app.type("message", prompt);
+    await app.press("send");
+    await app.waitFor("send");
+    expect(app.shows(guidance)).toBe(true);
+    expect(app.texts().join("")).not.toContain("private-provider-body");
+    expect(app.texts().join("")).not.toContain("登录不可用");
+  });
+}
+
 test("daily OpenCode: a provider login refusal keeps text and references only in the conversation", async () => {
   const app = await openCodeBridge("project");
   await app.press("login-error");
@@ -3153,8 +3181,8 @@ test("daily Claude: narrow model picker, favorites, supported permissions and un
   await app.waitFor("claude-filter");
   await app.keyboard.press("alt+c");
   await app.waitFor("model-sonnet");
+  expect(app.accessibility("model-picker")?.name).toBe("Claude Code · Sonnet");
   await app.press("favorite-sonnet");
-  await app.press("model-sonnet");
   await app.keyboard.press("escape");
   await app.wait(200);
   expect(save?.preferences.claudeFavorites).toEqual(["sonnet"]);

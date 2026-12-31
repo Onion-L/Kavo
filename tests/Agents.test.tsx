@@ -23,12 +23,19 @@ async function agent(h: Harness) {
   if (cliPermissions(h)) {
     await app.type("message", "hold");
     await app.press("send");
-    await app.waitFor("请先在权限菜单中确认使用 " + harnessLabel(h) + " 的本机 CLI 权限。");
+    const warning = "请先在权限菜单中确认使用 " + harnessLabel(h) + " 的本机 CLI 权限。";
+    await app.waitFor(warning);
     expect(app.value("message")).toBe("hold");
-    await app.clear("message");
-    await app.keyboard.press("alt+p");
+    await app.press("review-cli-permission");
+    await app.press("mode-fullAccess");
+    await app.press("cancel-permission");
+    expect(app.shows(warning)).toBe(true);
+    await app.press("review-cli-permission");
     await app.press("mode-fullAccess");
     await app.press("allow-permission");
+    expect(app.shows(warning)).toBe(false);
+    expect(app.value("message")).toBe("hold");
+    await app.clear("message");
   }
   return app;
 }

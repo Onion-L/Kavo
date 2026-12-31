@@ -8,7 +8,7 @@ import {
   type FollowUp, type QueueAction, type QueueScope,
 } from "./daily/followUp";
 import { skillMentions } from "./daily/mention";
-import { providerError } from "./daily/providerStatus";
+import { cliPermissionNotice, providerError } from "./daily/providerStatus";
 import { draftOf, hydrate, hydrateTurns, incremental, itemsOf, prepare, recover, rowOf, writer } from "./history";
 import { toolGroups, withMessage } from "./turns";
 import { moveRow, rewindRow, startFresh } from "./daily/timeline";
@@ -578,10 +578,22 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       reconcileModels(c, h);
     });
   }
+  const modelLoads = new WeakMap<ReturnType<typeof providerModels>, Promise<number | undefined>>();
   async function loadProvider(c: Chat, h: Harness, refresh = false) {
     const models = providerModels(c, h);
-    if (disposed || models.loading()) return;
+    if (disposed) return;
+    if (models.loading()) return modelLoads.get(models);
     if (!refresh && !models.stale() && models.options().length) return models.options().length;
+    const pending = discoverModels(c, h, refresh);
+    modelLoads.set(models, pending);
+    try {
+      return await pending;
+    } finally {
+      if (modelLoads.get(models) === pending) modelLoads.delete(models);
+    }
+  }
+  async function discoverModels(c: Chat, h: Harness, refresh: boolean) {
+    const models = providerModels(c, h);
     const generation = ++c.lookup[h];
     const source = sourceOf(c, h);
     const pinned = !!pinnedSource(c, h);
@@ -1453,7 +1465,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       return;
     }
     if (cliPermissions(harness) && settings.mode !== "fullAccess") {
-      c.error.set("请先在权限菜单中确认使用 " + harnessLabel(harness) + " 的本机 CLI 权限。");
+      c.error.set(cliPermissionNotice(harness));
       return;
     }
     if (reviews.length && (compact || goal)) {

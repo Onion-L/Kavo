@@ -292,6 +292,13 @@ impl Turn<'_> {
                 return Err("OpenCode 登录不可用，请在原 CLI 完成认证后重试。".into());
             }
             req.delivery = Delivery::Confirmed;
+            if error["name"] == "APIError"
+                && let Some(hint) = error["data"]["message"]
+                    .as_str()
+                    .and_then(super::model_error)
+            {
+                return Err(hint.into());
+            }
             return Err("OpenCode 请求失败，请检查模型、登录和原线程。".into());
         }
         if req.compact() {

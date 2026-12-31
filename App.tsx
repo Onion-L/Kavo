@@ -74,7 +74,7 @@ function Greeting(p: { nav: ReturnType<typeof navigation>; chat: Chat; short: bo
       <Label size={13} color={tones().muted}>沿用分叉前的上下文，共享工作目录</Label>
     </View>
   );
-  const setup = () => !nav.app.device.values().streamerMode && !chat.codex.models(chat.nextHarness()).choices().length &&
+  const setup = () => !nav.app.device.values().streamerMode && !chat.modelError() && !chat.codex.models(chat.nextHarness()).choices().length &&
     !nav.app.sessions().some((c) => c.log.turns.length || c.log.before());
   return (
     <View

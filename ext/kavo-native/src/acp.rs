@@ -57,10 +57,8 @@ fn explain(err: &Value) -> String {
         "Grok Build SDK 登录不可用，请在 Kavo 项目中运行 bun run login:grok。"
     } else if authentication_error(err) {
         "OpenCode 登录不可用，请在原 CLI 完成认证后重试。"
-    } else if msg.contains("model is unavailable") {
-        "当前 OpenCode 模型不可用，请切换模型或稍后再试。"
-    } else if msg.contains("limit") || msg.contains("quota") {
-        "OpenCode 模型额度不足或限流，请稍后再试。"
+    } else if let Some(hint) = crate::opencode::model_error(&msg) {
+        hint
     } else if err["code"] == -32602 {
         "OpenCode 拒绝了当前配置，请刷新模型并重新选择。"
     } else {

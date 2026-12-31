@@ -6,18 +6,18 @@
 
 以下标志归各品牌所有，仅用于标识相应的产品或服务，不表示合作或背书。分发前应核对各品牌的使用条款。文件名中的 `dark` 和 `light` 指背景，切换主题使用原版配色。图标按原比例显示，不应用通用图标的着色。
 
-| 文件 | 官方来源 | 核对方法 |
+| 文件 | 来源 | 核对方法 |
 | --- | --- | --- |
 | `providers/codex-{dark,light}.svg` | [OpenAI 品牌指南](https://openai.com/brand/)与 [OpenAI 标志包](https://assets.ctfassets.net/kftzwdyauwt9/1HZOG40P2AQ264b9J2jklX/c16adce3ceff2f2c98669a1c5e100dd9/OpenAI-logos.zip) | Codex 使用独立 Blossom。分别与 `OpenAI-logos/SVGs/OAI_OpenAI-Blossom_{White,Black}.svg` 逐字节核对，保留透明画布 |
 | `providers/opencode-{dark,light}.svg` | [OpenCode 品牌页](https://opencode.ai/brand) | 与官方[深色背景版](https://opencode.ai/brand/files/opencode-logo-dark.svg)和[浅色背景版](https://opencode.ai/brand/files/opencode-logo-light.svg)逐字节核对 |
-| `providers/kimi.svg` | [Kimi Code](https://www.kimi.com/code) 桌面版 1.4.2 | `Contents/Resources/desktop-dist/assets/main-BVDCsvvI.js` 的 `ch-logo` 内联 SVG，保留原 viewBox、渐变、路径及颜色，去掉组件样式标记和交互 |
+| `providers/kimi.svg` | [Kimi Code](https://www.kimi.com/code) | 与 [Waku 的 K 字标](https://github.com/Onion-L/waku/blob/8be09c22c24a6e780dd2230d989100a28081d9b4/assets/icons/provider-kimi.svg) 逐字节核对 |
 | `providers/claude.svg` | [Claude Code 文档](https://code.claude.com/docs/en/overview)的[横排标志](https://mintcdn.com/claude-code/c5r9_6tjPMzFdDDT/logo/light.svg) | 取首个独立星形 path，保留原色与坐标，画布为左侧 28×28 的图形区域 |
 | `providers/antigravity.svg` | [Google Antigravity](https://antigravity.google/) IDE 2.9.0 | 与应用内 `Contents/Resources/app/out/media/antigravity-gradient-logo.svg` 逐字节核对 |
 | `providers/glm.svg` | [GLM Agent 注册条目](https://github.com/agentclientprotocol/registry/tree/main/glm-acp-agent) | [注册表原图](https://cdn.agentclientprotocol.com/registry/v1/latest/glm-acp-agent.svg)，社区维护的 GLM Agent 使用 Z.ai 标志 |
 | `providers/grok.svg` | [xAI Grok Build 注册条目](https://github.com/agentclientprotocol/registry/tree/main/grok-build) | [注册表原图](https://cdn.agentclientprotocol.com/registry/v1/latest/grok-build.svg) |
 | `providers/pi.svg` | [Pi 官网](https://pi.dev/) | 取官方导航标志的单色组 `top_nav_logoMono`，保留画布与路径，用 currentColor 替换网页样式 |
 
-GLM Agent、Grok Build 和 Pi 的单色 SVG 保留原始路径，按主题使用前景色。
+GLM Agent、Grok Build、Kimi Code 和 Pi 的单色 SVG 保留原始路径，按主题使用前景色。
 
 ## 工作区打开方式
 

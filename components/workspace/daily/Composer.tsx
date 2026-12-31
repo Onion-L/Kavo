@@ -11,6 +11,7 @@ import { cliPermissions, type Harness, type Settings } from "../contracts";
 import { HandoffEditor } from "./HandoffEditor";
 import { harnessLabel } from "../handoff";
 import { ModelPicker } from "./ModelPicker";
+import { cliPermissionNotice } from "./providerStatus";
 import { SkillEditor, type ComposerRef } from "./SkillEditor";
 import { commands, CommandPicker } from "./Commands";
 import { ContextMeter } from "./ContextMeter";
@@ -140,6 +141,7 @@ function Permissions(p: {
       chat.codex.mode.set(mode);
     }
     if (mode === "readOnly") chat.writerId.set("");
+    if (mode === "fullAccess" && chat.error() === cliPermissionNotice(chat.nextHarness())) chat.error.set("");
     close();
   }
   function choose(index: number) {
@@ -559,7 +561,13 @@ export function Composer(p: {
               </Body>
             </View>
           </Scroll>
-          <If when={chat.modelError()}>
+          <If when={chat.error() === cliPermissionNotice(chat.nextHarness())}>
+            <Pill id="review-cli-permission" label="查看权限" disabled={p.blocked} onPress={() => setMenu("permissions", true)} />
+          </If>
+          <If when={chat.modelError() && !chat.error()}>
+            <If when={!app.device.values().streamerMode}>
+              <Pill id="provider-settings" icon="settings" label="设置" disabled={p.blocked} onPress={() => p.configure(chat.nextHarness())} />
+            </If>
             <Pill
               label="Retry"
               id="model-retry"

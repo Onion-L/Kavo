@@ -31,6 +31,17 @@ const STALE: &str = "OpenCode 模型或推理强度已变更，请刷新列表�
 const STARTUP: Duration = Duration::from_secs(20);
 const LIMIT: usize = 32 * 1024 * 1024;
 
+pub(crate) fn model_error(message: &str) -> Option<&'static str> {
+    let message = message.to_ascii_lowercase();
+    if message.contains("model is unavailable") {
+        Some("当前 OpenCode 模型不可用，请切换模型或稍后再试。")
+    } else if message.contains("rate limit") || message.contains("quota") {
+        Some("OpenCode 模型额度不足或限流，请稍后再试。")
+    } else {
+        None
+    }
+}
+
 struct Connection {
     child: Child,
     api: Api,

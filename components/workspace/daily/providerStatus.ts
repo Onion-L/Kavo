@@ -1,7 +1,12 @@
 import { defaultCommand, type Harness } from "../contracts";
 import type { Chat } from "../daily";
+import { harnessLabel } from "../handoff";
 
 const tested: Partial<Record<Harness, string>> = { codex: "0.180.0", opencode: "1.19.6", claude: "2.1.358", glm: "1.21.1" };
+
+export function cliPermissionNotice(h: Harness) {
+  return "请先在权限菜单中确认使用 " + harnessLabel(h) + " 的本机 CLI 权限。";
+}
 
 export function loginHint(h: Harness, custom: boolean) {
   if (h === "pi") return "在 Pi 中使用 /login 或配置模型提供商后重新检测。";

@@ -141,6 +141,10 @@ if text == "stop-at-approval":
 elif text=="auth":
     frame("assistant", error="authentication_failed", message=dict(model="<synthetic>"))
     frame("result",user_message_uuid=uid,subtype="success",is_error=True,terminal_reason="api_error")
+elif text=="empty-balance":
+    error = "API Error: 403 Insufficient account balance"
+    frame("assistant", error="authentication_failed", message=dict(model="<synthetic>", content=[dict(type="text", text=error)]))
+    frame("result", user_message_uuid=uid, subtype="success", is_error=True, terminal_reason="api_error", result=error)
 elif text.endswith("interrupt"):
     if text == "kavo-perf-interrupt":
         frame("stream_event", api_message_id="m", event=dict(type="content_block_delta", index=0,

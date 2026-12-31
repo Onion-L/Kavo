@@ -180,6 +180,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(None if text == 'null-error' else dict(result={}, error={}))
         elif text.endswith('login-expired'):
             self.assistant['info']['error'] = dict(name='ProviderAuthError')
+        elif text == 'unavailable-model':
+            self.assistant['info']['error'] = dict(name='APIError', data=dict(
+                statusCode=400, message='Upstream request failed: Model is unavailable.', responseBody='private-provider-body'))
         elif text.startswith('kavo-perf-'):
             from perf.peer import reply
             if text == 'kavo-perf-cancel':

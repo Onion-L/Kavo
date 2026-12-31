@@ -448,6 +448,12 @@ impl Stream {
                 if self.login_rejected && !self.activity =>
             {
                 req.delivery = Delivery::LoginRejected;
+                if msg["result"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("Insufficient account balance"))
+                {
+                    return Err("Claude Code 账户余额不足，请核对当前账户的计费和可用额度。".into());
+                }
                 Err("Claude Code 登录不可用，请在原 CLI 完成认证后重试。".into())
             }
             (Some("success" | "error_during_execution"), Some(true), Some("api_error")) => {

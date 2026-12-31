@@ -945,7 +945,8 @@ test("daily providers: first run guides one explicit refresh and preserves draft
   await app.keyboard.press("escape");
   expect(app.value("message")).toBe("保留输入");
   expect(app.shows("认证失败。请在终端运行 codex login，完成登录后重新检测。")).toBe(true);
-  await app.press("setup-provider");
+  expect(app.shows("setup-provider")).toBe(false);
+  await app.press("provider-settings");
   await app.press("provider-refresh");
   await app.waitFor("未识别版本 · 已验证 0.180.0 · 登录未核实");
   expect(app.shows("Codex 暂无可用模型")).toBe(true);
@@ -1821,6 +1822,40 @@ test("daily standalone: long project headings fit beside the inspector and can s
   expect(setup.commands).toEqual(["codex"]);
 });
 
+test("daily models: switching providers applies the checked model and effort to the draft", async () => {
+  const app = await workspace(false, catalog, false, "", {
+    native: {
+      "AgentModels.list": () => JSON.stringify([
+        { ...basic, isDefault: true },
+        { ...pro, id: "flash", name: "Flash", isDefault: false },
+      ]),
+    },
+  }).app;
+  await add(app, "/work");
+  await app.waitFor("Pro");
+  await app.type("message", "保留草稿");
+  const selected = () => app.accessibility("model-picker")?.name;
+  await app.press("model-picker");
+  await app.press("kimi-filter");
+  await app.waitFor("model-basic");
+  expect(selected()).toBe("Kimi Code · Basic");
+  await app.press("model-flash");
+  await app.press("effort-high");
+  await app.press("codex-filter");
+  expect(selected()).toBe("Codex · Pro · Low");
+  expect(app.shows("id:model-picker >> id:provider-logo-codex")).toBe(true);
+  expect(app.accessibility("effort-low")?.selected).toBe(true);
+  await app.press("kimi-filter");
+  expect(selected()).toBe("Kimi Code · Flash · High");
+  expect(app.shows("id:model-picker >> id:provider-logo-kimi")).toBe(true);
+  expect(app.accessibility("model-flash")?.selected).toBe(true);
+  expect(app.accessibility("effort-high")?.selected).toBe(true);
+  await app.keyboard.press("alt+left");
+  await app.keyboard.press("escape");
+  expect(selected()).toBe("Codex · Pro · Low");
+  expect(app.value("message")).toBe("保留草稿");
+});
+
 test("daily models: browsing and favorites only move the preview, choices commit immediately", async () => {
   const setup = workspace(false, catalog);
   const app = await setup.app;
@@ -2271,6 +2306,11 @@ test("daily models: failed and empty catalogs retry without stale choices or los
   await app.submit("message");
   expect(app.shows("请登录 Codex")).toBe(true);
   expect(app.accessibility("send")?.disabled).toBe(true);
+  await app.press("provider-settings");
+  await app.waitFor("provider-refresh");
+  expect(setup.commands.length).toBe(1);
+  await app.press("Close settings");
+  expect(app.value("message")).toBe("未完成的草稿");
   await app.press("model-retry");
   expect(app.shows("Codex 暂无可用模型")).toBe(true);
   await app.press("model-picker");
@@ -2334,6 +2374,26 @@ test("daily: existing home folder opens by click, search and pasted path", async
   expect(app.shows("id:folder-target >> text:~/aa")).toBe(true);
   await app.press("add-folder");
   await app.waitFor("要在 aa 中构建什么？");
+});
+
+test("daily models: returning to a loading provider applies its model when ready", async () => {
+  let finish!: (models: string) => void;
+  const pending = new Promise<string>((resolve) => { finish = resolve; });
+  const app = await workspace(false, catalog, false, "", {
+    native: { "AgentModels.list": () => pending },
+  }).app;
+  await add(app, "/work");
+  await app.waitFor("Pro");
+  await app.press("model-picker");
+  await app.press("effort-high");
+  await app.press("kimi-filter");
+  await app.waitFor("正在加载模型…");
+  await app.press("codex-filter");
+  await app.press("kimi-filter");
+  expect(app.accessibility("model-picker")?.name).toBe("Codex · Pro · High");
+  finish(catalog());
+  await app.waitFor("model-pro");
+  expect(app.accessibility("model-picker")?.name).toBe("Kimi Code · Pro · Low");
 });
 
 test("daily models: delayed Codex refresh cannot disable an OpenCode choice", async () => {

@@ -352,7 +352,7 @@ export function Icon(p: { name: Glyph; size?: number; color?: string }) {
         flexShrink: 0,
         objectFit: provider() ? "contain" : undefined,
         pointerEvents: provider() ? "none" : undefined,
-        tintColor: p.name === "glm" || p.name === "grok" || p.name === "pi" ? palette().ink : provider() ? undefined : foreground(p.color ?? muted),
+        tintColor: p.name === "glm" || p.name === "grok" || p.name === "kimi" || p.name === "pi" ? palette().ink : provider() ? undefined : foreground(p.color ?? muted),
       }}
     />
   );
