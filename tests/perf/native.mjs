@@ -33,7 +33,7 @@ export function run(mode) {
     const log = stdout + "\n" + stderr;
     if (status !== 0) throw new Error(log);
     if (desktop) verifyOffline(log);
-    const counts = log.match(/Local CLI starts: Codex (\d+), ACP (\d+)/);
+    const counts = log.match(/Local CLI starts: Codex (\d+), OpenCode (\d+)/);
     if (!counts || (+counts[1] > 0) !== (mode === "codex") || (+counts[2] > 0) !== (mode === "opencode"))
       throw new Error("执行端启动记录与场景不符");
     return log;

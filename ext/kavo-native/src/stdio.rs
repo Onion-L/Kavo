@@ -30,28 +30,6 @@ impl Pipe {
         })
     }
 
-    pub(crate) fn pid(&self) -> Option<u32> {
-        self.child.id()
-    }
-
-    pub(crate) fn running(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
-    }
-
-    pub(crate) async fn wait_for_output(&mut self) {
-        let _ = self.out.fill_buf().await;
-    }
-
-    pub(crate) fn trim_frame(&mut self) {
-        if self.frame.capacity() > 64 * 1024 {
-            self.frame.shrink_to(8192);
-        }
-    }
-
-    pub(crate) async fn kill(&mut self) {
-        let _ = self.child.kill().await;
-    }
-
     pub(crate) async fn close(mut self) {
         drop(self.input);
         if timeout(Duration::from_secs(1), self.child.wait())
@@ -91,4 +69,35 @@ impl Pipe {
         self.frame.clear();
         Ok(msg)
     }
+}
+
+pub(crate) async fn output(mut c: Command, limit: usize) -> Result<Vec<u8>, String> {
+    timeout(Duration::from_secs(20), async {
+        let mut child = c
+            .spawn()
+            .map_err(|_| "找不到 OpenCode，请在设置的提供商中指定 CLI 绝对路径。")?;
+        let mut bytes = Vec::new();
+        child
+            .stdout
+            .take()
+            .ok_or("CLI 连接已断开。")?
+            .take(limit as u64 + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| "CLI 连接已断开。")?;
+        if bytes.len() > limit {
+            return Err("OpenCode 输出过大，请缩小模型范围。".into());
+        }
+        if !child
+            .wait()
+            .await
+            .map_err(|_| "CLI 连接已断开。")?
+            .success()
+        {
+            return Err("OpenCode 命令失败，请检查 CLI 配置和登录。".into());
+        }
+        Ok(bytes)
+    })
+    .await
+    .map_err(|_| "OpenCode 启动超时。")?
 }

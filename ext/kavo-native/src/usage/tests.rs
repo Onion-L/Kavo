@@ -267,6 +267,38 @@ fn claude_merges_stream_copies_by_max_channel_and_skips_synthetic() {
 }
 
 #[test]
+fn opencode_fork_counts_only_turns_created_in_the_child() {
+    let temp = Temp::new();
+    let path = temp.0.join("threads.sqlite3");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE session (id TEXT PRIMARY KEY, time_created INTEGER NOT NULL);
+         CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
+         INSERT INTO session VALUES ('main', 1000), ('fork', 2000);",
+    ).unwrap();
+    let data = json!({"role":"assistant","modelID":"local","tokens":{"input":100,"output":10,"reasoning":0}});
+    for (id, session, created) in [
+        ("orig", "main", 1500),
+        ("copy", "fork", 1500),
+        ("new", "fork", 2000),
+    ] {
+        db.execute(
+            "INSERT INTO message VALUES (?1,?2,?3,?4)",
+            rusqlite::params![id, session, created, data.to_string()],
+        )
+        .unwrap();
+    }
+    drop(db);
+    let (rows, _) = scan_opencode_db(&path, 0).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.iter().filter(|r| r.session_id == "fork").count(), 1);
+    assert!(
+        rows.iter()
+            .any(|r| r.dedupe_key.as_deref() == Some("opencode:new"))
+    );
+}
+
+#[test]
 fn opencode_sqlite_normalizes_reasoning_and_prices_reported_cost() {
     let temp = Temp::new();
     let db_path = temp.0.join("threads.sqlite3");

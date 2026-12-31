@@ -23,7 +23,7 @@ export function runAdapters() {
     });
     if (r.error) throw r.error;
     const log = r.stdout + "\n" + r.stderr;
-    if (r.status !== 0 || !/Local CLI starts: Codex [1-9]\d*, ACP [1-9]\d*, Claude [1-9]\d*, agents [1-9]\d*/.test(log) ||
+    if (r.status !== 0 || !/Local CLI starts: Codex [1-9]\d*, OpenCode [1-9]\d*, Claude [1-9]\d*, agents [1-9]\d*/.test(log) ||
       !/^Unexpected CLI launches: 0$/m.test(log)) throw new Error(log);
     return log;
   } finally {

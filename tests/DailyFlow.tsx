@@ -158,9 +158,9 @@ function Flow() {
               const chat = c();
               chat.draft.set("auto-compact");
               await app.send(chat);
-              const { snapshot, openCodeSummaries }: Recovery = JSON.parse(await LocalStore.exportHistory());
+              const { snapshot }: Recovery = JSON.parse(await LocalStore.exportHistory());
               const turn = snapshot!.sessions.find((s) => s.id === chat.id)!.turns.at(-1)!;
-              if (new Map(openCodeSummaries).get("summary") !== chat.codex.threadId()) return;
+              if (turn.items.some((item) => item.nativeId === "summary")) return;
               disk.set([turn.status, ...turn.items.map((i) => i.kind === "reply" ? i.text : i.kind)].join("|"));
             })}
             {command("acp-compact", async () => {
@@ -221,6 +221,7 @@ function Flow() {
               if (!binding) return disk.set("acp-unbound");
               if (binding.id !== row.activeBindingId || row.turns.some((t) => t.bindingId !== binding.id)) return;
               if (row.turns.at(-1)?.status === "notSent") return disk.set("disk=notSent/" + row.draft.text);
+              if (binding.threadId !== c().codex.threadId()) return;
               disk.set("acp=" + [binding.harness, binding.threadId, ...row.turns.map((t) => t.status)].join("|"));
             })}
           </View>

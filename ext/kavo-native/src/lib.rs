@@ -5,6 +5,7 @@ mod cli_version;
 mod codex;
 mod fonts;
 mod isolation;
+mod opencode;
 mod pi;
 mod projects;
 mod stdio;
@@ -443,7 +444,7 @@ pub struct OpenCodeModels;
 #[module]
 impl OpenCodeModels {
     pub async fn source(command: String) -> Result<String, String> {
-        provider_source(command, acp::executable).await
+        provider_source(command, opencode::executable).await
     }
 
     pub async fn cached(cwd: String, command: String, identity: String) -> String {
@@ -507,7 +508,7 @@ impl ClaudeModels {
 
 enum Worker {
     Persistent(mpsc::Sender<codex::Request>),
-    OpenCode(acp::Worker),
+    OpenCode(opencode::Worker),
 }
 
 #[class]
@@ -565,7 +566,7 @@ impl CodexSession {
                     Harness::Codex => {
                         Worker::Persistent(codex::spawn(self.cwd.clone(), self.command.clone())?)
                     }
-                    Harness::Opencode => Worker::OpenCode(acp::Worker::default()),
+                    Harness::Opencode => Worker::OpenCode(opencode::Worker::default()),
                     Harness::Glm
                     | Harness::Kimi
                     | Harness::Grok

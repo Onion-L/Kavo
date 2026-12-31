@@ -863,9 +863,18 @@ fn scan_opencode_db(path: &Path, min_ts: i64) -> rusqlite::Result<(Vec<Record>, 
     if !has_message {
         return Ok((Vec::new(), 0));
     }
-    let mut stmt = db.prepare(
-        "SELECT id, session_id, time_created, data FROM message WHERE time_created >= ?1",
+    let session_times = db.query_row(
+        "SELECT count(*) = 2 FROM pragma_table_info('session') WHERE name IN ('id', 'time_created')",
+        [],
+        |row| row.get::<_, bool>(0),
     )?;
+    let mut stmt = db.prepare(if session_times {
+        "SELECT m.id, m.session_id, m.time_created, m.data FROM message m
+         LEFT JOIN session s ON s.id = m.session_id
+         WHERE m.time_created >= ?1 AND (s.time_created IS NULL OR m.time_created >= s.time_created)"
+    } else {
+        "SELECT id, session_id, time_created, data FROM message WHERE time_created >= ?1"
+    })?;
     let rows = stmt.query_map([min_ts], |row| {
         Ok((
             row.get::<_, String>(0)?,

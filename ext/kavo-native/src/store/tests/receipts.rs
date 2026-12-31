@@ -156,6 +156,40 @@ fn fork_fixture(root: &Path) -> (Value, Dispatch) {
 }
 
 #[test]
+fn opencode_forks_use_reply_ids_only_in_the_current_workspace() {
+    let root = Temp::new();
+    let (mut data, mut request) = fork_fixture(&root.0);
+    request.harness = crate::Harness::Opencode;
+    for index in [0, 2] {
+        let row = &mut data["sessions"][index];
+        row["bindings"][0]["harness"] = json!("opencode");
+        row["bindings"][0]["command"] = json!("opencode");
+        row["draft"]["harness"] = json!("opencode");
+        for turn in row["turns"].as_array_mut().unwrap() {
+            turn["consumed"]["harness"] = json!("opencode");
+        }
+    }
+    for moved in [false, true] {
+        let isolated = Temp::new();
+        let mut db = open(&isolated.0).unwrap();
+        if moved {
+            data["sessions"][0]["opencodeRetained"] = json!(1);
+        }
+        save_data(&mut db, &data).unwrap();
+        let (_, prefix, point) = verify(&mut db, &request, "opencode").unwrap();
+        if moved {
+            assert!(point.is_none());
+            assert!(prefix.unwrap().contains("已读。"));
+        } else {
+            let point = point.unwrap();
+            assert_eq!(point.turn, "r2");
+            assert_eq!(point.opencode.unwrap().answer, "已读。");
+            assert!(prefix.is_none());
+        }
+    }
+}
+
+#[test]
 fn busy_fork_uses_only_a_verified_completed_boundary() {
     let root = Temp::new();
     let (mut data, request) = fork_fixture(&root.0);
@@ -728,7 +762,7 @@ fn failed_first_save_and_failed_draft_consumption_block_dispatch() {
 }
 
 #[test]
-fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
+fn handoff_is_scoped_to_one_binding_and_keeps_the_edited_prefix_only_on_first_send() {
     let root = Temp::new();
     let mut db = open(&root.0).unwrap();
     let mut data = pending(&root.0, "same-native-id");
@@ -762,15 +796,20 @@ fn handoff_replay_is_scoped_to_one_binding_and_keeps_the_edited_prefix() {
         records::receipts::verify(&mut db, &request, "opencode", DispatchHistory::Context).unwrap();
     assert!(context.is_empty());
     assert_eq!(history["same-native-id"].as_ref().unwrap()["r2"], "已读。");
-    let replay = records::receipts::transcript(&mut db, &request, "opencode").unwrap();
-    assert_eq!(replay.len(), 2);
-    assert_eq!(replay[0].0, None);
-    assert!(
-        replay[0]
-            .1
-            .ends_with("\"edited\\nonly\"\n\nCurrent user request:\n审查 src/文件.rs:7-8（第 1 轮 · 修改 · 新 · t0）\n> use a;\n> use b;\n批注：能合并吗？\n\n你好")
-    );
-    assert_eq!(replay[1], (Some("r2".into()), "已读。".into()));
+    assert_eq!(history.len(), 1);
+    let row = &mut data["sessions"][0];
+    row["turns"][2]["consumed"]["harness"] = json!("codex");
+    row["turns"][2]["consumed"]["reviews"] = row["turns"][1]["consumed"]["reviews"].take();
+    row["turns"][2]["consumed"]["handoff"] = row["turns"][1]["consumed"]["handoff"].take();
+    row["turns"].as_array_mut().unwrap().remove(1);
+    let isolated = Temp::new();
+    let mut db = open(&isolated.0).unwrap();
+    save_data(&mut db, &data).unwrap();
+    let (history, prefix, _) = verify(&mut db, &request, "opencode").unwrap();
+    assert!(history.is_empty());
+    let prefix = prefix.unwrap();
+    assert!(!prefix.contains("private"));
+    assert!(prefix.ends_with("\"edited\\nonly\"\n\nCurrent user request:\n审查 src/文件.rs:7-8（第 1 轮 · 修改 · 新 · t0）\n> use a;\n> use b;\n批注：能合并吗？\n\n"));
 }
 
 #[test]

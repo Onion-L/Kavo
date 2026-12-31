@@ -70,11 +70,11 @@ fi
 PATH="$work/bin:$PATH" nsh test "$@" || status=$?
 grep -E '^KAVO_PEER (new|next|first|end) [0-9]+ [0-9]+$' "$KAVO_LAUNCH_LOG" || true
 codex=$(grep -c '^peer$' "$KAVO_LAUNCH_LOG" || true)
-acp=$(grep -c '^acp$' "$KAVO_LAUNCH_LOG" || true)
+opencode=$(grep -c '^opencode$' "$KAVO_LAUNCH_LOG" || true)
 claude=$(grep -c '^claude$' "$KAVO_LAUNCH_LOG" || true)
 agent=$(grep -c '^agent$' "$KAVO_LAUNCH_LOG" || true)
 unexpected=$(grep -c '^unexpected$' "$KAVO_LAUNCH_LOG" || true)
-echo "Local CLI starts: Codex $codex, ACP $acp, Claude $claude, agents $agent"
+echo "Local CLI starts: Codex $codex, OpenCode $opencode, Claude $claude, agents $agent"
 echo "Unexpected CLI launches: $unexpected"
 test "$unexpected" = 0
 test "$status" = 0 || exit "$status"
@@ -89,5 +89,5 @@ if not any(case.find("skipped") is None for case in cases):
 PY
 fi
 if [ "$#" -eq 0 ]; then
-  test "$codex" -gt 0 && test "$acp" -gt 0 && test "$claude" -gt 0 && test "$agent" -gt 0 || { echo 'Expected all local CLI fixtures to start' >&2; exit 1; }
+  test "$codex" -gt 0 && test "$opencode" -gt 0 && test "$claude" -gt 0 && test "$agent" -gt 0 || { echo 'Expected all local CLI fixtures to start' >&2; exit 1; }
 fi

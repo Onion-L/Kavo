@@ -758,7 +758,7 @@ test("daily bridge: fork and reply continue at the selected answer after reopeni
   expect(restored.shows("child-reply")).toBe(false);
 });
 
-test("daily bridge: OpenCode forks into a new session and receives the quoted history only once", async () => {
+test("daily bridge: OpenCode forks the saved native session without duplicating the prompt history", async () => {
   const source = await openCodeBridge("standalone");
   await source.press("acp-first");
   await source.waitFor("text:echo:你好");
@@ -2710,7 +2710,7 @@ test("daily OpenCode: compact resumes the same session without consuming text or
   await app.waitFor("messages=你好|echo:你好");
   await app.waitFor("idle");
   await app.press("acp-compact");
-  await app.waitFor("compact|completed|user,status|15000|100000|保留原文|acp.py");
+  await app.waitFor("compact|completed|user,status|||保留原文|acp.py");
   expect(app.shows("draft=保留原文")).toBe(true);
   expect(app.shows("refs=acp.py")).toBe(true);
   await app.press("acp-next");
@@ -2770,7 +2770,7 @@ test("daily OpenCode: rejected configuration keeps the prompt and error in the c
   await app.waitFor("disk=notSent/");
 });
 
-test("daily OpenCode: a conflicting config notification must block the prompt", async () => {
+test("daily OpenCode: a conflicting server model ID must block the prompt", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("config-conflict");
   await app.waitFor("messages=保留原文|OpenCode 模型或推理强度已变更，请刷新列表并重新选择。");
@@ -2786,7 +2786,7 @@ test("daily OpenCode: a provider login refusal keeps text and references only in
   expect(app.shows("draft=")).toBe(true);
   expect(app.shows("refs=")).toBe(true);
   await app.press("acp-inspect");
-  await app.waitFor("acp=opencode|a|failed");
+  await app.waitUntil(() => app.texts().some((s) => /^acp=opencode\|[^|]+\|failed$/.test(s)));
 });
 
 test("daily OpenCode: ambiguous responses freeze both dispatch and login retries", async () => {
@@ -2893,7 +2893,7 @@ test("daily OpenCode approval: reused wire IDs need a new decision and only allo
   await app.waitFor("acp=opencode|a|completed|completed");
 });
 
-test("daily OpenCode approval: a permanent grant disguised as once is cancelled without a prompt", async () => {
+test("daily OpenCode approval: an edit for a different tool is rejected without a prompt", async () => {
   const app = await openCodeBridge("standalone");
   await app.press("acp-forged");
   await app.waitFor("text:echo:cancelled");
