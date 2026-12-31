@@ -25,6 +25,7 @@ async function setup(failedOpens?: string[], check?: () => Awaited<ReturnType<Da
       }),
       "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
       "LocalStore.save": (json: string) => { projects = (JSON.parse(json) as Snapshot).projects; },
+      "LocalStore.saveDraft": () => {},
       "LocalStore.select": () => {},
       "Projects.standalone": () => ({ path: "/isolated", identity: "solo:3:1" }),
       "CodexModels.cached": () => "",

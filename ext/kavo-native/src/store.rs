@@ -28,6 +28,7 @@ const DATABASE: &str = "daily.sqlite3";
 #[derive(Debug, PartialEq)]
 enum StoreError {
     Unavailable,
+    InUse,
     Checkpoint,
     Incompatible,
     UnsupportedGemini,
@@ -44,6 +45,7 @@ impl StoreError {
         match self {
             Self::Checkpoint => "store.checkpoint",
             Self::Unavailable => "store.unavailable",
+            Self::InUse => "store.inUse",
             Self::Incompatible => "store.incompatible",
             Self::UnsupportedGemini => "store.unsupportedGemini",
             Self::NewerVersion => "store.newerVersion",
@@ -101,7 +103,7 @@ fn open(dir: &Path) -> StoreResult<Connection> {
     connect(dir, false)
 }
 
-fn database(dir: &Path, name: &str, read_only: bool) -> StoreResult<Connection> {
+fn prepare_directory(dir: &Path, read_only: bool) -> StoreResult<fs::Metadata> {
     if !read_only {
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
@@ -112,6 +114,11 @@ fn database(dir: &Path, name: &str, read_only: bool) -> StoreResult<Connection> 
     if !parent.is_dir() {
         return Err(StoreError::Unavailable);
     }
+    Ok(parent)
+}
+
+fn database(dir: &Path, name: &str, read_only: bool) -> StoreResult<Connection> {
+    let parent = prepare_directory(dir, read_only)?;
     let path = dir.canonicalize()?.join(name);
     if !read_only {
         let mut file = fs::OpenOptions::new();
@@ -439,7 +446,36 @@ fn local_directory() -> StoreResult<PathBuf> {
 }
 
 fn local_db() -> StoreResult<Connection> {
-    open(&local_directory()?)
+    let dir = local_directory()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        use std::sync::Mutex;
+
+        static OWNER: Mutex<Option<fs::File>> = Mutex::new(None);
+        let mut owner = OWNER.lock().map_err(|_| StoreError::Unavailable)?;
+        if let Some(file) = owner.as_ref() {
+            let locked = file.metadata()?;
+            let current = dir.symlink_metadata()?;
+            if (locked.dev(), locked.ino()) != (current.dev(), current.ino()) {
+                return Err(StoreError::Unavailable);
+            }
+        } else {
+            prepare_directory(&dir, false)?;
+            let file = fs::File::options()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(&dir)?;
+            file.try_lock().map_err(|error| match error {
+                fs::TryLockError::WouldBlock => StoreError::InUse,
+                fs::TryLockError::Error(_) => StoreError::Unavailable,
+            })?;
+            let db = open(&dir)?;
+            *owner = Some(file);
+            return Ok(db);
+        }
+    }
+    open(&dir)
 }
 
 pub(crate) fn data_directory() -> Result<PathBuf, String> {

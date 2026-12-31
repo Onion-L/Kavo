@@ -149,6 +149,9 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   if (options?.isolated && !LocalStore.isTestStore())
     throw new Error("Use sh tests/test.sh for an isolated SQLite directory");
   const ready = signal(false),
+    historyInUse = signal(false),
+    reopeningHistory = signal(false),
+    saveConflict = signal(false),
     error = signal(""),
     unsaved = signal("");
   const roots = signal<Project[]>([]);
@@ -285,8 +288,14 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     const list = sessions();
     if (list.length > 1) return () => sessions() === list ? owner : undefined;
   }
+  function reportSaveFailure(e: unknown) {
+    if (/store\.stale(Revision|Draft)/.test(reason(e))) {
+      saveConflict.set(true);
+      unsaved.set("未保存 · 本地记录已在别处更新，请先复制需要保留的草稿。");
+    } else unsaved.set("未保存 · " + failure(e));
+  }
   async function flush(edit?: Parameters<typeof commit>[0], owner?: Chat) {
-    if (!ready() || disposed) return false;
+    if (!ready() || disposed || saveConflict()) return false;
     const session = singleChange(owner);
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -303,7 +312,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
         return false;
       }
       for (const c of sessions()) c.queueAfter.set(undefined);
-      unsaved.set("未保存 · " + failure(e));
+      reportSaveFailure(e);
       return false;
     }
   }
@@ -401,17 +410,25 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
         try {
           await commit();
         } catch (e) {
-          unsaved.set("未保存 · " + failure(e));
+          reportSaveFailure(e);
         }
       }
       const current = chat();
       if (current) void restoreModels(current);
       ready.set(true);
+      historyInUse.set(false);
     } catch (e) {
-      error.set("无法载入本地记录 · " + failure(e));
+      const inUse = reason(e).includes("store.inUse");
+      historyInUse.set(inUse);
+      if (!inUse) error.set("无法载入本地记录 · " + failure(e));
     }
   }
-  const initialized = load();
+  let initialized = load();
+  function reopenHistory() {
+    if (!historyInUse() || reopeningHistory() || disposed) return;
+    reopeningHistory.set(true);
+    initialized = load().finally(() => reopeningHistory.set(false));
+  }
   effect(() => {
     const c = chat();
     if (ready() && c && !c.log.turns.length && c.log.before()) void loadEarlier(c);
@@ -425,6 +442,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     }
   });
   function scheduleSave(owner?: Chat, draft = false) {
+    if (saveConflict()) return;
     if (timer !== undefined) {
       if (changedChat !== owner) changedChat = undefined;
       textOnly &&= draft;
@@ -1727,6 +1745,13 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     await Promise.all([...tasks, ...imports, committing(), ...sessions().map((c) => c.terminal.stop())]);
     return !active() && (await flush());
   }
+  async function saveOnClose() {
+    if (imports.size) await Promise.all(imports);
+    if (timer !== undefined || unsaved()) return flush();
+    await commit.settled();
+    if (timer !== undefined) return flush();
+    return !unsaved();
+  }
   async function acknowledge(c: Chat) {
     if (c.busy() || !c.codex.needsReview()) return;
     if (unsaved() && !(await flush())) return;
@@ -1750,7 +1775,12 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     appearance,
     installedFonts,
     loadFonts,
-    initialized,
+    get initialized() { return initialized; },
+    historyInUse,
+    reopeningHistory,
+    reopenHistory,
+    saveOnClose,
+    saveConflict,
     async flush() {
       if (imports.size) await Promise.all(imports);
       return flush();

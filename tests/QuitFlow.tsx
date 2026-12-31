@@ -17,7 +17,8 @@ mount(() => {
     unsaved: () => "",
     initialized: Promise.resolve(),
     active,
-    flush,
+    saveOnClose: flush,
+    saveConflict: () => false,
     stopAll: async () => {
       stops.update((n) => n + 1);
       await new Promise<void>((resolve) => setTimeout(resolve, 250));

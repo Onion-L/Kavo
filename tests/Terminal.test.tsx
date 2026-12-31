@@ -232,6 +232,7 @@ test("terminal: a stale project prevents startup and leaves the draft intact", a
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: null, receipts: [] }),
         "LocalStore.save": () => {},
+        "LocalStore.saveDraft": () => {},
         "Projects.standalone": () => ({ path: "/", identity: "solo:0:0" }),
       },
     },

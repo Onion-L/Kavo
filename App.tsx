@@ -166,6 +166,7 @@ function ParentPreview(p: { app: Daily; chat: Chat; height: number; select: () =
 }
 
 function Main(p: Shell & {
+  onConflict: () => void;
   parent?: Chat;
   children: JSX.Element;
   finder?: Finder;
@@ -189,12 +190,12 @@ function Main(p: Shell & {
       />
       <If when={app.unsaved()}>
         <Button
-          testID="save-retry"
+          testID={app.saveConflict() ? "save-conflict" : "save-retry"}
           class="self-center flex-row items-center gap-2"
-          onPress={() => void app.flush()}
+          onPress={() => app.saveConflict() ? p.onConflict() : void app.flush()}
         >
           <Notice text={app.unsaved()} />
-          <Label>重试保存</Label>
+          <Label>{app.saveConflict() ? "处理冲突" : "重试保存"}</Label>
         </Button>
       </If>
       <If when={app.error() && !p.nav.modal()}>
@@ -648,6 +649,7 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
       >
         <Main
           nav={nav}
+          onConflict={quit.request}
           finder={finder()}
           left={pinned()}
           toggleRight={toggleRight}
@@ -837,7 +839,21 @@ function App() {
     >
       {() => (
         <appearance.Provider value={appearanceSettings}>
-          <Workspace app={app} quit={quit} />
+          <If when={app.historyInUse()} else={<Workspace app={app} quit={quit} />}>
+            <View class="flex-1 items-center justify-center bg-canvas gap-3 px-6">
+              <Label size={18} weight={500}>另一份 Kavo 正在使用本地记录</Label>
+              <Body size={13}>请先在另一份 Kavo 中按 ⌘Q 完全退出。只关闭窗口仍会占用记录。</Body>
+              <View class="flex-row gap-2">
+                <Pill label="退出当前 Kavo" onPress={quit.request} />
+                <Pill
+                  id="reopen-history"
+                  label={app.reopeningHistory() ? "正在打开…" : "重新打开记录"}
+                  disabled={app.reopeningHistory()}
+                  onPress={app.reopenHistory}
+                />
+              </View>
+            </View>
+          </If>
         </appearance.Provider>
       )}
     </Window>

@@ -44,6 +44,7 @@ async function openCodeDraft(failFirst = false, compact = false) {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot: initial, receipts: [] }),
         "LocalStore.save": (raw: string) => { writes.push(JSON.parse(raw)); },
+        "LocalStore.saveDraft": () => {},
         "Projects.standalone": () => ({ path: "/isolated/" + ++solo, identity: "solo:3:" + solo }),
         "Projects.validate": () => {},
         "CodexModels.cached": () => { paths.push("codex"); return ""; },
@@ -2206,6 +2207,7 @@ async function quoteWindow() {
       "kavo-native": {
         "LocalStore.load": () => JSON.stringify({ snapshot, receipts: [] }),
         "LocalStore.save": (raw: string) => { saves.push(JSON.parse(raw)); },
+        "LocalStore.saveDraft": () => {},
         "LocalStore.select": () => {},
         "CodexModels.cached": () => "",
       },

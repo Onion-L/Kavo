@@ -353,6 +353,51 @@ fn offline_alternating_drafts_reopen_with_ordered_items_and_preferences() {
 }
 
 #[test]
+#[cfg(unix)]
+fn history_owner_excludes_other_instances_until_exit() {
+    if let Some(expected) = env::var_os("KAVO_HISTORY_OWNER_PROBE") {
+        assert!(LocalStore::is_test_store());
+        if expected == "busy" {
+            assert_eq!(local_db().unwrap_err().code(), "store.inUse");
+        } else {
+            drop(local_db().unwrap());
+            drop(local_db().unwrap());
+            let dir = fs::File::open(local_directory().unwrap()).unwrap();
+            assert!(matches!(dir.try_lock(), Err(fs::TryLockError::WouldBlock)));
+        }
+        return;
+    }
+    let root = Temp::new();
+    let path = root.0.join("kavo-test");
+    fs::create_dir(&path).unwrap();
+    let run = |expected: &str| {
+        let output = std::process::Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "store::tests::history_owner_excludes_other_instances_until_exit",
+            ])
+            .env("KAVO_HISTORY_OWNER_PROBE", expected)
+            .env("KAVO_LAUNCH_LOG", root.0.join("starts"))
+            .env_remove("KAVO_DATA_DIR")
+            .env_remove("KAVO_TEST_PER_PROCESS")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    };
+    let owner = fs::File::open(&path).unwrap();
+    owner.try_lock().unwrap();
+    run("busy");
+    assert!(!path.join(DATABASE).exists());
+    drop(owner);
+    run("open");
+    fs::File::open(path).unwrap().try_lock().unwrap();
+}
+
+#[test]
 fn competing_writes_and_late_drafts_cannot_overwrite_the_current_text() {
     let root = Temp::new();
     let dir = &root.0;

@@ -462,5 +462,5 @@ export function writer(
     queue = result.then(() => {}, () => {});
     return result;
   }
-  return Object.assign(commit, { read });
+  return Object.assign(commit, { read, settled: () => queue });
 }
