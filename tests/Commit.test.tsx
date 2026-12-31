@@ -1,4 +1,18 @@
 import { expect, open, test } from "nsh/test";
+import { patchCounts } from "../components/workspace/daily/changeSet";
+
+test("commit: patch counts keep hunk ranges separate from changed lines", () => {
+  for (const newline of ["\n", "\r\n", "\r", "\u2028", "\u2029"]) {
+    const patch = [
+      "--- a/file", "+++ b/file", "@@ -1,2 +1,3 @@ title", " context", "-old", "+new", "++plus",
+      "@@ -7 +8,0 @@", "--minus", "@@ -10,0 +11 @@", "+last", "@@ invalid",
+    ].join(newline);
+    expect(patchCounts(patch)).toEqual({ added: 3, deleted: 2, old: 3, next: 4 });
+  }
+  for (const patch of ["", "Binary files a/image and b/image differ\n", "--- a/file\n+++ b/file\n"]) {
+    expect(patchCounts(patch)).toEqual({ added: 0, deleted: 0, old: 0, next: 0 });
+  }
+});
 
 async function changes(path: string, overrides = {}) {
   const app = await open("../App.tsx", {

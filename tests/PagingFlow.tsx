@@ -38,12 +38,28 @@ function PagingFlow() {
     await app.send(c);
     result.set("messages=" + c.messages().map((m) => m.text).join("|"));
   }
+  async function submit(combined: boolean) {
+    const [other, c] = app.sessions();
+    if (app.chat() !== c) app.select(c);
+    if (combined) app.rename(other, "before dispatch");
+    c.codex.send = async () => {
+      if (combined) app.rename(other, "during dispatch");
+      c.messages.update((list) => [...list, { kind: "reply", text: "answer", nativeId: "live" }]);
+      return { status: "completed", restoreDraft: false };
+    };
+    c.draft.set("next");
+    await app.send(c);
+    result.set(combined ? "combined" : "saved");
+  }
   return (
     <View>
       <Text>{app.ready() ? "message" : "loading"}</Text>
       <Button onPress={send}><Text>send</Text></Button>
       <Button onPress={rewind}><Text>rewind</Text></Button>
       <Button onPress={stream}><Text>stream</Text></Button>
+      <Button onPress={() => app.chat()!.draft.set("stored")}><Text>draft</Text></Button>
+      <Button onPress={() => submit(false)}><Text>submit</Text></Button>
+      <Button onPress={() => submit(true)}><Text>both</Text></Button>
       <Text>{result()}</Text>
     </View>
   );

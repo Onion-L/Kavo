@@ -1,5 +1,5 @@
 import { LocalTerminal } from "kavo-native";
-import { batch, signal } from "nsh";
+import { batch, signal, type Signal } from "nsh";
 import type { TerminalRef } from "nsh/base";
 import type { Project } from "../contracts";
 
@@ -141,16 +141,43 @@ function createPane(project: Project, id: number, number: number, exited: () => 
 }
 
 export function createTerminal(project: Project) {
+  return new TerminalState(project);
+}
+
+class TerminalState {
+  readonly groups = signal<Group[]>([]);
+  private controls?: ReturnType<typeof terminalControls>;
+
+  constructor(private readonly project: Project) {}
+
+  private get view() { return this.controls ??= terminalControls(this.project, this.groups, this.all); }
+  running = () => this.groups().some((g) => g.panes.some((pane) => pane.running()));
+  all = () => this.groups().flatMap((g) => g.panes);
+  stop = () => Promise.all(this.all().map((pane) => pane.stop()));
+  get open() { return this.view.open; }
+  get height() { return this.view.height; }
+  get group() { return this.view.group; }
+  get active() { return this.view.active; }
+  get focused() { return this.view.focused; }
+  get focusChanged() { return this.view.focusChanged; }
+  get canSplit() { return this.view.canSplit; }
+  get add() { return this.view.add; }
+  get select() { return this.view.select; }
+  get cycle() { return this.view.cycle; }
+  get close() { return this.view.close; }
+  get toggle() { return this.view.toggle; }
+  get execute() { return this.view.execute; }
+  get launch() { return this.view.launch; }
+}
+
+function terminalControls(project: Project, groups: Signal<Group[]>, all: () => Pane[]) {
   const open = signal(false);
   const height = signal(242);
-  const groups = signal<Group[]>([]);
   const active = signal<Pane | undefined>(undefined);
   const focusedPane = signal<Pane | undefined>(undefined);
   const focused = () => !!focusedPane();
-  const running = () => groups().some((g) => g.panes.some((pane) => pane.running()));
   const groupOf = (pane = active()) => pane && groups().find((g) => g.panes.includes(pane));
   const group = () => groupOf(active());
-  const all = () => groups().flatMap((g) => g.panes);
   const canSplit = () => (group()?.panes.length ?? 0) < maxPanes;
   let sequence = 0;
 
@@ -254,9 +281,5 @@ export function createTerminal(project: Project) {
     else batch(() => remove(pane));
   }
 
-  function stop() {
-    return Promise.all(all().map((pane) => pane.stop()));
-  }
-
-  return { open, height, groups, group, all, active, running, focused, focusChanged, canSplit, add, select, cycle, close, toggle, execute, launch, stop };
+  return { open, height, group, active, focused, focusChanged, canSplit, add, select, cycle, close, toggle, execute, launch };
 }

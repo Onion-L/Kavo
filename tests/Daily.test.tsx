@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 import { replyDocuments } from "../components/workspace/Conversation";
-import { projectTurns, withMessage } from "../components/workspace/turns";
+import { projectTurns, toolGroups, withMessage } from "../components/workspace/turns";
 import { replyTime } from "../components/workspace/daily/timeline";
 import { messageReader, requiredCharacters } from "../components/workspace/daily/findText";
 import { editorExcerpts, excerptLabel, terminalSource } from "../components/workspace/daily/excerpts";
@@ -690,6 +690,26 @@ test("daily approvals: a later command reusing the same item ID never displays a
   );
   await app.press("decide-deny");
   await app.waitFor("idle");
+});
+
+test("daily reading: text deltas reuse tool groups until a tool is added, replaced or removed", () => {
+  const first = restoreTools([]);
+  const second = restoreTools([]);
+  const start: Message[] = [first, { kind: "reply", text: "start" }];
+  const groups = toolGroups(start);
+  const delta = withMessage(start, 1, { kind: "reply", text: "done" });
+  const next = withMessage(delta, 2, { kind: "user", text: "again" });
+  expect(toolGroups(next) === groups).toBe(true);
+  const more = withMessage(next, 3, second);
+  expect(toolGroups(more).length).toBe(2);
+  expect(toolGroups(more)[1] === second).toBe(true);
+  const changed = withMessage(more, 0, second);
+  expect(toolGroups(changed)[0] === second).toBe(true);
+  const fewer = withMessage(more, 0, { kind: "reply", text: "other" });
+  expect(toolGroups(fewer).length).toBe(1);
+  expect(toolGroups(fewer)[0] === second).toBe(true);
+  expect(toolGroups(fewer.slice(0, 3))).toEqual([]);
+  expect(toolGroups(start)[0] === first).toBe(true);
 });
 
 test("daily reading: deltas reuse completed turns and recover from replacements and rollbacks", () => {
@@ -1471,6 +1491,25 @@ test("daily reading: hovering the minimap previews the turn under the pointer an
   expect(app.viewStyle("minimap-inview-99")!.opacity).toBeCloseTo(0.55, 4);
   expect(app.viewStyle("minimap-inview-50")!.opacity).toBe(0);
   expect(app.texts("minimap-card-title")).toEqual(["question 50"]);
+});
+
+test("daily tasks: tool output respects the UTF-16 boundary and keeps the truncation flag", () => {
+  const base = { id: "shell", action: "Run", target: "echo", invocation: "", cwd: "/", state: "running" };
+  const mark = "🌱";
+  const prefix = "x".repeat(65534);
+  for (const [suffix, kept] of [
+    ["", ""], [mark, mark], [mark + "y", mark], ["a" + mark, "a"], ["ab" + mark, "ab"],
+    ["a" + mark[0], "a"], [mark[0] + "\n", mark[0] + "\n"], ["a" + mark[1], "a" + mark[1]],
+  ]) {
+    const output = prefix + suffix;
+    const record = restoreTools([{ ...base, output }]).calls()[0];
+    expect(record.value().output === prefix + kept).toBe(true);
+    expect(!!record.value().truncated).toBe(output.length > 65536);
+  }
+  const record = restoreTools([{ ...base, output: "" }]).calls()[0];
+  expect(record.value().output).toBe("");
+  record.update({ ...record.value(), output: "short", truncated: true });
+  expect(record.value().truncated).toBe(true);
 });
 
 test("daily tasks: restoring unopened tool history defers view state and keeps updates isolated", () => {
@@ -3077,6 +3116,10 @@ test("daily progress: dock shows completed todos and a running background comman
   expect(app.shows("Baseline tests + research Kavo data sources")).toBe(true);
   expect(app.shows("progress-bash")).toBe(true);
   expect(app.shows("后台 Bash")).toBe(true);
+  await app.press("progress-text");
+  expect(app.shows("progress-bash")).toBe(true);
+  await app.press("progress-finish");
+  expect(app.shows("progress-bash")).toBe(false);
   await app.press("progress-pill");
   expect(app.shows("progress-card")).toBe(false);
   expect(app.shows("progress-pill")).toBe(true);

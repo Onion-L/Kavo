@@ -971,6 +971,41 @@ fn turn_diff_bounds_text_and_file_count_and_rewind_discards_it() {
 
 #[cfg(unix)]
 #[test]
+fn checkpoints_require_the_original_branch_head_and_index() {
+    let root = Temp::new();
+    let dir = &root.0;
+    let (repo, mut data) = worktree_turn(dir, "confirm");
+    finish_worktree_turn(dir, &mut data);
+    let snapshot = Snapshot::parse(&data.to_string()).unwrap();
+    let db = open(dir).unwrap();
+    let available = || snapshot.can_restore(&db, "s1", "t1");
+    let git = |args: &[&str]| repo_git(&repo, args);
+    assert!(available());
+    git(&["switch", "-q", "-c", "peer"]);
+    assert!(!available());
+    git(&["switch", "-q", "main"]);
+    assert!(available());
+    git(&["add", "draft"]);
+    assert!(!available());
+    git(&["restore", "--staged", "draft"]);
+    assert!(available());
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+        "commit",
+        "-qm",
+        "next",
+        "--allow-empty",
+    ]);
+    assert!(!available());
+    assert_eq!(fs::read(repo.join("tracked")).unwrap(), b"unstaged");
+    assert_eq!(fs::read(repo.join("draft")).unwrap(), b"untracked");
+}
+
+#[cfg(unix)]
+#[test]
 fn rewind_is_explicit_and_restores_only_the_captured_worktree() {
     use std::os::unix::fs::symlink;
     let root = Temp::new();

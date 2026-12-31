@@ -37,15 +37,20 @@ export function measure(extended = false) {
   const native = run("cargo", "test", "--locked", "--release", "--manifest-path",
     "ext/kavo-native/Cargo.toml", extended ? "perf_" : "perf_store", "--", "--ignored", "--nocapture", "--test-threads=1", "--skip", "perf_desktop");
 
+  const ui = workspace(`import { suite, streamSuite } from "../../tests/perf/workspace"; suite(${warmup + samples});` +
+    (extended ? `streamSuite(${warmup + samples});` : ""));
+  return (native + "\n" + ui).split("\n");
+}
+
+function workspace(source) {
   mkdirSync("target", { recursive: true });
   const dir = mkdtempSync("target/perf-");
   try {
     const entry = dir + "/workspace.test.ts";
-    writeFileSync(entry, `import { suite, streamSuite } from "../../tests/perf/workspace"; suite(${warmup + samples});` +
-      (extended ? `streamSuite(${warmup + samples});` : ""));
+    writeFileSync(entry, source);
     const ui = run("sh", "tests/test.sh", entry, "--release");
     verifyOffline(ui);
-    return (native + "\n" + ui).split("\n");
+    return ui;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -86,14 +91,75 @@ export function environment() {
   console.log(`- ${run("nsh", "--version")} · ${run("rustc", "--version")} · Bun ${Bun.version}`);
 }
 
+function workload(flag) {
+  const suite = (name, sizes, file = "workspace") => workspace(
+    `import { ${name} } from "../../tests/perf/${file}"; ${name}(${warmup + samples}, ${JSON.stringify(sizes)});`,
+  );
+  if (flag === "--output") {
+    const parts = [8, 256, 1024];
+    return {
+      operations: Object.fromEntries(parts.map(n => ["output" + n, (n === 8 ? 1 : 64) + " KiB 普通文本分 " + n + " 次追加"])),
+      scope: "NSH 无窗口测试，单条命令输出更新，排除渲染与落盘",
+      run: () => suite("outputSuite", parts, "output"),
+    };
+  }
+  if (flag === "--search") {
+    const counts = [25, 500, 3000, 10000];
+    return {
+      operations: Object.fromEntries(counts.flatMap(n => [
+        ["query" + n, n + " 个会话中粘贴搜索词"],
+        ["older" + n, n + " 个会话中合并较早历史结果"],
+      ])),
+      scope: "NSH 无窗口测试，模拟分批历史查询，排除等待和真实 SQLite",
+      run: () => suite("searchSuite", counts, "search"),
+    };
+  }
+  if (flag === "--review") {
+    const files = [5, 200, 1000];
+    return {
+      operations: Object.fromEntries(files.map(n => ["nav" + n, n + " 个变更文件，往返切换末两项"])),
+      scope: "NSH 无窗口测试，固定补丁，点击切换至导航按钮状态更新",
+      run: () => suite("reviewSuite", files, "review"),
+    };
+  }
+  if (flag === "--live") {
+    const turns = [1, 20, 500, 2000];
+    return {
+      operations: Object.fromEntries(turns.flatMap(n => [
+        ["dock" + n, n + " 轮工具记录，更新进度条下的回复"],
+        ["render" + n, n + " 轮工具记录，更新含进度条的对话"],
+      ])),
+      scope: "NSH 无窗口测试，固定工具记录，更新单条回复",
+      run: () => suite("liveSuite", turns),
+    };
+  }
+  if (flag === "--autosave") {
+    const counts = [1, 200, 1000, 5000];
+    const disk = [1, 200, 5000, 10000];
+    return {
+      operations: Object.fromEntries([
+        ...counts.flatMap(n => [
+          ["rename" + n, n + " 个会话中修改一个标题，提交前"],
+          ["update" + n, n + " 个会话中追加一段回复，提交前"],
+          ["submit" + n, n + " 个会话中发送并接收固定回复，使用存储替身"],
+        ]),
+        ...disk.map(n => ["renameDisk" + n, n + " 个会话中修改末项标题，含 SQLite 提交"]),
+      ]),
+      scope: "NSH 无窗口测试，自动保存排除定时等待，发送从校验项目到存储替身收到最终增量",
+      run: () => [suite("autosaveSuite", counts), ...disk.map(n => suite("diskSuite", n))].join("\n"),
+    };
+  }
+}
+
 if (import.meta.main) {
-  const path = process.argv[2];
+  const selected = workload(process.argv[2]);
+  const path = process.argv[selected ? 3 : 2];
   const base = path ? readFileSync(path, "utf8") : null;
-  const metrics = Object.entries(cases).map(([id, name]) => ({
+  const metrics = Object.entries(selected?.operations ?? cases).map(([id, name]) => ({
     id, name, before: base === null ? [] : reference(base, id),
   }));
   environment();
-  const lines = measure();
+  const lines = selected ? selected.run().split("\n") : measure();
   const rows = metrics.map(({ id, name, before }) => {
     const ms = summarize(lines, id);
     const cells = [id, name, ...ms.map(n => n.toFixed(3)), ...before.map((n, i) => delta(ms[i], n))];
@@ -101,7 +167,8 @@ if (import.meta.main) {
   });
 
   for (const line of lines) if (line.startsWith("KAVO_INFO ")) console.log("- " + line.slice(10));
-  console.log(`- Rust Release 与 NSH 无界面测试串行，每项预热 ${warmup} 次，采样 ${samples} 次，耗时单位为 ms`);
+  const scope = selected?.scope ?? "Rust Release 与 NSH 无界面测试串行";
+  console.log(`- ${scope}，每项预热 ${warmup} 次，采样 ${samples} 次，耗时单位为 ms`);
   if (path) console.log(`- 对比 ${path}，正数表示变慢。旧报告没有独立文字保存项时，使用对应会话数的完整保存耗时对比。`);
   console.log("\n| ID | 操作 | p50 | p95 | 最大值 |" + (base ? " Δp50 | Δp95 |" : ""));
   console.log("| --- | --- | ---: | ---: | ---: |" + (base ? " ---: | ---: |" : ""));

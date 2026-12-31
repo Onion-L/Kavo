@@ -12,12 +12,24 @@ export type Turn = {
   intermediate?: boolean;
 };
 
-const edits = new WeakMap<Message[], { before?: symbol; after: symbol; index: number }>();
+type Edit = { before?: symbol; after: symbol; index: number; tools?: readonly ToolGroup[] };
+const edits = new WeakMap<Message[], Edit>();
+
+export function toolGroups(messages: Message[]) {
+  let edit = edits.get(messages);
+  if (!edit) {
+    edit = { after: Symbol(), index: 0 };
+    edits.set(messages, edit);
+  }
+  return edit.tools ??= messages.filter((message) => message.kind === "tools");
+}
 
 export function withMessage(messages: Message[], index: number, message: Message) {
   const next = messages.slice();
   next[index] = message;
-  edits.set(next, { before: edits.get(messages)?.after, after: Symbol(), index });
+  const previous = edits.get(messages);
+  const tools = message.kind === "tools" || messages[index]?.kind === "tools" ? undefined : previous?.tools;
+  edits.set(next, { before: previous?.after, after: Symbol(), index, tools });
   return next;
 }
 

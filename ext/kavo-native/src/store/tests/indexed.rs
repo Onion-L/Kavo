@@ -285,6 +285,26 @@ fn metadata_updates_leave_unloaded_messages_untouched_and_failed_edits_roll_back
 }
 
 #[test]
+fn full_read_keeps_different_session_ranges_separate() {
+    let root = Temp::new();
+    let mut data = perf::fixture(4);
+    for (index, count) in [1, 0, 23, 2].into_iter().enumerate() {
+        let row = &mut data["sessions"][index];
+        row["turns"][0]["items"][2]["text"] = json!(format!("reply {index}"));
+        perf::repeat_turn(row, count);
+    }
+    commit(&root.0, &data).unwrap();
+    let mut db = open(&root.0).unwrap();
+    assert_eq!(json_result(load(&mut db))["snapshot"], data);
+    db.execute(
+        "DELETE FROM messages WHERE session='s4' AND turn=1 AND ordinal=2",
+        [],
+    )
+    .unwrap();
+    assert!(matches!(load(&mut db), Err(StoreError::Incompatible)));
+}
+
+#[test]
 fn deferred_corruption_is_reported_when_opened_and_search_skips_tool_output() {
     let root = Temp::new();
     let mut data = perf::fixture(2);
@@ -364,6 +384,79 @@ fn appending_and_settling_a_background_turn_preserves_the_prefix() {
 }
 
 #[test]
+fn repeated_history_candidates_are_batched_in_order_without_crossing_ranges() {
+    let root = Temp::new();
+    let mut data = perf::fixture(2);
+    data["sessions"][0]["turns"][3]["items"][0]["text"] = json!("/compact");
+    data["sessions"][0]["turns"][4]["status"] = json!("notSent");
+    commit(&root.0, &data).unwrap();
+    let mut db = open(&root.0).unwrap();
+    let hits = json_result(tables::search(
+        &mut db,
+        "已读",
+        r#"[["s1",0,10],["s2",0,10]]"#,
+    ));
+    assert_eq!(hits.as_array().unwrap().len(), 2);
+    let hits = json_result(tables::search(
+        &mut db,
+        "已读",
+        r#"[["s1",3,7],["s2",8,10]]"#,
+    ));
+    let indices: Vec<_> = hits
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| json!([r[0], r[1], r[3]]))
+        .collect();
+    assert_eq!(
+        json!(indices),
+        json!([
+            ["s1", 3, true],
+            ["s1", 5, false],
+            ["s1", 6, false],
+            ["s2", 8, false],
+            ["s2", 9, false]
+        ])
+    );
+}
+
+#[test]
+fn search_reports_a_broken_turn_only_when_it_is_needed() {
+    let root = Temp::new();
+    commit(&root.0, &perf::fixture(1)).unwrap();
+    let mut db = open(&root.0).unwrap();
+    db.execute(
+        "UPDATE messages SET payload=?1 WHERE session='s1' AND turn=2 AND ordinal=2",
+        [r#"{"kind":"reply"}"#],
+    )
+    .unwrap();
+    let hits = json_result(tables::search(&mut db, "已读", r#"[["s1",1,4]]"#));
+    assert_eq!(hits.as_array().unwrap().len(), 1);
+    assert_eq!(hits[0][1], 1);
+    assert!(tables::search(&mut db, "已读", r#"[["s1",2,4]]"#).is_err());
+}
+
+#[test]
+fn history_search_defers_oversized_turns_as_a_whole() {
+    let root = Temp::new();
+    let mut data = perf::fixture(1);
+    let items = &mut data["sessions"][0]["turns"][2]["items"];
+    items[0]["text"] = json!("已读");
+    let long = "已读".repeat(50_000);
+    items[2]["text"] = json!(long);
+    commit(&root.0, &data).unwrap();
+    let mut db = open(&root.0).unwrap();
+    let early = json_result(tables::search(&mut db, "已读", r#"[["s1",1,4]]"#));
+    assert_eq!(early.as_array().unwrap().len(), 1);
+    assert_eq!(early[0][1], 1);
+    let later = json_result(tables::search(&mut db, "已读", r#"[["s1",2,4]]"#));
+    assert_eq!(later[0][1], 2);
+    assert_eq!(later[0][4][0][1], "已读");
+    assert_eq!(later[0][4][1][1], long);
+    assert_eq!(later[1][1], 3);
+}
+
+#[test]
 fn search_keeps_unicode_case_variants_for_the_display_matcher() {
     let root = Temp::new();
     let mut data = perf::fixture(1);
@@ -424,6 +517,78 @@ fn limited_read<T>(
         "{operation} read {misses} of {pages} pages"
     );
     result
+}
+
+#[test]
+fn switching_with_a_draft_reads_only_the_two_sessions_and_commits_together() {
+    let root = Temp::new();
+    let mut data = perf::fixture(400);
+    for row in data["sessions"].as_array_mut().unwrap().iter_mut().skip(1) {
+        row["turns"] = json!([]);
+    }
+    data["sessions"][1]["archived"] = json!(true);
+    commit(&root.0, &data).unwrap();
+    let mut db = open(&root.0).unwrap();
+    drafts::save(&mut db, "s1", "draft-1", 2, 21, "first").unwrap();
+    data["revision"] = json!(3);
+    data["current"] = json!("s400");
+    data["sessions"][0]["draft"]["revision"] = json!(22);
+    data["sessions"][0]["draft"]["text"] = json!("second");
+    for target in ["s2", "missing"] {
+        let mut invalid = data.clone();
+        invalid["current"] = json!(target);
+        assert!(tables::save_changes(&mut db, &changes(&invalid, 0, 10)).is_err());
+    }
+    let mut stale = data.clone();
+    stale["sessions"][0]["draft"]["revision"] = json!(21);
+    assert!(matches!(
+        tables::save_changes(&mut db, &changes(&stale, 0, 10)),
+        Err(StoreError::StaleDraft)
+    ));
+    let old = json_result(load(&mut db));
+    assert_eq!(old["snapshot"]["current"], "s1");
+    assert_eq!(old["snapshot"]["sessions"][0]["draft"]["text"], "first");
+    let patch = changes(&data, 0, 10);
+    limited_read(&root.0, "switch with draft", |db| {
+        tables::save_changes(db, &patch)
+    });
+    assert_eq!(json_result(load(&mut db))["snapshot"], data);
+}
+
+#[test]
+fn background_writes_keep_selection_and_drafts_without_reading_the_whole_directory() {
+    let root = Temp::new();
+    let mut data = perf::fixture(400);
+    for row in data["sessions"].as_array_mut().unwrap().iter_mut().skip(1) {
+        row["turns"] = json!([]);
+    }
+    let last = &mut data["sessions"][0]["turns"][9];
+    last["status"] = json!("pending");
+    last["turnId"] = json!("");
+    commit(&root.0, &data).unwrap();
+    let mut db = open(&root.0).unwrap();
+    select(&mut db, "s400", 2).unwrap();
+    drafts::save(&mut db, "s400", "draft-400", 3, 21, "editing").unwrap();
+    data["current"] = json!("s400");
+    data["sessions"][399]["draft"]["revision"] = json!(21);
+    data["sessions"][399]["draft"]["text"] = json!("editing");
+    data["revision"] = json!(4);
+    data["sessions"][1]["pinned"] = json!(true);
+    let pin = changes(&data, 1, 0);
+    limited_read(&root.0, "background pin", |db| {
+        tables::save_changes(db, &pin)
+    });
+    data["revision"] = json!(5);
+    data["sessions"][0]["turns"][9]["items"][2]["text"] = json!("partial");
+    let stream = changes(&data, 0, 9);
+    limited_read(&root.0, "background reply", |db| {
+        tables::save_changes(db, &stream)
+    });
+    let mut forged = data.clone();
+    forged["revision"] = json!(6);
+    forged["current"] = json!("missing");
+    assert!(tables::save_changes(&mut db, &changes(&forged, 0, 9)).is_err());
+    assert_eq!(json_result(load(&mut db))["snapshot"], data);
 }
 
 #[test]

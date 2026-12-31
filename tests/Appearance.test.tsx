@@ -18,6 +18,7 @@ import {
   rgbaToHex,
   rgbaToOklch,
   serializeTheme,
+  solveContrast,
   stripJsonc,
   themeIdFromName,
   uniqueThemeId,
@@ -152,6 +153,14 @@ test("appearance color math: parsing, OKLCH round-trip, high contrast and sideba
   expect(parseColor(glass100.canvas)?.a).toBe(1);
 });
 
+test("contrast adjustment keeps rounded channel values for opaque and translucent colors", () => {
+  expect(solveContrast("#909090", "#aaa", 4.5)).toBe("#3f3f3f");
+  expect(solveContrast("#ffffff40", "#141414", 7)).toBe("#a0a0a0");
+  expect(solveContrast("rgba(255, 0, 64, .5)", "#ff0", 4.5)).toBe("#b25916");
+  expect(solveContrast("#fff", "#777", 21)).toBe("#000000");
+  expect(solveContrast("oklch(0.5 1e200 45)", "#888", 4.5)).toBe("#000000");
+});
+
 test("appearance built-in presets pass contrast floors and badge legibility", () => {
   expect(BUILTIN_THEMES.length).toBe(35);
   expect(BUILTIN_THEMES.filter((t) => t.light).length).toBe(26);
@@ -163,6 +172,7 @@ test("appearance built-in presets pass contrast floors and badge legibility", ()
     for (const half of ["light", "dark"] as const) {
       const c = t[half];
       if (!c) continue;
+      expect(t[half]).toBe(c);
       for (const role of THEME_ROLES) expect(c[role]).toMatch(/^#/);
       expect(contrastRatio(c.ink, c.canvas)).toBeGreaterThanOrEqual(7);
       expect(contrastRatio(c.muted, c.canvas)).toBeGreaterThanOrEqual(4.5);

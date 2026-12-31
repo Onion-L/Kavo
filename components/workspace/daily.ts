@@ -10,7 +10,7 @@ import {
 import { skillMentions } from "./daily/mention";
 import { providerError } from "./daily/providerStatus";
 import { draftOf, hydrate, hydrateTurns, incremental, itemsOf, prepare, recover, rowOf, writer } from "./history";
-import { withMessage } from "./turns";
+import { toolGroups, withMessage } from "./turns";
 import { moveRow, rewindRow } from "./daily/timeline";
 import type { Message } from "./preview";
 import type { Turn as DisplayTurn } from "./turns";
@@ -37,6 +37,7 @@ function conversation(project: Project, initial: Harness = "codex") {
   const handoff = signal<Handoff>();
   const nextHarness = () => handoff()?.target ?? codex.harness();
   const draft = signal("");
+  const messages = signal<Message[]>([]);
   const skills = signal<SkillRef[]>([]);
   return {
     id: key(),
@@ -92,7 +93,8 @@ function conversation(project: Project, initial: Harness = "codex") {
     reviews: signal<ReviewComment[]>([]),
     attachments: signal<Attachment[]>([]),
     importing: signal(false),
-    messages: signal<Message[]>([]),
+    messages,
+    toolGroups: computed(() => toolGroups(messages())),
     codex,
     error: signal(""),
     writerId: signal(""),
@@ -103,7 +105,7 @@ function conversation(project: Project, initial: Harness = "codex") {
     queueAfter: signal<QueueScope>(),
     dequeueing: signal(false),
     nextHarness,
-    get modelError() { return codex.models(nextHarness()).error; },
+    get modelError() { return codex.choice(nextHarness()).error; },
     preparing,
     runningSince: signal<number>(),
     busy: () => preparing() || codex.busy(),
@@ -217,10 +219,10 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   const sourceOf = (c: Chat, h: Harness) => pinnedSource(c, h) || providerCommand(h)();
   const committing = signal<Promise<void>>();
   const active = () => !!committing() || sessions().some((c) => c.busy() || c.terminal.running());
-  const image = (revision: number): Snapshot => ({
+  const image = (revision: number, only?: Chat): Snapshot => ({
     revision,
     projects: roots(),
-    sessions: sessions().map(rowOf),
+    sessions: only ? [rowOf(only)] : sessions().map(rowOf),
     current: chat()?.id ?? "",
     preferences: {
       left: left(),
@@ -239,7 +241,8 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
   });
   let commit: ReturnType<typeof writer>;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let textEdit: Chat | undefined;
+  let changedChat: Chat | undefined;
+  let textOnly = false;
   let disposed = false;
   function failure(e: unknown) {
     const message = reason(e);
@@ -252,19 +255,25 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     if (message.includes("unavailable")) return "无法写入本地历史，请检查存储空间和权限。";
     return message;
   }
-  async function flush(edit?: Parameters<typeof commit>[0], sender?: Chat) {
+  function singleChange(owner?: Chat) {
+    if (!owner || (timer !== undefined && changedChat !== owner)) return;
+    const list = sessions();
+    if (list.length > 1) return () => sessions() === list ? owner : undefined;
+  }
+  async function flush(edit?: Parameters<typeof commit>[0], owner?: Chat) {
     if (!ready() || disposed) return false;
+    const session = singleChange(owner);
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
-    textEdit = undefined;
+    changedChat = undefined;
     try {
-      await commit(edit);
+      await commit(edit, session);
       unsaved.set("");
       return true;
     } catch (e) {
       const conflict = reason(e).split("store.writerBusy:")[1];
-      if (conflict && sender) {
-        sender.writerId.set(conflict);
+      if (conflict && owner && typeof edit === "function") {
+        owner.writerId.set(conflict);
         await flush();
         return false;
       }
@@ -390,15 +399,19 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       if (owner && !owner.busy() && !owner.codex.needsReview() && !unsaved()) c.writerId.set("");
     }
   });
-  function scheduleSave(draft?: Chat) {
+  function scheduleSave(owner?: Chat, draft = false) {
     if (timer !== undefined) {
-      if (textEdit !== draft) textEdit = undefined;
+      if (changedChat !== owner) changedChat = undefined;
+      textOnly &&= draft;
       return;
     }
-    textEdit = draft;
+    changedChat = owner;
+    textOnly = draft;
     timer = setTimeout(() => {
-      const c = textEdit;
-      void flush(c && c === chat() && !c.busy() ? { draft: c } : undefined);
+      const c = changedChat;
+      if (!c) return void flush();
+      if (textOnly && c === chat() && !c.busy()) return void flush({ draft: c });
+      void flush(undefined, c);
     }, 120);
   }
   effect(() => {
@@ -407,7 +420,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       let initial = true;
       effect(() => {
         c.draft();
-        if (!initial) scheduleSave(c);
+        if (!initial) scheduleSave(c, true);
         initial = false;
       });
       let tracking = false;
@@ -431,7 +444,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
         c.codex.effort();
         c.codex.needsReview();
         c.codex.threadId();
-        if (tracking) scheduleSave();
+        if (tracking) scheduleSave(c);
         tracking = true;
       });
       effect(() => {
@@ -443,7 +456,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
           const message = messages[i];
           if (message.kind === "tools") for (const call of message.calls()) call.value();
         }
-        scheduleSave();
+        scheduleSave(c);
       });
     }
   });
@@ -484,7 +497,8 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     if (chat() === c) return;
     chat.set(c);
     void restoreModels(c);
-    void flush(!unread && timer === undefined ? { current: c.id } : undefined);
+    if (!unread && timer === undefined) void flush({ current: c.id });
+    else void flush(undefined, unread ? undefined : changedChat);
   }
   function writerConflict(c: Chat) {
     const id = c.writerId();
@@ -640,7 +654,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     for (const c of sessions()) {
       if (pinnedSource(c, h)) continue;
       ++c.lookup[h];
-      providerModels(c, h).reset(true);
+      c.codex.invalidate(h);
     }
     const current = chat();
     if (current && !pinnedSource(current, h) && current.nextHarness() === h) void restoreModels(current);
@@ -1547,7 +1561,7 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
           if (harness === "opencode") rememberOpenCode(c);
         }
       }
-      const persisted = await flush();
+      const persisted = await flush(undefined, c);
       const scope = c.queueAfter();
       const item = c.queued()[0];
       if (scope?.turn === turn && item && result === "completed" && persisted &&

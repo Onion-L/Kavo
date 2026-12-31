@@ -1,6 +1,6 @@
 use super::{
     diff::{git, relative},
-    verify,
+    parallel_read, verify,
 };
 use crate::isolation;
 use nsh_core::prelude::*;
@@ -53,6 +53,30 @@ fn line(root: &Path, args: &[&str]) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+fn repository(root: &Path) -> Option<(String, bool)> {
+    let paths = git(
+        root,
+        &[
+            "rev-parse",
+            "--show-toplevel",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    )
+    .ok()?;
+    let mut parts = paths.split_terminator('\n');
+    if let (Some(top), Some(dir), Some(common), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+        && !top.is_empty()
+    {
+        return Some((top.to_owned(), dir != common));
+    }
+    let top = line(root, &["rev-parse", "--show-toplevel"])?;
+    let dir = |name| line(root, &["rev-parse", "--path-format=absolute", name]);
+    Some((top, dir("--git-dir") != dir("--git-common-dir")))
+}
+
 fn branches(root: &Path) -> Result<Vec<String>, String> {
     let list = git(
         root,
@@ -71,19 +95,20 @@ fn base(root: &Path) -> Option<String> {
         root,
         &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
     );
-    let upstream = line(root, &["rev-parse", "--symbolic-full-name", "@{upstream}"]);
-    [
-        default,
-        Some("refs/remotes/origin/main".into()),
-        Some("refs/remotes/origin/master".into()),
-        upstream,
-    ]
-    .into_iter()
-    .flatten()
-    .find(|name| {
+    let exists = |name: &str| {
         name.starts_with("refs/remotes/")
             && git(root, &["show-ref", "--verify", "--quiet", name]).is_ok()
-    })
+    };
+    for name in default
+        .as_deref()
+        .into_iter()
+        .chain(["refs/remotes/origin/main", "refs/remotes/origin/master"])
+    {
+        if exists(name) {
+            return Some(name.to_owned());
+        }
+    }
+    line(root, &["rev-parse", "--symbolic-full-name", "@{upstream}"]).filter(|name| exists(name))
 }
 
 pub(super) fn baseline(root: &Path) -> Result<(String, String), String> {
@@ -182,11 +207,7 @@ pub(super) fn describe(path: &str, identity: &str) -> Result<Workspace, String> 
             .filter(|(_, app)| bundle(app).is_some())
             .map(|(id, _)| (*id).to_owned())
             .collect(),
-        repository: if identity.starts_with(super::SOLO) {
-            None
-        } else {
-            line(&root, &["rev-parse", "--show-toplevel"])
-        },
+        repository: None,
         linked: false,
         branch: String::new(),
         branches: Vec::new(),
@@ -194,15 +215,26 @@ pub(super) fn describe(path: &str, identity: &str) -> Result<Workspace, String> 
         added: None,
         removed: None,
     };
-    if result.repository.is_none() {
+    if identity.starts_with(super::SOLO) {
         return Ok(result);
     }
-    let dir = |name| line(&root, &["rev-parse", "--path-format=absolute", name]);
-    result.linked = dir("--git-dir") != dir("--git-common-dir");
-    result.branch =
-        line(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).unwrap_or_default();
-    result.branches = branches(&root)?;
-    let (name, from) = baseline(&root)?;
+    let Some((top, linked)) = repository(&root) else {
+        return Ok(result);
+    };
+    result.repository = Some(top);
+    result.linked = linked;
+    let ((branch, local), range) = parallel_read(
+        || {
+            (
+                line(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
+                branches(&root),
+            )
+        },
+        || baseline(&root),
+    );
+    result.branch = branch.unwrap_or_default();
+    result.branches = local?;
+    let (name, from) = range?;
     result.base = name;
     if let Ok(files) = untracked(&root, ".")
         && let Ok((added, removed)) = totals(&root, &from, &files)
@@ -281,6 +313,66 @@ mod tests {
     fn read(repo: &Repo) -> Workspace {
         let info = inspect(repo.0.to_str().unwrap()).unwrap();
         describe(&info.path, &info.identity).unwrap()
+    }
+
+    #[test]
+    #[ignore = "measure workspace card refresh with a fixed local repository"]
+    fn workspace_card_refresh() {
+        let repo = Repo::new("workspace-refresh");
+        let info = inspect(repo.0.to_str().unwrap()).unwrap();
+        fs::write(repo.0.join("tracked"), "before\n").unwrap();
+        repo.cmd(&["add", "."]);
+        for (name, base) in [("unborn", ""), ("local", ""), ("remote", "origin/main")] {
+            if name == "local" {
+                repo.cmd(&["commit", "-qm", "base"]);
+            } else if name == "remote" {
+                repo.cmd(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+                repo.cmd(&[
+                    "symbolic-ref",
+                    "refs/remotes/origin/HEAD",
+                    "refs/remotes/origin/main",
+                ]);
+            }
+            fs::write(repo.0.join("tracked"), "work\n").unwrap();
+            fs::write(repo.0.join("new"), "a\nb").unwrap();
+            let index = fs::read(repo.0.join(".git/index")).unwrap();
+            for _ in 0..23 {
+                let start = std::time::Instant::now();
+                let card = describe(&info.path, &info.identity).unwrap();
+                let elapsed = start.elapsed();
+                assert_eq!(card.repository.as_deref(), repo.0.to_str());
+                assert!(!card.linked);
+                assert_eq!(card.branch, "main");
+                assert_eq!(card.branches.len(), usize::from(name != "unborn"));
+                assert_eq!(card.base, base);
+                assert_eq!(card.added, Some(3));
+                assert_eq!(card.removed, Some(i32::from(name != "unborn")));
+                println!("KAVO_PERF {name} {}", elapsed.as_secs_f64() * 1000.);
+            }
+            assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+        }
+    }
+
+    #[test]
+    fn remote_priority_keeps_the_default_branch_then_main_then_upstream() {
+        let repo = Repo::new("workspace-priority");
+        repo.cmd(&["commit", "--allow-empty", "-qm", "base"]);
+        repo.cmd(&["remote", "add", "team", "."]);
+        repo.cmd(&["update-ref", "refs/remotes/team/review", "HEAD"]);
+        repo.cmd(&["branch", "--set-upstream-to", "team/review", "main"]);
+        assert_eq!(read(&repo).base, "team/review");
+        repo.cmd(&["update-ref", "refs/remotes/origin/master", "HEAD"]);
+        assert_eq!(read(&repo).base, "origin/master");
+        repo.cmd(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        assert_eq!(read(&repo).base, "origin/main");
+        repo.cmd(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/master",
+        ]);
+        assert_eq!(read(&repo).base, "origin/master");
+        repo.cmd(&["update-ref", "-d", "refs/remotes/origin/master"]);
+        assert_eq!(read(&repo).base, "origin/main");
     }
 
     #[test]
@@ -460,6 +552,14 @@ mod tests {
             fs::read_to_string(repo.0.join(".git/calls")).unwrap(),
             "called\n"
         );
+    }
+
+    #[test]
+    fn repository_paths_preserve_embedded_newlines() {
+        let repo = Repo::new("workspace-\npath");
+        let info = read(&repo);
+        assert_eq!(info.repository.as_deref(), repo.0.to_str());
+        assert!(!info.linked);
     }
 
     #[test]

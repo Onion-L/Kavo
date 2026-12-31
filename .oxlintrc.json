@@ -26,7 +26,7 @@
       }
     },
     {
-      "files": ["tests/DailyFlow.tsx"],
+      "files": ["tests/isolatedStore.ts"],
       "rules": {
         "no-restricted-imports": ["error", { "name": "kavo-native", "allowImportNames": ["LocalStore"] }]
       }

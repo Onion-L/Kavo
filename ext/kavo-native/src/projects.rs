@@ -359,6 +359,22 @@ use workspace::Workspace;
 pub(crate) use worktrees::verify_checkout;
 use worktrees::{WorktreeIssue, Worktrees};
 
+pub(crate) fn parallel_read<T: Send, U>(
+    first: impl Fn() -> T + Sync,
+    second: impl FnOnce() -> U,
+) -> (T, U) {
+    std::thread::scope(|scope| {
+        let Ok(worker) = std::thread::Builder::new().spawn_scoped(scope, &first) else {
+            return (first(), second());
+        };
+        let other = second();
+        let result = worker
+            .join()
+            .unwrap_or_else(|error| std::panic::resume_unwind(error));
+        (result, other)
+    })
+}
+
 #[module]
 pub struct Projects;
 

@@ -62,7 +62,7 @@ export function taskStatusLabel(state: TaskState, chinese: boolean) {
   }
 }
 
-export function backgroundRecords(messages: Message[]) {
+export function backgroundRecords(messages: readonly Message[]) {
   const records: ToolRecord[] = [];
   for (const message of messages) {
     if (message.kind !== "tools") continue;

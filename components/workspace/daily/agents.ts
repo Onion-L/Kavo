@@ -29,8 +29,7 @@ function statesOf(output: string): [string, { status: AgentState; message?: stri
 
 export function agentsOf(chat: Chat) {
   const agents = new Map<string, Agent>();
-  for (const message of chat.messages()) {
-    if (message.kind !== "tools") continue;
+  for (const message of chat.toolGroups()) {
     for (const call of message.calls()) {
       const tool = call.value();
       if (tool.action !== "Tool" || !tools.has(tool.target)) continue;

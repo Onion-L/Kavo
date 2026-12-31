@@ -149,3 +149,152 @@ export function streamSuite(samples: number) {
     });
   }
 }
+
+export function liveSuite(samples: number, counts: number[]) {
+  for (const count of counts) {
+    test("stream with tool history " + count, async () => {
+      const row = session(0);
+      row.draft.revision = 2 * count;
+      row.turns = Array.from({ length: count }, (_, i): Turn => ({
+        key: "k" + i, bindingId: "b0", turnId: "k" + i, request: settings, confirmedModel: "local",
+        consumed: { ...row.draft, revision: 2 * i + 1, text: "prompt" }, status: "completed",
+        items: [
+          { kind: "user", text: "prompt", id: "u" + i, nativeId: "" },
+          { kind: "tools", id: "a" + i, nativeId: "", calls: [
+            { id: "t" + i, action: "Run", target: "echo", invocation: "echo", output: "ok", cwd: "/perf", state: "done" },
+          ] },
+          { kind: "reply", text: "ok", id: "r" + i, nativeId: "r" + i },
+        ],
+      }));
+      const data = JSON.stringify({ snapshot: { ...snapshot, sessions: [row] }, receipts: [], deferred: [] });
+      const app = await open("../../tests/perf/Live.tsx", {
+        platform: "macos", width: 1200, height: 840, clock: {}, modules: { "kavo-native": {
+          "LocalStore.load": () => data,
+          "LocalStore.saveChanges": () => {},
+          "Projects.validate": () => {},
+          "CodexModels.source": () => "codex",
+          "CodexModels.cached": () => "",
+        } },
+      });
+      await app.clock!.pause();
+      await app.press("start");
+      expect(app.shows("progress-bash")).toBe(true);
+      let i = 0;
+      for (const phase of ["dock", "render"]) {
+        if (phase === "render") await app.press("show");
+        for (let n = 0; n < samples; n++) {
+          await measure(phase + count, () => app.press("update"));
+          expect(app.shows("value " + ++i)).toBe(true);
+          expect(app.shows("progress-bash")).toBe(true);
+        }
+      }
+      await app.press("finish");
+      expect(app.shows("progress-bash")).toBe(false);
+    }, 60000);
+  }
+}
+
+export function autosaveSuite(samples: number, counts: number[]) {
+  for (const count of counts) {
+    test("autosave in " + count + " sessions", async () => {
+      const rows = Array.from({ length: count }, (_, i) => ({
+        id: "s" + i, projectId: "p", identity: "1:2", title: "会话 " + i, updated: 1,
+        draft: { id: "d" + i, revision: 20, text: "", files: [], settings },
+        needsReview: false, activeBindingId: "b" + i,
+        bindings: [{ id: "b" + i, harness: "codex", command: "codex", threadId: "s" + i, confirmedModel: "local" }],
+        turns: [],
+      }));
+      const data = JSON.stringify({
+        snapshot: { ...snapshot, sessions: rows }, receipts: [],
+        deferred: rows.slice(1).map(({ id }) => ({ id, before: 10, status: "completed", key: "k9" })),
+      });
+      const saves: string[] = [];
+      let received = 0;
+      let validated = 0;
+      const app = await open("../../tests/perf/Autosave.tsx", {
+        platform: "macos", clock: {}, modules: { "kavo-native": {
+          "LocalStore.load": () => data,
+          "LocalStore.saveChanges": (raw: string) => { received = realNow(); saves.push(raw); },
+          "Projects.validate": () => { validated = realNow(); },
+          "CodexModels.source": () => "codex",
+          "CodexModels.list": () => JSON.stringify([{ id: "local", name: "local", efforts: [], defaultEffort: "" }]),
+          "CodexModels.cached": () => "",
+        } },
+      });
+      await app.clock!.pause();
+      for (const mode of ["rename", "update"]) {
+        if (mode === "update") {
+          await app.press("start");
+          await app.clock!.fastForward(160);
+          expect(JSON.parse(saves[samples]).snapshot.sessions[0].turns[0].status).toBe("pending");
+        }
+        for (let n = 1; n <= samples; n++) {
+          await app.press(mode);
+          const before = saves.length;
+          const start = realNow();
+          await app.clock!.fastForward(120);
+          expect(saves.length).toBe(before + 1);
+          console.log("KAVO_PERF " + mode + count + " " + (received - start));
+          const result = JSON.parse(saves.at(-1)!);
+          expect(result.order).toBeUndefined();
+          expect(result.snapshot.revision).toBe(saves.length + 1);
+          expect(result.snapshot.sessions.length).toBe(1);
+          const row = result.snapshot.sessions[0];
+          expect(row.id).toBe("s0");
+          if (mode === "rename") expect(row.title).toBe("title" + n);
+          else expect(row.turns[0].items.at(-1).text).toBe("x".repeat(256 * (n + samples)));
+        }
+      }
+      await app.press("finish");
+      expect(JSON.parse(saves.at(-1)!).snapshot.sessions[0].turns[0].status).toBe("completed");
+      for (let n = 1; n <= samples; n++) {
+        const before = saves.length;
+        const previous = received;
+        await app.press("send");
+        await app.waitFor("sent-" + (2 * samples + n));
+        expect(validated).toBeGreaterThan(previous);
+        console.log("KAVO_PERF submit" + count + " " + (received - validated));
+        expect(saves.length).toBe(before + 2);
+        const text = "send-" + (2 * samples + n);
+        for (const i of [0, 1]) {
+          const { snapshot, prefixes, order } = JSON.parse(saves[before + i]);
+          expect(snapshot.revision).toBe(before + i + 2);
+          expect(order).toBeUndefined();
+          expect(prefixes).toEqual({ s0: n });
+          const [row] = snapshot.sessions;
+          expect(snapshot.sessions.length).toBe(1);
+          expect(row.draft.text).toBe("");
+          expect(row.turns.length).toBe(1);
+          expect(row.turns[0].status).toBe(i ? "completed" : "pending");
+          expect(row.turns[0].items[0].text).toBe(text);
+          if (i) expect(row.turns[0].items[1].text).toBe("ok " + text);
+        }
+      }
+    }, 90000);
+  }
+}
+
+export function diskSuite(samples: number, count: number) {
+  test("native isolated autosave " + count + " sessions", async () => {
+    const app = await open("../../tests/perf/AutosaveDisk.tsx", {
+      platform: "macos", clock: {}, modules: { "kavo-native": {
+        "Projects.validate": () => {},
+        "CodexModels.source": () => "codex",
+        "CodexModels.list": () => JSON.stringify([{ id: "local", name: "local", efforts: [], defaultEffort: "" }]),
+        "CodexModels.cached": () => "",
+      } },
+    });
+    await app.press("setup-" + count);
+    await app.waitFor("ready", { timeout: 30000 });
+    await app.clock!.pause();
+    for (let n = 1; n <= samples; n++) {
+      await app.press("rename");
+      const start = realNow();
+      await app.clock!.fastForward(120);
+      await app.waitFor("saved-" + n, { timeout: 2000 });
+      console.log("KAVO_PERF renameDisk" + count + " " + (realNow() - start));
+    }
+    await app.press("verify");
+    await app.waitFor("verified", { timeout: 15000 });
+  }, 90000);
+}

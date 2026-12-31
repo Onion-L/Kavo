@@ -594,7 +594,7 @@ export function Composer(p: {
       <GoalCard goal={goal} busy={chat.busy} onCommand={goalCommand} onEdit={editGoal} />
       <TaskChips
         goal={goal}
-        running={() => backgroundRecords(chat.messages()).filter((record) => taskState(record.value()) === "running").length}
+        running={() => backgroundRecords(chat.toolGroups()).filter((record) => taskState(record.value()) === "running").length}
       />
       <View
         class="bg-elevated border rounded-2xl px-[7px]"

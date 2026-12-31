@@ -1,4 +1,4 @@
-import { signal, Scroll, View } from "nsh";
+import { computed, signal, Scroll, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon, Label } from "../controls";
 import { displayText } from "../themeBridge";
@@ -8,8 +8,7 @@ import { todoProgress, type TodoItem } from "./progress";
 
 function runningBash(chat: Chat) {
   let count = 0;
-  for (const message of chat.messages()) {
-    if (message.kind !== "tools") continue;
+  for (const message of chat.toolGroups()) {
     for (const call of message.calls()) {
       const tool = call.value();
       if (tool.action === "Run" && tool.state === "running" && !tool.background) count++;
@@ -29,7 +28,7 @@ function Glyph(p: { status: TodoItem["status"] }) {
 export function ProgressDock(p: { chat: Chat }) {
   const open = signal(true);
   const todos = () => p.chat.codex.todos();
-  const bash = () => runningBash(p.chat);
+  const bash = computed(() => runningBash(p.chat));
   const progress = () => todoProgress(todos());
   const visible = () => todos().length > 0 || bash() > 0;
   return (

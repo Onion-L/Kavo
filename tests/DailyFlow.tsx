@@ -1,8 +1,9 @@
-import { LocalStore } from "kavo-native";
+import { isolatedStore } from "./isolatedStore";
 import { mount, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { restoreTools, trackTools } from "../components/workspace/codex";
+import { withMessage } from "../components/workspace/turns";
 import { Decision } from "../components/workspace/Conversation";
 import { ProgressDock } from "../components/workspace/daily/ProgressDock";
 import { createDaily, isStandalone } from "../components/workspace/daily";
@@ -10,9 +11,10 @@ import { createQuit, QuitDialog } from "../components/workspace/daily/Quit";
 import type { Recovery } from "../components/workspace/contracts";
 
 function Flow() {
+  const store = isolatedStore();
   let onCommit: (() => void) | undefined;
   const saveChanges = async (json: string): Promise<void> => {
-    await LocalStore.saveChanges(json);
+    await store.saveChanges(json);
     if (onCommit && JSON.parse(json).snapshot.sessions[0]?.turns.at(-1)?.status === "pending") {
       onCommit();
       onCommit = undefined;
@@ -71,7 +73,7 @@ function Flow() {
         {command("acp-project", () => void openCode(false))}
         {command("acp-standalone", () => void openCode(true))}
         {command("acp-check-quit", async () => {
-          const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.exportHistory());
+          const { snapshot, receipts }: Recovery = JSON.parse(await store.exportHistory());
           const rows = snapshot!.sessions.slice(0, 2).map((row) => {
             if (receipts.some((r) => r.sessionId === row.id) || row.needsReview || row.turns.length !== 1) return "unsettled";
             const turn = row.turns[0];
@@ -158,7 +160,7 @@ function Flow() {
               const chat = c();
               chat.draft.set("auto-compact");
               await app.send(chat);
-              const { snapshot, openCodeSummaries }: Recovery = JSON.parse(await LocalStore.exportHistory());
+              const { snapshot, openCodeSummaries }: Recovery = JSON.parse(await store.exportHistory());
               const turn = snapshot!.sessions.find((s) => s.id === chat.id)!.turns.at(-1)!;
               if (new Map(openCodeSummaries).get("summary") !== chat.codex.threadId()) return;
               disk.set([turn.status, ...turn.items.map((i) => i.kind === "reply" ? i.text : i.kind)].join("|"));
@@ -168,7 +170,7 @@ function Flow() {
               await app.attach(chat, "acp.py");
               chat.draft.set("保留原文");
               await app.send(chat, true);
-              const { snapshot }: Recovery = JSON.parse(await LocalStore.exportHistory());
+              const { snapshot }: Recovery = JSON.parse(await store.exportHistory());
               const row = snapshot!.sessions.find((s) => s.id === chat.id)!;
               const last = row.turns.at(-1)!;
               const u = chat.codex.usage();
@@ -214,7 +216,7 @@ function Flow() {
             })}
             {command("acp-inspect", async () => {
               await app.flush();
-              const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.exportHistory());
+              const { snapshot, receipts }: Recovery = JSON.parse(await store.exportHistory());
               const row = snapshot!.sessions.find((s) => s.id === c().id)!;
               const binding = row.bindings[0];
               if (receipts.some((r) => r.sessionId === row.id)) return;
@@ -262,7 +264,7 @@ function Flow() {
             {command("cancel-switch", () => app.cancelHandoff(c()))}
             {command("check-switch", async () => {
               await app.flush();
-              const { snapshot, receipts }: Recovery = JSON.parse(await LocalStore.exportHistory());
+              const { snapshot, receipts }: Recovery = JSON.parse(await store.exportHistory());
               const row = snapshot!.sessions.find((s) => s.id === c().id)!;
               const bindings = row.bindings;
               const active = bindings.find((b) => b.id === row.activeBindingId);
@@ -297,7 +299,7 @@ function Flow() {
             {command("as-project", () => void app.add(c().project.path))}
             {command("check-roots", async () => {
               await app.flush();
-              const { snapshot }: Recovery = JSON.parse(await LocalStore.exportHistory());
+              const { snapshot }: Recovery = JSON.parse(await store.exportHistory());
               if (!snapshot) return;
               const [b, a] = snapshot.sessions;
               const first = snapshot.projects.find((p) => p.id === a.projectId);
@@ -402,6 +404,17 @@ function Flow() {
               state: "running",
             });
           })}
+          <If when={c().codex.todos().length}>
+            {command("progress-text", () => {
+              c().messages.update((list) => withMessage(list, list.length, { kind: "reply", text: "working" }));
+            })}
+            {command("progress-finish", () => {
+              const group = c().messages().at(-2);
+              if (group?.kind !== "tools") throw new Error("Expected a command before the reply");
+              const call = group.calls()[0];
+              call.update({ ...call.value(), state: "done" });
+            })}
+          </If>
           {command("B", () => {
             const existing = app.sessions()[0];
             if (app.sessions().length === count) void app.create(existing.project);
@@ -438,13 +451,13 @@ function Flow() {
           })}
           {command("unicode", () => send("文".repeat(47) + "😀后续正文"))}
           {command("read-title", async () => {
-            const { snapshot } = JSON.parse(await LocalStore.exportHistory());
+            const { snapshot } = JSON.parse(await store.exportHistory());
             disk.set("title=" + snapshot.sessions[0].title);
           })}
           {command("hold", () => send("hold-terminal"))}
           {command("inspect", async () => {
             await app.flush();
-            const { snapshot }: Recovery = JSON.parse(await LocalStore.exportHistory());
+            const { snapshot }: Recovery = JSON.parse(await store.exportHistory());
             const row = snapshot!.sessions.find((s) => s.id === c().id)!;
             const t = row.turns.at(-1);
             const item = t?.items.at(-1);
@@ -462,7 +475,7 @@ function Flow() {
             chat.draft.set("保留原文");
             await app.attach(chat, "app-server.sh");
             await app.sendControl(chat, "/goal");
-            const { snapshot }: Recovery = JSON.parse(await LocalStore.exportHistory());
+            const { snapshot }: Recovery = JSON.parse(await store.exportHistory());
             const row = snapshot!.sessions.find((s) => s.id === chat.id)!;
             const turn = row.turns.at(-1)!;
             const item = turn.items[0];

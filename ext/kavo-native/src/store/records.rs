@@ -901,7 +901,11 @@ impl Snapshot {
     }
 
     fn valid(&self) -> bool {
-        let mut projects = HashMap::new();
+        self.valid_with_selection(None)
+    }
+
+    fn valid_with_selection(&self, selected: Option<&Session>) -> bool {
+        let mut projects = HashMap::with_capacity(self.projects.len());
         for p in &self.projects {
             if p.id.is_empty()
                 || p.identity.is_empty()
@@ -911,10 +915,10 @@ impl Snapshot {
                 return false;
             }
         }
-        let mut sessions = HashSet::new();
-        let mut drafts = HashSet::new();
-        let mut bindings = HashSet::new();
-        for s in &self.sessions {
+        let mut sessions = HashSet::with_capacity(self.sessions.len());
+        let mut drafts = HashSet::with_capacity(self.sessions.len());
+        let mut bindings = HashSet::with_capacity(self.sessions.len());
+        for s in self.sessions.iter().chain(selected) {
             if s.id.is_empty()
                 || s.fork.as_ref().is_some_and(|f| {
                     f.session_id.is_empty() || f.session_id == s.id

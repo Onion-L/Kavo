@@ -21,9 +21,11 @@ function toolRecord(id: string, initial: ToolState) {
   let expanded: Signal<boolean> | undefined;
   function update(next: ToolState) {
     const limit = 65536;
+    const end = Math.min(next.output.length, limit);
+    const last = next.output.charCodeAt(end - 1);
     value.set({
       ...next,
-      output: next.output.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ""),
+      output: next.output.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end),
       truncated: next.truncated || next.output.length > limit,
     });
   }
@@ -100,8 +102,10 @@ export function trackTools(target: Target) {
   }
   function output(id: string, delta: string) {
     const call = records.get(id);
-    if (!call || call.value().truncated || call.value().state !== "running") return;
-    call.update({ ...call.value(), output: call.value().output + delta });
+    if (!call) return;
+    const before = call.value();
+    if (before.truncated || before.state !== "running") return;
+    call.update({ ...before, output: before.output + delta });
   }
   function truncated(id: string) {
     const call = records.get(id);
@@ -140,7 +144,11 @@ export function trackTools(target: Target) {
   return { item, output, truncated, approval, verdict, finish };
 }
 
-function modelCatalog(harness: Harness) {
+function modelChoice() {
+  return { selected: signal(""), effort: signal(""), error: signal("") };
+}
+
+function modelCatalog(harness: Harness, { selected, effort, error }: ReturnType<typeof modelChoice>) {
   const local = harness === "claude" ? ClaudeModels : harness === "opencode" ? OpenCodeModels : {
     source: (command: string) => AgentModels.source(harness, command),
     cached: (_cwd: string, command: string, identity: string) => AgentModels.cached(harness, command, identity),
@@ -150,11 +158,8 @@ function modelCatalog(harness: Harness) {
   const api = harness === "codex" ? CodexModels : local;
   const options = signal<ModelOption[]>([]);
   const catalog = signal<string[]>([]);
-  const selected = signal("");
   const inheritedName = signal<string>();
-  const effort = signal("");
   const loading = signal(false);
-  const error = signal("");
   const stale = signal(false);
   type Discovery = { cli: string; version: string | null };
   const discovery = signal<Discovery>();
@@ -258,49 +263,124 @@ type ConnectionState = "connecting" | "connected" | "disconnected" | "failed" | 
 let connectionOrder = 0;
 
 export function createHarnessChat(initial: Harness = "codex") {
-  const harness = signal<Harness>(initial);
-  const providers: Partial<Record<Harness, ReturnType<typeof modelCatalog>>> = {};
-  const models = (source = harness()) => providers[source] ??= modelCatalog(source);
+  return new HarnessChat(initial);
+}
+
+class HarnessChat {
+  readonly harness: Signal<Harness>;
+  readonly mode: Signal<Settings["mode"]>;
+  readonly status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
+  readonly model = signal("");
+  readonly needsReview = signal(false);
+  readonly threadId = signal("");
+  readonly inbox = signal<QuestionRequest[]>([]);
+  readonly approvals = signal<Approval[]>([]);
+  readonly liveQuestions = signal<QuestionRequest[]>([]);
+  readonly connection = signal<{ command: string; state: ConnectionState; order: number } | null>(null);
+  private readonly providers: Partial<Record<Harness, ReturnType<typeof modelCatalog>>> = {};
+  private readonly choices: Partial<Record<Harness, ReturnType<typeof modelChoice>>> = {};
+  private runtime?: ReturnType<typeof execution>;
+
+  constructor(readonly initial: Harness) {
+    this.harness = signal(initial);
+    this.mode = signal<Settings["mode"]>(initial === "pi" ? "readOnly" : "confirm");
+  }
+
+  private get live() { return this.runtime ??= execution(this); }
+  choice(source = this.harness()) {
+    return this.choices[source] ??= modelChoice();
+  }
+  models = (source = this.harness()) => this.providers[source] ??= modelCatalog(source, this.choice(source));
+  invalidate(source: Harness, keepChoice = true) {
+    const catalog = this.providers[source];
+    if (catalog) return catalog.reset(keepChoice);
+    const choice = this.choices[source];
+    if (!choice) return;
+    choice.error.set("");
+    if (!keepChoice) {
+      choice.selected.set("");
+      choice.effort.set("");
+    }
+  }
+
+  get selected() { return this.choice().selected; }
+  get effort() { return this.choice().effort; }
+  get options() { return this.models().choices; }
+  get catalog() { return this.models().catalog; }
+  get loading() { return this.models().loading; }
+  source = (command: string) => this.models().source(command);
+  busy = () => this.status() !== "idle";
+  stopping = () => this.status() === "stopping";
+  blocking = () => !!(this.approvals().length || this.liveQuestions().length);
+  questions = () => this.busy() || this.needsReview() || this.harness() !== "codex"
+    ? this.liveQuestions() : this.inbox().filter((q) => q.message?.threadId === this.threadId());
+  waiting = () => !!(this.approvals().length || this.questions().length);
+
+  get applied() { return this.live.applied; }
+  get appliedMode() { return this.live.appliedMode; }
+  get appliedEffort() { return this.live.appliedEffort; }
+  get usage() { return this.live.usage; }
+  get quota() { return this.live.quota; }
+  get quotaPlan() { return this.live.quotaPlan; }
+  get goal() { return this.live.goal; }
+  get compacting() { return this.live.compacting; }
+  get lastCompact() { return this.live.lastCompact; }
+  get loadModels() { return this.live.loadModels; }
+  get answerQuestion() { return this.live.answerQuestion; }
+  get canSteer() { return this.live.canSteer; }
+  get activeTurn() { return this.live.activeTurn; }
+  get supplemental() { return this.live.supplemental; }
+  get unconfirmedItem() { return this.live.unconfirmedItem; }
+  get steering() { return this.live.steering; }
+  get steer() { return this.live.steer; }
+  get steerUnconfirmed() { return this.live.steerUnconfirmed; }
+  get answering() { return this.live.answering; }
+  get acknowledgeReview() { return this.live.acknowledgeReview; }
+  get turnId() { return this.live.turnId; }
+  get todos() { return this.live.todos; }
+
+  send: ReturnType<typeof execution>["send"] = (...args) => this.live.send(...args);
+  cancel = () => this.runtime?.cancel();
+  answer = (id: string, choice: string) => this.runtime?.answer(id, choice);
+  clearTelemetry() { this.runtime?.clearTelemetry(); }
+  detach(clearConnection = true) { this.runtime?.detach(clearConnection); }
+  disconnect() {
+    if (this.runtime) this.runtime.disconnect();
+    else this.resetModels();
+  }
+  resetModels() {
+    if (this.runtime) this.runtime.resetModels();
+    else this.invalidate(this.harness(), false);
+  }
+}
+
+function execution(state: HarnessChat) {
+  const { initial, harness, mode, status, connection, model, needsReview, threadId, inbox, approvals,
+    liveQuestions, busy, stopping, questions, waiting, models } = state;
   let client: CodexSession | undefined;
-  const status = signal<"idle" | "connecting" | "working" | "stopping">("idle");
-  const busy = () => status() !== "idle";
-  const stopping = () => status() === "stopping";
-  const connection = signal<{ command: string; state: ConnectionState; order: number } | null>(
-    null,
-  );
+
   function report(state: ConnectionState) {
     connection.set({ command: executable, state, order: ++connectionOrder });
   }
-  const model = signal("");
   const applied = signal("");
   const appliedEffort = signal("");
   const appliedMode = signal<Settings["mode"]>(initial === "pi" ? "readOnly" : "confirm");
   let executable = "";
   function resetModels() {
-    if (!client) models().reset();
+    if (!client) state.invalidate(harness(), false);
   }
-  const needsReview = signal(false);
   function acknowledgeReview() {
     if (!needsReview() || busy()) return;
     client?.acknowledgeReview();
     needsReview.set(false);
   }
-  const mode = signal<Settings["mode"]>(initial === "pi" ? "readOnly" : "confirm");
-  const threadId = signal("");
   const usage = signal<{ used: number; size: number; model: string }>();
   const quota = signal<{ id: string; label: string; percent: number; resetsAt?: number }[]>([]);
   const quotaPlan = signal("");
   const compacting = signal(false);
   const lastCompact = signal<number>();
   const turnId = signal("");
-  const approvals = signal<Approval[]>([]);
   const answering = signal("");
-  const liveQuestions = signal<QuestionRequest[]>([]);
-  const inbox = signal<QuestionRequest[]>([]);
-  const blocking = () => !!(approvals().length || liveQuestions().length);
-  const questions = () => status() !== "idle" || needsReview() || harness() !== "codex"
-    ? liveQuestions() : inbox().filter((q) => q.message?.threadId === threadId());
-  const waiting = () => !!(approvals().length || questions().length);
   const activeTurn = signal("");
   const supplemental = signal("");
   const steering = () => !!supplemental();
@@ -581,7 +661,6 @@ export function createHarnessChat(initial: Harness = "codex") {
     resetModels();
   }
   return {
-    status,
     clearTelemetry() {
       usage.set(undefined);
       lastCompact.set(undefined);
@@ -596,30 +675,12 @@ export function createHarnessChat(initial: Harness = "codex") {
     goal,
     compacting,
     lastCompact,
-    harness,
-    models,
-    source: (command: string) => models().source(command),
-    busy,
-    stopping,
-    connection,
-    model,
-    get options() { return models().choices; },
-    get effort() { return models().effort; },
+    applied,
     appliedEffort,
     appliedMode,
-    get selected() { return models().selected; },
-    applied,
-    get catalog() { return models().catalog; },
     loadModels: (cwd: string, command: string, identity = "", pinned = false, refresh = false) =>
       models().load(cwd, executable || command, identity, pinned, refresh),
     resetModels,
-    get loading() { return models().loading; },
-    mode,
-    approvals,
-    waiting,
-    questions,
-    blocking,
-    inbox,
     answerQuestion,
     canSteer,
     activeTurn,
@@ -633,9 +694,7 @@ export function createHarnessChat(initial: Harness = "codex") {
     steerUnconfirmed,
     answering,
     answer,
-    needsReview,
     acknowledgeReview,
-    threadId,
     turnId,
     todos,
     send,

@@ -4,6 +4,7 @@ import {
   computed,
   effect,
   keymap,
+  linkedSignal,
   mount,
   platform,
   reduceMotion,
@@ -175,7 +176,7 @@ function sessionView(chat: Chat, reader: object) {
     reader,
     chat,
     finder: createFinder(),
-    tasks: computed(() => backgroundRecords(chat.messages())),
+    tasks: computed(() => backgroundRecords(chat.toolGroups())),
     branch: signal(""),
     requested: signal<InspectorRequest>(),
     inspected: signal(false),
@@ -237,7 +238,7 @@ function Session(
       !chat.skills().length && !chat.queued().length && !chat.handoff() && !chat.attachments().length &&
       !chat.quotes().length && !chat.reviews().length && !chat.files().length && app.sessions().includes(chat);
   }
-  const panes = computed(() => {
+  const panes = linkedSignal(() => {
     const chat = p.session.chat;
     const changed = chat !== current;
     if (changed) {
@@ -258,6 +259,15 @@ function Session(
       if (keepReader) readers.splice(1 - readerSlot, 0, { chat: previous.chat, slot: 1 - readerSlot });
     }
     return { readers, controls };
+  });
+  effect(() => {
+    const { readers, controls } = panes();
+    if (controls.length === readers.length) return;
+    const timer = setTimeout(() => {
+      previous = undefined;
+      panes.set({ readers, controls: [readers[0].chat] });
+    }, 1000);
+    return () => clearTimeout(timer);
   });
   function Controls({ chat }: { chat: Chat }) {
     const active = () => p.session.chat === chat;

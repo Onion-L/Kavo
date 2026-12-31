@@ -63,10 +63,14 @@ export function navigation(
   function toggleGroup(id: string | null) {
     collapsed.update((list) => list.includes(id) ? list.filter((key) => key !== id) : [...list, id]);
   }
-  const history = computed(() => {
+  const selectedBlank = computed(() => {
     const current = app.chat();
+    return current && isBlankSession(current) ? current : undefined;
+  });
+  const history = computed(() => {
+    const current = selectedBlank();
     const blanks = new Set<Project>();
-    if (current && isBlankSession(current)) blanks.add(current.project);
+    if (current) blanks.add(current.project);
     const list = app.sessions().filter((c) => {
       if (isStandalone(c.project)) return c.pinned() || c.unread() || hasContent(c);
       if (c === current || !isBlankSession(c)) return true;
@@ -129,7 +133,7 @@ export function navigation(
     if (chat.pinned()) return;
     const project = chat.project;
     const group = isStandalone(project) ? null : project.id;
-    collapsed.update((list) => list.filter((id) => id !== group));
+    collapsed.update((list) => list.includes(group) ? list.filter((id) => id !== group) : list);
   }
   const draggable = computed(() => new Map(app.sessions().map((c) => [c.id, c])));
   function dragSource(value: unknown) {
@@ -1134,21 +1138,28 @@ function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messa
   const excerpt = (raw: string, source: string, index?: number) => matchExcerpt(pattern, raw, source, index);
   const draft = excerpt(chat.draft(), "Draft");
   if (draft) return draft;
-  for (const item of chat.queued()) {
+  const queued = chat.queued();
+  for (const item of queued) {
     const hit = excerpt(item.draft.text, "Draft");
     if (hit) return hit;
   }
-  for (const review of [...chat.reviews(), ...chat.queued().flatMap((q) => q.draft.reviews ?? [])]) {
+  const reviews = chat.reviews();
+  for (const review of queued.length ? [...reviews, ...queued.flatMap((q) => q.draft.reviews ?? [])] : reviews) {
     const hit = excerpt(review.comment, "Draft") ?? excerpt(review.location, "Reference");
     if (hit) return hit;
   }
-  for (const quote of [...chat.quotes(), ...chat.queued().flatMap((item) => item.draft.quotes ?? [])]) {
+  const quotes = chat.quotes();
+  for (const quote of queued.length ? [...quotes, ...queued.flatMap((q) => q.draft.quotes ?? [])] : quotes) {
     const hit = excerpt(quote.comment, "Draft") ?? excerpt(quote.text, "Draft") ??
       (quote.source && excerpt(excerptLabel(quote.source, quote.text), "Reference"));
     if (hit) return hit;
   }
-  for (const file of [...chat.files(), ...chat.attachments().map((f) => f.name)]) {
+  for (const file of chat.files()) {
     const hit = excerpt(file, "Reference");
+    if (hit) return hit;
+  }
+  for (const file of chat.attachments()) {
+    const hit = excerpt(file.name, "Reference");
     if (hit) return hit;
   }
   const messages = chat.messages();
@@ -1172,25 +1183,26 @@ function contentMatch(chat: Chat, pattern: RegExp, read: ReturnType<typeof messa
 
 type HistoryHits = Map<string, NonNullable<ReturnType<typeof contentMatch>>>;
 
-function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof messageReader>, math: boolean, older: HistoryHits) {
-  type Result = { chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
+function searchSessions(chats: Chat[], query: string, read: ReturnType<typeof messageReader>, math: boolean) {
+  type Result = { order: number; chat: Chat; title: string; path: string; snippet?: ReturnType<typeof contentMatch> };
   const term = query.trim().toLowerCase();
   const pattern = literal(query.trim());
   const required = requiredCharacters(query);
   const first: Result[] = [], rest: Result[] = [];
-  for (const chat of chats) {
+  const missing = new Map<string, Result>();
+  for (const [index, chat] of chats.entries()) {
     const title = sessionTitle(chat);
     const solo = isStandalone(chat.project);
     const path = solo ? "No project" : displayText(chat.project.path);
-    const start = title.toLowerCase().indexOf(term);
+    const start = term ? title.toLowerCase().indexOf(term) : 0;
     const visible = start >= 0 || path.toLowerCase().includes(term) ||
       (!solo && chat.project.name.toLowerCase().includes(term));
-    const snippet = term ? contentMatch(chat, pattern, read, math, required) ?? older.get(chat.id) : undefined;
-    if (visible || snippet) {
-      (start === 0 ? first : rest).push({ chat, title, path, snippet });
-    }
+    const snippet = term ? contentMatch(chat, pattern, read, math, required) : undefined;
+    const row = { chat, title, path, snippet, order: start === 0 ? index : chats.length + index };
+    if (visible || snippet) (start === 0 ? first : rest).push(row);
+    else missing.set(chat.id, row);
   }
-  return [...first, ...rest];
+  return { visible: first.concat(rest), missing };
 }
 
 function Search(p: { nav: Navigation; height: number }) {
@@ -1198,7 +1210,21 @@ function Search(p: { nav: Navigation; height: number }) {
   const query = signal("");
   const read = messageReader();
   const older = signal<HistoryHits>(new Map());
-  const matches = computed(() => searchSessions(nav.history(), query(), read, nav.app.device.values().mathRendering, older()));
+  const local = computed(() => searchSessions(nav.history(), query(), read, nav.app.device.values().mathRendering));
+  const matches = computed(() => {
+    const { visible, missing } = local();
+    const hits = older();
+    if (!hits.size) return visible;
+    const result = visible.map((row) => {
+      const snippet = row.snippet ? undefined : hits.get(row.chat.id);
+      return snippet ? { ...row, snippet } : row;
+    });
+    for (const [id, snippet] of hits) {
+      const row = missing.get(id);
+      if (row) result.push({ ...row, snippet });
+    }
+    return result.length === visible.length ? result : result.sort((a, b) => a.order - b.order);
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
   let pending: Promise<void> | undefined;
@@ -1210,16 +1236,26 @@ function Search(p: { nav: Navigation; height: number }) {
     const term = query().trim();
     const pattern = literal(term);
     const required = requiredCharacters(term);
-    const chats = new Map(nav.history().filter((c) => c.log.before()).map((c) => [c.id, c]));
+    const chats = new Map<string, Chat>();
     const hits: HistoryHits = new Map();
     type Range = [string, number, number];
     type Hit = [string, number, string, boolean, ["file" | "reference" | "review" | "user" | "reply", string, string][]];
-    const ranges: Range[] = [...chats.values()].map((c) => [c.id, 0, c.log.before()]);
+    const ranges: Range[] = [];
+    for (const chat of nav.history()) {
+      const before = chat.log.before();
+      if (before) {
+        chats.set(chat.id, chat);
+        ranges.push([chat.id, 0, before]);
+      }
+    }
     try {
       while (ranges.length && ticket === generation) {
         const candidates: Hit[] = JSON.parse(await nav.app.searchHistory(term, ranges.splice(0, 256)));
         if (ticket !== generation) return;
+        const previous = hits.size;
+        const resume = new Map<string, number>();
         for (const [id, index, binding, manual, items] of candidates) {
+          if (hits.has(id)) continue;
           const chat = chats.get(id)!;
           const source = chat.log.bindings.find((b) => b.id === binding);
           for (const [kind, text, nativeId] of items) {
@@ -1234,9 +1270,13 @@ function Search(p: { nav: Navigation; height: number }) {
               break;
             }
           }
-          if (!hits.has(id) && index + 1 < chat.log.before()) ranges.push([id, index + 1, chat.log.before()]);
+          resume.set(id, index + 1);
         }
-        older.set(new Map(hits));
+        for (const [id, start] of resume) {
+          const end = chats.get(id)!.log.before();
+          if (!hits.has(id) && start < end) ranges.push([id, start, end]);
+        }
+        if (hits.size !== previous) older.set(new Map(hits));
       }
     } catch {
       if (ticket === generation) nav.app.error.set("无法搜索较早的消息，请重试。");
@@ -1293,7 +1333,7 @@ function Search(p: { nav: Navigation; height: number }) {
   }
   menuKeys(() => true, move);
   keymap.bind("escape", nav.close, { when: "always", overFocused: true });
-  const resultRow = (result: () => ReturnType<typeof searchSessions>[number], i: () => number) => (
+  const resultRow = (result: () => ReturnType<typeof searchSessions>["visible"][number], i: () => number) => (
     <Button
       class={row + " h-12 px-2 gap-2"}
       tooltip={<Tooltip>{result().title + "\n" + result().path}</Tooltip>}

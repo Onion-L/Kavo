@@ -188,3 +188,122 @@ fn perf_score_migration() {
         assert!(persisted(&dir.0)["snapshot"] == data);
     }
 }
+
+#[test]
+#[ignore = "measure repeated deferred history lookups"]
+fn search_scale() {
+    let root = Temp::new();
+    let mut data = fixture(1);
+    let row = &mut data["sessions"][0];
+    row["turns"][0]["items"][2]["text"] = json!("**检查结果** 项目已通过");
+    repeat_turn(row, 1000);
+    row["turns"][999]["items"][2]["text"] = json!("检查结果异常");
+    commit(&root.0, &data).unwrap();
+    for _ in 0..23 {
+        for (name, query, target) in [
+            ("miss", "无法匹配", None),
+            ("firstHit", "检查结果", Some(0)),
+            ("lastHit", "检查结果异常", Some(999)),
+        ] {
+            let start = Instant::now();
+            let mut from = 0;
+            let mut found = None;
+            let mut calls = 0;
+            while from < 1000 && found.is_none() {
+                let ranges = json!([["s1", from, 1000]]).to_string();
+                let hits: Value = serde_json::from_str(
+                    &tables::search(&mut open(&root.0).unwrap(), query, &ranges).unwrap(),
+                )
+                .unwrap();
+                calls += 1;
+                let Some(last) = hits.as_array().unwrap().last() else {
+                    break;
+                };
+                for hit in hits.as_array().unwrap() {
+                    if hit[4][0][1].as_str().unwrap().contains(query) {
+                        found = hit[1].as_u64();
+                        break;
+                    }
+                }
+                let next = last[1].as_u64().unwrap() + 1;
+                assert!(next > from);
+                from = next;
+            }
+            let elapsed = start.elapsed();
+            assert_eq!(found, target);
+            println!("KAVO_PERF {name} {}", elapsed.as_secs_f64() * 1000.);
+            println!("KAVO_CALLS {name} {calls}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "measure switching before draft autosave"]
+fn draft_switch_scale() {
+    for count in [2, 200, 5000] {
+        let root = Temp::new();
+        let mut data = fixture(count);
+        commit(&root.0, &data).unwrap();
+        let mut patch = data.clone();
+        patch["sessions"] = json!([]);
+        for revision in 2..=24 {
+            let (source, target) = if revision % 2 == 0 {
+                (0, count - 1)
+            } else {
+                (count - 1, 0)
+            };
+            let row = &mut data["sessions"][source];
+            row["draft"]["revision"] = json!(20 + revision);
+            row["draft"]["text"] = json!(format!("draft-{revision}"));
+            let id = row["id"].as_str().unwrap();
+            patch["sessions"] = json!([row]);
+            patch["sessions"][0]["turns"] = json!([]);
+            patch["current"] = json!(format!("s{}", target + 1));
+            patch["revision"] = json!(revision);
+            let raw = json!({"snapshot":patch, "prefixes":{(id):10}}).to_string();
+            let start = Instant::now();
+            let mut db = open(&root.0).unwrap();
+            tables::save_changes(&mut db, &raw).unwrap();
+            println!(
+                "KAVO_PERF switchDraft{count} {}",
+                start.elapsed().as_secs_f64() * 1000.
+            );
+        }
+        data["revision"] = patch["revision"].clone();
+        data["current"] = patch["current"].clone();
+        let actual: Value =
+            serde_json::from_str(&load(&mut open(&root.0).unwrap()).unwrap()).unwrap();
+        assert!(actual["snapshot"] == data);
+    }
+}
+
+#[test]
+#[ignore = "measure incremental saves on an unselected session"]
+fn background_scale() {
+    for count in [2, 200, 5000] {
+        let root = Temp::new();
+        let mut data = fixture(count);
+        commit(&root.0, &data).unwrap();
+        let mut patch = data.clone();
+        patch["sessions"] = json!([data["sessions"][count - 1].clone()]);
+        patch["sessions"][0]["turns"] = json!([]);
+        let id = format!("s{count}");
+        for revision in 2..=24 {
+            patch["sessions"][0]["title"] = json!(format!("title-{revision}"));
+            patch["revision"] = json!(revision);
+            let raw = json!({"snapshot":patch, "prefixes":{(&id):10}}).to_string();
+            let start = Instant::now();
+            let mut db = open(&root.0).unwrap();
+            tables::save_changes(&mut db, &raw).unwrap();
+            println!(
+                "KAVO_PERF background{count} {}",
+                start.elapsed().as_secs_f64() * 1000.
+            );
+        }
+        data["sessions"][count - 1]["title"] = json!("title-24");
+        data["revision"] = json!(24);
+        let actual: Value =
+            serde_json::from_str(&load(&mut open(&root.0).unwrap()).unwrap()).unwrap();
+        assert!(actual["snapshot"] == data);
+    }
+}

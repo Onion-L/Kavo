@@ -9,7 +9,7 @@ export function workspaceHint(base?: string) {
 
 export function patchCounts(patch: string) {
   let added = 0, deleted = 0, old = 0, next = 0;
-  for (const match of patch.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@|^[+-]/gm)) {
+  for (const match of patch.matchAll(/^(?:@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@|[+-])/gm)) {
     if (match[0] === "+") added++;
     else if (match[0] === "-") deleted++;
     else {

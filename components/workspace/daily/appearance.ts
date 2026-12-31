@@ -18,6 +18,7 @@ import {
   type PaletteOptions,
   type ParsedTheme,
   type ThemeColors,
+  type ThemeDefinition,
   type ThemeRole,
 } from "../appearanceTheme";
 import {
@@ -29,14 +30,7 @@ import type { devicePreferences, Preferences } from "./preferences";
 import regular from "../../../assets/fonts/Geist.ttf";
 import mono from "../../../assets/fonts/GeistMono.ttf";
 
-export interface ThemeTarget {
-  id: string;
-  name: string;
-  hint: string;
-  builtin: boolean;
-  light?: ThemeColors;
-  dark?: ThemeColors;
-}
+export type ThemeTarget = ThemeDefinition;
 
 function quoteFamily(name: string): string {
   if (name.includes(",")) return name;
@@ -105,13 +99,10 @@ export function createAppearance(device: ReturnType<typeof devicePreferences>) {
   const preview = signal<{ colors: ThemeColors; scheme: AppearanceScheme } | null>(null);
 
   const targets = computed<ThemeTarget[]>(() => {
-    const builtins: ThemeTarget[] = BUILTIN_THEMES.map((t) => ({
-      id: t.id, name: t.name, hint: t.hint, builtin: true, light: t.light, dark: t.dark,
-    }));
     const custom = device.themes().map((t) => ({
       id: t.id, name: t.name, hint: "自定义主题", builtin: false, light: t.light, dark: t.dark,
     }));
-    return [...custom, ...builtins];
+    return [...custom, ...BUILTIN_THEMES];
   });
 
   function targetFor(id: string) {

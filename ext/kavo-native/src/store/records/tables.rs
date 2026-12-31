@@ -45,6 +45,12 @@ fn decode<T: DeserializeOwned>(raw: &str) -> StoreResult<T> {
     serde_json::from_str(raw).map_err(|_| StoreError::Incompatible)
 }
 
+fn payload<'a>(row: &'a rusqlite::Row<'_>, column: usize) -> StoreResult<&'a str> {
+    row.get_ref(column)?
+        .as_str()
+        .map_err(|_| StoreError::Incompatible)
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Header {
@@ -83,47 +89,51 @@ fn read_items(
         if item.get::<_, i64>(0)? != index || item.get::<_, u32>(1)? != i {
             return Err(StoreError::Incompatible);
         }
-        items.push(parse(
-            item.get_ref(2)?
-                .as_str()
-                .map_err(|_| StoreError::Incompatible)?,
-        )?);
+        items.push(parse(payload(item, 2)?)?);
     }
     Ok(())
 }
 
-fn read_turns(db: &Connection, id: &str, first: usize, end: usize) -> StoreResult<Vec<Turn>> {
-    if first > end {
-        return Err(StoreError::Incompatible);
+struct TurnReader<'db> {
+    turns: rusqlite::Statement<'db>,
+    items: rusqlite::Statement<'db>,
+}
+
+impl<'db> TurnReader<'db> {
+    fn new(db: &'db Connection) -> StoreResult<Self> {
+        let turns = db.prepare(
+            "SELECT ordinal, payload, item_count FROM turns
+             WHERE session=?1 AND ordinal>=?2 AND ordinal<?3 ORDER BY ordinal",
+        )?;
+        let items = db.prepare(
+            "SELECT turn, ordinal, payload FROM messages
+             WHERE session=?1 AND turn>=?2 AND turn<?3 ORDER BY turn,ordinal",
+        )?;
+        Ok(Self { turns, items })
     }
-    if first == end {
-        return Ok(Vec::new());
-    }
-    let mut turns = db.prepare(
-        "SELECT ordinal, payload, item_count FROM turns
-         WHERE session=?1 AND ordinal>=?2 AND ordinal<?3 ORDER BY ordinal",
-    )?;
-    let mut items = db.prepare(
-        "SELECT turn, ordinal, payload FROM messages
-         WHERE session=?1 AND turn>=?2 AND turn<?3 ORDER BY turn,ordinal",
-    )?;
-    let mut rows = turns.query(params![id, first as i64, end as i64])?;
-    let mut messages = items.query(params![id, first as i64, end as i64])?;
-    let mut result = Vec::new();
-    while let Some(row) = rows.next()? {
-        let index = row.get::<_, i64>(0)?;
-        let mut turn: Turn = decode(&row.get::<_, String>(1)?)?;
-        let count = row.get::<_, u32>(2)?;
-        if index != (first + result.len()) as i64 || !turn.items.is_empty() {
+
+    fn read(&mut self, id: &str, first: usize, end: usize) -> StoreResult<Vec<Turn>> {
+        if first > end {
             return Err(StoreError::Incompatible);
         }
-        read_items(&mut messages, index, count, &mut turn.items, decode)?;
-        result.push(turn);
+        let mut rows = self.turns.query(params![id, first as i64, end as i64])?;
+        let mut messages = self.items.query(params![id, first as i64, end as i64])?;
+        let mut result = Vec::with_capacity((end - first).min(1024));
+        while let Some(row) = rows.next()? {
+            let index = row.get::<_, i64>(0)?;
+            let mut turn: Turn = decode(payload(row, 1)?)?;
+            let count = row.get::<_, u32>(2)?;
+            if index != (first + result.len()) as i64 || !turn.items.is_empty() {
+                return Err(StoreError::Incompatible);
+            }
+            read_items(&mut messages, index, count, &mut turn.items, decode)?;
+            result.push(turn);
+        }
+        if result.len() != end - first || messages.next()?.is_some() {
+            return Err(StoreError::Incompatible);
+        }
+        Ok(result)
     }
-    if result.len() != end - first || messages.next()?.is_some() {
-        return Err(StoreError::Incompatible);
-    }
-    Ok(result)
 }
 
 pub(super) fn prior_turns(
@@ -238,11 +248,13 @@ pub(in crate::store) fn read(
     } else {
         String::new()
     };
+    let mut reader = None;
+    base.sessions.reserve(count.min(1024));
     let mut stmt = tx.prepare("SELECT id,payload,turn_count,last_status,last_key,position FROM sessions ORDER BY position")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
-        let mut session: Session = decode(&row.get::<_, String>(1)?)?;
+        let mut session: Session = decode(payload(row, 1)?)?;
         let total = row.get::<_, u32>(2)? as usize;
         let status: Option<String> = row.get(3)?;
         let key: Option<String> = row.get(4)?;
@@ -299,7 +311,13 @@ pub(in crate::store) fn read(
             View::Recent if id == selected => total.saturating_sub(PAGE),
             _ => total,
         };
-        session.turns = read_turns(tx, &id, first, total)?;
+        if first != total {
+            let turns = match &mut reader {
+                Some(turns) => turns,
+                None => reader.insert(TurnReader::new(tx)?),
+            };
+            session.turns = turns.read(&id, first, total)?;
+        }
         if let Some(turn) = session.turns.last()
             && (Some(&turn.key) != key.as_ref()
                 || encode(&turn.status)?.trim_matches('"') != status.as_deref().unwrap_or(""))
@@ -489,7 +507,7 @@ fn reply_only(
     let Body::Reply(reply) = &item.body else {
         return Ok(false);
     };
-    before.turns = read_turns(tx, &row.id, index, index + 1)?;
+    before.turns = TurnReader::new(tx)?.read(&row.id, index, index + 1)?;
     let Some(Item {
         body: Body::Reply(old),
         ..
@@ -498,7 +516,7 @@ fn reply_only(
         return Ok(false);
     };
     old.clone_from(reply);
-    if &before != row || !data.valid() {
+    if &before != row {
         return Ok(false);
     }
     let Ok(receipts) = receipts::read(tx, Some(data)) else {
@@ -587,7 +605,42 @@ fn save_single(tx: &Transaction<'_>, patch: &Changes) -> StoreResult<bool> {
     }
     let current: String =
         tx.query_one("SELECT current FROM selection WHERE id=1", [], |r| r.get(0))?;
-    if data.current != current || current != row.id {
+    if data.current != current && (current != row.id || !row.turns.is_empty()) {
+        return Ok(false);
+    }
+    let selected = if data.current == row.id {
+        None
+    } else {
+        if data.revision <= h.base.revision
+            || (data.revision == h.base.revision + 1 && h.base.current != current)
+        {
+            return Err(StoreError::Incompatible);
+        }
+        if row.archived
+            || data
+                .projects
+                .iter()
+                .any(|p| p.id == row.project_id && p.removed)
+        {
+            return Ok(false);
+        }
+        let Some(raw) = tx
+            .query_row(
+                "SELECT payload FROM sessions JOIN session_ids USING(id) WHERE id=?1",
+                [&data.current],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+        else {
+            return Ok(false);
+        };
+        let session: Session = decode(&raw)?;
+        if session.id != data.current || !session.turns.is_empty() {
+            return Err(StoreError::Incompatible);
+        }
+        Some(session)
+    };
+    if !data.valid_with_selection(selected.as_ref()) {
         return Ok(false);
     }
     let draft_edit = tx.query_row(
@@ -621,16 +674,7 @@ fn save_single(tx: &Transaction<'_>, patch: &Changes) -> StoreResult<bool> {
     if &before != row {
         return Ok(false);
     }
-    if !data.valid()
-        || row.archived
-        || data
-            .projects
-            .iter()
-            .any(|p| p.id == row.project_id && p.removed)
-    {
-        return Err(StoreError::Invalid);
-    }
-    h.base.current = current;
+    h.base.current.clone_from(&data.current);
     h.base.revision = data.revision;
     store::write_snapshot(tx, &encode(&h)?)?;
     tx.execute(
@@ -638,8 +682,8 @@ fn save_single(tx: &Transaction<'_>, patch: &Changes) -> StoreResult<bool> {
         (&row.id, encode(row)?),
     )?;
     tx.execute(
-        "UPDATE selection SET revision=?1 WHERE id=1",
-        [data.revision as i64],
+        "UPDATE selection SET revision=?1,current=?2 WHERE id=1",
+        (data.revision as i64, &data.current),
     )?;
     data.update_drafts(tx, Some(&HashSet::from([row.id.clone()])))?;
     Ok(true)
@@ -783,7 +827,7 @@ pub(in crate::store) fn page(
         return Err(StoreError::Invalid);
     }
     let start = if all { 0 } else { before.saturating_sub(PAGE) };
-    session.turns = read_turns(&tx, id, start, before)?;
+    session.turns = TurnReader::new(&tx)?.read(id, start, before)?;
     base.current = id.to_owned();
     base.sessions.push(session);
     if !base.valid() {
@@ -848,6 +892,20 @@ pub(in crate::store) fn search(
 ) -> StoreResult<String> {
     let ranges: Vec<(String, usize, usize)> =
         serde_json::from_str(ranges).map_err(|_| StoreError::Invalid)?;
+    let tx = db.transaction()?;
+    let result = search_ranges(&tx, query, &ranges, 64);
+    if result.is_err() && ranges.iter().any(|(_, start, _)| *start > 0) {
+        return search_ranges(&tx, query, &ranges, 1);
+    }
+    result
+}
+
+fn search_ranges(
+    tx: &Transaction<'_>,
+    query: &str,
+    ranges: &[(String, usize, usize)],
+    batch: usize,
+) -> StoreResult<String> {
     let required: Vec<_> = query
         .chars()
         .filter(|c| c.is_alphanumeric())
@@ -870,7 +928,6 @@ pub(in crate::store) fn search(
             .iter()
             .all(|variants| text.contains(variants.as_slice()))
     };
-    let tx = db.transaction()?;
     let mut statement = tx.prepare(
         "SELECT t.ordinal,t.payload,m.payload FROM turns t
          JOIN messages m ON m.session=t.session AND m.turn=t.ordinal
@@ -879,8 +936,11 @@ pub(in crate::store) fn search(
          ORDER BY t.ordinal,m.ordinal",
     )?;
     let mut hits = Vec::new();
-    for (id, start, end) in ranges {
+    let mut extra_bytes: usize = 256 * 1024;
+    for &(ref id, start, end) in ranges {
         let mut rows = statement.query(params![id, start as i64, end as i64])?;
+        let first_hit = hits.len();
+        let limit = first_hit + if start == 0 { 1 } else { batch };
         let mut last = None;
         let mut manual = false;
         let mut matches = Vec::new();
@@ -888,13 +948,34 @@ pub(in crate::store) fn search(
         while let Some(row) = rows.next()? {
             let index: u32 = row.get(0)?;
             if last != Some(index) {
-                if !matches.is_empty() {
-                    break;
+                if let Some(previous) = last
+                    && !matches.is_empty()
+                {
+                    hits.push((
+                        id,
+                        previous,
+                        std::mem::take(&mut binding),
+                        manual,
+                        std::mem::take(&mut matches),
+                    ));
+                    if hits.len() >= limit || extra_bytes == 0 {
+                        last = None;
+                        break;
+                    }
                 }
                 last = Some(index);
                 manual = false;
             }
-            let item: Item = decode(&row.get::<_, String>(2)?)?;
+            let message = payload(row, 2)?;
+            let raw = payload(row, 1)?;
+            if hits.len() > first_hit {
+                let Some(left) = extra_bytes.checked_sub(raw.len() + message.len()) else {
+                    last = None;
+                    break;
+                };
+                extra_bytes = left;
+            }
+            let item: Item = decode(message)?;
             let (kind, text) = match item.body {
                 Body::User { text } => {
                     manual = text == "/compact";
@@ -903,7 +984,6 @@ pub(in crate::store) fn search(
                 Body::Reply(reply) => ("reply", reply.text),
                 _ => continue,
             };
-            let raw: String = row.get(1)?;
             let hit = candidate(&text);
             if !(hit
                 || kind == "user"
@@ -911,7 +991,7 @@ pub(in crate::store) fn search(
             {
                 continue;
             }
-            let turn: Turn = decode(&raw)?;
+            let turn: Turn = decode(raw)?;
             if turn.status == Status::NotSent {
                 continue;
             }

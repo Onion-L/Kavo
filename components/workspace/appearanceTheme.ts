@@ -139,13 +139,13 @@ function srgbByte(linear: number) {
   return 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
 }
 
+function luminance(r: number, g: number, b: number) {
+  return 0.2126 * linearChannel(r) + 0.7152 * linearChannel(g) + 0.0722 * linearChannel(b);
+}
+
 export function relativeLuminance(color: string): number {
   const c = parseColor(color);
-  if (!c) return 0;
-  const r = linearChannel(c.r);
-  const g = linearChannel(c.g);
-  const b = linearChannel(c.b);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return c ? luminance(c.r, c.g, c.b) : 0;
 }
 
 export function compositeOver(fg: string, bg: string): string {
@@ -166,8 +166,10 @@ export function compositeOver(fg: string, bg: string): string {
 export function contrastRatio(fg: string, bg: string): number {
   const base = compositeOver(bg, "#000000");
   const top = compositeOver(fg, base);
-  const l1 = relativeLuminance(top);
-  const l2 = relativeLuminance(base);
+  return luminanceRatio(relativeLuminance(top), relativeLuminance(base));
+}
+
+function luminanceRatio(l1: number, l2: number) {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
@@ -284,19 +286,24 @@ export function pickOnColor(bg: string): string {
 export function solveContrast(fg: string, bg: string, minRatio: number): string {
   const parsedBg = parseColor(bg);
   const base = parsedBg ? rgbaToHex({ r: parsedBg.r, g: parsedBg.g, b: parsedBg.b, a: 1 }) : "#000000";
-  const target = relativeLuminance(base) < 0.1791 ? "#FFFFFF" : "#000000";
-  const maxRatio = Math.max(contrastRatio("#FFFFFF", base), contrastRatio("#000000", base));
-  const goal = Math.min(minRatio, maxRatio);
+  const background = relativeLuminance(base);
+  const goal = Math.min(minRatio, Math.max(luminanceRatio(1, background), luminanceRatio(0, background)));
   const cleanFg = compositeOver(fg, base);
-  if (contrastRatio(cleanFg, base) >= goal) return cleanFg;
+  const foreground = parseColor(cleanFg);
+  const { r, g, b } = foreground ?? { r: 0, g: 0, b: 0 };
+  const ratio = foreground ? luminanceRatio(luminance(r, g, b), background) : 1;
+  if (ratio >= goal) return cleanFg;
+  const target = background < 0.1791 ? 255 : 0;
+  const mix = (channel: number, amount: number) => Math.round(channel + (target - channel) * amount);
   let lo = 0;
   let hi = 1;
   for (let i = 0; i < 24; i++) {
     const mid = (lo + hi) / 2;
-    if (contrastRatio(mixHex(cleanFg, target, mid), base) >= goal) hi = mid;
+    const candidate = luminance(mix(r, mid), mix(g, mid), mix(b, mid));
+    if (luminanceRatio(candidate, background) >= goal) hi = mid;
     else lo = mid;
   }
-  return mixHex(cleanFg, target, hi);
+  return rgbaToHex({ r: mix(r, hi), g: mix(g, hi), b: mix(b, hi), a: 1 });
 }
 
 function contrastText(fg: string, canvas: string, amount: number, scheme: AppearanceScheme): string {
@@ -711,14 +718,22 @@ export const BUILTIN_THEMES = [
       codeBg: "#140C09",
     },
   },
-  ...CODEX_PRESETS.map((preset): ThemeDefinition => ({
-    id: preset.id,
-    name: preset.name,
-    hint: "Codex",
-    builtin: true,
-    light: preset.light ? presetColors("light", preset.light) : legacyLight[preset.id],
-    dark: preset.dark && presetColors("dark", preset.dark),
-  })),
+  ...CODEX_PRESETS.map((preset): ThemeDefinition => {
+    let light: ThemeColors | undefined;
+    let dark: ThemeColors | undefined;
+    return {
+      id: preset.id,
+      name: preset.name,
+      hint: "Codex",
+      builtin: true,
+      get light() {
+        return preset.light ? (light ??= presetColors("light", preset.light)) : legacyLight[preset.id];
+      },
+      get dark() {
+        return preset.dark && (dark ??= presetColors("dark", preset.dark));
+      },
+    };
+  }),
 ] as const satisfies readonly ThemeDefinition[];
 
 export function findBuiltinTheme(id: string) {

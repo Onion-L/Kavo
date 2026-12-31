@@ -650,6 +650,35 @@ test("recovery: a possible dispatch freezes sending and never replays an old app
   expect(lookups).toEqual([]);
 });
 
+test("recovery: returning quickly and releasing an idle composer leaves the active draft attached", async () => {
+  const history = fixture("finished");
+  const other = fixture("finished").snapshot!.sessions[0];
+  other.id = "other";
+  other.title = "second session";
+  other.draft.id = "d2";
+  history.snapshot!.sessions.push(other);
+  const { app, edits, saves } = await boot(history);
+  await app.clock!.pause();
+  await app.press("session-other");
+  await app.clock!.fastForward(600);
+  await app.press("session-s");
+  await app.type("message", "a");
+  await app.clock!.fastForward(600);
+  expect(app.value("message")).toBe("a");
+  await app.clock!.fastForward(600);
+  await app.type("message", "b");
+  await app.clock!.fastForward(120);
+  expect(app.count("message")).toBe(1);
+  expect(app.value("message")).toBe("ab");
+  expect(edits.map((edit) => [edit[0], edit[4]])).toEqual([["s", "a"], ["s", "ab"]]);
+  await app.press("session-other");
+  expect(app.value("message")).toBe("");
+  await app.clock!.fastForward(1500);
+  await app.press("session-s");
+  expect(app.value("message")).toBe("ab");
+  expect(saves).toEqual([]);
+});
+
 test("recovery: clean switches persist only the ID, switching with a pending edit flushes both drafts", async () => {
   const history = fixture("finished", "first");
   const row = history.snapshot!.sessions[0];
@@ -839,6 +868,31 @@ test("paging: search during generation preserves live and settled message bounda
   for (const t of writes) expect(t.items.map((i) => i.kind)).toEqual(["user", "reply"]);
 });
 
+test("paging: send and completion save only the sender unless another session also changed", async () => {
+  const history = paginated();
+  const row = history.snapshot!.sessions[0];
+  history.snapshot!.sessions.push({
+    ...row, id: "other", title: "Other", draft: { ...row.draft, id: "d2" },
+    turns: [], bindings: [], activeBindingId: null,
+  });
+  const { app, edits, patches } = await openHistory("./PagingFlow.tsx", history);
+  await app.clock!.pause();
+  await app.press("draft");
+  await app.clock!.fastForward(120);
+  expect(edits).toEqual([["s", "d", 8, 3, "stored"]]);
+  await app.press("submit");
+  await app.waitFor("saved");
+  expect(patches.map((p) => p.prefixes)).toEqual([{ other: 0 }, { other: 0 }]);
+  expect(patches.map((p) => p.snapshot.sessions[0].turns[0].status)).toEqual(["pending", "completed"]);
+  await app.press("both");
+  await app.waitFor("combined");
+  expect(patches.slice(2).map((p) => p.prefixes)).toEqual([{ s: 2, other: 1 }, { s: 2, other: 1 }]);
+  expect(patches.slice(2).map((p) => p.snapshot.sessions[0].title)).toEqual(["before dispatch", "during dispatch"]);
+  expect(patches[3].snapshot.sessions[0].draft.text).toBe("stored");
+  const last = patches[3].snapshot.sessions[1].turns[0].items.at(-1);
+  expect(last?.kind === "reply" && last.text).toBe("answer");
+});
+
 test("paging: turn numbers stay absolute after loading earlier messages", async () => {
   const { app } = await boot(paginated());
   await app.press("Toggle right sidebar");
@@ -862,6 +916,88 @@ test("paging: downgrade is persisted before the first text-only draft write", as
   expect(saved?.settings.mode).toBe("confirm");
   expect(edits).toEqual([["s", "d", 9, 4, "B"]]);
 });
+
+test("paging: autosave isolates a background edit but keeps simultaneous changes together", async () => {
+  const history = fixture("finished");
+  const first = history.snapshot!.sessions[0];
+  history.snapshot!.sessions.push({
+    ...first, id: "other", title: "Other", draft: { ...first.draft, id: "d2" }, turns: [],
+  });
+  history.deferred = [{ id: "other", before: 1, key: "k", status: "completed" }];
+  const { app, edits, patches, pages } = await boot(history);
+  await app.clock!.pause();
+  await app.type("message", "A");
+  await app.clock!.fastForward(120);
+  expect(edits).toEqual([["s", "d", 8, 3, "A"]]);
+  await app.rightClick("session-other");
+  await app.press("置顶会话");
+  await app.clock!.fastForward(120);
+  expect(patches[0].prefixes).toEqual({ other: 1 });
+  expect(patches[0].snapshot.sessions[0].pinned).toBe(true);
+  await app.type("message", "B");
+  await app.rightClick("session-other");
+  await app.press("取消置顶");
+  await app.clock!.fastForward(120);
+  expect(patches[1].prefixes).toEqual({ s: 1, other: 1 });
+  expect(patches[1].snapshot.sessions[0].draft.text).toBe("AB");
+  expect(patches[1].snapshot.sessions[1].pinned).toBeUndefined();
+  expect(patches[1].snapshot.revision).toBe(10);
+  expect(pages).toEqual([]);
+});
+
+test("paging: switching before autosave preserves the outgoing draft and clears incoming unread state", async () => {
+  const history = fixture("finished");
+  const first = history.snapshot!.sessions[0];
+  for (const id of ["second", "third"]) {
+    history.snapshot!.sessions.push({
+      ...first, id, title: id, unread: id === "third" || undefined, draft: { ...first.draft, id: "d-" + id },
+      activeBindingId: "b-" + id, bindings: [{ ...first.bindings[0], id: "b-" + id, threadId: id }],
+      turns: first.turns.map((turn) => ({ ...turn, bindingId: "b-" + id, consumed: { ...turn.consumed, id: "d-" + id } })),
+    });
+  }
+  history.deferred = [];
+  const { app, edits, selections, patches } = await boot(history);
+  await app.clock!.pause();
+  await app.type("message", "A");
+  await app.clock!.fastForward(120);
+  await app.press("session-second");
+  expect(edits.length).toBe(1);
+  expect(selections).toEqual([{ current: "second", revision: 9 }]);
+  await app.type("message", "B");
+  await app.press("session-s");
+  expect(patches[0].prefixes).toEqual({ second: 1 });
+  expect(patches[0].snapshot.current).toBe("s");
+  expect(patches[0].snapshot.sessions[0].draft.text).toBe("B");
+  expect(app.value("message")).toBe("A");
+  await app.type("message", "C");
+  await app.press("session-third");
+  expect(patches[1].prefixes).toEqual({ s: 1, third: 1 });
+  expect(patches[1].snapshot.current).toBe("third");
+  expect(patches[1].snapshot.sessions[0].draft.text).toBe("AC");
+  expect(patches[1].snapshot.sessions[1].unread).toBeUndefined();
+});
+
+test("paging: ten thousand idle sessions can restore, switch and save a draft", async () => {
+  const history = fixture("finished");
+  const snapshot = history.snapshot!;
+  const first = snapshot.sessions[0];
+  snapshot.sessions = Array.from({ length: 10000 }, (_, i) => ({
+    ...first, id: "s" + i, title: "Chat " + i, draft: { ...first.draft, id: "d" + i },
+    activeBindingId: "b" + i, bindings: [{ ...first.bindings[0], id: "b" + i, threadId: "t" + i }],
+    turns: [],
+  }));
+  snapshot.current = "s0";
+  history.deferred = [];
+  const { app, edits, selections } = await boot(history);
+  await app.clock!.pause();
+  await app.press("session-s1");
+  expect(selections).toEqual([{ current: "s1", revision: 8 }]);
+  await app.type("message", "second");
+  await app.clock!.fastForward(120);
+  expect(edits).toEqual([["s1", "d1", 9, 3, "second"]]);
+  await app.press("session-s0");
+  expect(app.value("message")).toBe("");
+}, 30000);
 
 test("switching loads a background session once without saving its messages", async () => {
   const history = fixture("finished", "draft one");
@@ -910,6 +1046,109 @@ test("search opens a match in an unloaded page without contacting the model", as
   expect(app.value("find-input")).toBe("recorded answer");
   expect(pages.length).toBe(1);
   expect(lookups).toEqual([]);
+});
+
+test("search: late history keeps title priority, sidebar order and existing draft snippets", async () => {
+  const history = paginated();
+  const main = history.snapshot!.sessions[0];
+  main.draft.text = "probe draft";
+  for (const [id, title] of [["older", "In history"], ["prefix", "Probe first"], ["last", "Last probe"]]) {
+    history.snapshot!.sessions.push({
+      ...main, id, title, turns: [], draft: { ...main.draft, id: "draft-" + id, text: "" },
+      activeBindingId: id, bindings: [{ ...main.bindings[0], id, threadId: id }],
+    });
+    history.deferred!.push({ id, before: 1, status: "completed", key: "k-" + id });
+  }
+  const calls: string[] = [];
+  const app = await open("../App.tsx", {
+    platform: "macos", clock: {},
+    modules: { "kavo-native": {
+      "LocalStore.load": () => JSON.stringify(history),
+      "CodexModels.cached": () => "",
+      "LocalStore.searchHistory": (term: string) => {
+        calls.push(term);
+        return JSON.stringify(["last", "older", "s"].map((id) =>
+          [id, 0, id === "s" ? "b" : id, false, [["user", "probe past " + id, ""]]]));
+      },
+    } },
+  });
+  await app.waitFor("message");
+  await app.clock!.pause();
+  await app.keyboard.press("mod+k");
+  await app.paste("session-search", { text: "probe" });
+  const row = (title: string) => "id:session-results >> label:" + title;
+  expect(app.shows(row("In history"))).toBe(false);
+  await app.clock!.fastForward(160);
+  expect(calls).toEqual(["probe"]);
+  const list = ["Probe first", "Offline", "In history", "Last probe"];
+  const positions = list.map((title) => app.layout(row(title))!.y);
+  for (let i = 1; i < positions.length; i++) expect(positions[i]).toBeGreaterThan(positions[i - 1]);
+  const text = app.texts().join("");
+  expect(text).toContain("probe draft");
+  expect(text).toContain("probe past older");
+  expect(text).toContain("probe past last");
+  expect(text).not.toContain("probe past s");
+  await app.clear("session-search");
+  await app.paste("session-search", { text: "different" });
+  await app.clock!.fastForward(160);
+  expect(calls).toEqual(["probe", "different"]);
+  expect(app.shows(row("In history"))).toBe(false);
+  expect(app.texts().join("")).not.toContain("probe past");
+});
+
+test("search retries once per candidate batch and keeps the first visible match", async () => {
+  const history = paginated();
+  history.deferred![0].before = 10;
+  const requests: unknown[] = [];
+  const app = await open("../App.tsx", {
+    platform: "macos", clock: {},
+    modules: { "kavo-native": {
+      "LocalStore.load": () => JSON.stringify(history),
+      "CodexModels.cached": () => "",
+      "LocalStore.searchHistory": (_term: string, ranges: string) => {
+        requests.push(JSON.parse(ranges));
+        const candidate = (i: number, text: string) => ["s", i, "b", false, [["reply", text, "r" + i]]];
+        if (requests.length === 1) return JSON.stringify([candidate(0, "recording")]);
+        if (requests.length === 2) return JSON.stringify([candidate(2, "recording"), candidate(4, "recoil")]);
+        if (requests.length === 3) return JSON.stringify([
+          candidate(5, "record"), candidate(6, "**recorded** answer one"), candidate(7, "recorded answer two"),
+        ]);
+        return "[]";
+      },
+    } },
+  });
+  await app.waitFor("message");
+  await app.keyboard.press("mod+k");
+  await app.paste("session-search", { text: "recorded answer" });
+  await app.clock!.fastForward(180);
+  expect(requests).toEqual([[["s", 0, 10]], [["s", 1, 10]], [["s", 5, 10]]]);
+  expect(app.texts().join("")).toContain("recorded answer one");
+  expect(app.texts().join("")).not.toContain("recorded answer two");
+});
+
+test("incremental retries keep other sessions and their order after a partial save", async () => {
+  const data = fixture("finished").snapshot!;
+  const row = data.sessions[0];
+  const other = { ...row, id: "other", draft: { ...row.draft, id: "d2" } };
+  data.sessions.push(other);
+  const payloads: string[] = [];
+  const save = incremental(data.sessions, new Set(), async (raw) => {
+    payloads.push(raw);
+    if (payloads.length === 1) throw new Error("unavailable");
+  });
+  other.title = "renamed";
+  const partial = { ...data, sessions: [other] };
+  await expect(save(partial, true)).rejects.toThrow("unavailable");
+  await save(partial, true);
+  expect(payloads[0]).toBe(payloads[1]);
+  expect(JSON.parse(payloads[1]).prefixes).toEqual({ other: 1 });
+  expect(JSON.parse(payloads[1]).order).toBeUndefined();
+  await save(data);
+  expect(JSON.parse(payloads[2]).snapshot.sessions).toEqual([]);
+  expect(JSON.parse(payloads[2]).order).toBeUndefined();
+  data.sessions.reverse();
+  await save(data);
+  expect(JSON.parse(payloads[3]).order).toEqual(["other", "s"]);
 });
 
 test("incremental retries keep the committed prefix and omit the already stored turns", async () => {
@@ -1570,6 +1809,35 @@ test("recovery: editing a zero-turn bound draft preserves its original thread", 
   expect(saved.activeBindingId).toBe("b");
   expect(saved.bindings).toEqual(row.bindings);
   expect(lookups).toEqual([]);
+});
+
+test("daily lifecycle: the selected blank wins its project group until edited or left", async () => {
+  const history = fixture("finished", "原有草稿");
+  const row = history.snapshot!.sessions[0];
+  for (const id of ["first", "second"]) {
+    history.snapshot!.sessions.push({
+      ...row, id, title: "新建会话", bindings: [], activeBindingId: null, turns: [],
+      draft: { ...row.draft, id: "draft-" + id, text: "" },
+    });
+  }
+  const { app } = await boot(history);
+  await app.clock!.pause();
+  expect(app.shows("session-second")).toBe(false);
+  await app.press("筛选会话");
+  await app.press("空白会话");
+  await app.press("session-second");
+  await app.press("clear-filter");
+  expect(app.shows("session-first")).toBe(false);
+  expect(app.shows("session-second")).toBe(true);
+  await app.type("message", "B");
+  expect(app.shows("session-first")).toBe(true);
+  expect(app.shows("session-second")).toBe(true);
+  await app.keyboard.press("Backspace");
+  expect(app.shows("session-first")).toBe(false);
+  await app.press("session-s");
+  expect(app.value("message")).toBe("原有草稿");
+  expect(app.shows("session-first")).toBe(true);
+  expect(app.shows("session-second")).toBe(false);
 });
 
 test("daily lifecycle: reuse an old blank and manage duplicate rows without switching drafts", async () => {

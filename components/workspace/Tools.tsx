@@ -89,9 +89,11 @@ function notice(calls: ToolState[], states: Phase[], active: boolean) {
 
 export function ToolBlock(p: { text: string; truncated?: boolean; diff?: boolean }) {
   const more = signal(false);
-  const lines = computed(() => (streamerMode() ? maskSensitiveText(p.text) : p.text).trimEnd().split("\n"));
-  const limit = () => (more() ? 400 : 24);
-  const visible = computed(() => lines().slice(0, limit()));
+  const lines = computed(() => (streamerMode() ? maskSensitiveText(p.text) : p.text).trimEnd().split("\n", 401));
+  const visible = computed(() => {
+    const rows = lines().slice(0, more() ? 400 : 24);
+    return p.diff ? rows : [rows.join("\n")];
+  });
   return (
     <View
       class="rounded-lg p-3 gap-1"

@@ -455,6 +455,8 @@ test("review: continuous Git patches keep navigation, selections and unread stat
   await app.type("change-filter", "long");
   await app.waitFor("change-both", { state: "gone" });
   await app.waitFor("change-long.txt");
+  expect(app.accessibility("上一个文件")?.disabled).toBe(true);
+  expect(app.accessibility("下一个文件")?.disabled).toBe(true);
   await app.press("打开文件标签页");
   await app.waitFor("open-tab-change-both");
   await app.press("open-tab-change-both");

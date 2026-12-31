@@ -1,6 +1,6 @@
 mod review;
 use super::*;
-use crate::projects::{git, verify};
+use crate::projects::{git, parallel_read, verify};
 pub(super) use review::capture_review;
 pub(in crate::store) use review::turn_diff;
 use rusqlite::{Connection, Transaction, params};
@@ -57,10 +57,10 @@ fn read(path: &Path, limit: u64) -> StoreResult<Option<File>> {
     let mut opts = fs::OpenOptions::new();
     #[cfg(unix)]
     opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(meta.len() as usize + 1);
     opts.read(true)
         .open(path)?
-        .take(limit + 1)
+        .take(meta.len() + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 != meta.len() {
         return Err(StoreError::Checkpoint);
@@ -77,8 +77,11 @@ fn revision(root: &Path) -> StoreResult<String> {
     if root.join(".git").symlink_metadata()?.is_symlink() {
         return Err(StoreError::Checkpoint);
     }
-    let head = query(&["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"])?;
-    let index = query(&["ls-files", "--stage", "-z"])?;
+    let (head, index) = parallel_read(
+        || query(&["rev-parse", "HEAD", "--symbolic-full-name", "HEAD"]),
+        || query(&["ls-files", "--stage", "-z"]),
+    );
+    let (head, index) = (head?, index?);
     if !head
         .lines()
         .nth(1)

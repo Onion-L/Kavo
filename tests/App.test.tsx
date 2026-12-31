@@ -1348,8 +1348,11 @@ test("tool records: long output reports the visible limit and new replies respec
   await app.press("tool-edit");
   await app.press("long");
   expect(app.shows("输出已截断")).toBe(true);
+  const output = (n: number) => Array.from({ length: n }, (_, i) => "line-" + (i + 1)).join("\n");
+  expect(app.texts()).toContain(output(24));
   expect(app.texts().some((t) => t.endsWith("line-24"))).toBe(true);
   await app.press("展开更多 · 376");
+  expect(app.texts()).toContain(output(400));
   expect(app.texts().some((t) => t.endsWith("line-400"))).toBe(true);
   await app.scroll("transcript", -650);
   const y = app.layout("message-0")!.y;

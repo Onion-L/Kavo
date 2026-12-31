@@ -11,14 +11,49 @@ static id attribute(AXUIElementRef node, CFStringRef key) {
     return CFBridgingRelease(value);
 }
 
-static void buttons(AXUIElementRef node, NSMutableDictionary *rows) {
-    if ([attribute(node, kAXRoleAttribute) isEqual:@"AXButton"]) {
-        NSString *label = attribute(node, kAXDescriptionAttribute);
-        if ([label isEqual:@"KavoShort"] || [label isEqual:@"KavoLong"])
-            rows[label] = (__bridge id)node;
+static void traverse(id root, NSArray *(^children)(id), BOOL (^visit)(id)) {
+    NSMutableArray *pending = [NSMutableArray arrayWithObject:root];
+    NSMutableSet *seen = [NSMutableSet set];
+    while (pending.count) {
+        id node = pending.lastObject;
+        [pending removeLastObject];
+        if ([seen containsObject:node]) continue;
+        [seen addObject:node];
+        if (visit(node)) return;
+        for (id child in children(node).reverseObjectEnumerator)
+            [pending addObject:child];
     }
-    for (id child in attribute(node, kAXChildrenAttribute))
-        buttons((__bridge AXUIElementRef)child, rows);
+}
+
+static void walk(AXUIElementRef root, BOOL (^visit)(AXUIElementRef)) {
+    traverse((__bridge id)root, ^NSArray *(id node) {
+        return attribute((__bridge AXUIElementRef)node, kAXChildrenAttribute);
+    }, ^BOOL(id node) {
+        return visit((__bridge AXUIElementRef)node);
+    });
+}
+
+static void buttons(AXUIElementRef root, NSMutableDictionary *rows) {
+    walk(root, ^BOOL(AXUIElementRef node) {
+        if ([attribute(node, kAXRoleAttribute) isEqual:@"AXButton"]) {
+            NSString *label = attribute(node, kAXDescriptionAttribute);
+            if ([label isEqual:@"KavoShort"] || [label isEqual:@"KavoLong"])
+                rows[label] = (__bridge id)node;
+        }
+        return NO;
+    });
+}
+
+static NSDictionary *sessionButtons(NSDictionary *(^scan)(void), double timeout) {
+    double until = NSProcessInfo.processInfo.systemUptime + timeout;
+    for (;;) {
+        @autoreleasepool {
+            NSDictionary *rows = scan();
+            if (rows[@"KavoShort"] && rows[@"KavoLong"]) return rows;
+        }
+        if (NSProcessInfo.processInfo.systemUptime >= until) return nil;
+        usleep(50000);
+    }
 }
 
 static BOOL selected(sqlite3_stmt *query, const char *id) {
@@ -29,17 +64,16 @@ static BOOL selected(sqlite3_stmt *query, const char *id) {
     return ok;
 }
 
-static void readiness(AXUIElementRef node, BOOL *input, BOOL *reply) {
-    NSString *role = attribute(node, kAXRoleAttribute);
-    if (([role isEqual:@"AXTextArea"] || [role isEqual:@"AXTextField"]) &&
-        [attribute(node, kAXDescriptionAttribute) isEqual:@"Message"] &&
-        [attribute(node, kAXEnabledAttribute) boolValue]) *input = YES;
-    if ([role isEqual:@"AXStaticText"] && [attribute(node, kAXValueAttribute) isEqual:@"KavoLastReply"])
-        *reply = YES;
-    for (id child in attribute(node, kAXChildrenAttribute)) {
-        if (*input && *reply) break;
-        readiness((__bridge AXUIElementRef)child, input, reply);
-    }
+static void readiness(AXUIElementRef root, BOOL *input, BOOL *reply) {
+    walk(root, ^BOOL(AXUIElementRef node) {
+        NSString *role = attribute(node, kAXRoleAttribute);
+        if (([role isEqual:@"AXTextArea"] || [role isEqual:@"AXTextField"]) &&
+            [attribute(node, kAXDescriptionAttribute) isEqual:@"Message"] &&
+            [attribute(node, kAXEnabledAttribute) boolValue]) *input = YES;
+        if ([role isEqual:@"AXStaticText"] && [attribute(node, kAXValueAttribute) isEqual:@"KavoLastReply"])
+            *reply = YES;
+        return *input && *reply;
+    });
 }
 
 static int startup(const char *path, int round) {
@@ -103,7 +137,25 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Terminal needs macOS Accessibility access for the isolated client.\n");
             return 1;
         }
-        if (argc == 2 && !strcmp(argv[1], "--check")) return 0;
+        if (argc == 2 && !strcmp(argv[1], "--check")) {
+            NSDictionary *graph = @{@1: @[@2, @3], @2: @[@1], @3: @[@2]};
+            NSMutableArray *visits = [NSMutableArray array];
+            traverse(@1, ^NSArray *(id node) { return graph[node]; }, ^BOOL(id node) {
+                [visits addObject:node];
+                return visits.count > graph.count;
+            });
+            if (![visits isEqual:@[@1, @2, @3]]) return 1;
+            __block int attempt = 0;
+            NSDictionary *ready = @{@"KavoLong": @3, @"KavoShort": @4};
+            NSDictionary *rows = sessionButtons(^NSDictionary *{
+                attempt++;
+                if (attempt == 1) return @{@"KavoLong": @1};
+                if (attempt == 2) return @{@"KavoShort": @2};
+                return ready;
+            }, 3);
+            if (attempt != 3 || ![rows isEqual:ready]) return 1;
+            return sessionButtons(^NSDictionary *{ return @{@"KavoShort": @1}; }, 0) ? 1 : 0;
+        }
         if (argc == 4 && !strcmp(argv[1], "--startup")) return startup(argv[2], atoi(argv[3]));
         if (argc != 7) return 1;
         AXUIElementRef system = AXUIElementCreateSystemWide();
@@ -113,11 +165,14 @@ int main(int argc, char **argv) {
         NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
         if (![app.bundleIdentifier isEqual:@"app.kavo.residency"]) return 1;
         AXUIElementRef root = AXUIElementCreateApplication(pid);
-        NSMutableDictionary *rows = [NSMutableDictionary dictionary];
-        for (id window in attribute(root, kAXWindowsAttribute))
-            buttons((__bridge AXUIElementRef)window, rows);
+        NSDictionary *rows = sessionButtons(^NSDictionary *{
+            NSMutableDictionary *found = [NSMutableDictionary dictionary];
+            for (id window in attribute(root, kAXWindowsAttribute))
+                buttons((__bridge AXUIElementRef)window, found);
+            return found;
+        }, 3);
         CFRelease(root);
-        if (rows.count != 2) {
+        if (!rows) {
             fprintf(stderr, "Expected both synthetic sessions in the isolated window.\n");
             return 1;
         }

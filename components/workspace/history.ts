@@ -373,41 +373,48 @@ export function incremental(rows: RecordRow[], interrupted: Set<string>, save: (
     }
     return [row.id, state] as const;
   }));
-  return async (data: Snapshot) => {
-    const priorOrder = [...previous.keys()];
+  return async (data: Snapshot, partial = false) => {
+    if (partial && (data.sessions.length !== 1 || !previous.has(data.sessions[0].id)))
+      throw new Error("会话历史已变化，请重新打开");
+    const priorOrder = partial ? undefined : previous.keys();
     const next = new Map<string, ReturnType<typeof stateOf>>();
     const prefixes: Record<string, number> = Object.create(null);
     const sessions: RecordRow[] = [];
-    let reordered = data.sessions.length !== priorOrder.length;
-    for (const [index, row] of data.sessions.entries()) {
-      const { before = 0, turns, ...metadata } = row;
+    let reordered = !partial && data.sessions.length !== previous.size;
+    for (const row of data.sessions) {
       const state = stateOf(row);
       next.set(row.id, state);
-      if (priorOrder[index] !== row.id) reordered = true;
+      if (priorOrder && priorOrder.next().value !== row.id) reordered = true;
       const old = previous.get(row.id);
       const rewind = data.rewind?.sessionId === row.id;
       if (!rewind && state.stamp === old?.stamp) continue;
+      const { before = 0, turns, ...metadata } = row;
       const prefix = rewind ? 0 : old?.committed ?? 0;
       if (prefix < before || prefix > before + turns.length) throw new Error("会话历史已变化，请重新打开");
       prefixes[row.id] = prefix;
       sessions.push({ ...metadata, turns: turns.slice(prefix - before) });
     }
     await save(JSON.stringify({ snapshot: { ...data, sessions }, prefixes, order: reordered ? [...next.keys()] : undefined }));
-    previous = next;
+    if (partial) {
+      for (const [id, state] of next) previous.set(id, state);
+    } else previous = next;
   };
 }
 
 export function writer(
-  snapshot: (revision: number) => Snapshot,
+  snapshot: (revision: number, only?: Chat) => Snapshot,
   save: (json: string) => Promise<void>,
   select: (current: string, revision: number) => Promise<void>,
   revision = 0,
   saveDraft?: (session: string, id: string, revision: number, draftRevision: number, text: string) => Promise<void>,
-  changes?: (data: Snapshot) => Promise<void>,
+  changes?: ReturnType<typeof incremental>,
 ) {
   let queue = Promise.resolve();
   let failed = false;
-  const commit = (edit?: { current: string } | { draft: Chat } | ((s: Snapshot) => (() => void) | void)) => {
+  const commit = (
+    edit?: { current: string } | { draft: Chat } | ((s: Snapshot) => (() => void) | void),
+    session?: () => Chat | undefined,
+  ) => {
     const current = queue.then(async () => {
       if (typeof edit === "object" && !failed && "draft" in edit && saveDraft) {
         const c = edit.draft;
@@ -426,9 +433,10 @@ export function writer(
         revision++;
         return;
       }
-      const data = snapshot(revision + 1);
+      const only = changes && !failed ? session?.() : undefined;
+      const data = snapshot(revision + 1, only);
       const applied = typeof edit === "function" ? edit(data) : undefined;
-      if (changes) await changes(data);
+      if (changes) await changes(data, !!only);
       else await save(JSON.stringify(data));
       for (const row of data.sessions) {
         for (const item of row.queue ?? []) {

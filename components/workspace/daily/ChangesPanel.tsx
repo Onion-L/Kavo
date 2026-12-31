@@ -89,10 +89,19 @@ export function ChangesPanel(p: {
     added: acc.added + f.counts.added, deleted: acc.deleted + f.counts.deleted, partial: acc.partial || !f.patch,
   }), { added: 0, deleted: 0, partial: false }));
   const collection = computed(() => combine(filtered()));
-  const current = () => focus() ?? collection().files.find((f) => f.id === active()) ?? collection().files[0];
+  const current = computed(() => {
+    const focused = focus();
+    if (focused) return focused;
+    const files = collection().files;
+    const id = active();
+    return files.find((f) => f.id === id) ?? files[0];
+  });
   const selected = () => focus()?.id ?? (dual() ? current()?.id : active()) ?? "";
   const showTree = () => dual() ? !hidden() || !current() : !focus();
-  const index = () => filtered().findIndex((f) => f.id === selected());
+  const index = computed(() => {
+    const id = selected();
+    return filtered().findIndex((f) => f.id === id);
+  });
   const count = computed(() => new Set(scoped().map((f) => f.path)).size);
 
   function back() {
