@@ -7,10 +7,10 @@ export function protocolOutput(stdout, stderr) {
 export function catalog(models) {
   return models.map((model) => {
     const variants = model.variants ?? [];
-    const supported = variants.filter((v) => v.params?.length && !v.isMaxMode);
+    const supported = variants.filter((v) => v.params?.length);
     const choices = supported.map((v) => ({
       value: v.params.map((p) => encodeURIComponent(p.id) + "=" + encodeURIComponent(p.value)).join("&"),
-      description: v.displayName,
+      description: (v.displayName || model.displayName || model.id).replace(/[\u200b-\u200d\ufeff]/g, "").trim(),
       default: !!v.isDefault,
       params: v.params,
     }));

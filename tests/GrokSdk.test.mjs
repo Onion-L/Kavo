@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { connect, protocolOutput } from "../tools/grok-build/bridge.mjs";
+import { catalog, connect, protocolOutput } from "../tools/grok-build/bridge.mjs";
 
 const cwd = process.cwd();
 const params = [{ id: "reasoning", value: "extra/high" }];
@@ -39,6 +39,23 @@ function fixture(options = {}) {
   const peer = connect({ Agent, Cursor }, args, (p) => packets.push(p), {});
   return { peer, packets, created, sent };
 }
+
+test("Grok catalog exposes max-context variants and the SDK default with clean names", () => {
+  const rows = catalog([{
+    id: "grok",
+    displayName: "Grok",
+    variants: [
+      { params: [{ id: "context", value: "256k" }, { id: "fast", value: "false" }], displayName: "Grok Low\u200b" },
+      { params: [{ id: "context", value: "500k" }, { id: "fast", value: "false" }], displayName: "Grok Max\u200b\u200b", isMaxMode: true, isDefault: true },
+    ],
+  }]);
+  expect(rows[0].choices.map((c) => c.value)).toEqual([
+    "context=256k&fast=false",
+    "context=500k&fast=false",
+  ]);
+  expect(rows[0].choices.map((c) => c.description)).toEqual(["Grok Low", "Grok Max"]);
+  expect(rows[0].choices.find((c) => c.default)?.value).toBe("context=500k&fast=false");
+});
 
 test("Grok SDK requires its own login", async () => {
   const { peer, packets, created } = fixture({ loggedOut: true });

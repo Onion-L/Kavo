@@ -9,7 +9,9 @@ import type { Chat, Daily } from "../daily";
 import { popupMotion, pressClass, pressTransition } from "../motion";
 import { menuKeys, step } from "../menu";
 import { Body, Pill, LiteralInput } from "../overlays";
-import { effortLabel, modelLabel, shortModelLabel } from "./modelLabels";
+import { contextLabel, effortDetail, effortLabel, effortValue, modelLabel, shortModelLabel } from "./modelLabels";
+import { matchVariantIndex, variantDimensions, variantMap, type VariantDimension } from "./modelVariants";
+import { SettingSwitch } from "./AppearanceControls";
 import { destinationOf } from "./followUp";
 import { composerMenuRoom } from "./layout";
 
@@ -66,7 +68,10 @@ export function EffortBars(p: { level: number }) {
   );
 }
 
-function Meter(p: { index: number; count: number }) {
+function Meter(p: { id: string; index: number; count: number }) {
+  const active = () =>
+    (p.id.includes("=") ? effortBars(effortValue(p.id)) : null) ??
+    Math.round((p.index * 3) / Math.max(1, p.count - 1)) + 1;
   return (
     <View class="flex-row gap-[2px] items-end" accessibilityElementsHidden>
       <Each of={[0, 1, 2, 3]}>
@@ -75,8 +80,7 @@ function Meter(p: { index: number; count: number }) {
             class="rounded-[1px] w-[2.5px]"
             style={{
               height: 4 + 3 * bar(),
-              backgroundColor:
-                bar() <= Math.round((p.index * 3) / Math.max(1, p.count - 1)) ? tc("#C7C7C7") : tc("#535353"),
+              backgroundColor: bar() < active() ? tc("#C7C7C7") : tc("#535353"),
             }}
           />
         )}
@@ -149,17 +153,33 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     const model = candidate();
     return model ? levelsOf(model) : [];
   });
+  const dims = computed(() => variantDimensions(candidate()?.efforts ?? []));
+  const valueDims = computed(() => (dims() ?? []).filter((d) => d.kind !== "toggle"));
+  const effortDim = computed(() => dims()?.find((d) => d.kind === "effort"));
+  const toggleDims = computed(() => (dims() ?? []).filter((d) => d.kind === "toggle"));
+  const reasoning = () => levels().some((e) => effortValue(e.id) !== "" && effortValue(e.id) !== "default");
+  const currentVariantId = () => {
+    const m = candidate();
+    if (!m) return "";
+    const v = m.id === selected() ? effort() : lastEffort(chat, source(), m);
+    return v && levels().some((e) => e.id === v) ? v : levels()[0]?.id ?? "";
+  };
+  const currentParams = () => variantMap(currentVariantId());
   const effortIndex = signal(-1);
   const inLevels = () => effortIndex() >= 0;
   const modelRows = new Map<string, ViewRef>();
   const effortRows = new Map<string, ViewRef>();
+  const paramRows = new Map<string, ViewRef>();
   effect(() => {
     room.height();
     const id = candidate()?.id;
-    const level = levels()[effortIndex()]?.id ?? (id === selected() ? effort() : undefined);
+    const level = dims()
+      ? effortDim()?.values[effortIndex()]
+      : levels()[effortIndex()]?.id ?? (id === selected() ? effort() : undefined);
+    const param = !!dims();
     const frame = requestAnimationFrame(() => {
       if (id) modelRows.get(id)?.reveal({ vertical: "nearest", animated: false });
-      if (level) effortRows.get(level)?.reveal({ vertical: "nearest", animated: false });
+      if (level) (param ? paramRows.get(level) : effortRows.get(level))?.reveal({ vertical: "nearest", animated: false });
     });
     return () => cancelAnimationFrame(frame);
   });
@@ -213,21 +233,43 @@ function Catalog(p: Props & { anchor: ViewRef }) {
       recent.set(models(), saved);
     }
     activeId.set(o.id);
-    effortIndex.set(
-      enterLevels && choices.length ? Math.max(0, choices.findIndex((e) => e.id === value)) : -1,
-    );
+    effortIndex.set(enterLevels && choices.length ? effortIndexFor(o, value) : -1);
     input.focus();
   }
+  function effortIndexFor(o: ModelOption, value: string) {
+    const all = variantDimensions(o.efforts);
+    if (!all) return Math.max(0, levelsOf(o).findIndex((e) => e.id === value));
+    const d = all.find((d) => d.kind === "effort");
+    return d ? d.values.indexOf(variantMap(value)[d.key]) : -1;
+  }
+  function setParam(key: string, value: string, keepHighlight = false) {
+    const m = candidate();
+    if (!m) return;
+    const index = matchVariantIndex(levels(), currentVariantId(), { [key]: value });
+    if (index < 0) return;
+    choose(m, false, index);
+    if (keepHighlight) effortIndex.set(effortDim()?.values.indexOf(value) ?? -1);
+  }
   function submit() {
-    if (!composing()) choose(candidate(), true, inLevels() ? effortIndex() : undefined);
+    if (composing()) return;
+    if (dims()) {
+      const d = effortDim();
+      const value = d?.values[effortIndex()];
+      if (inLevels() && d && value !== undefined) setParam(d.key, value, true);
+      else choose(candidate(), true);
+      return;
+    }
+    choose(candidate(), true, inLevels() ? effortIndex() : undefined);
   }
   function close() {
     p.change(false);
     p.focus();
   }
   function move(delta: number) {
-    if (inLevels()) effortIndex.set(step(effortIndex(), levels().length, delta));
-    else {
+    if (inLevels()) {
+      const count = dims() ? effortDim()?.values.length ?? 0 : levels().length;
+      effortIndex.set(count ? step(effortIndex(), count, delta) : -1);
+    } else {
       const index = step(matches().indexOf(candidate()), matches().length, delta);
       activeId.set(matches()[index]?.id);
     }
@@ -264,6 +306,41 @@ function Catalog(p: Props & { anchor: ViewRef }) {
     const visible = Math.floor((room.height() - fixed) / rowHeight());
     return fixed + Math.min(9, rows(), visible) * rowHeight();
   };
+  const paramTestID = (d: VariantDimension, value: string) =>
+    d.kind === "context" ? "param-context-" + value : d.kind === "effort" ? "param-effort-" + value : "param-" + d.key + "-" + value;
+  const paramValueLabel = (d: VariantDimension, value: string) =>
+    d.kind === "context" ? value.toUpperCase() : effortLabel(value) || value;
+  const paramFocused = (d: VariantDimension, value: string) =>
+    d.kind === "effort" && effortIndex() >= 0 && effortDim()?.values[effortIndex()] === value;
+  function paramSection(d: VariantDimension) {
+    return (
+      <View>
+        <View class="flex-row items-center px-2.5" style={{ height: subheader(), marginTop: gutter() }}>
+          <Label size={11.5} color={tc("#999999")} literal>{d.label}</Label>
+        </View>
+        <Each of={d.values}>
+          {(value) => (
+            <Button
+              ref={(node) => { if (d.kind === "effort") paramRows.set(value(), node); }}
+              class={row + " px-2 gap-1.5 rounded-[7px]"}
+              testID={paramTestID(d, value())}
+              selected={currentParams()[d.key] === value()}
+              style={{ height: rowHeight(), backgroundColor: paramFocused(d, value()) ? tc("#FFFFFF10") : undefined }}
+              onPress={() => setParam(d.key, value())}
+            >
+              <Label flex literal color={tc("#DDDDDD")} size={compact() ? 12 : 13}>{paramValueLabel(d, value())}</Label>
+              <If when={variantMap(candidate()?.defaultEffort)[d.key] === value()}>
+                <Label size={11} color={tc("#999999")}>Default</Label>
+              </If>
+              <If when={currentParams()[d.key] === value()}>
+                <Icon name="check" size={15} color={tc("#EEEEEE")} />
+              </If>
+            </Button>
+          )}
+        </Each>
+      </View>
+    );
+  }
   return (
     <Overlay
       anchor={p.anchor}
@@ -471,7 +548,7 @@ function Catalog(p: Props & { anchor: ViewRef }) {
         style={{ width: compact() ? 166 : 196 }}
       >
         <View class="px-[14px] justify-center border-b border-line" style={{ height: header() }}>
-          <Label weight={500}>Reasoning effort</Label>
+          <Label weight={500}>{dims() ? "参数" : reasoning() ? "Reasoning effort" : "Mode"}</Label>
         </View>
         <If when={candidate()}>
           {(model) => (
@@ -486,42 +563,73 @@ function Catalog(p: Props & { anchor: ViewRef }) {
             </View>
           )}
         </If>
-        <Scroll class="flex-1" style={{ marginBottom: gutter() }}>
-          <View class="px-1.5">
-            <If when={candidate() && !levels().length}>
-              <View class="p-2">
-                <Body>This model has no adjustable reasoning effort</Body>
+        <If
+          when={dims()}
+          else={
+            <Scroll class="flex-1" style={{ marginBottom: gutter() }}>
+              <View class="px-1.5">
+                <If when={candidate() && !levels().length}>
+                  <View class="p-2">
+                    <Body>This model has no adjustable reasoning effort</Body>
+                  </View>
+                </If>
+                <Each of={levels()}>
+                  {(e, i) => (
+                    <Button
+                      ref={(node) => effortRows.set(e().id, node)}
+                      class={row + " px-2 gap-1.5"}
+                      testID={"effort-" + e().id}
+                      tooltip={<Tooltip>{effortDetail(e().description, effortLabel(e().id), candidate()?.name ?? "")}</Tooltip>}
+                      selected={candidate()?.id === selected() && e().id === effort()}
+                      style={{
+                        height: rowHeight(),
+                        backgroundColor: effortIndex() === i() ? tc("#FFFFFF10") : undefined,
+                      }}
+                      onPress={() => choose(candidate(), true, i())}
+                    >
+                      <Meter id={e().id} count={levels().length} index={i()} />
+                      <Label flex literal color={tc("#DDDDDD")} size={compact() ? 12 : 13}>
+                        {effortLabel(e().id)}
+                      </Label>
+                      <If when={e().id === candidate()?.defaultEffort}>
+                        <Label size={11.5} color={tc("#999999")}>Default</Label>
+                      </If>
+                      <If when={candidate()?.id === selected() && e().id === effort()}>
+                        <Icon name="check" size={15} color={tc("#EEEEEE")} />
+                      </If>
+                    </Button>
+                  )}
+                </Each>
               </View>
-            </If>
-            <Each of={levels()}>
-              {(e, i) => (
-                <Button
-                  ref={(node) => effortRows.set(e().id, node)}
-                  class={row + " px-2 gap-1.5"}
-                  testID={"effort-" + e().id}
-                  tooltip={<Tooltip>{e().description || e().id}</Tooltip>}
-                  selected={candidate()?.id === selected() && e().id === effort()}
-                  style={{
-                    height: rowHeight(),
-                    backgroundColor: effortIndex() === i() ? tc("#FFFFFF10") : undefined,
-                  }}
-                  onPress={() => choose(candidate(), true, i())}
-                >
-                  <Meter count={levels().length} index={i()} />
-                  <Label flex literal color={tc("#DDDDDD")} size={compact() ? 12 : 13}>
-                    {effortLabel(e().id)}
-                  </Label>
-                  <If when={e().id === candidate()?.defaultEffort}>
-                    <Label size={11.5} color={tc("#999999")}>Default</Label>
-                  </If>
-                  <If when={candidate()?.id === selected() && e().id === effort()}>
-                    <Icon name="check" size={15} color={tc("#EEEEEE")} />
-                  </If>
-                </Button>
-              )}
-            </Each>
-          </View>
-        </Scroll>
+            </Scroll>
+          }
+        >
+          <Scroll class="flex-1" style={{ marginBottom: gutter() }}>
+            <View class="px-1.5">
+              <Each of={valueDims()}>{(d) => paramSection(d())}</Each>
+              <If when={toggleDims().length > 0}>
+                <View>
+                  <View class="flex-row items-center px-2.5" style={{ height: subheader(), marginTop: gutter() }}>
+                    <Label size={11.5} color={tc("#999999")}>选项</Label>
+                  </View>
+                  <Each of={toggleDims()}>
+                    {(d) => (
+                      <View class="flex-row items-center justify-between gap-2 px-2.5" style={{ height: rowHeight() }}>
+                        <Label literal size={compact() ? 12 : 13} color={tc("#DDDDDD")}>{d().label}</Label>
+                        <SettingSwitch
+                          label={d().label}
+                          testID={"param-toggle-" + d().key}
+                          value={currentParams()[d().key] === "true"}
+                          onChange={(next: boolean) => setParam(d().key, String(next))}
+                        />
+                      </View>
+                    )}
+                  </Each>
+                </View>
+              </If>
+            </View>
+          </Scroll>
+        </If>
       </View>
     </Overlay>
   );
@@ -540,7 +648,7 @@ export function ModelPicker(p: Props) {
       .filter(Boolean)
       .join(" · ");
   const tip = () =>
-    [fullLabel() === provider() ? "" : provider(), fullLabel(), effortLabel(models().effort())]
+    [fullLabel() === provider() ? "" : provider(), fullLabel(), contextLabel(models().effort()), effortLabel(models().effort())]
       .filter(Boolean)
       .join(" · ");
   return (

@@ -1,12 +1,14 @@
 import { expect, open, test } from "nsh/test";
 import { mention } from "../components/workspace/daily/mention";
+import { effortLabel } from "../components/workspace/daily/modelLabels";
+import { matchVariantIndex, variantDimensions } from "../components/workspace/daily/modelVariants";
 
 function workspace(
   missing = true,
   models?: (path: string, refresh: boolean) => string,
   failFirst = false,
   saved = "",
-  { entry = "../App.tsx", reducedMotion = false, storage = {} as Record<string, string> } = {},
+  { entry = "../App.tsx", reducedMotion = false, storage = {} as Record<string, string>, native = {} as Record<string, (...args: any[]) => any> } = {},
 ) {
   let solo = 0;
   const calls: string[] = [];
@@ -104,6 +106,7 @@ function workspace(
             { id: "test", name: "Test", isDefault: true, efforts: [], defaultEffort: "" },
           ]);
         },
+        ...native,
       },
     },
   });
@@ -1702,6 +1705,161 @@ test("daily models: browsing and favorites only move the preview, choices commit
   await app.keyboard.press("escape");
   expect(selected()).toBe("Codex · Pro · High");
   expect(setup.commands.length).toBe(1);
+});
+
+test("model effort labels format Grok Build variants without exposing encoded params", () => {
+  expect(effortLabel("context=256k&reasoning_effort=low&fast=false")).toBe("Low");
+  expect(effortLabel("context=256k&reasoning_effort=medium&fast=true")).toBe("Medium · Fast");
+  expect(effortLabel("Context=256k&reasoningEffort=xhigh&fast=true")).toBe("Extra High · Fast");
+  expect(effortLabel("effort=high&fast=false")).toBe("High");
+  expect(effortLabel("thinking=true&context=300k&effort=low&fast=false")).toBe("Low · Thinking");
+  expect(effortLabel("fast=true")).toBe("Fast");
+  expect(effortLabel("fast=false")).toBe("Standard");
+  expect(effortLabel("thinking=true")).toBe("Thinking");
+  expect(effortLabel("thinking=false")).toBe("Standard");
+  expect(effortLabel("xhigh")).toBe("Extra High");
+  expect(effortLabel("default")).toBe("");
+  expect(effortLabel("low")).toBe("Low");
+  const variants = ["500k", "256k"].flatMap((context) =>
+    ["xhigh", "medium", "low", "high"].map((level) => `context=${context}&reasoning_effort=${level}&fast=true`));
+  const dims = variantDimensions(variants.map((id) => ({ id })))!;
+  expect(dims.map((d) => [d.kind, d.label])).toEqual([
+    ["context", "Context"], ["effort", "Effort"], ["toggle", "Fast"],
+  ]);
+  expect(dims[0].values).toEqual(["256k", "500k"]);
+  expect(dims[1].values).toEqual(["low", "medium", "high", "xhigh"]);
+  const full = ["256k", "500k"].flatMap((context) =>
+    ["low", "medium", "high", "xhigh"].flatMap((level) =>
+      ["false", "true"].map((fast) => ({ id: `context=${context}&reasoning_effort=${level}&fast=${fast}` }))));
+  const from = "context=256k&reasoning_effort=high&fast=true";
+  const to500 = matchVariantIndex(full, from, { context: "500k" });
+  expect(full[to500].id).toBe("context=500k&reasoning_effort=high&fast=true");
+  const sparse = full.filter((e) => e.id !== "context=500k&reasoning_effort=high&fast=true");
+  const fallback = matchVariantIndex(sparse, from, { context: "500k" });
+  expect(sparse[fallback].id.startsWith("context=500k&")).toBe(true);
+  expect(variantDimensions([{ id: "low" }, { id: "high" }])).toBeUndefined();
+});
+
+test("daily models: Grok Build picker edits context, effort and fast independently and commits exact variant", async () => {
+  const levels = ["low", "medium", "high", "xhigh"];
+  const grokEfforts = ["256k", "500k"].flatMap((context) =>
+    levels.flatMap((level) => [false, true].map((fast) => ({
+      id: `context=${context}&reasoning_effort=${level}&fast=${fast}`,
+      description: `Grok 4.7 ${level === "xhigh" ? "Extra High" : level[0].toUpperCase() + level.slice(1)}${fast ? " Fast" : ""}`,
+    }))));
+  const defaultEffort = "context=500k&reasoning_effort=high&fast=true";
+  const options = [
+    { id: "grok-4.7", name: "Grok 4.7", isDefault: true, efforts: grokEfforts, defaultEffort },
+    {
+      id: "composer-2.5",
+      name: "Composer 2.5",
+      isDefault: false,
+      efforts: [
+        { id: "fast=true", description: "Composer 2.5" },
+        { id: "fast=false", description: "Composer 2.5" },
+      ],
+      defaultEffort: "fast=true",
+    },
+  ];
+  const app = await workspace(false, undefined, false, "", {
+    native: {
+      "AgentModels.source": () => "kavo-grok",
+      "AgentModels.cached": () => JSON.stringify(options),
+      "AgentModels.list": () => JSON.stringify(options),
+    },
+  }).app;
+  await add(app, "/work");
+  await app.press("model-picker");
+  await app.press("grok-filter");
+  await app.waitFor("param-context-500k");
+  expect(app.shows("id:model-catalog >> text:Context")).toBe(true);
+  expect(app.shows("id:model-catalog >> text:Effort")).toBe(true);
+  expect(app.shows("effort-context=256k&reasoning_effort=low&fast=false")).toBe(false);
+  expect(app.accessibility("param-context-500k")?.selected).toBe(true);
+  expect(app.texts("model-catalog").join("\n")).not.toContain("reasoning_effort");
+
+  await app.press("param-context-256k");
+  expect(app.accessibility("param-context-256k")?.selected).toBe(true);
+  expect(app.accessibility("param-context-500k")?.selected).toBe(false);
+  expect(app.accessibility("param-effort-high")?.selected).toBe(true);
+  expect(app.accessibility("param-toggle-fast")?.checked).toBe("true");
+  expect(app.accessibility("model-picker")?.name).toBe("Grok Build · Grok 4.7 · High · Fast");
+
+  await app.press("param-effort-xhigh");
+  expect(app.accessibility("param-context-256k")?.selected).toBe(true);
+  expect(app.accessibility("param-toggle-fast")?.checked).toBe("true");
+  expect(app.accessibility("model-picker")?.name).toBe("Grok Build · Grok 4.7 · Extra High · Fast");
+
+  await app.press("param-toggle-fast");
+  expect(app.accessibility("param-toggle-fast")?.checked).toBe("false");
+  expect(app.accessibility("param-context-256k")?.selected).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("Grok Build · Grok 4.7 · Extra High");
+
+  await app.keyboard.press("right");
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  expect(app.accessibility("param-effort-high")?.selected).toBe(true);
+  expect(app.accessibility("param-context-256k")?.selected).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("Grok Build · Grok 4.7 · High");
+
+  expect(app.shows("param-toggle-fast")).toBe(true);
+  expect(app.layout("model-catalog")?.clipped).toBe(false);
+  await app.setViewport(960, 540);
+  expect(app.layout("model-catalog")?.clipped).toBe(false);
+  await app.press("param-context-500k");
+  expect(app.accessibility("param-context-500k")?.selected).toBe(true);
+  expect(app.accessibility("model-picker")?.name).toBe("Grok Build · Grok 4.7 · High");
+  const panelHeight = app.layout("model-catalog")!.height;
+  await app.press("model-composer-2.5");
+  expect(app.layout("model-catalog")!.height).toBe(panelHeight);
+  expect(app.layout("model-catalog")?.clipped).toBe(false);
+  expect(app.accessibility("param-toggle-fast")?.checked).toBe("true");
+  expect(app.shows("param-context-256k")).toBe(false);
+  await app.press("param-toggle-fast");
+  expect(app.accessibility("param-toggle-fast")?.checked).toBe("false");
+  expect(app.accessibility("model-picker")?.name).toBe("Grok Build · Composer 2.5 · Standard");
+  await app.keyboard.press("escape");
+});
+
+test("daily permissions: Grok CLI permission menu separates current state from selectable options", async () => {
+  const options = [{ id: "grok-4.7", name: "Grok 4.7", isDefault: true, efforts: [], defaultEffort: "" }];
+  const app = await workspace(false, undefined, false, "", {
+    native: {
+      "AgentModels.source": () => "kavo-grok",
+      "AgentModels.cached": () => JSON.stringify(options),
+      "AgentModels.list": () => JSON.stringify(options),
+    },
+  }).app;
+  await app.hover("project-no-project");
+  await app.press("new-standalone");
+  await app.waitFor("message");
+  await app.press("model-picker");
+  await app.press("grok-filter");
+  await app.waitFor("model-grok-4.7");
+  await app.press("model-grok-4.7");
+  await app.keyboard.press("escape");
+  expect(app.texts("permissions").join("")).toContain("权限未确认");
+  expect(app.texts("permissions").join("")).not.toContain("待确认权限");
+  await app.press("permissions");
+  await app.waitFor("mode-confirm");
+  expect(app.accessibility("mode-confirm")?.name).toBe("权限未确认");
+  expect(app.shows("id:permissions-menu >> text:权限")).toBe(true);
+  expect(app.shows("待确认权限")).toBe(false);
+  expect(app.shows("确认本机 CLI 权限前暂停发送")).toBe(true);
+  expect(app.shows("按本机配置直接执行命令和修改文件")).toBe(true);
+  await app.press("mode-fullAccess");
+  await app.waitFor("permission-dialog");
+  await app.press("allow-permission");
+  expect(app.texts("permissions").join("")).toContain("CLI 权限");
+  expect(app.texts("permissions").join("")).not.toContain("权限未确认");
+  await app.press("permissions");
+  await app.waitFor("mode-fullAccess");
+  expect(app.accessibility("mode-fullAccess")?.selected).toBe(true);
+  await app.press("mode-confirm");
+  expect(app.texts("permissions").join("")).toContain("权限未确认");
+  await app.type("message", "hi");
+  await app.press("send");
+  await app.waitFor("请先在权限菜单中确认使用 Grok Build 的本机 CLI 权限。");
 });
 
 test("daily permissions: menu anchors above its button and centered confirmation defaults to cancel without sending", async () => {

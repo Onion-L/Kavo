@@ -36,7 +36,7 @@ const permissions = {
 } as const;
 
 function permissionHint(mode: SelectableMode, source: Harness) {
-  if (cliPermissions(source)) return mode === "fullAccess" ? "按本机 CLI 配置执行，可能无需审批" : "暂停发送，直至确认本机 CLI 权限";
+  if (cliPermissions(source)) return mode === "fullAccess" ? "按本机配置直接执行命令和修改文件" : "确认本机 CLI 权限前暂停发送";
   if (source === "pi" && mode === "readOnly") return "仅开放读取工具，不执行命令或写入";
   switch (mode) {
     case "readOnly":
@@ -124,7 +124,7 @@ function Permissions(p: {
   const selected = (): SelectableMode => chat.handoff()?.settings.mode ?? chat.codex.mode();
   const available = () => permissionModes(app, chat);
   const label = (mode: SelectableMode) => cliPermissions(chat.nextHarness())
-    ? mode === "fullAccess" ? "CLI 权限" : "待确认权限"
+    ? mode === "fullAccess" ? "CLI 权限" : "权限未确认"
     : permissions[mode].label;
   const current = () => permissions[selected()];
   function close() {
@@ -174,6 +174,9 @@ function Permissions(p: {
           </>
         }
       >
+        <View class="px-2 pt-1 pb-0.5">
+          <Label size={11.5} color={muted}>权限</Label>
+        </View>
         <Each of={available()}>
           {(mode, i) => (
             <Item
