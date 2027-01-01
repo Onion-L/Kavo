@@ -1,60 +1,60 @@
-# 权限、审批与停止
+# Permissions, approvals, and stopping
 
-## 权限选择
+## Permission choices
 
-首次使用默认逐次确认。区分单次审批与后续任务权限。变更权限不影响已发操作和待答审批，无法确认时不得放行。
+Default to asking every time on first use. Distinguish a one-time approval from permissions for subsequent tasks. Changing permissions leaves dispatched actions and pending approvals unchanged. Block the action if authorization is uncertain.
 
-主动新建会话时，同一执行端和来源沿用当前权限，跨项目也一样。切换执行端、来源不明、打开外部提示词或分叉时保留只读，自动编辑和完全访问降为逐次确认。重开应用不得自动恢复完全访问。存在[写入冲突](../ARCHITECTURE.md#工作区写入)时新会话必须只读。
+When the user creates a session with the same backend and source, carry over the current permissions, even across projects. When switching backends, using an unknown source, opening an external prompt, or forking, preserve read-only mode and reduce automatic editing or full access to asking every time. Never restore full access automatically on relaunch. Require read-only mode for new sessions with a [write conflict](../ARCHITECTURE.md#workspace-writes).
 
-| 用户选择 | 最低验收要求 |
+| User choice | Minimum acceptance criteria |
 | --- | --- |
-| 只读 | 已只读或工作区有并发任务时可选。须能落实限制，不得借审批提权或写入 |
-| 逐次确认 | 敏感操作逐次核对。一次同意不代表后续同类操作也获准 |
-| 自动编辑 | 显示允许写入的范围、是否还可执行命令以及联网限制。不同执行端不能套用相同承诺 |
-| 完全访问 | 明示项目外访问、联网与命令执行风险，首次开启及降权后重新开启都需明确确认 |
+| Read-only | Available when already read-only or when the workspace has concurrent tasks. Restrictions must be enforceable. Approval cannot grant higher privileges or permit writes. |
+| Ask every time | Check each sensitive action separately. Consent applies only to that action. |
+| Automatic editing | Show where writes are allowed, whether commands can still run, and what network restrictions apply. State the guarantees for the specific backend. |
+| Full access | Explain the risks of access outside the project, network use, and command execution. Require explicit confirmation on first use and again after reducing privileges. |
 
-扩大权限前显示执行端、适用范围、生效时机和新增风险。默认焦点放在安全选择上。直接确认默认项、关闭弹层或点击外部都不能扩大权限。选择失败或取消后保留原稿和原权限。
+Before expanding permissions, show the backend, scope, effective time, and additional risks. Focus the safe choice by default. Accepting the default, closing the dialog, or clicking outside it must never increase permissions. Preserve the draft and original permissions after failure or cancellation.
 
-执行端访问模型服务与工具访问网络是两件事。工具策略的实际保护范围要单独验证，不得把仅靠行为约定的限制宣传为系统隔离。
+A backend's access to a model service is independent of network access by tools. Verify what the tool policy actually protects. Never describe a behavioral agreement as system isolation.
 
-### 其他本机助手
+### Other local assistants
 
-GLM Agent 的逐次审批只接受可核对的单次选项，拒绝无法复原目标的写入。Pi 默认只提供读取工具。逐次确认时命令和写入均需批准，自动编辑只放行能核对原文和目标的工作区写入。审批不可用时不得降级到直接执行。两者均不得把工具限制描述为操作系统沙箱。
+GLM Agent accepts only verifiable one-time approval options. Reject writes whose target cannot be reconstructed. Pi offers only read tools by default. In ask-every-time mode, both commands and writes require approval. Automatic editing permits only workspace writes whose original text and target can be verified. If approval is unavailable, never fall back to direct execution. Neither backend may present tool restrictions as an operating system sandbox.
 
-Kimi Code、Antigravity 和 Grok Build 可能按本机配置直接执行工具。无法证明逐次审批和只读边界时，发送前必须先让用户确认本机 CLI 权限，按可写任务处理。切换执行端和重开应用后重新确认。若执行端仍请求单项审批，缺少可信目标或单次选项时拒绝。
+Kimi Code, Antigravity, and Grok Build may run tools directly according to local configuration. When per-action approval and read-only boundaries cannot be verified, require confirmation of local CLI permissions before sending and treat the task as write-capable. Confirm again after a backend switch or app relaunch. If the backend still requests individual approval, deny it when a trustworthy target or one-time option is missing.
 
-## 一次请求只能答一次
+## One response per request
 
-审批须能追溯到提出请求的原会话、执行方、操作和时机。允许前核对命令原文、工作目录、写入对象或差异。缺少必要信息时拒绝执行，不得根据摘要猜测授权范围。
+Trace every approval to the requesting session, executor, operation, and time. Before allowing it, check the original command, working directory, write target, or diff. Deny execution if required information is missing. Never infer authorization scope from a summary.
 
-- 对修改操作，确认时重新核对原文和目标身份。新建目标若已经存在，或链接、路径、替换范围存在歧义，先停止并重新核对。
-- 对后台命令，说明任务可能在对话结束后继续，单独交代停止范围。不能将风险隐藏在任务标题中。
-- 切换会话不改变归属。重连、编号复用、撤回、工具或轮次结束后旧操作失效。重复点击不得再次答复。
-- 批准只授权尝试，工具结果、整轮结果和文件变化分别核对。
+- For changes, recheck the original content and target identity at confirmation. Stop and verify again if a proposed new target already exists or a link, path, or replacement range is ambiguous.
+- For background commands, explain that work may continue after the conversation ends. State separately what stopping will cover. Keep risks visible outside the task title.
+- Switching sessions preserves ownership. Old actions expire on reconnection, ID reuse, withdrawal, or completion of the tool or turn. Repeated clicks must never send another response.
+- Approval authorizes an attempt only. Check the tool result, overall turn outcome, and file changes independently.
 
-## 回答 Codex 的问题
+## Answering Codex questions
 
-明确区分本轮等待的回答与结束后可选的跟进。问题和答案只属于原会话，不能占用消息草稿。支持选择、撤销、补充文字和跳过，跳过不产生授权。
+Distinguish answers required by the current turn from optional follow-ups after completion. Questions and answers belong solely to the original session. Keep them separate from the message draft. Support selecting, undoing, adding text, and skipping. Skipping grants no permission.
 
-本轮请求失效后不再接受答案。后续问题只能由用户主动在原线程发出，保留当前草稿、附件和队列。关闭跟进只处理本地提醒。切换执行端或回退后不得向错误的接收方提交。
+Stop accepting answers once the current request expires. Only the user may initiate follow-ups in the original thread. Preserve the current draft, attachments, and queue. Dismissing a follow-up clears only the local reminder. After a backend switch or rollback, prevent submission to the wrong recipient.
 
-已知未派发时允许继续回答，可能已发出时保留核对入口。不能因为恢复界面而重复发送。未提交的答案不应自动形成历史记录。
+Allow the user to continue answering when dispatch is known to have failed before sending. If an answer may already have been sent, keep a way to check. Restoring the UI must never resend it. Unsubmitted answers should stay out of history.
 
-## Claude Code 和 ACP 的问题
+## Claude Code and ACP questions
 
-回答前验证提问确实来自正在交互的执行方，答案满足题目的选择范围与类型。拒绝要求秘密、冒充审批、诱导外部登录或无法清晰展示的表单。不能把问题中的文字当作文件或命令授权。即使只读任务允许提问，也不得借此改变其权限。
+Before answering, verify that the question came from the active executor and the answer meets the allowed choices and types. Reject forms that request secrets, impersonate approvals, steer users to external logins, or cannot be displayed clearly. Text in a question cannot authorize file access or commands. A read-only task that allows questions must remain read-only.
 
-## 停止
+## Stopping
 
-| 停止发生时 | 用户应得到的结果 |
+| When the user stops | Expected outcome |
 | --- | --- |
-| 确认尚未发出 | 保留原稿，不发生外部调用 |
-| 正在等待授权或回答 | 旧请求立即失效，不代替用户选择 |
-| 请求可能已经到达 | 只向原任务提出停止，保留已收到的内容并核实最终结果 |
-| 无法取得可靠终态 | 按[结果未知](APP-SERVER.md#结果未知)处理 |
+| Confirmed unsent | Preserve the draft and make no external calls. |
+| Waiting for authorization or an answer | Expire the old request immediately without choosing on the user's behalf. |
+| Request may have arrived | Direct the stop request only to the original task. Keep received content and verify the final outcome. |
+| No reliable final state | Follow the rules for [unknown outcomes](APP-SERVER.md#unknown-outcomes). |
 
-停止请求被接收、界面恢复可操作或进程退出，都不足以单独证明任务已停止。迟到的真实结果仍须归到原任务。停止对话不会自动回滚文件或终止独立后台工作。
+Acknowledgment of a stop request, a responsive UI, or process exit alone cannot establish that a task has stopped. Attribute late results to the original task. Stopping a conversation leaves file changes and independent background jobs in place.
 
-## 验证
+## Verification
 
-同一项目交错启动两项任务，模拟编号复用、延迟答复和重连。分别验证允许、拒绝、跳过、停止和无答复退出。核对原执行方收到的内容、次数和文件变化。窄窗下仍能读清风险并拒绝，后台审批不抢焦点。
+Interleave two tasks in one project. Simulate ID reuse, delayed replies, and reconnection. Test allowing, denying, skipping, stopping, and exiting without a reply. Verify what the original executor received, how often, and which files changed. Risks and the deny action must remain clear in a narrow window. Background approvals must leave focus intact.

@@ -1,62 +1,62 @@
-# Kavo 研究｜算力不够时，谁能得到帮助？
+# Who gets help when computing resources are scarce?
 
-2026-12-28 · 第二阶段 03 · 149 次提交的需求回放与检查顺序实测 · 未接入产品
+2026-12-28 · Phase 2 · 03 · Demand replay across 149 commits and measurements of check ordering · Not yet integrated into the product
 
-**同样完成 49 项工作，最少得到帮助的一类，可能只覆盖 15.4%，也可能覆盖 53.8%。** 如果一类工作完全不向调度者透露需求，给它每期预留一个名额，能处理其中 7/13 项。让额度结转可以提高到 11/13，但高峰期需要额外的并行能力。预算和并发不能混为一谈。
+**Two schedules each completed 49 tasks, yet coverage of the least-served category was 15.4% in one and 53.8% in the other.** When a category disclosed no demand to the scheduler, reserving one slot per period completed 7/13 tasks. Carrying unused slots forward raised coverage to 11/13, but peaks required more parallel capacity. Budget and concurrency are separate constraints.
 
-[分工如何变化](AGENT-PRODUCTION-RELATIONS.md) · [工作如何认领](AGENT-SELF-ORGANIZATION.md) · [复跑说明](phase2/README.md) · [分配程序](phase2/allocation.mjs)
+[Changes in the division of labor](AGENT-PRODUCTION-RELATIONS.md) · [Claiming work](AGENT-SELF-ORGANIZATION.md) · [Reproduction instructions](phase2/README.md) · [Allocation script](phase2/allocation.mjs)
 
-## 1. 从「按需分配」中取出三个可检验的问题
+## 1. Three testable questions about allocation by need
 
-[第一阶段的报名网站](AGENT-COMMUNISM.md)里，出资最多的社团想改文案，一位没有贡献过的居民却无法报名。现在把判断放到 Kavo 里。若一个类型的工作很少出现、没有替代办法，甚至不能向外报告，它还有机会获得检查吗？
+In the [First Phase’s registration website](AGENT-COMMUNISM.md), the club with the most funding wants to change the copywriting, while a resident who has never made any contributions cannot register. Now, the decision-making process is placed within Kavo. If a type of work rarely occurs, has no alternative methods, or even cannot be reported externally, does it still have a chance to be reviewed?
 
-马克思在[《哥达纲领批判》第一部分](https://www.marxists.org/chinese/marx-engels2/03/17.htm)中也讨论维持和扩大生产、储备以及共同需要所需的扣除。这里把它用作讨论公共投入的起点。有限算力下的优先级规则只能检验其中一些取舍。
+Marx also discussed in the first part of [“Critique of the Gotha Program”](https://www.marxists.org/chinese/marx-engels2/03/17.htm) the maintenance and expansion of production, reserves, and the deductions required for common needs. This serves as a starting point for discussing public investment. The priority rules under limited computing resources can only examine some of these choices.
 
-1. **谁先得到服务？** 以工作类别模拟不同处境，观察最少获得帮助的一类，以及其他类别付出的代价。
-2. **谁能不披露需求也获得帮助？** 分开看允许本机看到请求、完全不回传和本地保留额度。
-3. **应该拿出多少生产能力改善未来？** 实际运行一项学习出来的检查顺序，计入建立它的开销。
+1. **Who will get the service first?** Simulate different situations by working categories, and observe the minimum amount of help that can be obtained in one category, as well as the costs incurred in other categories.
+2. **Who can help without revealing their own needs?** Separate views allow the local machine to see the request, with no transmission of the data at all, and local retention of the quota.
+3. **How much production capacity should be put into play to improve the future?** The actual execution of a learned check sequence is counted as part of the cost associated with its creation.
 
-本轮的「需要」由研究者指定，系统没有能力从文件名推断谁受害更深。成员历史贡献不参与排序。**人决定哪类后果必须优先避免，程序负责在预算里执行这条约定。**
+The “need” of this round is specified by the researcher. The system has no ability to infer who will suffer the most from the file name. The historical contributions of members do not contribute to the sorting process. **It is up to the person to decide which consequences must be avoided first, and the program is responsible for enforcing this agreement within the budget.**
 
-## 2. 让五条规则面对同一段项目历史
+## 2. Applying five rules to the same project history
 
-取 `cdce230` 及以前的 149 次第一父链提交，用文件变化构造检查机会。一条提交触及同一类的两个文件只计一次。直接文件与一个关联入口都计入，关联入口是人工选择的压力条件。
+We used file changes across 149 first-parent commits ending at `cdce230` to identify opportunities for checks. A commit touching two files in the same category counts once. We counted both direct file changes and changes to one related entry point, selected manually as a stress condition.
 
-| 类别 | 直接文件 | 关联入口 | 机会数 |
+| Categories | Direct files | Associated Entrance | Number of opportunities |
 | --- | --- | --- | ---: |
-| H 跨端交接 | `handoff.ts` | `history.ts` | 13 |
-| M 输入与技能 | `daily/mention.ts` | `daily/Composer.tsx` | 34 |
-| Q 引用与定位 | `daily/quoteState.ts` | `Conversation.tsx` | 24 |
-| L 模型显示 | `daily/modelLabels.ts` | `daily/ModelPicker.tsx` | 18 |
+| H Cross-terminal Handover | `handoff.ts` | `history.ts` | 13 |
+| M Input and Skills | `daily/mention.ts` | `daily/Composer.tsx` | 34 |
+| Q: Citations and Positioning | `daily/quoteState.ts` | `Conversation.tsx` | 24 |
+| L model display | `daily/modelLabels.ts` | `daily/ModelPicker.tsx` | 18 |
 
-路径均相对 `components/workspace/`。89 次机会只复用真实提交的顺序和聚集程度。早期改动可能早于被测功能本身。不能据此声称 Kavo 历史上有 89 个缺陷、89 次用户请求或 89 次漏测。
+All paths are relative to `components/workspace/`. The 89 opportunities are only reused in the order and degree of aggregation of actual submissions. Early changes may occur earlier than the actual functionality being tested. It cannot be claimed that Kavo has had 89 defects, 89 user requests, or 89 cases of missed testing in its history.
 
-**规则。** 每十次提交算一期，最后一期九次。到期一次性看到本期队列和累计需求，每期有四个名额，一个名额能执行一组四项检查。过期工作按未满足计，名额默认不能结转。同分按到达顺序，同一提交按 H、M、Q、L。所有组共 60 个名额，11 个在低负载期用不掉，40 项机会过期。
+**Rules.** Every ten submissions count as one session, and the last session consists of nine sessions. Upon expiration, the current queue and cumulative requirements are displayed. Each session has four quotas, with one quota allowing the execution of four checks. Work that has expired is counted as unmet; quotas cannot be carried over from one session to another. Sorting is based on arrival order, and for the same submission, it is sorted by H, M, Q, L. There are 60 quotas in total, with 11 quotas not available during low-load periods. The 40 opportunities expire upon expiration.
 
-| 分配办法 | H / 13 | M / 34 | Q / 24 | L / 18 | 最低覆盖率 | 均衡注入下检出 / 712 |
+| Distribution method | H / 13 | M / 34 | Q / 24 | L / 18 | Minimum coverage | Detection under balanced injection / 712 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 先到先办 | 6 | 20 | 13 | 10 | 46.2% | 202 |
-| 累计需求量大的类别先办 | 2 | 33 | 10 | 4 | 15.4% | 213 |
-| 先补累计覆盖率最低的类别 | 7 | 19 | 13 | 10 | **53.8%** | 203 |
-| H 全部优先，其余补覆盖 | **13** | 16 | 12 | 8 | 44.4% | 214 |
-| 每期有 H 先保证一项，再补覆盖 | 8 | 18 | 13 | 10 | 52.9% | 204 |
+| First come, first served | 6 | 20 | 13 | 10 | 46.2% | 202 |
+| Priority should be given to categories with a large cumulative demand. | 2 | 33 | 10 | 4 | 15.4% | 213 |
+| First, address the category with the lowest cumulative coverage rate. | 7 | 19 | 13 | 10 | **53.8%** | 203 |
+| H – Give priority to all; the rest can be covered later. | **13** | 16 | 12 | 8 | 44.4% | 214 |
+| Each issue ensures one item first, and then additional items are added for coverage. | 8 | 18 | 13 | 10 | 52.9% | 204 |
 
-累计覆盖率是截至本期已服务数除以已到达数，每分出一份立即更新。最后一列把每次机会分别置于同类八种新改动中，用[原负责人的实测检出表](AGENT-PRODUCTION-RELATIONS.md)计分。未服务得零。它是固定故障构成下的推算，不能当作真实缺陷预测。
+The cumulative coverage rate is calculated as the number of services provided up to this period divided by the number of units that have been reached. The score for each opportunity is updated immediately after each division. The last column presents each opportunity within eight categories of new changes, with scores based on the [original responsible person’s test results](AGENT-PRODUCTION-RELATIONS.md). No score is assigned for services that have not been provided. This is a calculation based on fixed faults and should not be considered as a real defect prediction.
 
-**总检出数也有盲点。** 先办大类比补覆盖多检出 10 次，但 H 只获得 2 个名额，L 曾连续 6 个有需求的时期都没分到名额。换成 H 全部优先，相比补覆盖，H 多得到 6 项，M 少 3 项，Q 少 1 项，L 少 2 项。要不要接受这一代价，取决于 H 是否确实阻断了用户。
+**The total detections also have blind spots.** The major category has 10 more detections than the supplementary category, but H only gets 2 spots. L didn’t get any spots during the 6 consecutive periods when there was a demand for it. If H were given priority, H would get 6 more items compared to the supplementary category. M would get 3 fewer items, Q would get 1 fewer item, and L would get 2 fewer items. Whether to accept this trade-off depends on whether H has indeed blocked the user.
 
-### 哪些结果对实验设定敏感
+### Which results depend on the experimental setup?
 
-- **调预算。** 每期只有两个名额时，按需求量分配，H 变成 0/13。补覆盖得到 4/13，优先保一项得到 7/13，H 全部优先也只有 11/13。高优先级不保证容量充足。
-- **移边界。** 尝试十种分期起点，首尾保留不完整的时期。补覆盖的最低覆盖率为 50.0%–53.8%，先到先办为 27.8%–46.2%，按需求量为 5.6%–15.4%。各轮总完成数为 46–50，不能把分期变化解释成新样本。
-- **换受益者。** 把全部优先的类别从 H 改为 Q，Q 能得到 24/24，最低覆盖率变为 33.3%，推算检出为 172。即使提高了被保护者的覆盖，也要检查给它的工具是否有效。Q 原方案只识别 2/8 种新变化。
-- **删掉关联入口。** 只看四个直接文件，需求变成 4、3、2、4，共 13 次。每期四个名额足够，五种规则全部完成。实际项目若没有资源争用，简单队列就够用。
+- **Adjust the budget.** When there are only two spots available per issue, the allocation will be based on demand. In this case, H becomes 0/13. To cover the remaining needs, 4/13 will be allocated. If one item is prioritized, 7/13 will be allocated. Even if all H resources are prioritized, the total allocation will still be 11/13. High-priority items will not guarantee sufficient capacity.
+- **Move the boundary.** We tried ten period offsets, retaining partial periods at both ends. Minimum coverage ranged from 50.0%–53.8% for filling coverage gaps, 27.8%–46.2% for first come, first served, and 5.6%–15.4% for allocation by demand. Total completions ranged from 46–50 per run. Changing period boundaries creates no new samples.
+- **Change beneficiaries.** Change the priority category from H to Q. With Q, the reward is 24/24, and the minimum coverage rate becomes 33.3%. The estimated number of detected issues is 172. Even if we increase the coverage of the protected items, we still need to check whether the tools used to detect them are effective. The original Q solution can only identify 2/8 types of new changes.
+- **Delete the associated entry.** Only four direct files are considered; the requirements have changed to 4, 3, 2, 4, totaling 13 times. Four spots per issue are sufficient, and all five rules have been completed. If there is no resource contention in the actual project, a simple queue should be sufficient.
 
-## 3. 不贡献、不能说和没有需要，是三件事
+## 3. Distinguishing nonparticipation, inability to report, and lack of need
 
-[隔离共享研究](AGENT-ISOLATED-SHARING.md)允许项目只接收能力，不回传采用情况。这次模拟 H 完全不发请求。公共调度者只接收 M、Q、L 的队列并按覆盖率分配。H 在本地用预留额度，没用完也不通知公共端。下表由研究程序在结束后对账，调度者看不到 H 的到达情况。
+[Isolated shared research](AGENT-ISOLATED-SHARING.md) allows projects to only receive capacity, without transmitting usage information. In this simulation, H does not send any requests at all. Public schedulers only receive queues for M, Q, and L, with allocations made based on coverage. H uses its reserved quota locally; if the quota is not used up, no notification is sent to the public side. The following table shows the reconciliation after the research process is completed. Schedulers cannot see the arrival of H.
 
-| 每期给 H 的固定份额 | H 完成 / 13 | 其余完成 / 76 | 合计 / 89 | H 空置名额 |
+| A fixed share given to H each period | H Completed / 13 | Other tasks completed / 76 | Total / 89 | H: Vacant seats |
 | --- | ---: | ---: | ---: | ---: |
 | 0 | 0 | 47 | 47 | 0 |
 | 1 | 7 | 38 | 45 | 8 |
@@ -64,36 +64,36 @@
 | 3 | 13 | 14 | 27 | 32 |
 | 4 | 13 | 0 | 13 | 47 |
 
-每期预留一份，H 从无人服务到 7 项，其他类别从 47 降到 38。给它三份能全部满足，但其他类别少了 33 项。这里也能看出允许请求和允许贡献应该是独立的选择。有些项目愿意向本机调度器表达需求，却不能把经验交给公共库。
+Each issue reserves one copy; H ranges from zero to 7 items. Other categories have decreased from 47 to 38. Providing three copies would fully meet the requirements, but there are 33 fewer items in other categories. It can also be seen that allowed requests and allowed contributions should be independent choices. Some projects are willing to express their needs to the local scheduler, but they cannot share their experiences with the public library.
 
-**再把预留份额改成可积攒的额度。** 每期仍给 H 一份，不借未来预算。H 可以在当地攒下前期额度，完成 11 项，其他类别仍为 38，合计 49。15 份中余 4 份。代价是某些时期最多需要给 H 三份，加上公开池三份，最多需要六份容量。这个对照保持总预算，放宽了单期峰值。适合可以跨期使用的计算额度。过期的人类复核时间和固定并发槽位无法这样储存。
+**Change the reserved share into a cumulative quota.** Each period still provides one copy for H, without borrowing from the future budget. H can save a quota for the early stage, completing 11 items. Other categories remain at 38, totaling 49. There are 4 copies remaining out of 15. The cost is that in some periods, H may need up to three copies, plus three copies from the public pool, totaling six copies. This arrangement maintains the overall budget, reducing the peak capacity per period. It is suitable for calculation quotas that can be used across periods. The expiration time of human review and fixed concurrent slots cannot be stored in this way.
 
-如果项目不允许任何回传，全局端就不能按实时紧急度定向补助。可以预发通用工具，让本地程序独立判断，或者经授权给本地一份可结转的预算。这里仅以函数入参隔离两张队列，未验证进程隔离、计费侧信道或匿名性。
+If the project does not allow any form of feedback, then global-level targeting based on real-time urgency cannot be used for targeted assistance. A common tool can be pre-available, allowing local programs to make independent judgments. Alternatively, it can be granted to the local program as a carry-over budget. Here, the function’s input parameters are used to isolate two queues. However, there is no verification regarding process isolation, billing-related channels, or anonymity.
 
-## 4. 从今天的预算里拿多少给明天
+## 4. How much of today's budget should we invest in tomorrow?
 
-我选择了[自主评估研究](AGENT-AUTONOMOUS-EVALUATION.md)建议的测试排序。每类 12 项检查各执行 8 个校准版本，得到一张出现差异的次数表。让命中更多的检查先跑，同分按编号。基准是 A、B、C 三组按六种顺序轮换，组内固定。两边都对八项新改动实跑，记录首次发现差异前后合计多少次检查，包含发现差异那一次。
+I have chosen the test sequence recommended by the [Self-Evaluation Study](AGENT-AUTONOMOUS-EVALUATION.md). Each category of 12 checks is executed with 8 calibration versions, resulting in a table showing the number of times differences occurred. Those checks that hit more occurrences will run first, with the same priority based on their numbers. The benchmark is rotated in three groups: A, B, and C, in six different sequences, with each group fixed. Eight new changes were thoroughly tested on both sides, and the total number of checks from the first discovery of the difference to the end of the process was recorded, including the time when the difference was first identified.
 
-| 类别 | 六种固定顺序平均调用数 | 校准排序调用数 | 每个含差异的任务平均省下 |
+| Categories | Six Fixed Order Average Call Counts | Calibration Sort Call Count | Each task with differences saves |
 | --- | ---: | ---: | ---: |
-| H | 35.33 | 32 | 0.42 次 |
-| M | 41.33 | 45 | 多用 0.46 次 |
-| Q | 46.17 | 55 | 多用 1.10 次 |
-| L | 40.83 | 55 | 多用 1.77 次 |
+| H | 35.33 | 32 | 0.42 times |
+| M | 41.33 | 45 | Use 0.46 times less |
+| Q | 46.17 | 55 | Use 1.10 times |
+| L | 40.83 | 55 | Use 1.77 times |
 
-H 的六种基准分别用 37、31、41、41、27、35 次，校准排序也输给其中两种。按均值，H 每项节省 5/12 次。若专门为此付出 96 次校准调用，按相同故障构成需要 **231 项含差异的任务** 才能抵回开销。历史代理中 H 只有 13 次机会。没有差异的任务都跑满十二项，不带来节省。若校准记录来自本来就要做的验收，则这部分新增成本另算。
+H has six different benchmarks, each with occurrences of 37, 31, 41, 41, 27, and 35 respectively. The calibration sorting process was also outperformed by two of these benchmarks. On average, H saves 5/12 occurrences per item. If we consider the 96 calibration calls dedicated to this purpose, the cost would require **231 tasks with differences** to offset the overhead. In historical agents, H only had 13 opportunities. Tasks without differences are fully utilized, resulting in no savings. If the calibration records come from acceptance processes that were already planned, then this additional cost should be calculated separately.
 
-若四类都升级，按前面的 89 次机会加权，假设每次都有一种等概率出现的新变化，预计多用约 68.54 次检查，尚未计入校准。这里的单位是函数检查次数，无法兑换为真实金额或耗时。实际要求全量跑完时，重排最多改变首次反馈时机，不能直接减少总调用数。
+If all four categories are upgraded, and assuming a weighted average of 89 checks per category, with each new change occurring with equal probability, it is estimated that approximately 68.54 more checks will be required. This does not include any calibration efforts. The unit here refers to the number of function checks, and it cannot be converted into actual monetary or time units. When all requirements are met, the rearrangement will most likely alter the timing of the first feedback, but it is not possible to directly reduce the total number of calls.
 
-**这轮没有找到支持固定拿出某个百分比做自主进化的证据。** 它只否定了在这批工作上无差别推广这套排序。为防止关键故障、保留替代执行者而学习，还需测它减少了什么风险。
+**In this round, no evidence has been found to support the use of a fixed percentage for autonomous evolution.** It simply denies the indiscriminate promotion of this sorting method in this batch of work. To prevent critical failures and retain alternative executors, it is necessary to measure what risks have been reduced.
 
-## 5. 如果交给 Kavo 执行
+## 5. What implementation in Kavo would involve
 
-1. **先确认哪些需要有证据。** 把受阻的具体操作、截止时间、替代方案和受影响者交给人判断。谁出资、谁贡献了工具、谁发的消息多，不增加优先级。Agent 自称紧急不足以占用应急额度。
-2. **给可见需求分配时，先看有没有争用。** 不拥堵就按顺序。拥堵时给已核实的阻塞保留机会，再补长期覆盖不足的类别，同时显示将推迟什么。若某项是强制验收，资源不足应报告未完成，不能降低要求。
-3. **把项目可用预算、即时并发、人的复核时间分开。** 记录已预留、在途、已结算和未知。没有真实用量时只承诺能控制的轮数和时间。外部结果未知不释放成可重发名额。审批始终回原请求。
-4. **学习首先利用已有证据。** 在有限试验预算里先做静默对照。保留旧顺序，报告回本所需机会数、误判和被挤掉的工作。预算不能被候选方法自行追加。
+1. **First, determine which items require evidence.** Let others determine the specific actions that are obstructed, the deadline, alternative solutions, and the affected parties. Whoever contributes funds, provides tools, or sends more messages will not have a higher priority. The agent claims that the urgency is not sufficient to require emergency funds.
+2. **When allocating resources for visible requirements, first check if there is any contention.** If there is no congestion, proceed in order. During congestion, give priority to those items that have been verified as blocked. Then address categories that require long-term coverage. Also, indicate what will be postponed. If an item is a mandatory acceptance, if resources are insufficient, it should be reported as incomplete. The requirements should not be lowered.
+3. **Separate the project’s available budget, immediate concurrency, and time required for human review.** Recorded: Reserved, in transit, settled, and unknown. When there is no actual usage, only the number of rounds and time that can be controlled are promised. External results are unknown, so no re-issuing quotas are released. The approval always returns to the original request.
+4. **Learning should first utilize existing evidence.** Within the limited trial budget, a silent comparison should be conducted first. The old order should be retained, and the number of opportunities required to offset the costs, as well as any misjudgments and work that is sacrificed, should be reported. The budget cannot be increased by the candidate methods on their own.
 
-下一轮应换真实用户给出的阻塞程度、可替代性和期限，同时记录未提出请求的人为什么没有提出。若按类别补覆盖只让工作表更均衡，却没有多帮助一个人完成原本做不到的事，就停止把它称作按需分配。
+In the next round, we should use actual user-sourced information regarding the degree of congestion, replaceability, and duration of the tasks. We should also record why those who did not submit requests did so. If the approach focuses only on balancing the workload by categorizing tasks, it may not help anyone achieve what they originally couldn’t do. Therefore, we should stop referring to this as “demand-based allocation.”
 
-[多资源公平分配研究](https://people.csail.mit.edu/matei/papers/2011/nsdi_drf.pdf)可供下一轮处理不同资源瓶颈时参考。本文的最低覆盖优先只有一种离散名额，没有实现该论文的算法，也不继承它的公平性保证。
+[Research on Fair Allocation of Multiple Resources](https://people.csail.mit.edu/matei/papers/2011/nsdi_drf.pdf) can be used as a reference for the next round of processing when dealing with resource bottlenecks. This approach prioritizes minimum coverage, and there is no algorithm implemented based on this approach. Additionally, it does not inherit the fairness guarantees provided by the original paper.

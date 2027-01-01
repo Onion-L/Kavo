@@ -1,6 +1,6 @@
-# 成员调整
+# Member Adjustment
 
-收到首批独立答案后、运行评估前，按用户最新指定组合，把 A 更换为 Kimi K3.2 Flash，B 固定为 GPT-6.3 Astra。GPT-6.2 Sol 初稿排除，不参与选择、修订、统计或提示。其余沿用[试验约定](design.md)。初始约定、改动及任务的 SHA-256 分别为
+After the first independent answers arrived and before evaluation, the user specified a new pairing. A became Kimi K3.2 Flash and B remained GPT-6.3 Astra. The GPT-6.2 Sol draft was excluded from selection, revision, statistics, and prompts. All other [study terms](design.md) remained in force. The following SHA-256 digests refer to the original study design, changes, and task at Git revision `7c4e92fcffcc2708a2c314f3404f41a29094c92b`, before translation.
 
 ```
 d5e675892f548465362219b3683c9d6dcb9a810ebe1907e481f162f6b90521c0  design.md

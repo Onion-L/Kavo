@@ -1,137 +1,137 @@
-# 完整评分与工具输出、历史搜索、批量读写复测
+# Full scores and retests of tool output, history search, and batch I/O
 
-2026 年 12 月 31 日 UTC。**完整评分 94.85 / 100，A 级，未达到全项目提速 100 倍。** 对照优化前同机原始提交的 95.17，下降 0.32 分。69 个以毫秒计的评分项中，耗时降低至少 10% 的有 3 项，升高至少 10% 的有 19 项，其余 47 项变化不足 10%。没有一项缩短到百分之一。各项含不同的 p50、p95 和互相重叠的时间段，不能相加，也不能将分数当作速度倍数。
+December 31, 2026 UTC. **Total score: 94.85/100, Grade A; the speed has not reached 100 times the original value.** Compared with the original score of 95.17 before optimization, the score has decreased by 0.32 points. Out of the 69 scoring items measured in milliseconds, 3 items saw a reduction of at least 10%, 19 items saw an increase of at least 10%, and the remaining 47 items showed a change of less than 10%. None of the items was reduced by more than one percent. The items contain different p50, p95 values, and overlapping time periods. Therefore, the scores cannot be added together, and the scores cannot be used as multiples of the speed.
 
-单独测量 64 KiB 工具输出分 1,024 次追加时，状态更新中位耗时从 135.834 ms 降到 0.884 ms。10,000 个会话中每批历史返回一条命中时，合并时间从 1,250.644 ms 降到 30.204 ms。两项均不参与评分。其他专项见[自动保存与存储](KAVO-4e72877-AUTOSAVE.md)、[发送、切换和流式显示](KAVO-4e72877-STREAM.md)、[工作区与变更审查](KAVO-4e72877-WORKSPACE.md)。
+When measuring the output of a 64 KiB tool individually, the time taken for status updates decreased from 135.834 ms to 0.884 ms when there were 1,024 additional executions. When there was one hit per batch in 10,000 sessions, the merge time decreased from 1,250.644 ms to 30.204 ms. Neither of these metrics is included in the scoring. For other details, please refer to [Automatic Saving and Storage](KAVO-4e72877-AUTOSAVE.md), [Sending, Switching, and Streaming Display](KAVO-4e72877-STREAM.md), and [Workbench and Change Review](KAVO-4e72877-WORKSPACE.md).
 
-## 完整评分
+## Full scores
 
-在同一台机器运行 `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score`。最终运行用 `--rolling target/ratings/2026-12-30T12-01-28.354Z/snapshot.json` 对照未改动的 `4e72877b2`，固定基线仍为 `7becbc0` 和同版本打包补测。原始提交与两次工作区快照的时间依次为 12 月 30 日 12:01:28、12 月 31 日 00:53:09 和 02:16:14 UTC。解锁后首测已包含之前的工作区优化，末测再加入工具输出、搜索和 SQLite 查询复用。使用原评分程序按十个维度加权。
+Run `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score` on the same machine. The final run used `--rolling target/ratings/2026-12-30T12-01-28.354Z/snapshot.json` against unchanged `4e72877b2`. The fixed baseline remained `7becbc0` with supplementary packaged measurements at the same revision. The original commit and two workspace snapshots were measured at 12-30 12:01:28, 12-31 00:53:09 and 02:16:14 UTC. The first unlocked run included earlier workspace optimizations. The final run added tool output, search, and SQLite query reuse. The original scorer weighted ten dimensions.
 
-| 维度 | 权重 | 固定基线 | 原始提交 | 解锁后首测 | 末测 |
+| Dimension | Weight | Fixed baseline | Original commit | First unlocked run | Final run |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 应用启动 | 10% | 90.00 | 95.00 | 86.67 | 90.00 |
-| 界面响应 | 15% | 91.43 | 89.29 | 91.43 | 91.43 |
-| 会话管理 | 10% | 93.00 | 93.00 | 93.00 | 93.00 |
-| 执行链路 | 15% | 100.00 | 100.00 | 100.00 | 100.00 |
-| 流式渲染 | 10% | 100.00 | 100.00 | 100.00 | 100.00 |
-| 数据持久化 | 10% | 100.00 | 100.00 | 98.13 | 100.00 |
-| 内存占用 | 10% | 86.67 | 90.00 | 90.00 | 86.67 |
-| 长期稳定性 | 10% | 91.67 | 91.67 | 91.67 | 91.67 |
-| 工作区操作 | 5% | 100.00 | 96.25 | 100.00 | 100.00 |
-| CPU 与能耗 | 5% | 100.00 | 100.00 | 100.00 | 100.00 |
-| 加权总分 | 100% | 94.85 | 95.17 | 94.66 | 94.85 |
+| App startup | 10% | 90.00 | 95.00 | 86.67 | 90.00 |
+| UI responsiveness | 15% | 91.43 | 89.29 | 91.43 | 91.43 |
+| Session management | 10% | 93.00 | 93.00 | 93.00 | 93.00 |
+| Execution path | 15% | 100.00 | 100.00 | 100.00 | 100.00 |
+| Streaming rendering | 10% | 100.00 | 100.00 | 100.00 | 100.00 |
+| Persistence | 10% | 100.00 | 100.00 | 98.13 | 100.00 |
+| Memory usage | 10% | 86.67 | 90.00 | 90.00 | 86.67 |
+| Long-term stability | 10% | 91.67 | 91.67 | 91.67 | 91.67 |
+| Workspace operations | 5% | 100.00 | 96.25 | 100.00 | 100.00 |
+| CPU and energy | 5% | 100.00 | 100.00 | 100.00 | 100.00 |
+| Weighted Total Score | 100% | 94.85 | 95.17 | 94.66 | 94.85 |
 
-### 关键实测值
+### Key measurements
 
-按评分口径先取每轮指定统计量，再取三轮中位数。末列给出末测三轮的区间。启动另有一次新产物首开 796.61 ms，未并入后续三次进程启动。原生自动化驱动耗时包含指令往返和状态确认。最高切换帧 p95 为 7.78 ms，不能用 476.73 ms 的点击往返推断主循环阻塞时长。
+First, select the specified statistics for each round based on the scoring criteria, and then take the median of the three rounds. The last column shows the intervals for the last three rounds. The initial startup of the new process takes 796.61 ms, and this time is not included in the subsequent three process startups. The time spent on native automation includes the round-trip of instructions and status confirmation. The p95 of the highest frame switch is 7.78 ms, and the duration of the main loop blockage, which can be inferred from the 476.73 ms of click round-trip, cannot be used as a reference.
 
-| 指标 | 原始提交 | 解锁后首测 | 末测 | 末测范围 |
+| Metric | Original commit | First unlocked run | Final run | Last Test Range |
 | --- | ---: | ---: | ---: | ---: |
-| 打包版进程启动 p50 ms | 168.569 | 190.062 | 268.944 | 237.855–269.224 |
-| 原生输入 p95 ms | 196.859 | 191.967 | 185.528 | 176.920–190.385 |
-| 原生打开搜索 p95 ms | 234.568 | 225.555 | 224.758 | 223.601–241.967 |
-| 原生点击切换 p95 ms | 256.476 | 262.944 | 476.726 | 462.886–491.679 |
-| 无窗口空工作区 p95 ms | 16.928 | 22.372 | 18.107 | 17.454–19.273 |
-| 无窗口恢复 101 个会话 p95 ms | 28.799 | 39.436 | 31.882 | 30.696–32.263 |
-| 无窗口打开搜索 p95 ms | 5.088 | 4.387 | 3.415 | 3.144–3.794 |
-| 粘贴搜索词 p95 ms | 1.069 | 1.591 | 1.268 | 1.173–1.445 |
-| 打开目标会话 p95 ms | 9.255 | 11.846 | 9.800 | 9.097–9.848 |
-| 长会话输入 p95 ms | 0.527 | 0.669 | 0.651 | 0.582–0.675 |
-| 长会话滚动 p95 ms | 3.953 | 7.978 | 4.080 | 3.851–4.615 |
-| 410 行工具输出的界面更新 p95 ms | 2.502 | 2.988 | 2.931 | 2.883–2.940 |
-| 完整读取 200 个会话 p95 ms | 8.716 | 14.185 | 7.863 | 7.804–8.373 |
-| 完整保存 200 个会话 p95 ms | 12.353 | 20.826 | 12.050 | 11.707–12.500 |
-| 200 个会话只更新草稿文字 p95 ms | 0.580 | 0.616 | 0.670 | 0.652–0.710 |
-| 定时器后提交草稿 p95 ms | 0.050 | 0.087 | 0.063 | 0.062–0.067 |
-| 200 个会话旧库升级 p95 ms | 92.466 | 81.829 | 74.493 | 74.190–75.073 |
-| 列出 200 个文件 p95 ms | 2.271 | 2.506 | 2.612 | 2.530–2.839 |
-| Git 单文件差异 p95 ms | 25.755 | 26.778 | 30.383 | 28.062–31.596 |
-| 创建工作树 p95 ms | 64.131 | 66.038 | 74.436 | 73.692–75.172 |
-| 本机 PTY 至提示符 p95 ms | 27.652 | 22.273 | 16.394 | 16.254–16.504 |
-| 打包版空闲 MB | 49.25 | 49.66 | 51.97 | 51.69–52.02 |
-| 切换与静置采样峰值 MB | 47.45 | 46.63 | 49.43 | 49.42–49.51 |
-| 打包版静置物理内存最大增量 MB | 3.38 | 0.00 | 0.45 | 0.45–0.45 |
-| 切换期与静置峰值 CPU % | 25.16 | 14.90 | 21.34 | 20.28–23.12 |
-| 末段静置 CPU % | 0.00 | 0.00 | 0.00 | 0.00–0.01 |
-| 空闲中断唤醒 次/s | 0.00 | 0.00 | 0.00 | 0.00–0.00 |
-| 静置 JS 堆 MB | 5.30 | 5.30 | 5.30 | 5.30–5.30 |
-| 静置 JS 堆最大增量 MB | 0.20 | 0.20 | 0.20 | 0.20–0.20 |
-| 静置节点最大增量 个 | 31 | 31 | 31 | 31–31 |
+| Packaged version process startup: p50 ms | 168.569 | 190.062 | 268.944 | 237.855–269.224 |
+| Native input: p95 ms | 196.859 | 191.967 | 185.528 | 176.920–190.385 |
+| Enable search natively at p95 | 234.568 | 225.555 | 224.758 | 223.601–241.967 |
+| Native click-switching, p95 ms | 256.476 | 262.944 | 476.726 | 462.886–491.679 |
+| Windowless empty workspace p95 ms | 16.928 | 22.372 | 18.107 | 17.454–19.273 |
+| Windowless recovery: 101 sessions, p95 ms | 28.799 | 39.436 | 31.882 | 30.696–32.263 |
+| Open a search window for p95 ms. | 5.088 | 4.387 | 3.415 | 3.144–3.794 |
+| Paste search term: p95 ms | 1.069 | 1.591 | 1.268 | 1.173–1.445 |
+| Open the target session p95 ms | 9.255 | 11.846 | 9.800 | 9.097–9.848 |
+| Long conversation input p95 ms | 0.527 | 0.669 | 0.651 | 0.582–0.675 |
+| Long conversation scrolling, p95 ms | 3.953 | 7.978 | 4.080 | 3.851–4.615 |
+| The interface for tool output has been updated to line 410. The time stamp is 95 milliseconds. | 2.502 | 2.988 | 2.931 | 2.883–2.940 |
+| Read 200 sessions completely, p95 ms | 8.716 | 14.185 | 7.863 | 7.804–8.373 |
+| Save 200 sessions completely, p95 ms. | 12.353 | 20.826 | 12.050 | 11.707–12.500 |
+| 200 sessions only update draft text on p95 ms | 0.580 | 0.616 | 0.670 | 0.652–0.710 |
+| Timer followed by submission of draft p95 ms | 0.050 | 0.087 | 0.063 | 0.062–0.067 |
+| 200 sessions; upgrade to the old library; p95 ms | 92.466 | 81.829 | 74.493 | 74.190–75.073 |
+| List 200 files, p95 ms | 2.271 | 2.506 | 2.612 | 2.530–2.839 |
+| Git Single File Difference p95 ms | 25.755 | 26.778 | 30.383 | 28.062–31.596 |
+| Create a worktree with the file name p95 ms. | 64.131 | 66.038 | 74.436 | 73.692–75.172 |
+| This machine’s PTY to prompt p95 ms | 27.652 | 22.273 | 16.394 | 16.254–16.504 |
+| Packaged version idle MB | 49.25 | 49.66 | 51.97 | 51.69–52.02 |
+| Switching and static sampling peak MB | 47.45 | 46.63 | 49.43 | 49.42–49.51 |
+| Package version: Maximum incremental physical memory: MB | 3.38 | 0.00 | 0.45 | 0.45–0.45 |
+| Switching period and peak CPU utilization | 25.16 | 14.90 | 21.34 | 20.28–23.12 |
+| Last segment remains stationary; CPU % | 0.00 | 0.00 | 0.00 | 0.00–0.01 |
+| Idle Interrupt Wake-up Frequency/Seconds | 0.00 | 0.00 | 0.00 | 0.00–0.00 |
+| Idle JS heap (MB) | 5.30 | 5.30 | 5.30 | 5.30–5.30 |
+| Maximum increment of JavaScript heap in MB | 0.20 | 0.20 | 0.20 | 0.20–0.20 |
+| Maximum increment of the quiescent node | 31 | 31 | 31 | 31–31 |
 
-### 客户端与执行端
+### Client and backends
 
-末测跑满真实窗口三轮 50 次切换、三段 30 秒滚动、30 次原生输入和 30 次打开搜索。打包版另测新产物首开和三次进程冷启动，独立进程内执行 150 次逐次核验的切换，初始及每组后各静置 60 秒，最终核对完整历史未变。打包版三轮静置物理内存最大增量 0.446 MB，NSH 宿主的静置节点从 427 到 458 后保持不变。有限观察期无法证明长期无泄漏。
+The final test involved 50 switches between different windows, 30 seconds of scrolling across three sections, 30 times of using native input, and 30 times of opening the search function. The packaged version also tested new features such as initial process startup and three-time process cold start. Independent processes were subjected to 150 iterations of verification. The initial state and each subsequent state were left unchanged for 60 seconds each. The final verification ensured that there were no changes in the entire history. The maximum increase in physical memory for the packaged version was 0.446 MB. The number of nodes in the NSH host remained unchanged from 427 to 458. The limited observation period did not provide evidence of long-term leakage.
 
-本地 8 个执行端替身都完成了首发、原线程续聊与取消。9 项真实 CLI 离线探测共 27 次，成功 24 次，强制回收 0 次。Grok 1.7.0 三轮均要求认证，未评级。另列的 grokCli 1.0.122 三轮成功。未借用个人登录，未访问在线模型。未测真实推理、从发送到线上结果的时间、物理屏幕呈现、整机耗电和其他平台。
+All 8 local backend doubles completed first send, resumption of the original thread, and cancellation. Across 9 real CLI offline probes, 24 of 27 runs succeeded with 0 forced cleanups. Grok 1.7.0 required authentication in all three runs and was ungraded. The separately listed grokCli 1.0.122 succeeded in all three. No personal logins or online models were used. Real inference, latency to online results, physical screen presentation, whole-machine energy consumption, and other platforms were untested.
 
-### 功能检查与中止记录
+### Functional checks and aborted runs
 
-- 末测完整运行 `bun run check`，主测试集 862 项通过，14 项跳过，失败及意外启动均为 0。独立 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml` 通过 252 项，忽略 14 项。两套检查有重叠。额外运行 `bun run perf:native editor`，通过 macOS 草稿隔离、撤销、重做、选区和组字检查。`bun run perf:storage` 通过全部 12 组，涵盖空库、最多 10,000 个会话、10,000 轮对话、附件、并发读写及恢复点。
-- 解锁后独立打包版启动检查成功。期间一次完整评测在打包版第三组切换前未同时读到两个会话按钮，前两组已完成。该次中止，无评分，未沿用中途样本。用两次不完整扫描再恢复的合成测试复现原先一次读取即失败的情况。观测程序改为只在操作前有限重读，同一遍必须读到两个按钮，持续缺失仍失败。原测试失败，修改后通过，随后从头跑完。实际缺失按钮的系统原因未确定。
-- macOS 启动期有沙盒扩展权限提示。完成的两份评分均通过真实打包产物的输入框、末条回复、两个会话、每次选择与最终历史校验。未降低验证条件，未用宿主样本替换打包版。所有负载均使用合成数据，未做人工用户任务验收。
+- The `bun run check` test was successfully executed. 862 items passed, 14 items were skipped, and there were 0 failures and unexpected starts. Running `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml` resulted in 252 items passing and 14 items being ignored. The two sets of checks overlap. Additionally, running `bun run perf:native editor` revealed that macOS draft-related checks, undo/redo/select/paragraphing checks all passed. The `bun run perf:storage` test also passed all 12 groups, covering empty libraries, up to 10,000 sessions, 10,000 rounds of dialogue, attachments, concurrent read/write operations, and recovery points.
+- The startup check for the standalone package after unlocking was successful. During this period, no two session buttons were simultaneously displayed before the third group of the package was switched. The first two groups have been completed. This aborting did not result in any scoring, and no samples from the middle were used. A synthetic test was performed using two incomplete scans, which replicated the situation where the first read attempt failed. The observation program was changed to only allow a limited reread before the operation; two buttons must be displayed in the same iteration. Continued absence of the buttons still led to a failure. The original test failed, but it was corrected and passed. The test was run from scratch again. The system reasons for the absence of the buttons have not been determined.
+- A prompt appears indicating that there is permission to expand the sandbox during the macOS startup process. Both of the two completed evaluations passed the checks for input fields of actual packaged products, final replies, two sessions, each selection, and final historical verification. The validation conditions were not reduced, and the packaged version was not replaced with host samples. All loads used synthetic data, and no manual user task acceptance was performed.
 
-### 退化告警与对照
+### Regression warnings and controls
 
-末测相对原始提交触发连续三轮告警的有打包版启动、新建会话、原生点击、粘贴关键词、OpenCode 续聊、GLM 续聊长尾、Grok 停止、Markdown 更新、工具输出界面更新、200 个会话的草稿文字写入、定时器后提交、列出文件、单文件差异和创建工作树。相对固定基线还需关注滚动帧、切换帧、GLM 续聊长尾与静置 JS 堆增量。相对解锁后首测，告警为进程启动、滚动帧和静置物理内存增量，其中物理内存增量的起点为零。独立评分是排查线索，以下交替测量单独看待。
+The last tests focused on various aspects such as package-based startup, new sessions, native clicks, paste of keywords, OpenCode continuation of conversations, GLM continuation of long-tail conversations, Grok termination, Markdown updates, updates to the tool output interface, writing draft text for 200 sessions, submission after timers, listing files, file difference, and creation of work trees. In addition to the fixed baseline, attention should also be paid to rolling frames, frame switching, GLM continuation of long-tail conversations, and changes in JS heap size. During the initial testing after the release, the alarms included process startup, rolling frames, and changes in physical memory size; the starting point for physical memory changes was zero. The individual scores serve as clues for troubleshooting, and the following measurements are measured separately.
 
-### 打包版交替启动
+### Alternating launches of packaged builds
 
-将原始提交与当前状态分别打包，用同一份会话库、相同辅助功能观测程序和新的隔离主目录，先旧后新交替运行。每侧首开单列，之后各测三个新进程。启动时间以窗口内同时出现末条回复与可用输入框为准，两侧均核对两个会话。保留 10 秒等待与 5 秒静置采样。
+Package the original submission and the current state separately. Use the same session library, the same accessibility observation program, and a new isolated root directory. Run the old one first, followed by the new one. Each new process is listed on a separate line. Start time is determined by the moment when the last reply and available input fields appear in the window. Both sides are checked for two sessions. A 10-second wait time and a 5-second standstill period are preserved for sampling.
 
-| 次序 | 原始提交 ms | 当前 ms | 原始提交静置 MB | 当前静置 MB |
+| Order | Original submission: ms | Current MS | Original submission remains in MB format. | Currently, the MB is stationary. |
 | --- | ---: | ---: | ---: | ---: |
-| 首开 | 955.03 | 877.47 | 52.04 | 51.71 |
+| First | 955.03 | 877.47 | 52.04 | 51.71 |
 | 1 | 242.84 | 242.00 | 52.61 | 54.00 |
 | 2 | 236.11 | 243.03 | 52.64 | 51.94 |
 | 3 | 218.23 | 236.72 | 52.43 | 52.18 |
 
-计分口径的三次进程启动中位数为 236.11 和 242.00 ms，当前慢 2.49%。静置物理占用中位数为 52.61 和 52.18 MB。各侧 4 次均通过，未复现两次独立评分间的 59.55% 启动耗时增幅。
+The median times for the three processes during scoring operations are 236.11 ms and 242.00 ms. Currently, the performance is 2.49% slower than normal. The physical resources that occupy these positions are 52.61 MB and 52.18 MB respectively. All sides passed the test 4 times, and no increase in startup time was observed, which is 59.55% lower than the increase observed in two separate tests.
 
-### 原生窗口切换与执行端复查
+### Retesting native window switching and backends
 
-两个版本的界面源码共用当前版本的 Release 原生测试宿主和原生扩展，隔离界面改动对耗时的影响。原生存储差异另用独立 Rust 程序测试。每轮先旧后新，各打开新的窗口，等末条回复可用后静置 60 秒，按原桌面脚本的切换顺序往返 25 次，并检查消息可见性。单位为 ms。每侧每轮 50 个样本，不舍弃开头，p95 取排序后第 48 个值。
+The interface source codes for the two versions share the same Release native testing host and native extensions. The impact of interface changes on time consumption is isolated. The differences in native storage are tested using a separate Rust program. Each round starts with the older version and then the newer one. A new window is opened for each iteration. After the last reply becomes available, it is left idle for 60 seconds. The switching sequence is repeated 25 times according to the original desktop script, and the visibility of messages is checked. The unit is measured in milliseconds. 50 samples are collected per side and per round. The p95 value is taken as the 48th value after sorting.
 
-| 轮次 | 旧 p50 | 新 p50 | 旧 p95 | 新 p95 | 旧最大 | 新最大 |
+| Run | old p50 | New p50 | old p95 | New p95 | Previous maximum | New maximum |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 231.309 | 233.269 | 252.189 | 264.748 | 346.330 | 362.711 |
 | 2 | 231.415 | 350.635 | 260.900 | 474.733 | 377.030 | 492.218 |
 | 3 | 352.926 | 238.762 | 492.044 | 257.276 | 504.870 | 381.156 |
-| 三轮中位数 | 231.415 | 238.762 | 260.900 | 264.748 | 377.030 | 381.156 |
+| Trinary median | 231.415 | 238.762 | 260.900 | 264.748 | 377.030 | 381.156 |
 
-6 组共 300 次点击均通过。当前 p95 中位数比原始提交高 1.47%。第二组新侧、第三组旧侧均出现接近 500 ms 的往返时间。这六组中帧监视器记录的最长帧为 85.74 ms，不能定位驱动往返的其余开销。两侧都未达到 100 ms 的原生交互目标。未对两个打包版交替测量物理屏幕呈现。
+All 6 groups, with a total of 300 clicks, passed the validation. The current p95 median is 1.47% higher than the original submission. Both the second group of new sides and the third group of old sides showed round-trip times of nearly 500 ms. The longest frame recorded by this six-group frame monitor is 85.74 milliseconds. The remaining overhead associated with the driver’s round-trip operations cannot be determined. Neither side has achieved the target of 100 ms for native interactions. No alternate measurements have been taken for the physical screens of the two packaged versions.
 
-8 个执行端采用相同的本地协议替身，先旧后新交替，3 对共 48 组。每组首发一次，续聊 13 次去掉前 3 次，取消 10 次。新建会话每轮汇总 8 个执行端。沿用评分程序检查阶段顺序、线程、正文和停止状态，48 组均通过，无意外执行端启动。以下是两次评分告警涉及的执行指标。单位为 ms，括号列出三轮范围，最大值覆盖所有保留样本。
+8 backend devices use the same local protocol, “test double”. The devices are alternated in order, with 3 pairs totaling 48 groups. Each group is tested once, and the process repeats 13 times, excluding the first 3 tests and the 10 tests that were canceled. Each new session summarizes 8 backend devices. The evaluation process continues to check the order, threads, text content, and stop status. All 48 groups passed the test, and no unexpected backend startups occurred. The following are the execution metrics related to the two evaluations. The units are in milliseconds, and the values are listed in parentheses for the range of three rounds. The maximum value covers all retained samples.
 
-| 指标 | 旧 | 旧最大 | 新 | 新最大 | 复测触发退化告警 |
+| Metric | old | Previous maximum | New | New maximum | Re-test Trigger Degradation Alerts |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 新建独立会话 p95 | 0.493（0.466–0.858） | 0.858 | 0.426（0.409–0.462） | 0.462 | 否 |
-| opencode 原线程续聊至正文 p50 | 2.008（1.999–2.121） | 2.863 | 1.980（1.911–1.987） | 3.000 | 否 |
-| claude 续聊至正文长尾 p95 | 28.654（28.472–29.613） | 29.613 | 27.328（26.975–28.002） | 28.002 | 否 |
-| glm 续聊至正文长尾 p95 | 29.642（26.296–33.165） | 33.165 | 27.205（26.429–31.993） | 31.993 | 否 |
-| grok 取消至确认保存 p95 | 2.615（2.435–2.644） | 2.644 | 2.612（2.538–3.008） | 3.008 | 否 |
+| Create a new independent session p95 | 0.493（0.466–0.858） | 0.858 | 0.426（0.409–0.462） | 0.462 | No |
+| opencode – Original thread; Resume the conversation to the main text; p50 | 2.008（1.999–2.121） | 2.863 | 1.980（1.911–1.987） | 3.000 | No |
+| Claude resumes the conversation to the main text. P95: Long tail keywords. | 28.654（28.472–29.613） | 29.613 | 27.328（26.975–28.002） | 28.002 | No |
+| glm Resume the conversation to the main text – Long Tail P95 | 29.642（26.296–33.165） | 33.165 | 27.205（26.429–31.993） | 31.993 | No |
+| Grok: Cancel to Confirm Save p95 | 2.615（2.435–2.644） | 2.644 | 2.612（2.538–3.008） | 3.008 | No |
 
-## 交替复测方法
+## Alternating retest procedure
 
-使用同一台 Apple M5，10 核、32 GiB，macOS 27.0 arm64，120 Hz，NSH 0.11.1（9b9260c），Rust 1.100.1，Bun 1.3.11。双方使用相同的合成数据、隔离目录和本机文件缓存。每侧三轮，每轮 23 个样本，去掉最先的 3 个。列出三轮 p50 中位数及范围、三轮 p95 中位数和保留的 60 个样本中最大值，单位为 ms。p50、p95 分别用排序后的第 10 和第 19 个值，倍数使用未舍入的 p50。统计量不同的结果不能直接相减或相加。
+The device uses an Apple M5 processor with 10 cores, 32 GiB of memory. The operating system is macOS 27.0 arm64; the refresh rate is 120 Hz. The version of NSH is 0.11.1 (9b9260c), Rust version is 1.100.1, and Bun version is 1.3.11. Both parties use the same synthetic data, isolated directories, and local file caching mechanisms. Each side of the three-run contains 23 samples; the first 3 samples are excluded. List the median and range of the third percentile (p50), as well as the median of the fifth percentile (p95), and the maximum value of the 60 retained samples. All values are given in milliseconds. p50 and p95 are respectively the 10th and 19th values after sorting. For the multiples, the unrounded p50 value is used. Results with different statistics cannot be directly subtracted or added together.
 
-无窗口测试运行 `sh tests/test.sh <入口> --release`，NSH 测试宿主实查为 `target/debug/nsh-app-kavo-native-test`。Rust 使用独立 Release 测试程序。以下专项均无意外 CLI 启动和断言失败。分批搜索和工具输出按[评测规则](../../perf/EVALUATION.md)单独运行，未修改评分权重、负载或等待时间。
+Windowless test execution: `sh tests/test.sh <entry-point> --release`. The NSH test host is located at `target/debug/nsh-app-kavo-native-test`. Rust uses a separate release test program. All tests in the following sections have no unexpected CLI startup or assertion failures. Batch searches and tool outputs are run separately according to the [Evaluation Rules](../../perf/EVALUATION.md). The scoring weights, load, and waiting times have not been modified.
 
-### 工具输出
+### Tool output
 
-解锁后首次评分的工作区与新增改动之间先旧后新交替。用 `bun run perf --output` 复测。原先每个分片都用正则检查整段已保留文本的末尾，改为只检查截断位置前的 UTF-16 码元。用空串、合法代理对、孤立高低代理、换行、上限内外和已截断状态检查一致性。仅测状态更新，未含执行命令、渲染和保存。
+The workspace for the first scoring after unlocking will alternate between the old and new changes. Re-test using `bun run perf --output`. Previously, a regular expression was used to check the end of the entire retained text for each segment. Now, only the UTF-16 code units before the truncation point are checked. Check the consistency using empty strings, valid proxies, isolated high and low proxies, line breaks, upper and lower limits, and truncated status. Only the status update is tested; commands, rendering, and saving are not included.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | output8 | 0.029（0.024–0.066） | 0.004（0.004–0.008） | 0.075 / 0.006 | 0.098 / 0.025 | 7.25× |
 | output256 | 35.143（34.742–40.041） | 0.230（0.230–0.232） | 37.733 / 0.254 | 45.725 / 0.592 | 152.80× |
 | output1024 | 135.834（134.780–141.926） | 0.884（0.874–0.908） | 148.709 / 0.971 | 173.272 / 1.173 | 153.66× |
 
-### 分批历史搜索
+### Batched history search
 
-同样先旧后新交替，用 `bun run perf --search` 复测。保留每批展示结果的时机和按标题前缀优先、再按侧栏顺序的排序。查询词或本地数据变更时重新计算本地命中，每批返回时只合并已加载的命中与历史结果。query 计粘贴关键词，older 计时钟快进后各批结果合并。每批最多 256 个会话，只返回每批首个会话的匹配项。计时不含真实防抖等待、磁盘访问和屏幕呈现。
+The process also involves alternating between old and new results. Use `bun run perf --search` for re-computation. The timing for displaying results per batch should be carefully managed, with priority given to results with matching keywords or those sorted by sidebar order. When query terms or local data change, the local hit count is recalculated. Only the loaded hits and historical results are combined when each batch is returned. The query count includes the number of keywords entered; older results are combined after the timer has elapsed. Each batch can contain up to 256 sessions, and only the matching items from the first session in each batch are returned. The timer does not include actual blocking delays, disk access, or screen rendering time.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | query25 | 0.478（0.457–0.489） | 0.480（0.471–0.539） | 0.549 / 0.622 | 0.656 / 0.899 | 1.00× |
 | older25 | 0.292（0.292–0.314） | 0.260（0.242–0.308） | 0.369 / 0.370 | 0.715 / 0.570 | 1.12× |
@@ -142,20 +142,20 @@
 | query10000 | 30.749（30.329–31.006） | 26.271（25.955–27.060） | 33.788 / 27.303 | 36.082 / 30.933 | 1.17× |
 | older10000 | 1250.644（1229.839–1258.346） | 30.204（29.816–30.722） | 1385.375 / 31.124 | 1576.360 / 36.438 | 41.41× |
 
-另用同一测试替身让每个请求范围都返回匹配，保持分批顺序、数量和内容断言。此组反映大量命中时的额外工作。
+Use the same test double for each request, ensuring that each request returns a matching result. Maintain the batch order, quantity, and content assertions. This set reflects the additional work that occurs when there are many hits.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | query500 | 1.891（1.855–1.981） | 1.700（1.685–1.820） | 2.598 / 2.089 | 2.943 / 2.591 | 1.11× |
 | older500 | 7.847（7.602–7.895） | 4.931（4.849–5.010） | 8.744 / 5.261 | 10.394 / 6.807 | 1.59× |
 | query2000 | 6.495（6.327–6.595） | 5.641（5.609–5.736） | 7.122 / 6.813 | 8.181 / 16.360 | 1.15× |
 | older2000 | 64.112（62.946–64.300） | 19.482（19.216–19.904） | 71.376 / 23.487 | 81.017 / 71.735 | 3.29× |
 
-### 常规界面负载
+### Typical UI load
 
-以首次评分的工作区为对照。包含空工作区、恢复、打开搜索、输入关键词、打开目标会话、长会话滚动、输入和纯文字提交。先旧后新时，部分轮次两侧差异大，反转顺序再跑三对。两组分列。
+Compare with the first-scored workspace. It includes empty workspaces, restoration, opening searches, entering keywords, opening target sessions, long session scrolling, entering and pure text submissions. When comparing the old with the new, there are significant differences between the two sets of data. The order was reversed, and then three pairs were run again. The results are presented in two columns.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | empty | 17.162（17.026–18.042） | 18.236（17.071–20.441） | 18.685 / 21.054 | 22.507 / 44.144 | 0.94× |
 | restore | 29.519（29.020–30.232） | 32.041（28.874–39.976） | 31.642 / 36.322 | 37.726 / 88.877 | 0.92× |
@@ -166,9 +166,9 @@
 | input | 0.537（0.492–0.544） | 0.578（0.493–0.961） | 0.632 / 0.775 | 1.171 / 7.252 | 0.93× |
 | flush | 0.045（0.045–0.050） | 0.050（0.046–0.108） | 0.085 / 0.101 | 0.101 / 2.423 | 0.90× |
 
-先新后旧的复测如下。
+The retesting process is as follows: first, the new items are tested, and then the old ones.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | empty | 19.572（17.828–20.983） | 18.765（17.723–23.018） | 29.055 / 23.690 | 37.917 / 29.358 | 1.04× |
 | restore | 33.140（29.899–39.344） | 31.883（29.983–39.098） | 58.054 / 34.611 | 74.527 / 55.132 | 1.04× |
@@ -179,11 +179,11 @@
 | input | 0.639（0.492–0.761） | 0.564（0.479–0.811） | 1.066 / 1.052 | 5.540 / 1.988 | 1.13× |
 | flush | 0.052（0.044–0.084） | 0.048（0.042–0.087） | 0.107 / 0.105 | 2.845 / 0.315 | 1.08× |
 
-### 同一事务内读取不同会话
+### Reading multiple sessions in one transaction
 
-只比较复用 SQLite 轮次和消息查询语句的改动，先旧后新交替。每次读取重新绑定会话和范围，不缓存查询数据。保留对序号、条数、末轮状态和多余消息的校验。另用 1、0、23、2 轮的四个会话核对内容，再删除末会话的一条消息，验证完整读取拒绝损坏的记录。前后两份程序均通过。用 `perf_store`、`perf_selection` 和 `perf_score_migration` 测完整快照、选择、纯文本增量及旧库迁移。
+Only compare the changes in the SQLite iteration and message query statements. The old versions are replaced by the new ones in sequence. Each read operation re-binds the session and range, and query data is not cached. Checks for sequence numbers, number of items, the status of the last iteration, and any redundant messages are retained. The verification for the last session is performed using the data from sessions 1, 0, 23, and 2. Then, the last message in the last session is deleted to verify that the entire data is read without any corruption. Both versions of the program pass the verification. `perf_store`, `perf_selection`, and `perf_score_migration` are used to test the complete snapshot, selection, plain-text incremental, and old database migration.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | migrate | 100.956（98.172–101.249） | 99.305（89.801–99.425） | 122.735 / 107.914 | 161.059 / 124.924 | 1.02× |
 | full200 | 13.053（11.887–13.120） | 11.712（11.521–12.064） | 17.893 / 12.895 | 21.451 / 13.995 | 1.11× |
@@ -195,11 +195,11 @@
 | draft1 | 0.367（0.313–0.370） | 0.341（0.323–0.344） | 0.546 / 0.551 | 1.199 / 0.769 | 1.08× |
 | draft200 | 0.592（0.566–0.725） | 0.656（0.607–0.766） | 0.703 / 0.795 | 1.739 / 1.151 | 0.90× |
 
-### 原始提交与全部改动
+### Original commit and all changes
 
-从 `4e72877b2` 单独导出源码，与同一机器上的最终工作区先新后旧交替。界面使用原有的 `suite(23)` 与 `streamSuite(23)`，使用本地存储和执行端替身。原生测试运行 `perf_` 对应的六项 Rust 负载，跳过专供桌面初始化的 `perf_desktop`，覆盖真实临时 SQLite、Git 工作树、文件和 PTY。
+The source code is exported from `4e72877b2` separately, with the final workspace on the same machine being updated in a sequence of new and old elements. The interface uses the existing `suite(23)` and `streamSuite(23)`, with local storage and backend test double. The native test runs the six Rust loads corresponding to `perf_`, skipping the `perf_desktop` specifically for desktop initialization, and covering real-time SQLite, Git worktree, files, and PTY.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | empty | 16.462（16.408–18.110） | 16.786（16.324–29.669） | 17.107 / 20.167 | 21.847 / 37.081 | 0.98× |
 | restore | 28.079（28.059–31.864） | 28.256（27.207–52.875） | 29.689 / 32.760 | 35.786 / 80.229 | 0.99× |
@@ -214,7 +214,7 @@
 | long | 2.121（2.117–2.243） | 2.124（2.112–2.368） | 2.178 / 2.230 | 2.500 / 3.535 | 1.00× |
 | tool | 2.378（2.378–2.569） | 2.584（2.492–3.374） | 2.456 / 2.711 | 3.214 / 7.160 | 0.92× |
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | files | 2.254（2.232–2.308） | 2.276（2.227–2.290） | 2.864 / 3.017 | 3.998 / 3.788 | 0.99× |
 | diff | 23.671（23.028–26.740） | 25.238（23.435–26.736） | 25.838 / 36.713 | 40.706 / 42.979 | 0.94× |
@@ -230,9 +230,9 @@
 | draft200 | 0.439（0.421–0.465） | 0.469（0.456–0.611） | 0.505 / 0.520 | 0.558 / 0.889 | 0.94× |
 | terminal | 15.328（15.074–15.517） | 15.286（14.602–15.342） | 15.704 / 15.618 | 21.816 / 16.383 | 1.00× |
 
-先旧后新再跑三对，观察不同顺序下的波动。
+First, run the old version and then the new version three times. Observe the fluctuations under different orderings.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | empty | 18.832（17.557–19.492） | 18.163（17.907–30.694） | 21.939 / 19.762 | 25.949 / 50.357 | 1.04× |
 | restore | 32.174（30.771–34.053） | 31.590（29.862–54.762） | 39.548 / 34.051 | 46.225 / 108.297 | 1.02× |
@@ -247,7 +247,7 @@
 | long | 2.200（2.093–2.318） | 2.255（2.208–7.019） | 2.451 / 2.384 | 2.618 / 10.392 | 0.98× |
 | tool | 2.677（2.650–2.678） | 2.898（2.600–4.641） | 2.867 / 3.254 | 3.027 / 11.570 | 0.92× |
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | files | 2.800（2.440–3.043） | 2.721（2.263–3.195） | 4.363 / 4.638 | 6.194 / 6.796 | 1.03× |
 | diff | 29.605（28.317–36.731） | 38.268（24.964–41.000） | 62.316 / 45.846 | 93.053 / 65.555 | 0.77× |
@@ -263,4 +263,4 @@
 | draft200 | 0.636（0.497–0.706） | 0.501（0.489–0.689） | 0.794 / 0.687 | 1.012 / 4.115 | 1.27× |
 | terminal | 15.180（15.054–15.206） | 14.823（14.678–15.047） | 15.629 / 15.570 | 25.159 / 16.567 | 1.02× |
 
-两种顺序均未满足三对都变慢、p50 增幅至少 10% 且大于原极差的联合判据。打开搜索的中位数两组均有改善，但第二组新侧有一次 209.347 ms 的长尾。410 行工具输出的界面测试两组中位数都慢约 8%，与只测输出追加的结果不同。第二组 Git 差异、创建工作树的中位数分别多 8.663、22.283 ms，范围重叠，创建工作树最多 288.066 ms。这是 Rust 测试中包含子进程和文件系统操作的计时，未观察到主循环阻塞的时长。未把这些变动视作确定收益。
+Neither of the two sequences meets the combined criteria: both pairs become slower, the p50 increase is at least 10%, and the difference is greater than the original median. The median for both groups improved after the search, but the second group had a longer tail with a duration of 209.347 ms. The interface output from the 410 lines of tools shows that the median is about 8% slower for both groups, which is different from the results obtained from testing only the additional output. The medians for Git differences and creating worktrees in the second group are 8.663 ms and 22.283 ms higher, respectively, with a range overlap. The maximum time for creating a worktree is 288.066 ms. This includes the timing of subprocesses and file system operations in the Rust tests. No duration of main loop blocking was observed. These changes are not considered to be a definite gain.

@@ -1,100 +1,100 @@
-# Kavo 研究｜一个 Agent 做完的工作，能让后来的人持续少做多少？
+# How much work can one agent save future team members?
 
-2026-12-28 · 第二阶段 05 · GPT-6.3 Astra × Kimi K3.2 Flash · 固定快照 `9a9260b`
+2026-12-28 · Phase 2 · 05 · GPT-6.3 Astra × Kimi K3.2 Flash · Fixed snapshot `9a9260b`
 
-**一个成员做过的工作可以在交接后反复起作用。还没有证据表明集体生产力会随时间持续增长。** 两名模型分别提交一份兼容配置，程序从中验证、收录八条规则。新会话的另一名模型接手后，48 道题合计从 37 道正确提高到 46 道。九处净增中，八处是把方法用在新输入上，一处是查到原先见过的映射。
+**One member’s work can keep paying off after a handoff. We have yet to establish sustained growth in team productivity.** Each model submitted a compatibility configuration. The program validated and stored eight rules from those submissions. When the other model took over in a fresh session, the combined score rose from 37 to 46 correct answers out of 48. Eight of the nine net gains came from applying a method to new inputs. One came from looking up a previously seen mapping.
 
-**最值得先做的是保存可验证的成果，允许程序直接复用。** 全部发给模型，前三批与按需发送同分。直接看相关样例也能同分。按需发送的好处是少占上下文。第四批有两道题，即使拿到正确配置，模型仍然答错。同一配置交给程序，48 道都与参考版本一致。
+**The most worthwhile task is to preserve verifiable results, allowing the program to reuse them directly.** All will be sent to the model. The first three batches are sent on a demand-based basis. It’s also possible to get the same results by referring to relevant examples. The advantage of sending on a demand basis is that it takes up less context. The fourth batch contains two questions. Even with the correct configuration, the model still answers these questions incorrectly. When the same configuration is given to the program, all 48 questions are answered correctly, consistent with the reference version.
 
-[实验材料与复跑](phase2/commons/README.md) · [集体知识库](phase2/commons/store.json) · [逐题数据](phase2/commons/results.json) · [上轮异构团队实验](AGENT-HETEROGENEOUS-TEAM.md)
+[Experimental materials and repeated runs](phase2/commons/README.md) · [Collective knowledge base](phase2/commons/store.json) · [Single-item data](phase2/commons/results.json) · [Previous Heterogeneous Team Experiment](AGENT-HETEROGENEOUS-TEAM.md)
 
-## 1. 一次劳动怎样留给集体
+## 1. Preserving one member's work for the team
 
-[上轮](AGENT-HETEROGENEOUS-TEAM.md)里，Kimi 一条校准零分的检查捕捉到了引用字节上限的错误。我们手动把它补给了 Astra。这次要消除的环节，就是每次都靠人认出哪条经验有价值，再替下一个人整理。
+In the [previous round](AGENT-HETEROGENEOUS-TEAM.md), a Kimi check that scored zero in calibration caught a quote byte-limit error. We passed it to Astra manually. This study asks whether we can eliminate the need for someone to recognize useful experience and prepare it for the next person each time.
 
-把任务设成迁移旧客户端行为。作者拿到 Kavo 真实函数对合成输入的返回值，推断参数供新实现复用。**交付兼容配置就是它的本职工作。** 不要求它另外写总结、挑选给谁看或维护经验文章。任务结束后，程序处理这份结构化交付物。
+Set the task to migrate the behavior of the old client. The author obtains the return value from the Kavo’s real function for synthesis input, and the inferred parameters are reused in the new implementation. **Ensuring compatibility with existing configurations is its main task.** There is no need for additional summaries, selection of who to show them to, or maintenance of experience articles. After the task is completed, the program processes this structured deliverable.
 
-| 成果来源 | 完成的工作 | 另一人何时需要 |
+| Source of Results | Completed work | When will another person need it? |
 | --- | --- | --- |
-| Kimi K3.2 Flash | Q 引用条数与字节上限、P 任务状态与截断、U 缓存命中率、E 推理档位格数 | Astra 前三批取 Q、P、U，第四批取 E、Q |
-| GPT-6.3 Astra | C 评论字节上限、N 主题重名、F 百分比显示、S 选区是否可引用 | Kimi 前三批取 C、N、F，第四批取 S、C |
+| Kimi K3.2 Flash | Q: Number of citations, byte limit; P: Task status and truncation; U: Cache hit rate; E: Number of inference levels | Astra’s first three batches are labeled as Q, P, and U, while the fourth batch is labeled as E and Q. |
+| GPT-6.3 Astra | C: Maximum number of comments per byte; N: Duplicate names for topics; F: Percentage display; S: Whether the selection can be referenced | For Kimi, the first three batches use C, N, F, while the fourth batch uses S, C. |
 
-以 Kimi 的 Q 为例。它从八个输入输出对中给出 `[64,64000,3,false,true]`。验证器核对后，把这组参数与项目、版本、操作、来源和验证次数一起保留。Astra 接到引用任务时，只收到对应的具名参数。已有 64 条时优先报条数错误，文本上限 64,000 字节，一个题内汉字占三个字节，末尾空格也计数。它无需查看 Kimi 当时的对话。
+Take Kimi’s Q as an example. It outputs `[64,64000,3,false,true]` from eight input-output pairs. After verification, this set of parameters is stored together with the project, version, operation, source, and number of verifications. When Astra receives a reference task, it only receives the corresponding named parameters. When there are 64 items, an error message is displayed for the number of items. The maximum text length is 64,000 bytes. A Chinese character occupies three bytes, and trailing spaces are also counted. Astra does not need to check Kimi’s previous conversation.
 
-这里有三种不同的权利。**授权范围内人人可用，具体任务只取所需，单个贡献者无权单方面覆盖已有规则。** 是否能用由证据和范围决定，与接收者过去贡献多少无关。集体长期保存的是可复用的成果，Context 是本次工作临时装入的那一部分。
+There are three different types of rights here. **Everyone within the scope of authorization can use them; the specific tasks are limited to what is necessary. A single contributor has no right to override existing rules unilaterally.** Whether or not something can be used depends on evidence and scope, and has nothing to do with how much the recipient has contributed in the past. What is preserved collectively over time is reusable output; the Context refers to that part that is temporarily stored during this task.
 
-## 2. 自动沉淀和按需分配怎样运行
+## 2. Automatic capture and on-demand distribution
 
-| 时机 | 程序已经做的事 | 边界 |
+| Timing | The program has already done the work | Boundary |
 | --- | --- | --- |
-| 工作交付 | [采集器](phase2/commons/collect.mjs)从完成的配置取出预定字段，拆成独立条目，剔除多余上下文 | 需要已有的任务结构，尚不能从任意聊天中发现经验 |
-| 候选入库 | [验证器](phase2/commons/library.mjs)检查类型、运行原样例和额外测试。八个接口共 147 次检查，去重后 128 个输入 | 通过有限测试只说明在这些输入上成立 |
-| 领取任务 | [分发器](phase2/commons/packet.mjs)按项目、提交、授权、操作查找，按任务去重，输出参数 | 输入带有可靠操作名。没有测自然语言搜索命中率 |
-| 运行 | 能确定执行的交给[独立 Worker](phase2/commons/receiver.mjs)。需要模型理解时可把规则装进题面 | 两条路径在本次平行测量，未接入产品的自动路由 |
-| 出现分歧 | 错误提交被拒绝，旧版保留。两份均通过旧样例却彼此矛盾时，该项暂停分发 | 后续仍需补反例和独立复核，不能靠投票消除分歧 |
+| Work Delivery | [Collector](phase2/commons/collect.mjs) extracts the scheduled fields from the completed configuration, breaks them into separate entries, and removes any redundant context. | A task structure is required; it’s not possible to extract any insights from arbitrary chats. |
+| Candidate storage | [Validator](phase2/commons/library.mjs) checks types, runs the original sample, and performs additional tests. There are 147 checks for the eight interfaces, and after deduplication, there are 128 inputs. | The limited testing only indicates that this holds true for these inputs. |
+| Claim tasks | [Distributor](phase2/commons/packet.mjs) allows searching by project, submission, authorization, and operation. It also removes duplicate tasks from the output. The output parameters are as follows: | Enter with a reliable operation name. No natural language search hit rate. |
+| Execution | For tasks that can be executed with certainty, assign them to the [Independent Worker](phase2/commons/receiver.mjs). If model understanding is required, the rules can be included in the problem description. | Two paths were measured in parallel this time; they were not connected to the automatic routing of the product. |
+| There are differences | Error submission rejected; the old version remains. When both versions pass the old samples but are contradictory, the distribution of this version is paused. | Further examples and independent reviews are still needed. Disagreements cannot be resolved through voting. |
 
-模型提交的八项均通过校验。研究者预先提供了数据结构、解释器、验证程序和任务标签，也负责在 Codex 与 OpenCode 之间传递题面和返回数据。**从结构化成果到知识条目，再到接手者材料的选择是自动的。** 没有把原始会话写进项目，也没有部署常驻监听服务。
+All eight model submissions passed validation. The researcher supplied the data structure, interpreter, validator, and task labels in advance and relayed questions and results between Codex and OpenCode. **Conversion of structured work into knowledge entries and selection of material for the next person were automatic.** No original conversations were stored in the project and no persistent listener was deployed.
 
-## 3. 原作者退出后，另一人能用多久
+## 3. How long does a method remain useful after its author leaves?
 
-每个条件各开一个独立会话。前三批合用同一份答卷，每批每人六题，中间不给反馈。第四批另开新会话，重新读取持久化库，首次用到 E 和 S。四个条件比较的是同一批问题，模型不看源代码。每行输出须完全相同才得分。
+Each condition ran in a separate session. The first three batches shared one response sheet, with six questions per member per batch and no interim feedback. The fourth batch started a new session, reloaded the persistent library, and introduced E and S. All four conditions used the same questions. The models could not see the source code. Each output line had to match exactly to earn credit.
 
-| 接手者获得的材料 | 第一批 | 第二批 | 第三批 | 前三批共 36 题 | 两人附加材料合计 |
+| Recipient: The materials obtained. | The first batch | The second batch | Third batch | The first three batches total 36 questions | Total additional materials for two people |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 只有任务说明 | 11 | 9 | 8 | 28 | 0 字节 |
-| 相关的原始样例 | 12 | 12 | 12 | 36 | 1,587 字节 |
-| 按需读取对方的配置 | 12 | 12 | 12 | 36 | 783 字节 |
-| 读取全部八项配置 | 12 | 12 | 12 | 36 | 1,864 字节 |
+| Only task descriptions are included. | 11 | 9 | 8 | 28 | 0 바이트 |
+| Related original samples | 12 | 12 | 12 | 36 | 1,587 bytes |
+| Read the other party’s configuration as needed | 12 | 12 | 12 | 36 | 783 bytes |
+| Read all eight configurations | 12 | 12 | 12 | 36 | 1,864 bytes |
 
-两个方向各从 14/18 升到 18/18。Astra 多答对了任务状态、标题截断和引用上限等四题。Kimi 增加的四题全部来自百分比显示，例如 200 ppm 要显示为 `<0.1%`。**不能把八处增益理解成八条规则都提高了表现。**
+Both directions have been adjusted from 14/18 to 18/18. Astra correctly answered four questions regarding task status, header truncation, and the limit on quotes. The four additional questions added by Kimi all involve percentage displays; for example, 200 ppm should be displayed as `<0.1%`. **It cannot be interpreted as eight rules that improve performance.**
 
-第四批合计从 9/12 到 10/12。Astra 从 5 到 6，Kimi 仍是 4。按[事先约定](phase2/commons/design.md)，四批合计净增分别为 1、3、4、1，达到每批大于零的条件。但第四批的增益只来自推理档位 `max` 对应四格，这个映射在贡献者原样例里出现过。去掉三道重复输入，两组都只对了 7/9。因而要分开讨论**旧知识仍然可查**与**在新问题上仍然有效**。
+The total for the fourth batch ranges from 9/12 to 10/12. For Astra, it increases from 5 to 6, while for Kimi, it remains at 4. According to the [prearranged agreement](phase2/commons/design.md), the net increases for the four batches are 1, 3, 4, and 1, respectively, ensuring that each batch has a positive value. However, the increase in the fourth batch comes only from the `max` reasoning level, which is represented by four grids. This mapping has already appeared in the contributor’s original example. After removing the three duplicate inputs, both groups only achieved a gain of 7/9. Therefore, it is necessary to discuss separately whether the **old knowledge is still useful** and whether it **still applies to new problems**.
 
-### 再换一批没见过的输入
+### Another batch of unseen inputs
 
-发现第四批有重复后，补做一次探索性复测。从程序复用样本中按固定 Git 提交号抽 24 道题，不与作者样例、入库验证或主试验重合。两个方向分别另开无材料和按需会话，仍用原库，未追加规则，未使用下文的条件表达式。
+After identifying duplicates in the fourth batch, a further exploratory retest was conducted. 24 questions were selected from the program reuse sample based on a fixed Git commit number, and these questions did not overlap with the author’s examples, database validation, or the main test. The two directions were tested separately, with no materials provided and based on demand. The original database was used, no additional rules were applied, and conditional expressions from the following text were not utilized.
 
-| 接手方向 | 无材料 | 取同伴配置 | 净增 |
+| Takeover direction | No materials | Select companions configuration | Net increase |
 | --- | ---: | ---: | ---: |
-| Kimi 贡献，Astra 接手 | 9/12 | 12/12 | +3 |
-| Astra 贡献，Kimi 接手 | 7/12 | 10/12 | +3 |
-| 合计 | 16/24 | 22/24 | +6 |
+| Kimi contributed, and Astra took over | 9/12 | 12/12 | +3 |
+| Astra contributed, and Kimi took over | 7/12 | 10/12 | +3 |
+| Total | 16/24 | 22/24 | +6 |
 
-两次交接都能观察到收益。Kimi 仍错在 S 类两个单轴为正的输入。样本来自既定生成器，部分结构高度相似，例如三条主题名冲突的形式相同。这是作者离开后仍可迁移的证据，不能当作跨项目、跨月或多轮累积增长的证据。
+Both instances of handoff show gains. The issue with Kimi still lies in two inputs of the S class where the single axes are positive. The samples come from a predefined generator, and some structures are highly similar. For example, the forms of three topic names that conflict are identical. This is evidence that the results can be transferred after the author’s departure, but it cannot be considered as evidence of cumulative growth across projects, months, or multiple rounds.
 
-## 4. 为什么给对了经验还是会错
+## 4. Why the right information can still lead to wrong answers
 
-第四批里，选中文字的框宽为 0、高为 16，或宽为 8、高为 0。真实函数都允许生成引用。Kimi 在无材料和按需两种情况下都判断为不允许。检查交付物后，Astra 写下的参数是正确的，规则要求至少一个维度为正。
+In the fourth batch, the selected text will have a width of 0 and a height of 16, or a width of 8 and a height of 0. Real functions also allow for the generation of references. Kimi is determined to be not allowed in both cases where no materials are available and when it’s required on a case-by-case basis. After checking the deliverables, it was found that the parameters set by Astra are correct. The rules require that at least one dimension must be positive.
 
-我从同一份参数自动生成两个版本，未让原作者补充信息。用另外 12 个选区输入，每人每种呈现方式各起一次独立会话。这是看到失误后的补测。
+I generated two versions of the software from the same set of parameters, without asking the original author to provide additional information. I used another 12 electoral districts for input; each person was presented with each method in a separate session. This is a retest after identifying the mistake.
 
-| 交付方式 | Astra | Kimi | 单份题面 |
+| Delivery Methods | Astra | Kimi | Single question paper |
 | --- | ---: | ---: | ---: |
-| 具名参数，含 `minimumPositiveDimensions = 1` | 12/12 | 6/12 | 634 字节 |
-| 等价的条件表达式 | 12/12 | 12/12 | 618 字节 |
+| Named parameters, including `minimumPositiveDimensions = 1` | 12/12 | 6/12 | 634 bytes |
+| Equivalent conditional expressions | 12/12 | 12/12 | 618 bytes |
 
-表达式要求文本去掉首尾空白后非空、当前没有拖动，并且满足 `width > 0 OR height > 0`。参数组的六次错误恰好都是单轴为正。程序在宽高取负、零、正的 36 种组合中核对过两种表示的逻辑。**同一项集体知识可以有多种交付形式。** 当规则本身正确而接手者反复用错时，先改表达形式或直接执行，保留原始规则。这次只测了一个接口，每组一次，不能据此给某个模型永久指定偏好。
+The expression requires that the text, after removing the leading and trailing spaces, must be non-empty. Currently, the text is not dragged, and it must satisfy the condition `width > 0 OR height > 0`. The six errors in the parameter set are all single-axis positive values. The program has checked two logical representations among 36 combinations of negative, zero, and positive width and height. **The same collective knowledge can take various forms of delivery.** When the rules themselves are correct, but the recipient repeatedly uses them incorrectly, the expression form should be corrected or the rule should be executed directly, while retaining the original rule. This test only involved one interface, and each group was tested once. This cannot be used to permanently assign preferences to a specific model.
 
-## 5. 能节省多少劳动
+## 5. How much work can be saved?
 
-**先算上下文。** 前三批每个方向各请求一次，按需比全库少带 1,081 字节附加材料，减少 58.0%。比直接给相关样例少 804 字节，减少 50.7%。加上两边相同的题面，总输入分别是 2,929、4,010、3,733 字节。它们在这批题上同为 36/36。
+**First, calculate the context.** In the first three batches, each direction was requested once. Compared to the entire database, there is a 1,081-byte reduction in additional materials, a 58.0% decrease. This is also 804 bytes less than the direct use of relevant examples, a 50.7% reduction. Including the identical problem descriptions on both sides, the total input amounts are 2,929, 4,010, and 3,733 bytes, respectively. These amounts are also equal to 36/36 for all these problems.
 
-如果两位作者本来就要完成迁移，程序可以利用已经产生的交付物。如果专门请两人来提炼，光两份作者输入就有 4,228 字节。假定每轮重复相同规模、两个方向各一次，和转发原始样例相比，需要第六轮才能抵消这部分输入长度。这里没有算模型输出、推理、系统提示、工具、验证或人工整理，更不能据此推算钱或工时。
+If the two authors are already completing the migration, the program can utilize the deliverables that have already been created. If they are specifically hired to refine the work, the total amount of text input by the two authors alone would be 4,228 bytes. Assuming that each iteration has the same scale and occurs in both directions, it would take six iterations to offset the length of this input. This does not include model output, reasoning, system prompts, tools, verification, or manual organization. Furthermore, it is impossible to estimate the cost or man-hours based on this information.
 
-**再看能否跳过重复询问。** 新 Worker 从冻结库加载配置，在 48 道主试验题上与真实函数一致。另开四个 Worker，各处理 192 个互不重复的生成输入，合计 768/768 一致。这里有两个限制。
+**Let’s see if it’s possible to skip repeated inquiries.** The new Worker loads configurations from the frozen library. In the 48 main test questions, it operates in the same manner as the real function. Additionally, four other Workers are running, each processing 192 unique generation inputs. This results in a total of 768/768 consistency. There are two limitations here.
 
-- 这些是同一组规则在已覆盖输入类型上的反复执行。E 类生成输入都是未知档位，判断较简单。上面的 24 道复测题取自这 768 道，不再相加。
-- 研究者已经写好解释器，模型只贡献配置。只要 Kavo 现有函数可直接调用，就应优先调用。可移植配置更适合原函数不可用的环境，例如另一个客户端需要兼容已有行为。没有比较开发解释器的人力与长期维护成本。
+- These are the repeated executions of the same set of rules on the covered input types. The inputs generated by category E are all unknown levels, making the judgment relatively simple. The 24 test questions above are taken from these 768 questions, and they are not added together.
+- Researchers have already written the interpreter, and the model only contributes with configuration. As long as the existing functions in Kavo can be directly called, they should be prioritized. Portable configurations are more suitable for environments where the original functions are not available, such as when another client needs to be compatible with existing behaviors. There is no need to compare the manpower required for developing the interpreter and the long-term maintenance costs.
 
-**再用反例检查失效。** 假设引用上限从 64,000 改到 60,000 字节，继续使用旧配置会答错 12 项中的 8 项。按版本检查则暂停全部 12 项，零自动误用，也零自动完成。这次模拟只改变了门槛，未修改产品。另一项实验提交两份能通过相同旧测试的任务状态表，它们对一个未见状态有分歧。程序暂停分发该项，其他规则仍能用。**暂停的任务要计入未完成量。**
+**Another counterexample check is ineffective.** Assuming the maximum citation limit is reduced from 64,000 bytes to 60,000 bytes, continuing with the old configuration will result in 8 out of 12 tasks failing. A version check will pause all 12 tasks. The zero value will be automatically misused, and the zero value will also be automatically completed. This simulation only changes the threshold; the product itself remains unchanged. Another experiment involves submitting two task status sheets that pass the same old test, but they differ on one unseen status. The program pauses the distribution of this task, while other rules remain in effect. **Paused tasks should be counted as unfinished tasks.**
 
-## 6. 对 Kavo 的建议
+## 6. Recommendations for Kavo
 
-我会优先让项目接管那些已经产生、能复查、以后还会用到的工作成果。
+I will prioritize having the project take over those work results that have already been produced, can be reviewed, and will still be used in the future.
 
-1. **交付时自动提取。** 先接测试、迁移配置、已解决故障的最小复现。每条只保留适用范围、可执行方法、反例、验证依据和来源。普通聊天和未验证猜想不自动成为默认规则。
-2. **按任务分发。** 先判断当前任务缺什么。能直接调用已有函数就执行，能用已验证规则就返回结果。确需判断时只给相关条件。授权范围内的成员无需先贡献，也无需等待原作者上线。
-3. **分开记录三种失败。** 找不到时补索引，取到却用错时改交付方式，规则本身错误或过期时停止使用并复核。单次成功不自动取得全局覆盖权。
-4. **用新任务决定收益。** 记录每次独立验收通过的任务数、返工、过期拦截、实际 token 与人的介入时间。把原作者移出后，比较冻结库和持续更新库在相同后续任务上的净收益。连续几个版本仍有增益，才适合讨论集体生产力是否在增长。
+1. **Automatically extracted during delivery.** First, conduct tests, migrate configurations, and reproduce the resolved issues in the most basic manner. Only the scope of application, execution methods, counterexamples, verification basis, and sources should be included for each item. Unverified assumptions and general chat messages will not automatically become default rules.
+2. **Distribute by task.** First, determine what is missing from the current task. If a function can be called directly, execute it; if it can be processed using validated rules, return the result. Only when a judgment is necessary, provide the relevant conditions. Members within the authorized scope do not need to contribute or wait for the original author to go live.
+3. **Record three types of failures separately.** If the index cannot be found, supplement it. If the obtained index is used incorrectly, modify the delivery method. If the rules themselves are incorrect or have expired, stop using it and review it. A single successful operation does not automatically grant global coverage rights.
+4. **Determine revenue based on new tasks.** Record the number of tasks that pass the independent acceptance each time, rework, expiration interceptions, actual token usage, and the intervention time of people. Compare the net benefits of the frozen library and the continuously updated library in terms of subsequent tasks. Only when there is continued improvement in several versions is it appropriate to discuss whether the collective productivity is increasing.
 
-本轮验证了**一份可复查的劳动成果能脱离原作者，反复帮助另一位成员**。尚未验证普通开发活动会自动发现值得保存的知识，或一个持续扩大的知识库能长期降低项目总成本。
+This round of testing confirmed that **a reviewable work product can be separated from the original author and reused to assist another member**. It has not yet been verified whether regular development activities will automatically identify knowledge that is worth preserving, or whether a continuously expanding knowledge base can reduce the total cost of the project over the long term.

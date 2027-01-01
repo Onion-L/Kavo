@@ -1,46 +1,46 @@
-# Kavo · Agent 群组研究
+# Kavo · Research on agent teams
 
-第一阶段研究群组怎样积累能力。第二阶段研究有了公共能力后，谁能使用它、谁来安排工作、资源不够时又该优先满足谁。当前支持范围见[产品验收说明](../../PRODUCT.md)。
+Phase one asks how teams build capabilities. Phase two asks who can use shared capabilities, who assigns the work, and whose needs come first when resources are scarce. See the [product acceptance criteria](../../PRODUCT.md) for the current scope of support.
 
-## 第二阶段 · 生产关系与协作
+## Phase two · Relations of production and collaboration
 
-2026-12-28 · 前三项 P0 共用一套离线实验。实际运行 Kavo 函数和并发 Worker，其余调度方案用实测结果与提交历史回放。第 15 至 19 项由 Kimi K3.2 Flash 和 GPT-6.3 Astra 参与，依次考察共享方法、原作者退出后的经验复用、自主取用与协作、复核与结束，以及已完成的工作何时重开。
+2026-12-28 · The first three P0 studies share one offline experiment. It runs real Kavo functions and concurrent workers. Other scheduling policies are evaluated by replaying measurements and commit history. Studies 15 through 19 involve Kimi K3.2 Flash and GPT-6.3 Astra. They cover shared methods, reuse after the original author leaves, independent retrieval and collaboration, review and closure, and reopening completed work.
 
-| 研究 | 本轮发现 |
+| Study | Findings |
 | --- | --- |
-| 12. [生产关系，专家交出方法以后还要保留原分工吗？](AGENT-PRODUCTION-RELATIONS.md) | 接手者能复现原成绩。自由重组提高了校准成绩，换新改动却从 17/32 降到 13/32 |
-| 13. [自组织，三名成员能自己分好工作吗？](AGENT-SELF-ORGANIZATION.md) | 冲突后允许重选补上了 72 个空缺。局部让步在本轮追平集中派工，也存在需要第三人换位的反例 |
-| 14. [资源分配，算力不够时谁能得到帮助？](AGENT-RESOURCE-ALLOCATION.md) | 同样完成 49 项工作，最低覆盖率从 15.4% 到 53.8% 不等。另测不回传需求的项目与学习投入 |
-| 15. [异构团队，整套共享能胜过专家派工吗？](AGENT-HETEROGENEOUS-TEAM.md) | 初稿整套共享检出 20/32，派工 18/32。互看初稿并修订后，按相同规则再选，整套 14/32，派工 16/32 |
-| 16. [集体知识库，一个 Agent 的经验能持续帮助别人吗？](AGENT-COLLECTIVE-MEMORY.md) | 两名模型各贡献四条规则。双向接手从 37/48 升至 46/48。第四批去掉查表题后持平，另抽新题从 16/24 升至 22/24 |
-| 17. [没有固定负责人，谁发现缺口、找资料和补位？](AGENT-AUTONOMY.md) | 自评标出 15/17 处错误。自主取用和等张数推送均为 41/48。两组均分完六项工作。自行设计测试时，互看用例、补查资料后检出由 7/10 升至 10/10 |
-| 18. [谁可以发起复核，谁可以宣布完成？](AGENT-CLOSURE.md) | 完整用例组首轮判对 12/12。两组互补信息下，成员自行查证后均判对 12/12。仅声明的一次有效实验中，两人一致误退两包合格测试 |
-| 19. [工作已经结束，谁有权重新打开？](AGENT-REOPEN.md) | 两组互补实验中首轮共同提名均为 0，合并后均找全 9 项失效签认。模拟漏报时，只补查无人提名的事件找全 5/9 次，按变更接口补查找全 9/9 次 |
+| 12. [Do teams still need the same division of labor after experts share their methods?](AGENT-PRODUCTION-RELATIONS.md) | A successor reproduced the original score. Free recombination improved calibration but reduced detections on new changes from 17/32 to 13/32. |
+| 13. [Can three members divide up the work themselves?](AGENT-SELF-ORGANIZATION.md) | Allowing new choices after conflicts filled 72 gaps. Local concessions matched centralized assignment here, but a counterexample required a third member to swap positions. |
+| 14. [Who gets help when computing resources are scarce?](AGENT-RESOURCE-ALLOCATION.md) | Policies completed the same 49 tasks but minimum coverage ranged from 15.4% to 53.8%. We also tested projects that withhold demand information and investment in learning. |
+| 15. [Can sharing a complete suite outperform specialist assignment?](AGENT-HETEROGENEOUS-TEAM.md) | Sharing the initial suite detected 20/32 changes, compared with 18/32 for assignment. After peer review and revision, applying the same selection rules gave 14/32 for sharing and 16/32 for assignment. |
+| 16. [Can one agent's experience keep helping others?](AGENT-COLLECTIVE-MEMORY.md) | Each model contributed four rules. Combined scores for handoffs in both directions rose from 37/48 to 46/48. The fourth batch tied after excluding lookup questions. A fresh draw improved from 16/24 to 22/24. |
+| 17. [Who finds gaps, looks up information, and fills in without a permanent lead?](AGENT-AUTONOMY.md) | Self-assessment flagged 15/17 errors. Independent retrieval and automatic delivery of the same number of cards both scored 41/48. Both groups allocated all six tasks. When members designed tests, peer review and further retrieval improved detection from 7/10 to 10/10. |
+| 18. [Who can request a review or declare work complete?](AGENT-CLOSURE.md) | With full test cases, initial decisions were correct for 12/12 packets. Both groups with complementary information reached 12/12 after members requested checks. In the one valid declarations-only trial, both members wrongly rejected two valid packets. |
+| 19. [Who can reopen completed work?](AGENT-REOPEN.md) | Neither complementary trial had any joint first-round nominations. Combining nominations found all 9 invalid sign-offs in each trial. With simulated omissions, checking only events nobody nominated found everything in 5/9 trials. Checking by changed interface succeeded in 9/9. |
 
-**对 Kavo 的建议**　先让项目掌握能独立运行的检查。新成员无需先贡献，就能在授权范围内使用。遇到工作时先确认谁被阻塞、有没有替代办法，再看现成工具能否直接解决。剩下的工作才需要成员认领和协调。即使总完成量提高，也要单独检查哪些需求一直得不到服务。
+**Recommendations for Kavo** Give the project independently runnable checks first. New members should be able to use them within their permissions without contributing first. Find out who is blocked and what alternatives they have. Check whether existing tools can solve the problem directly. Only the remaining work needs members to claim and coordinate it. Track persistently unmet needs even when total throughput improves.
 
-**下一轮最值得验证的事**　成员能否从代码和测试中自动建立、维护和纠正验收依赖关系，发现漏报的影响范围？长期再让缺少原作者的团队在连续真实版本中，分别使用冻结库和持续更新的知识库。由独立复核记录通过验收的任务数、关键漏检、维护成本、模型用量和人的介入时间。
+**Next experiment** Can members infer, maintain, and correct acceptance dependencies from code and tests to discover overlooked effects of changes? Over the longer term, compare teams working without the original authors across consecutive real releases, using either a frozen library or a continuously updated one. Have independent reviewers record accepted tasks, critical misses, maintenance costs, model usage, and time spent on human intervention.
 
-[前三项实验复跑](phase2/README.md) · [异构模型实验复跑](phase2/heterogeneous/README.md) · [知识库实验复跑](phase2/commons/README.md) · [自主协作实验复跑](phase2/autonomy/README.md) · [复核与结束条件复跑](phase2/closure/README.md) · [重开实验复跑](phase2/reopen/README.md) · [最初的按需分配设想](AGENT-COMMUNISM.md)
+[Reproduce the first three studies](phase2/README.md) · [Heterogeneous models](phase2/heterogeneous/README.md) · [Knowledge base](phase2/commons/README.md) · [Independent collaboration](phase2/autonomy/README.md) · [Review and closure](phase2/closure/README.md) · [Reopening](phase2/reopen/README.md) · [Original proposal for allocation by need](AGENT-COMMUNISM.md)
 
-## 第一阶段 · 集体能力的形成与进化
+## Phase one · How collective capabilities form and evolve
 
-### 项目协作
+### Project collaboration
 
-1. [让 Agent 团队检查一个版本能否发布](PROJECT-AGENT-TEAM.md)
-2. [多个 Agent 协作时，需求改了要重查什么](AGENT-SWARM-CONTEXT.md)
-3. [「各尽所能，按需分配」在 Agent 群组中如何实现](AGENT-COMMUNISM.md)
+1. [Using an agent team to assess release readiness](PROJECT-AGENT-TEAM.md)
+2. [What should multiple agents recheck when requirements change?](AGENT-SWARM-CONTEXT.md)
+3. [How agents can contribute according to ability and receive according to need](AGENT-COMMUNISM.md)
 
-### 从经验到能力
+### From experience to capability
 
-4. [日常工作中的自动学习与互相纠错](AGENT-TEAM-LEARNING.md)
-5. [不同模型如何按需获取经验，控制上下文开销](AGENT-EXPERIENCE.md)
-6. [怎样把经验变成 Skill、工具和测试](AGENT-CAPABILITY-EVOLUTION.md)
-7. [怎样发现能力缺口、创造能力并证明进步](AGENT-CAPABILITY-DISCOVERY.md)
+4. [Automatic learning and mutual correction during everyday work](AGENT-TEAM-LEARNING.md)
+5. [Retrieving experience on demand across models while limiting context costs](AGENT-EXPERIENCE.md)
+6. [Turning experience into skills, tools, and tests](AGENT-CAPABILITY-EVOLUTION.md)
+7. [Identifying missing capabilities, developing them, and demonstrating progress](AGENT-CAPABILITY-DISCOVERY.md)
 
-### 自主运行与跨项目共享
+### Autonomous operation and sharing across projects
 
-8. [谁来验证会自己改评分规则的群组](AGENT-AUTONOMOUS-EVALUATION.md)
-9. [无人值守与学习机制的改进](AGENT-UNATTENDED-EVOLUTION.md) · [项目与全局的权责划分](AGENT-UNATTENDED-EVOLUTION.md#scope)
-10. [项目隔离下的能力发现、提炼、验证和共享](AGENT-ISOLATED-SHARING.md)
-11. [公共能力库如何扩展规则和验证方法](AGENT-SELF-EXTENDING-LIBRARY.md)
+8. [Who evaluates a team that can change its own scoring rules?](AGENT-AUTONOMOUS-EVALUATION.md)
+9. [Unattended operation and improvements to learning](AGENT-UNATTENDED-EVOLUTION.md) · [Project and global responsibilities](AGENT-UNATTENDED-EVOLUTION.md#scope)
+10. [Discovering, distilling, verifying, and sharing capabilities across isolated projects](AGENT-ISOLATED-SHARING.md)
+11. [Extending rules and verification methods in a shared library](AGENT-SELF-EXTENDING-LIBRARY.md)

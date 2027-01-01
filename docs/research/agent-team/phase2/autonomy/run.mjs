@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual as same } from "node:util";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rev, oracle } from "../commons/bench.mjs";
 import { apply, retrieve } from "../commons/library.mjs";
@@ -21,7 +22,13 @@ const frozen = {
   "suite.mjs":"9438b072aaad6d971abb6c4313caa79f943aea9d1210ad70e238a66e12982589",
   "suite-score.mjs":"7a4208d37f5973fd9f26490492ece4e19aee2165ee639623e6ec37d13af996df",
 };
-for (const [path,digest] of Object.entries(frozen)) {
+const originalDesign = execFileSync("git", [
+  "--no-replace-objects", "show",
+  "7c4e92fcffcc2708a2c314f3404f41a29094c92b:docs/research/agent-team/phase2/autonomy/design.md",
+]);
+assert.equal(hash(originalDesign), frozen["design.md"], "original design.md");
+const localFiles = { ...frozen, "design.md": "b60845db98441c454f0e507d0941423e3e3b68cbea9452231a05d3d0546f6de1" };
+for (const [path,digest] of Object.entries(localFiles)) {
   assert.equal(hash(await Bun.file(new URL(path,import.meta.url)).text()),digest,path);
 }
 

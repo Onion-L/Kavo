@@ -1,101 +1,101 @@
-# 架构约束与决策
+# Architecture constraints and decisions
 
-## 运行时
+## Runtime
 
-用户授权属于明确的操作与目标。打开应用、浏览历史、恢复窗口和切换会话都不能代替授权。长任务应独立于当前可见页面，切换界面不得改变任务归属。故障应限制在受影响的操作内。
+Users authorize a specific action on a specific target. Opening the app, browsing history, restoring a window, and switching sessions never grant permission. Long-running tasks must be independent of the visible page. Changing views must preserve task ownership. Contain failures within the affected operation.
 
-## 界面与原生接口
+## UI and native interfaces
 
-界面负责表达意图和展示证据。实际执行方在副作用发生前重新核对目标与权限，不依赖按钮是否可见或曾经可用。通用控件不得自行访问项目、存储和执行端。预览数据和正式数据必须隔离。
+The UI conveys intent and presents evidence. Immediately before causing a side effect, the executor must recheck the target and permissions, regardless of whether a button is visible or was previously enabled. General-purpose controls must never access projects, storage, or backends on their own. Isolate preview data from production data.
 
-## 存储与恢复
+## Storage and recovery
 
-执行端历史、本地对话和磁盘文件相互独立，缺少一项时不得用其余两项推断执行成功。
+Backend history, local conversations, and files on disk are independent. If one is missing, the other two cannot establish successful execution.
 
-可能产生副作用前先确保持久记录足以识别该操作。中断恢复时必须能区分确定未发出、已知结果和仍需核对。无法安全保存时禁止推进依赖该结果的动作。日常记录不应收集凭据、私有推理或无关原始通信。
+Before any possible side effect, persist enough information to identify the operation. After an interruption, distinguish requests known to be unsent, operations with known outcomes, and those that still need verification. If the outcome cannot be saved safely, block actions that depend on it. Routine records should exclude credentials, private reasoning, and unrelated raw traffic.
 
-### 从单绑定升级
+### Upgrading from a single binding
 
-旧记录缺少可靠来源时保留只读访问，不能猜测执行端、权限或线程，也不能从普通文本反推附件、技能或授权。格式不兼容或绑定冲突时停止迁移并保留原件。升级不得使旧任务重新获得执行机会。
+Keep legacy records readable in read-only mode when their origin is uncertain. Never guess the backend, permissions, or thread, or infer attachments, skills, or authorization from plain text. Stop migration on incompatible formats or conflicting bindings and preserve the originals. Upgrades must never allow old tasks to execute again.
 
-### 会话目录与消息
+### Sessions and messages
 
-工作区设置、会话目录、对话轮次和轮内消息分开保存。修改标题和草稿不重写已完成的对话。增量保存须校验原版本和保留范围，消息、附件引用、回执和选择在同一事务中生效。未加载的部分不代表空记录。
+Store workspace settings, the session index, turns, and messages within turns separately. Editing titles or drafts must leave completed conversations intact. Check the original version and retained range on incremental saves. Apply messages, attachment references, receipts, and selection in one transaction. Unloaded records must never be treated as empty.
 
-单轮追加和更新可以只读末轮，按原序号写回。唯一索引保证同一会话内的轮次键不重复，包括未加载的历史。保留范围、绑定或待答问题需要核对历史时，读取相关会话的完整记录。登记回执可按末轮核对请求。
+Appending or updating one turn may read just the last turn and write it back at its original position. A unique index prevents duplicate turn keys within a session, including unloaded history. Read the full session whenever checking retention, bindings, or pending questions requires historical context. Recording a receipt may use the last turn to verify the request.
 
-派发前始终校验待发内容、来源、权限和回执。复用同一 Codex 连接时须保留当前绑定下所有已用轮次编号，防止误认旧结果。重新连接时还须核对全部可比较回复，包括最早的记录。索引缺失时从原始记录读取，所需历史不完整时停止派发。
+Always verify outgoing content, source, permissions, and receipts before dispatch. When reusing a Codex connection, retain all turn IDs used under the current binding to avoid mistaking an old result for a new one. On reconnection, also check all comparable replies, including the earliest records. If the index is missing, read the original records. Stop dispatch if required history is incomplete.
 
-旧库升级前保留独立备份，合并最新选择和草稿，在副本上试迁移并核对完整记录及回执，再对原库执行同样的迁移。失败时回滚并保留原件。
+Before upgrading an old database, make an independent backup and merge the latest selection and drafts. Rehearse migration on a copy and verify complete records and receipts. Then apply the same migration to the original. Roll back on failure and keep the original.
 
-只修改草稿文字时，允许独立保存。重开、派发和下次完整保存都须读到同一份最新草稿。涉及技能引用或其他内容变化时必须一并验证和保存。
+Draft text may be saved separately when nothing else changes. Reopening, dispatching, and the next full save must all see the same latest draft. If skill references or other content change, validate and save them together.
 
-导航不改变内容版本。保存乱序时旧内容和旧选择不得覆盖新值。用快速切换、编辑后立即退出和保存失败验证。
+Navigation leaves the content version unchanged. Out-of-order saves must never overwrite newer content or selections with older values. Test rapid switching, quitting immediately after editing, and save failures.
 
-## 工作区写入
+## Workspace writes
 
-按实际目录的重叠关系判断冲突，覆盖别名、同目录和父子目录。不允许两项可能写入的受管任务同时占用重叠范围。只读工作可以并行，但不得自动升级。结果未知时保留保护，直到用户核对。
+Detect conflicts by checking whether actual directories overlap, including aliases, identical directories, and ancestor or descendant paths. Two managed tasks that might write must never occupy overlapping scopes concurrently. Read-only work may proceed in parallel and must never gain write access automatically. For unknown outcomes, keep protections in place until the user checks.
 
-终端和外部编辑器可独立修改文件。执行覆盖、切分支或回退前重新检查冲突，不能仅凭受管任务空闲推断目录安全。
+Terminals and external editors can change files independently. Check again for conflicts before overwriting files, switching branches, or rolling back. An idle managed task list alone cannot establish that a directory is safe.
 
-## 跨端上下文
+## Context across backends
 
-各执行端只续接自己的原线程，不继承其他端的授权、审批或未公开内容。撤回未发出的交接材料须保留原历史。
+Each backend resumes only its own original thread. It inherits no authorization, approvals, or undisclosed content from another backend. Withdrawing an unsent handoff must preserve the original history.
 
 ## Harness
 
-模型来源、写入权限与线程恢复能力分别取证。程序升级、替换或配置变化后重新核实，不得静默换程序或计费来源。
+Verify the model source, write permissions, and thread recovery capabilities independently. Recheck after program upgrades, replacements, or configuration changes. Never silently switch programs or billing sources.
 
-### OpenCode 配置与恢复
+### OpenCode configuration and recovery
 
-OpenCode 通过本机原生服务提供历史、压缩和分叉证据。原生层负责启动和回收服务，每个进程独立认证，仅在本机直连，不跟随重定向。服务身份、工作目录或访问范围无法确认时停止派发。若上游改变历史或权限语义，重新验证已有会话后再扩大兼容范围。
+OpenCode provides evidence of history, compaction, and forks through a local native service. The native layer starts and cleans up the service. Authenticate each process separately, connect directly on the local machine, and never follow redirects. Stop dispatch if the service identity, working directory, or access scope is uncertain. If upstream changes history or permission semantics, revalidate existing sessions before extending compatibility.
 
-验证配置隔离是否覆盖探测、发送和恢复。不能由项目内容自行启用插件、扩展访问范围或切换身份。恢复后对端可能重置选择，无法确认请求条件时停止发送，按[输入与附件](subsystems/WORKSPACE.md#输入与附件)保留原稿。
+Verify configuration isolation during detection, sending, and recovery. Project content must have no power to enable plugins, expand access, or switch identities on its own. The backend may reset selections after recovery. If request conditions cannot be confirmed, stop sending and preserve the draft as described in [Input and attachments](subsystems/WORKSPACE.md#input-and-attachments).
 
-### 后续执行端
+### Additional backends
 
-新增执行端前先确定授权、停止、恢复与停用的边界。自定义程序必须由用户显式选择，展示实际目标，参数按原意传递。保存配置不得启动程序，能力探测不得携带对话正文。
+Define the limits of authorization, stopping, recovery, and deactivation before adding a backend. Users must explicitly select custom programs. Display the actual target and preserve the intended arguments. Saving configuration must never launch a program. Omit conversation content from capability probes.
 
-## 架构决策
+## Architecture decisions
 
-重新评估时保留原适用条件，说明替代方案如何通过同一组验收。
+Keep the original applicability conditions when revisiting a decision. Explain how alternatives meet the same acceptance criteria.
 
-### ADR-001 界面与业务
+### ADR-001 UI and application logic
 
-窗口可以反复创建和销毁。业务正确性不得依赖某个控件始终挂载。
+Windows can be created and destroyed repeatedly. Correct behavior must be independent of whether a particular control stays mounted.
 
-### ADR-002 进程模型
+### ADR-002 Process model
 
-外部执行可能阻塞或失联。要求可独立停止、明确回收、限制积压，并让其他会话继续响应。
+External programs may block or lose contact. Support independent cancellation, explicit cleanup, and bounded backlogs while keeping other sessions responsive.
 
-### ADR-003 会话归属
+### ADR-003 Session ownership
 
-标题、路径文字和当前焦点都会变化。归属应在切换、重名和迟到事件下仍可核验。
+Titles, displayed paths, and focus can change. Ownership must remain verifiable across switches, duplicate names, and late events.
 
-### ADR-004 本地持久化
+### ADR-004 Local persistence
 
-存储选型须满足离线读取、一致保存、备份恢复和长期迁移。替换前用已有历史样本及中断恢复场景证明等价。
+Storage must support offline reading, consistent saves, backup and restore, and long-term migration. Before replacing it, demonstrate equivalent behavior with historical samples and recovery from interruptions.
 
-### ADR-005 执行协议差异
+### ADR-005 Execution protocols
 
-同名操作可能有不同的授权与失败语义。共用交互不得抹平影响用户决策的差异。
+Operations with the same name can differ in authorization and failure behavior. Shared interactions must preserve differences that matter to user decisions.
 
-### ADR-006 审批归属
+### ADR-006 Approval ownership
 
-重连可能复用编号，审批只能答复原请求。
+Reconnections can reuse IDs. An approval may answer only its original request.
 
-### ADR-007 未知结果
+### ADR-007 Unknown outcomes
 
-外部操作可能先于答复生效。缺少回执时保留证据，避免重复执行。
+An external action may take effect before a reply arrives. Preserve evidence when a receipt is missing and avoid repeating the action.
 
-### ADR-008 长期兼容范围
+### ADR-008 Long-term compatibility
 
-外部执行能力可能停止服务。即使无法继续执行，用户也应能取回已有工作。
+External execution services may shut down. Users must still be able to retrieve their work even if they can no longer run tasks.
 
-### ADR-009 会话与原生绑定分离
+### ADR-009 Separate sessions and native bindings
 
-更换执行端无需复制会话，跨端摘录不得冒充原生续聊。
+Switching backends does not require copying the session. Never present an excerpt shared across backends as native thread resumption.
 
-### ADR-010 OpenCode 优先
+### ADR-010 OpenCode first
 
-用独立的第二个执行端验证共用边界，先证明在缺少原执行端时能独立工作，再推广到其他接入。
+Validate shared boundaries with a second independent backend. Prove that it works without the original backend before extending the approach to other integrations.

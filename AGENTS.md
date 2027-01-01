@@ -1,22 +1,22 @@
-# Kavo 项目维护规则
+# Kavo maintenance rules
 
-当前实现以工作区源码、配置和可执行测试为准。发现冲突时，分别说明预期、实际行为和证据，先核实再改。
+Use the source, configuration, and executable tests in the working tree as the authority on current behavior. When they disagree, describe the expected behavior, actual behavior, and evidence separately. Verify before changing anything.
 
-**禁止在代码中写注释。** 用命名、类型和结构说明意图，用测试保留反例。禁止用文档字符串、空注解或关闭检查绕过规则。解释器声明、编译指令和授权声明按各自用途保留。
+**Do not write comments in code.** Express intent through names, types, and structure. Preserve counterexamples in tests. Never use docstrings, empty annotations, or disabled checks to bypass this rule. Keep interpreter directives, compiler directives, and license notices for their intended purposes.
 
-## 开工前
+## Before you start
 
-先看工作区差异，保护已有改动。从实际入口核对调用方、执行处和测试。跨模块、换依赖或改数据格式前先查[开发与维护](docs/DEVELOPMENT.md#当前分工)。
+Inspect the working tree diff and preserve existing changes. Start at the actual entry point and trace the callers, execution, and tests. Consult [Development and maintenance](docs/DEVELOPMENT.md#responsibilities) before crossing module boundaries, changing dependencies, or modifying data formats.
 
-- [项目与会话](docs/subsystems/PROJECTS.md) · [工作区交互](docs/subsystems/WORKSPACE.md) · [本机终端](docs/subsystems/WORKSPACE.md#本机终端)
-- [执行与交接](docs/subsystems/APP-SERVER.md) · [审批与停止](docs/subsystems/APPROVALS.md)
-- [产品验收](docs/PRODUCT.md) · [设计](DESIGN.md) · [架构约束](docs/ARCHITECTURE.md)
+- [Projects and sessions](docs/subsystems/PROJECTS.md) · [Workspace interactions](docs/subsystems/WORKSPACE.md) · [Local terminal](docs/subsystems/WORKSPACE.md#local-terminal)
+- [Execution and handoffs](docs/subsystems/APP-SERVER.md) · [Approvals and stopping](docs/subsystems/APPROVALS.md)
+- [Product acceptance](docs/PRODUCT.md) · [Design](DESIGN.md) · [Architecture constraints](docs/ARCHITECTURE.md)
 
-默认跳过归档、研究、历史实验、工作流临时目录和构建产物。历史证据保留原貌，不能据此判断当前能力。
+By default, skip archives, research, historical experiments, temporary workflow directories, and build artifacts. Preserve historical evidence in its original form. Never infer current capabilities from it.
 
-## 交付前
+## Before delivery
 
-- 行为变化补测试。[修复缺陷](docs/DEVELOPMENT.md#修复缺陷)先复现，用同一检查验证改前失败、改后通过。
-- 涉及跨层、授权、写文件、启动外部程序或恢复时运行 `bun run check`，其余按改动范围验证。
-- 涉及性能或内存时遵守[评测规则](docs/perf/EVALUATION.md)。
-- 需求、取舍或规则变化时更新归属文档。交付时说明验证结果、未验项和风险。
+- Add tests for behavior changes. For [bug fixes](docs/DEVELOPMENT.md#fixing-bugs), reproduce the problem first. Use the same check to show failure before the fix and success afterward.
+- Run `bun run check` for changes that span layers or involve authorization, file writes, launching external programs, or recovery. Otherwise, verify the affected scope.
+- Follow the [evaluation rules](docs/perf/EVALUATION.md) for performance or memory work.
+- Update the relevant document when requirements, trade-offs, or rules change. Report verification results, unverified items, and risks at delivery.

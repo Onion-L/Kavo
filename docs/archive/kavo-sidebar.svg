@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="406" viewBox="0 0 960 406" role="img" aria-labelledby="title desc">
-  <title id="title">Kavo 侧栏的两种状态提示</title>
-  <desc id="desc">浅色未选中会话示意。左边使用相同形状的蓝橙圆点，悬停时菜单替换圆点。右边用标记和文字描述状态，悬停时菜单出现，待审批仍可见。</desc>
+  <title id="title">Two ways to show status in the Kavo sidebar</title>
+  <desc id="desc">Unselected sessions in light mode. On the left, hovering replaces a blue or orange dot with the menu. On the right, a symbol and label keep the approval request visible when the menu appears.</desc>
   <style>
     text{font:17px system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#373735}
     .head{font-size:22px;font-weight:600;fill:#191917}
@@ -13,11 +13,11 @@
   <defs>
     <g id="titleA">
       <path d="M1 0h13v10H6l-5 4z" fill="none" stroke="#656569" stroke-width="1.4" stroke-linejoin="round"/>
-      <text x="28" y="12">分析重复请求</text>
+      <text x="28" y="12">Trace duplicate requests</text>
     </g>
     <g id="titleB">
       <path d="M1 0h13v10H6l-5 4z" fill="none" stroke="#656569" stroke-width="1.4" stroke-linejoin="round"/>
-      <text x="28" y="12">修复空标题</text>
+      <text x="28" y="12">Fix empty title</text>
     </g>
     <g id="menu" fill="#555">
       <circle r="1.8" cx="-6"/><circle r="1.8"/><circle r="1.8" cx="6"/>
@@ -36,32 +36,32 @@
       <path fill="#171717" stroke="#fff" stroke-linejoin="round" stroke-width="1.6" d="M170 82v22l5-5 4 9 4-2-4-9h8z"/>
     </g>
     <g id="labels">
-      <text x="286" y="39" class="mark active">[›]</text>
-      <text x="321" y="39" class="tag active">运行中</text>
-      <text x="286" y="84" class="mark waiting">[?]</text>
-      <text x="321" y="84" class="tag waiting">待审批</text>
+      <text x="271" y="39" class="mark active">[›]</text>
+      <text x="307" y="39" class="tag active">Running</text>
+      <text x="271" y="84" class="mark waiting">[?]</text>
+      <text x="307" y="84" class="tag waiting">Approval</text>
     </g>
   </defs>
   <rect width="960" height="406" rx="18" fill="#fff"/>
   <g transform="translate(28 0)">
-    <text class="head" y="41">现有方式</text>
-    <text class="note" x="433" text-anchor="end" y="40">靠颜色区分</text>
+    <text class="head" y="41">Current design</text>
+    <text class="note" x="433" text-anchor="end" y="40">Color alone</text>
     <use href="#rest" y="61"/>
     <circle cx="400" cy="95" r="4" fill="#5da7ff"/>
     <circle cx="400" cy="140" r="4" fill="#ffa631"/>
-    <text class="note" y="206">鼠标移到第二行</text>
+    <text class="note" y="206">Hover over the second row</text>
     <use href="#hover" y="222"/>
     <circle cx="400" cy="256" r="4" fill="#5da7ff"/>
-    <text y="374">菜单出现，审批提示消失。</text>
+    <text y="374">The menu hides the approval indicator.</text>
   </g>
   <g transform="translate(496 0)">
-    <text class="head" y="41">页边标记提案</text>
-    <text class="note" x="433" text-anchor="end" y="40">形状与文字配对</text>
+    <text class="head" y="41">Proposed markers</text>
+    <text class="note" x="433" text-anchor="end" y="40">Shape and text</text>
     <use href="#rest" y="61"/>
     <use href="#labels" y="61"/>
-    <text class="note" y="206">鼠标移到第二行</text>
+    <text class="note" y="206">Hover over the second row</text>
     <use href="#hover" y="222"/>
     <use href="#labels" y="222"/>
-    <text y="374">菜单用单独的位置，仍能核对状态。</text>
+    <text y="374">A separate menu keeps the status visible.</text>
   </g>
 </svg>

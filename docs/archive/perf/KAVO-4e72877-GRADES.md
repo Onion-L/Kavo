@@ -1,94 +1,94 @@
-# Kavo 八项性能复测与归因
+# Kavo performance retest and analysis of eight metrics
 
-2026-12-31，在 Apple M5、32 GiB、macOS 27.0 arm64、120 Hz 上测试。NSH 0.11.1（9b9260c）、Rust 1.100.1、Bun 1.3.11。基于 4e72877b2 的同一工作区，保留本轮之前的改动。相对上次完整评分，72 项 A 增至 75 项，原有 A 均保留。总分由 94.85 升至 96.68，仍为 A。内存维度仍为 B，其余九个维度均为 A。
+Tested on Apple M5, 32 GiB memory, macOS 27.0, ARM64 architecture, and with a refresh rate of 120 Hz. Date: 2026-12-31. NSH 0.11.1 (9b9260c), Rust 1.100.1, Bun 1.3.11. Based on the same workspace as 4e72877b2, any changes made before this round are retained. Compared with the previous complete evaluation, the number of items for grade A has increased from 72 to 75. The existing grades A remain unchanged. The total score has increased from 94.85 to 96.68. It remains at level A. The memory dimension remains B, while the other nine dimensions are all A.
 
-## 正式评分
+## Official scores
 
-按[评测规则](../../perf/EVALUATION.md)在解锁的 macOS 桌面运行以下命令，固定基线仍为 7becbc0。每项取三轮指定值的中位数。程序、阈值、权重、输入规模和计时边界不变。
+Run the following command on the unlocked macOS desktop, according to the [Evaluation Rules](../../perf/EVALUATION.md). The fixed baseline remains 7becbc0. The median of the three specified values for each item is used. The program, thresholds, weights, input scale, and timing boundaries remain unchanged.
 
 ```sh
 RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score --rolling target/ratings/2026-12-31T02-16-14.362Z/snapshot.json
 ```
 
-上次快照时间为 02:16:14.362 UTC，本次为 03:50:17.978 UTC。本机完整报告与快照位于 `target/ratings/2026-12-31T03-50-17.978Z/`。分别对产品文件执行 `git diff HEAD -- App.tsx UiPreview.tsx components ext assets tools nsh.json nsh.lock bun.lock tsconfig.json package.json | git hash-object --stdin`，改前为 `f50415bb77892c45d247d2c4e22bf8659bfc976d`，本次为 `3a53507e7bcecc0851a6b8d836e68a95a86f1664`。
+The last snapshot time was 02:16:14.362 UTC, and this time it is 03:50:17.978 UTC. The complete report and snapshot of this machine are located at `target/ratings/2026-12-31T03-50-17.978Z/`. Perform the following commands on the product files: `git diff HEAD -- App.tsx UiPreview.tsx components ext assets tools nsh.json nsh.lock bun.lock tsconfig.json package.json | git hash-object --stdin`. The previous value before the change was `f50415bb77892c45d247d2c4e22bf8659bfc976d`, and this time it is `3a53507e7bcecc0851a6b8d836e68a95a86f1664`.
 
-| 指标 | A 上限 | 上次 | 本次 | 本次三轮 |
+| Metric | A: Upper limit | Last time | This time | This time, three rounds |
 | --- | ---: | ---: | ---: | ---: |
-| 打开空工作区 p95 | 10 ms | 18.11 B | 8.80 A | 9.23 / 8.80 / 8.49 |
-| 打开 101 条会话的工作区 p95 | 30 ms | 31.88 B | 21.49 A | 21.97 / 21.49 / 20.45 |
-| 原生输入 p95 | 50 ms | 185.53 C | 184.99 C | 191.21 / 184.99 / 184.18 |
-| 原生打开搜索 p95 | 50 ms | 224.76 D | 239.73 D | 239.73 / 248.47 / 217.52 |
-| 原生点击切换 p95 | 50 ms | 476.73 D | 252.45 D | 258.06 / 249.46 / 252.45 |
-| 打包版空闲物理占用 | 30 MB | 51.97 C | 51.99 C | 52.53 / 51.99 / 51.94 |
-| 静置末段 JS 堆 | 4 MB | 5.30 B | 5.10 B | 5.10 / 5.10 / 5.10 |
-| 静置节点最大增量 | 5 个 | 31.00 C | 0.00 A | 0.00 / 0.00 / 0.00 |
+| Open empty workspace p95 | 10 ms | 18.11 B | 8.80 A | 9.23 / 8.80 / 8.49 |
+| Open 101 conversations in the workspace p95 | 30 ms | 31.88 B | 21.49 A | 21.97 / 21.49 / 20.45 |
+| Native input p95 | 50 ms | 185.53 C | 184.99 C | 191.21 / 184.99 / 184.18 |
+| Enable search natively at p95 | 50 ms | 224.76 D | 239.73 D | 239.73 / 248.47 / 217.52 |
+| Native click-to-switch p95 | 50 ms | 476.73 D | 252.45 D | 258.06 / 249.46 / 252.45 |
+| Packaged Version: Idle Physical Resource Usage | 30 MB | 51.97 C | 51.99 C | 52.53 / 51.99 / 51.94 |
+| JS heap at end of idle period | 4 MB | 5.30 B | 5.10 B | 5.10 / 5.10 / 5.10 |
+| Maximum idle node growth | 5 items | 31.00 C | 0.00 A | 0.00 / 0.00 / 0.00 |
 
-- 空工作区、会话恢复和额外节点的主要原因在项目内。主题计算和空输入区的改动有独立前后对照，三项正式结果均达 A。所有切换后静置检查均为 427 个节点。
-- 输入、搜索和切换受测试驱动下限约束。原生搜索本次慢 14.97 ms，切换快 224.28 ms，但同机交替对照未复现这样幅度的变化，不能将它们全部归因于产品修改。
-- JS 堆主要受应用代码量、工作区状态和界面对象影响。空闲物理占用包含原生窗口、运行时、扩展和完整应用负载。两项均有项目侧成本。没有为达标删除功能、隐藏内容或调整采样。
-- 本次打包版首次启动 1108.03 ms，上次 796.61 ms。单独计分的三次进程冷启动中位数由 268.94 降至 261.04 ms。首次启动的慢样本需要保留，现有数据无法确定其成因。
+- The main reasons for empty work areas, session restoration, and additional nodes are within the project. The changes in topic calculation and empty input areas are independently compared before and after the changes. All three formal results are rated as A. After all the switches, a total of 427 nodes were checked.
+- Input, search, and switching are constrained by the test-driven lower limit. The native search takes 14.97 ms, while the switching takes 224.28 ms. However, the changes in these metrics when switching between machines did not reach such a significant level, and these differences cannot be entirely attributed to product modifications.
+- The JavaScript heap is primarily influenced by the amount of application code, the status of the workspace, and interface objects. The idle physical resources include native windows, runtime, extensions, and full application load. Both factors are cost-related on the project side. There are no provisions for deleting elements that do not meet standards, hiding content, or adjusting sampling.
+- This packaged version took 1108.03 ms to start for the first time, and 796.61 ms for the last time. The median time for three separate scoring processes during cold starts has decreased from 268.94 ms to 261.04 ms. The slow samples during the first startup need to be retained, as the current data cannot determine the cause of this phenomenon.
 
-## 验证范围
+## Scope of verification
 
-完整检查包含类型、静态检查、源码约束、资源、测试及原生扩展检查。应用测试通过 864 项，跳过 14 项。Rust 通过 252 项，忽略 14 项。失败数均为 0。另运行 `bun run perf:native editor`，macOS 同文草稿、清空、选区、撤销重做、快速切换和中文组字通过。回归测试另覆盖空输入区释放前后持续输入与草稿保存归属。
+A comprehensive check includes type verification, static analysis, source code constraints, resource management, testing, and native extension checks. The application testing passed with 864 items, and 14 items were skipped. Rust has ignored 14 items and kept 252 items. The number of failures is 0 for all cases. Also, run `bun run perf:native editor`. In macOS, features such as text drafting, clearing, selection, undo/redo, quick switching, and proper handling of Chinese characters are also available. Regression testing also covers the period before and after the empty input fields are cleared, as well as the continuous input operations and the saving of draft documents.
 
-本地协议替身与真实 CLI 分组。8 个本地适配器各项正式评分均为 A。9 个独立 CLI 探测入口中，Grok SDK 桥在隔离环境下三次均需要认证，原生 grokCli 三次均就绪，其余入口均就绪。真实 CLI 的握手与进程树内存不计入总分。未调用线上模型，未测其他平台、真实用户任务完成时间和最终屏幕呈现。未发现意外 CLI 启动。有限的静置观察无法证明长期无泄漏。
+Local protocol test double and real CLI groups. All 8 local adapters have an official score of A. Among the 9 independent CLI entry points, the Grok SDK bridge requires authentication three times in the isolated environment. The native grokCli is ready three times, and all other entry points are ready. The handshake and process tree memory of the real CLI are not included in the total score. No online model was called, no other platforms were tested, and the completion time of real user tasks and the final screen display were not measured. No unexpected CLI startup was found. The limited observation period cannot prove long-term absence of leaks.
 
-## 应用侧改动
+## App changes
 
-- 内置主题按需计算浅色、深色版本并复用。求对比度时固定背景亮度，对每步候选色按原规则舍入到整数通道，保留 24 次二分。与改前逐值比对 35 个主题、480 组调色板、864 组常规及 800 组边界输入，均一致。补测中发现极端 OKLCH 输入会使中间色解析失败，已恢复原回退行为并加入测试。
-- macOS 快速来回切换时保留一个可复用的空输入区。停止切换 1 秒后释放它。含草稿或正在返回草稿的会话仍按原策略保留，组字、内容变化和失效会话仍走原有隔离检查。
-- 放弃了每次切换立即销毁上一输入区的方案。三个交替对照的点击到帧回调中位数由 11.34、11.43、11.59 ms 上升到 24.47、16.72、17.12 ms。最终方案的同项对照见下表。
+- The built-in themes include light and dark versions that are calculated as needed and reused. When calculating contrast, the background brightness is fixed, and each candidate color is rounded to an integer channel according to the original rules, with a 24-bit two-color encoding retained. This result is consistent with 35 themes, 480 color palettes, 864 conventional color combinations, and 800 boundary input scenarios compared to the previous method. Further testing revealed that extreme OKLCH input can cause the intermediate colors to fail to be parsed. The original rollback behavior has been restored, and the issue has been included in the testing process.
+- When switching between macOS sessions quickly, a reusable empty input area is retained. It is released after a 1-second pause from the switching. Sessions containing a draft or those that are returning to the draft state continue to follow the original policy. The isolation checks for groups, content changes, and expired sessions remain as before.
+- The solution adopted is to avoid immediately terminating the previous input area every time a switch is made. The time taken for the click-to-frame callback has increased from 11.34, 11.43, and 11.59 milliseconds to 24.47, 16.72, and 17.12 milliseconds, respectively. A comparison of the same items in the final solution is shown in the table below.
 
-## 原生交互耗时从哪里来
+## Sources of native interaction latency
 
-同机同项目的 NSH 0.11.1 发布模式测试宿主。最小窗口仅含切换按钮、可切换文本、可编辑输入区和快捷键搜索框，不调用 Kavo 业务或数据库，保留同一原生扩展。三轮各静置 15 秒，输入和搜索各 13 次去掉前 3 次，点击 50 次全部计入。每轮 p95 的中位数分别为 177.23、208.75、239.81 ms。最小单次分别为 172.03、204.25、205.30 ms。
+Test mode for NSH 0.11.1 in the same machine and the same project. The minimum window includes only the switch button, the switchable text, the editable input area, and the shortcut key search box. No Kavo services or database is called. The same native extension is retained. Each round lasts for 15 seconds, with 13 inputs and searches each. The first 3 inputs are excluded, and 50 clicks are included in the total count. The median times for p95 in each round are 177.23 ms, 208.75 ms, and 239.81 ms, respectively. The minimum single-time durations are 172.03 ms, 204.25 ms, and 205.30 ms, respectively.
 
-本机 nsh-testing 0.11.1 的 src/agent.rs 第 87 行设置 QUIET 为 100 ms。press_keys、press、type_text 的原生路径均走 settled，见第 2556、3377、3454 行附近。第 3743 行起先等引擎处理输入，再等至少 100 ms 无活动。期间有新批次、动画或窗口事件还会延长等待。按现有接口和原评分起止点，三项都无法达到 50 ms。应用处理、窗口响应和测试驱动会相互影响，不能将两次实验直接相减来计算 Kavo 耗时。
+The line 87 in the src/agent.rs file of nsh-testing 0.11.1 sets the value of QUIET to 100 ms. The native paths for press_keys, press, and type_text are all settled, as indicated in lines 2556, 3377, and 3454. Starting from line 3743, the system waits for at least 100 ms after the engine has processed the input. This wait time may be extended due to new batches, animations, or window events. According to the existing interfaces and original scoring criteria, none of the three items can reach 50 ms. The processing of the application, window response, and the test driver all interact with each other. Therefore, it is not possible to directly subtract the results of two experiments to calculate the Kavo time.
 
-独立诊断副本在编辑、快捷键和会话选择的处理函数入口取时，用同一进程的 performance.now 计至首个确认目标草稿、搜索弹窗状态或目标会话及其 20 / 40 条消息已就绪的 requestAnimationFrame 回调。驱动另行按原交互步骤计时，未修改评分脚本。回调包含等待帧的时间，不能推断用户看到首帧的时刻。每对交替运行改前、改后各一次，共三对。每次窗口初始静置 6.5 秒，点击 50 次，静置 16.5 秒，再测输入和搜索各 13 次，各去掉前 3 次。该组在最终极端色值回退保护之前完成，保护改动后另跑了工作区反向对照和正式评分。
+The independent diagnostic copy is processed at the entry point of the editing, shortcut key, and session selection handling functions. It uses the performance.now of the same process to measure the time until the first confirmed draft, the search window status, or the requestAnimationFrame callback when the target session and its 20/40 messages are ready. The timing is carried out according to the original interaction steps, and the scoring script is not modified. The callback includes the time taken to wait for the frame, and it is not possible to determine the moment when the user sees the first frame. Each pair of runs alternately before and after the current iteration, for a total of three pairs. Each window is left idle for 6.5 seconds, followed by 50 clicks, followed by another 16.5 seconds of idle time. Then, the input and search operations are performed 13 times each, with the first 3 times being excluded from the calculation. This set of tests is completed before the final color value retraction protection. After the protection is applied, another test run is performed for the reverse comparison and formal scoring.
 
-单位为 ms。括号内为三轮 p50 范围，p50 和 p95 均取三轮中位数，最大值取所有保留样本。6 个窗口全部完成，无未命中状态，无意外 CLI 启动。
+The unit is in milliseconds. The values in parentheses represent the range for the third quartile (p50), and both p50 and p95 are taken as the medians of the third quartile. The maximum value is taken from all retained samples. All 6 windows have been completed, with no missed hits and no unexpected CLI starts.
 
-| 观测边界 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 |
+| Observation boundary | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum |
 | --- | ---: | ---: | ---: | ---: |
-| 输入到帧回调 | 5.21（2.65–5.43） | 7.03（4.93–7.19） | 8.08 / 9.18 | 8.68 / 9.27 |
-| 搜索到帧回调 | 6.76（6.33–6.91） | 7.02（5.95–9.71） | 11.81 / 11.14 | 12.20 / 11.72 |
-| 切换到帧回调 | 11.92（11.54–12.53） | 11.72（11.67–12.00） | 15.98 / 15.84 | 25.59 / 24.61 |
-| 驱动输入 | 178.48（177.17–179.34） | 177.49（166.17–177.67） | 183.89 / 183.34 | 184.41 / 183.51 |
-| 驱动搜索 | 214.23（213.91–215.41） | 214.36（211.68–215.13） | 228.14 / 231.82 | 231.04 / 232.19 |
-| 驱动切换 | 232.37（231.80–233.74） | 231.70（231.18–231.80） | 252.90 / 252.01 | 381.64 / 364.90 |
+| Input to Frame Callback | 5.21（2.65–5.43） | 7.03（4.93–7.19） | 8.08 / 9.18 | 8.68 / 9.27 |
+| Found frame callback | 6.76（6.33–6.91） | 7.02（5.95–9.71） | 11.81 / 11.14 | 12.20 / 11.72 |
+| Switch to frame callback | 11.92（11.54–12.53） | 11.72（11.67–12.00） | 15.98 / 15.84 | 25.59 / 24.61 |
+| Driver input | 178.48（177.17–179.34） | 177.49（166.17–177.67） | 183.89 / 183.34 | 184.41 / 183.51 |
+| Driver Search | 214.23（213.91–215.41） | 214.36（211.68–215.13） | 228.14 / 231.82 | 231.04 / 232.19 |
+| Driver switching | 232.37（231.80–233.74） | 231.70（231.18–231.80） | 252.90 / 252.01 | 381.64 / 364.90 |
 
-输入到帧回调的中位数三对都上升，增量 1.82 ms 小于改前三轮的极差 2.78 ms。没有证据表明用户输入提速。快速切换的对照没有复现立即销毁引起的延迟增长。驱动切换超过 250 ms 的样本包含自动化等待，不能作为主线程阻塞证据。
+The median of the three pairs in the frame callback is increasing, with an increment of 1.82 ms, which is less than the extreme difference of the previous three rounds, which was 2.78 ms. There is no evidence that the user input has improved the performance. The delay caused by immediate termination is not replicated in the fast switching scenario. Samples with a drive switch time exceeding 250 ms include automated waits, and thus cannot be considered as evidence of main thread blocking.
 
-## 内存拆分
+## Memory breakdown
 
-- 同一发布模式测试宿主，最小窗口 JS 堆约 0.5 MB。诊断副本分别保留完整模块只显示最小窗口、初始化工作区数据、再挂载除对话区外的界面，观测值分别为 3.5、3.8、4.5 MB。完整界面初始约 5.1 MB。每个拆分窗口观察 5 秒，不能把这些值相减作为各模块的精确成本。默认发布构建中，单独的动态导入实验仍将主题模块编入主包。没有替换运行时或改变发布流程。
-- 真实窗口交替对照三轮均从 427 个节点开始，切换后改前为 458、改后回到 427。JS 堆分别为 5.3 和 5.1 MB。计时器到期后部分节点会等宿主清理才消失，1 秒是释放缓存的时机。
-- 真实打包版另开隔离进程，使用 100 轮与 10 轮合成会话。启动 3 秒后测 8 秒空闲，按 100 ms 最小间隔切换 50 次并逐次核对选中记录，再静置 15 秒。末 5 秒每秒取样，使用中位数。三对全部通过，未在测量前采集堆快照。切换后的 NshTextView 与 NshTextScrollView 均由 2 个降为 1 个。以下是短时对照，正式评分在初始及三轮切换后各静置 60 秒。
+- The test host in the same release mode has a minimum window JS heap of approximately 0.5 MB. The diagnostic copies retain the complete modules, with only the minimum window and initialization workspace data displayed. The remaining interface, excluding the dialog area, occupies 3.5, 3.8, and 4.5 MB respectively. The complete interface initially occupies approximately 5.1 MB. Each split window is observed for 5 seconds. These values should not be used to determine the exact cost of each module. In the default release build, the dynamic imports are still included in the main package. There is no replacement of the runtime or changes to the release process.
+- The real window alternation starts from node 427. After switching, the previous state becomes 458, and after switching again, it returns to 427. The JS heap sizes are 5.3 MB and 5.1 MB respectively. After the timer expires, some nodes will disappear only after the host has cleaned them up. A delay of 1 second is the time when the cache is released.
+- Launch the packaged app in a separate isolated process with synthetic sessions of 100 and 10 turns. Starting 3 seconds after launch, measure 8 seconds idle. Switch 50 times at least 100 ms apart, verifying the selected record each time. Idle another 15 seconds. Use the median of one sample per second over the last 5 seconds. All three pairs passed. No heap snapshots were taken before measurement. After switching, counts of NshTextView and NshTextScrollView both fell from 2 to 1. This is a short comparison. Formal scoring uses 60 seconds idle initially and after each of three switching rounds.
 
-| 改前 / 改后（MB） | 第 1 对 | 第 2 对 | 第 3 对 |
+| Before the change / After the change (MB) | Pair 1 | Pair 2 | Pair 3 |
 | --- | ---: | ---: | ---: |
-| 切换前静置 | 49.05 / 49.30 | 47.74 / 48.50 | 48.06 / 48.51 |
-| 切换后静置 | 52.41 / 51.41 | 51.32 / 48.69 | 51.69 / 48.66 |
-| 进程累计峰值 | 53.10 / 52.45 | 51.99 / 52.40 | 52.32 / 52.23 |
+| Before switching, remain still | 49.05 / 49.30 | 47.74 / 48.50 | 48.06 / 48.51 |
+| After switching, let it stand | 52.41 / 51.41 | 51.32 / 48.69 | 51.69 / 48.66 |
+| Cumulative peak of the process | 53.10 / 52.45 | 51.99 / 52.40 | 52.32 / 52.23 |
 
-同一原生扩展、窗口尺寸、打包选项和辅助功能就绪检查下，普通输入框与两条可切换文本组成的最小包单列首次启动，之后三次空闲物理占用为 28.46、28.53、28.67 MB，同时交替测试的改前完整包为 51.81、51.95、52.04 MB。最小包是参考点，不代表系统硬下限。完整界面的数据、字体、布局、代码和宿主资源共同占用内存，无法据此把全部差额归为外部因素。
+Under the same native extension, window size, packaging options, and accessibility check settings, the minimum package for the regular input field and two switchable texts occupies 28.46 MB during the first startup. After three idle periods, the physical memory usage drops to 28.53 MB and 28.67 MB. The previous complete package, which was tested in conjunction with these changes, occupied 51.81 MB, 51.95 MB, and 52.04 MB respectively. The minimum package serves as a reference point and does not represent a hard limit for the system. The memory usage of the complete interface, including data, fonts, layout, code, and host resources, cannot be attributed entirely to external factors.
 
-完整包再做独立冷启动对照。每次使用新隔离目录，静置 10 秒后采样 5 秒。首个样本单列，改前 / 改后为 296.85 / 1430.68 ms。改前包已在此前对照启动过，两次的系统缓存和签名检查状态无法保证相同。两种包都出现过 macOS sandbox_extension_issue_file_to_process 日志，窗口就绪和采样均成功，无法断定日志与首开慢有关。
+Compare the complete package with the independent cold start. Each time a new isolated directory is used, wait for 10 seconds before taking samples for 5 seconds. The first sample is listed separately; the time before the change is 296.85 ms, and the time after the change is 1430.68 ms. The package before the change has already been compared in previous tests, so the system cache and signature check status cannot be guaranteed to be the same. Both types of packages reported macOS sandbox_extension_issue_file_to_process logs, and both window readiness and sampling were successful. It is not possible to determine whether the logs are related to the slow start.
 
-| 改前 / 改后 | 第 1 对 | 第 2 对 | 第 3 对 |
+| Before the change / After the change | Pair 1 | Pair 2 | Pair 3 |
 | --- | ---: | ---: | ---: |
-| 冷启动就绪 ms | 273.14 / 229.03 | 280.54 / 264.12 | 265.24 / 238.81 |
-| 冷启动后空闲 MB | 51.50 / 53.40 | 52.13 / 52.22 | 51.84 / 52.43 |
+| Cold start ready | 273.14 / 229.03 | 280.54 / 264.12 | 265.24 / 238.81 |
+| Idle MB after cold start | 51.50 / 53.40 | 52.13 / 52.22 | 51.84 / 52.43 |
 
-三对冷启动后空闲物理占用均略升，中位数从 51.84 到 52.43 MB。释放旧输入区主要影响切换后占用，无法解决初始界面与 30 MB 目标的差距。
+After a cold start, the idle physical memory usage increased slightly in all cases. The median value rose from 51.84 MB to 52.43 MB. The release of the old input area mainly affected the memory usage after the switch. This issue cannot be resolved by simply reducing the initial interface memory usage to 30 MB.
 
-## 工作区及流式更新
+## Workspace and streaming updates
 
-同机以发布模式分别执行工作区和流式用例，使用固定数据和离线替身。改前先跑的三对中空工作区和 101 条会话恢复 p95 分别为 18.325 / 8.474 ms、30.779 / 20.997 ms。以下为补齐极端色值回退后改后先跑的三对，每轮 23 次去掉前 3 次，单位 ms。六次运行各通过 47 个测试，未意外启动 CLI。工作区打开计至测试宿主完成 open，不能替代进程冷启动。流式计时截止到布局。
+Run workspace and streaming cases separately in release mode on the same machine with fixed data and offline doubles. In the three pairs with the old build first, empty workspace and 101-session recovery p95 values were 18.325 / 8.474 ms and 30.779 / 20.997 ms respectively. The following three pairs ran the new build first after adding fallback for extreme colors. Discard the first 3 of 23 trials each round. Times are in ms. Each of six runs passed 47 tests with no unexpected CLI launches. Workspace opening ends when the host completes open, distinct from process cold start. Streaming timing ends at layout.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | empty | 17.530（17.358–17.558） | 8.172（8.108–8.213） | 18.593 / 8.821 | 24.782 / 9.629 | 2.15× |
 | restore | 30.006（29.592–30.063） | 20.676（20.281–20.886） | 30.926 / 22.534 | 44.663 / 26.135 | 1.45× |
@@ -103,31 +103,31 @@ RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score --rolling target/ratings/2026-12-31T
 | long | 2.182（2.176–2.196） | 1.769（1.745–1.775） | 2.326 / 1.922 | 3.488 / 2.041 | 1.23× |
 | tool | 2.435（2.418–2.472） | 1.183（1.169–1.213） | 2.578 / 1.292 | 2.687 / 1.364 | 2.06× |
 
-## 正式报告中的回退告警
+## Regression warnings in the official report
 
-上次完整评分与本次有四项连续三轮变慢且超出原波动范围，仍均为 A。补测不替换正式成绩。
+The last complete score and this time have four consecutive rounds of slowdowns, which exceed the original fluctuation range. Both scores remain at A. The retest does not replace the official score.
 
-| 项目 | 上次 → 本次 | 同机交替复测 |
+| Project | Last time → This time | Alternating re-testing on the same machine |
 | --- | ---: | --- |
-| Claude 本地替身续聊至正文 p95 | 28.98 → 33.98 ms | 29.75 → 28.52 ms，未持续变慢 |
-| 本机 PTY 至提示符 p95 | 16.39 → 19.65 ms | 同一 Rust 测试产物两组 22.20 / 19.51 ms，存在跨轮波动 |
-| 打包版静置物理占用最大增量 | 0.45 → 3.60 MB | 三对短测的中位数 4.18 → 3.74 MB |
-| 打包版峰值 CPU | 21.34% → 25.03% | 三对短测的各进程峰值中位数 25.36% → 23.37% |
+| Claude: Local test, double resume, continue the conversation to the main text, p95 | 28.98 → 33.98 ms | 29.75 → 28.52 ms; there was no continuous slowdown. |
+| This machine’s PTY to prompt p95 | 16.39 → 19.65 ms | Two sets of the same Rust test results: 22.20 / 19.51 ms; there is a fluctuation across rounds. |
+| The packaged version occupies the maximum additional space in physics. | 0.45 → 3.60 MB | The median of the three pairs of short measurements: 4.18 → 3.74 MB |
+| Packaged Version Peak CPU | 21.34% → 25.03% | Median of peak values for each process in the three short measurements: 25.36% → 23.37% |
 
-打包版正式测试的初始静置从 48.56 降至 45.78 MB。三次切换后静置从 48.91、49.01、48.81 变为 49.20、49.38、46.71 MB。相对增量被较低的起点放大，最后一次已回落。短测在每次新进程启动 3 秒后静置 8 秒，连续三段各切换 50 次，间隔至少 100 ms，逐次核对 SQLite，段末静置 10 秒，取末 5 秒中位数。每秒采样 CPU，取同一进程三个区间内的最高值。第 3 对改前首次尝试未在初始检查读到两个辅助功能按钮，整对作废重开，三对有效数据如下。
+In formal packaged tests initial idle footprint fell from 48.56 to 45.78 MB. After three switching rounds, idle values changed from 48.91, 49.01, 48.81 to 49.20, 49.38, 46.71 MB. The lower starting point amplified relative growth, which had receded by the final reading. In short tests each new process waited 3 seconds, idled for 8 seconds, and ran three sets of 50 switches at least 100 ms apart, checking SQLite each time. Each set ended with 10 seconds idle, using the median of the last 5 seconds. Sample CPU every second and take the maximum across three intervals in one process. The first pre-change attempt in pair 3 failed to find both accessibility buttons initially. The whole pair was discarded and restarted. Three valid pairs follow.
 
-| 短测改前 / 改后 | 第 1 对 | 第 2 对 | 第 3 对 |
+| Before the changes / After the changes | Pair 1 | Pair 2 | Pair 3 |
 | --- | ---: | ---: | ---: |
-| 初始静置 MB | 48.51 / 48.48 | 48.68 / 49.10 | 46.73 / 46.11 |
-| 最大增量 MB | 4.18 / 3.74 | 4.24 / 4.13 | 3.21 / 3.14 |
-| 进程峰值 CPU % | 25.36 / 26.03 | 26.89 / 23.37 | 19.44 / 19.55 |
+| Initial Standstill MB | 48.51 / 48.48 | 48.68 / 49.10 | 46.73 / 46.11 |
+| Maximum increment in MB | 4.18 / 3.74 | 4.24 / 4.13 | 3.21 / 3.14 |
+| Process peak CPU % | 25.36 / 26.03 | 26.89 / 23.37 | 19.44 / 19.55 |
 
-终端用同一份 perf_score_terminal 交替运行六次，每轮 23 次去掉前 3 次。Claude 和 GLM 用对应工作区的 Adapters.tsx 和本地替身，各自验证一条新线程、13 次续聊和 10 次取消，续聊去掉前 3 次。三对无失败或意外 CLI 启动。单位 ms。
+The terminal ran the same copy of perf_score_terminal six times, with 23 runs per cycle, and the first 3 runs were excluded. Claude and GLM used the corresponding Adapters.tsx files from their respective work areas, along with local proxies, to test each new thread. They also had 13 attempts at continuing the conversation and 10 attempts to cancel it; the first 3 attempts at continuing the conversation were excluded. None of the three pairs experienced any failures or unexpected CLI starts. The unit is measured in milliseconds.
 
-| 续聊或终端 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 |
+| Resume the conversation or terminal | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum |
 | --- | ---: | ---: | ---: | ---: |
-| PTY 同产物 | 14.01（13.87–14.13） | 14.17（13.60–14.26） | 22.20 / 19.51 | 22.92 / 22.43 |
+| PTY and similar products | 14.01（13.87–14.13） | 14.17（13.60–14.26） | 22.20 / 19.51 | 22.92 / 22.43 |
 | Claude | 28.83（27.72–30.27） | 27.33（27.08–29.26） | 29.75 / 28.52 | 33.97 / 31.00 |
 | GLM | 26.85（26.01–27.01） | 27.13（26.88–28.27） | 28.76 / 29.45 | 41.73 / 29.99 |
 
-相对更早的固定基线，另有滚动帧、切换帧和 GLM 长尾告警。当前滚动帧与切换帧 p95 分别占单帧预算的 0.19 和 0.77，三项仍为 A。上面的交替实验针对本轮改动，未复测固定基线提交。现有证据不足以把固定基线以来的变化归因于某一次修改。
+Compared to the earlier fixed baseline, there are additional rolling frames, switching frames, and GLM long-tailed alerts. The p95 values of the current rolling frames and switching frames account for 0.19 and 0.77 of the budget per frame, respectively. All three items still rank as A. The above comparative experiment is aimed at this round of changes, and no re-measurement of the fixed baseline has been conducted. The existing evidence is insufficient to attribute the changes since the fixed baseline to any single modification.

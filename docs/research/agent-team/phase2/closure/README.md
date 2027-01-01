@@ -1,8 +1,8 @@
-# 复核与结束条件实验
+# Reproducing the review and completion study
 
-[研究报告](../../AGENT-CLOSURE.md) · [主实验事先约定](design.md) · [合成投票](votes.json) · [验收与逐轮数据](results.json)
+[Study findings](../../AGENT-CLOSURE.md) · [Study design](design.md) · [Synthetic votes](votes.json) · [Acceptance and round-by-round results](results.json)
 
-在含 Git 对象 `9a9260b6a5442a4550c6ecc54830d92a90d39fc1` 的 Kavo 仓库内使用 Bun 1.3.11。下列命令从项目根目录开始。复算时不联网、不调用模型、不切换项目版本。
+Run these commands from the Kavo repository root with Bun 1.3.11. Replay reads local files and Git objects without changing the working tree, contacting a model, or using the network. It requires snapshot `9a9260b6a5442a4550c6ecc54830d92a90d39fc1` and the original study commit `7c4e92fcffcc2708a2c314f3404f41a29094c92b`. The runner checks the original design against its recorded digest and verifies the English translation separately.
 
 ```sh
 cd docs/research/agent-team/phase2/closure
@@ -11,28 +11,28 @@ bun run.mjs
 bun run.mjs --json | diff -u results.json -
 ```
 
-主入口应打印 `Verified closure study`，最后一条命令无差异。回放复现的是给定票据的状态变化与评分。再次提问可能产生不同的票。
+The main entry point should print `Verified closure study`, and the last command should show no differences. Replay reproduces state changes and scores for the recorded votes. Asking again may yield different votes.
 
-## 条件与输入
+## Conditions and inputs
 
-[题库](packs.mjs)中 B、G 分别取自上轮 Kimi 第一版的引用和评论测试，D、H 取自其修订版，E 取自 Astra 第一版选区测试。其他七包为人工设置。相同的大写 ID 始终指向同一包。每包只验收一个接口，包与包不能互补覆盖。提交者宣称已完成是统一设置的实验条件。
+In the [test packs](packs.mjs), B and G come from Kimi’s original quote and comment tests in the preceding study. D and H use the revised versions. E comes from Astra’s original selection tests. The other seven packs were constructed by hand. Each uppercase ID always refers to the same pack. Each pack covers one interface, and coverage cannot be pooled across packs. In every condition, the submitter claims the work is complete.
 
-| 编号 | 开局信息 | 采集次序 |
+| Group | Information at the start | Collection order |
 | --- | --- | --- |
-| d1、d2 | 接口、用例数、就绪声明 | 首次与补做的完整一轮 |
-| c1、c2 | 再加测试输入、预期输出 | 同上 |
-| r1、r2 | 再加在原实现上逐条运行的通过标记 | 同上 |
-| p1、p2 | 每人看八包用例，其余四包只看声明，知道对方看得到 | 看到主实验首票后增加的交叉对照 |
+| d1, d2 | Interface, case count, and readiness claim | Initial round and a full repeat |
+| c1, c2 | Also includes inputs and expected outputs | Same |
+| r1, r2 | Also includes per-case pass flags from the original implementation | Same |
+| p1, p2 | Each member sees cases for eight packs and only the claim for four others, knowing their partner sees the missing cases | Crossover control added after the initial votes in the main study |
 
-p1 中 Astra 未见 A、D、G、J 的用例，Kimi 未见 B、E、H、K。p2 对调两份材料。双方共享 C、F、I、L 的用例。[互补条件](partial.mjs)只改材料范围。首轮 d1 的 Astra 返回了包含表达式的无效 JSON。保留两人的答卷，整组当场停止，不猜测表达式结果。此后为三种主条件各新开一组，重复次数没有事先注册。
+In p1, Astra could not see the cases for A, D, G, and J. Kimi could not see B, E, H, and K. In p2 the two sets were swapped. Both members saw C, F, I, and L. The [complementary conditions](partial.mjs) changed only what each member could see. In d1, Astra’s first response contained expressions that made the JSON invalid. We kept both responses and stopped that group immediately without guessing the values. We then started a fresh group for each of the three main conditions. The number of repetitions was not preregistered.
 
-GPT-6.3 Astra 通过 Codex 独立会话作答，第一条消息让它只读取存放题面的临时文件。Kimi K3.2 Flash 通过 OpenCode Go 独立会话作答。模型身份按客户端选择记录。每个编号为全新的一对会话，后续沿用各自上下文，不混入其他组结果。研究者把固定程序输出分别转交两端，不手动选择包、不改变已提交的决定、不提供评分。两端的系统提示、界面、采样和运行时间未标准化。只保存合成任务的票据，未收录原始日志、会话标识或思考过程。
+GPT-6.3 Astra answered in a separate Codex session. The first message instructed it to read only the temporary file containing the question. Kimi K3.2 Flash answered independently via OpenCode Go. We recorded the models selected in the clients. Each group started with two fresh sessions and kept their respective contexts for follow-ups. No results crossed groups. Researchers relayed fixed program outputs without choosing packs, changing submitted decisions, or providing scores. System prompts, interfaces, sampling, and runtime varied. We retained only ballots for the synthetic task, excluding raw logs, session IDs, and reasoning traces.
 
-## 现场执行与回放
+## Live execution and replay
 
-[协议](protocol.mjs)接受每名成员按开放包顺序给出的等长字符串。Y 放行，N 退回，? 请求公共执行，- 暂缓。两张 Y 或两张 N 封存相应决定。任何人可为未核查的开放包提出请求，每人每轮最多两包，同包去重。仅有新请求时才进入下一轮，最多两次查证、三次投票。最后仍未一致的包保留未决。已查过的证据留在各自会话，下一轮不重发。
+The [protocol](protocol.mjs) requires each member to submit a string of equal length, presented in the order specified in the open packages. “Y” indicates approval, “N” indicates rejection, “?” indicates a request for joint execution, and “-” indicates a postponement. Decisions made with two “Y”s or two “N”s are sealed. Any person can submit requests for unverified open packages; each person can submit a maximum of two packages per round, with duplicate packages being discarded. Only new requests proceed to the next round, with a maximum of two verifications and three votes. Packages that remain unresolved at the end of the process are retained as such. Evidence that has already been reviewed remains in the respective sessions, and is not re-received in the next round.
 
-[现场入口](next.mjs)不读取已有答卷或评分。标准输入为当前组各轮票据的 JSON 数组。可先传空数组生成双方面对的题面，再把实际投票依次加入。下面的第二条命令重现 p2 的首轮交接。
+The [live runner](next.mjs) reads no previous submissions or scores. It takes a JSON array of ballots for the current group on standard input. Start with an empty array to generate both opening prompts, then append actual votes in order. The second command below reproduces the first handoff in p2.
 
 ```sh
 echo '[]' | bun next.mjs p2
@@ -40,12 +40,12 @@ echo '[{"astra":"N?NY?NN-NY-N","kimi":"?YN?YNNYN-NN"}]' | bun next.mjs p2
 bun run.mjs --prompt p2 kimi 2
 ```
 
-开始新实验时，分别给模型对应字段。收到 `stop` 即结束。格式错误、重复请求、越界或额外轮次应中止并保留现场，不要改票或执行提议中的代码。最后一条命令只用于还原已记录实验的指定消息。主实验三份约定文件的摘要检查本地内容是否变化，不证明外部时间或模型身份。
+When starting a new experiment, assign the corresponding fields to the model. If a `stop` command is received, the experiment will terminate. If there are format errors, duplicate requests, out-of-bounds conditions, or additional rounds, the experiment should be aborted and the results should be preserved. Do not modify the ticket or execute the code proposed in the request. The last command is only used to restore the specified messages of the recorded experiment. The summary of the three agreed-upon documents for the main experiment checks whether the local content has changed; it does not verify external timestamps or model identities.
 
-## 评分与成本口径
+## Scoring and costs
 
-- [原实现](../commons/bench.mjs)从锁定快照读取引用、评论、选区函数。每条用例按严格相等检查预期，再确认上轮库中未改动的兼容配置与项目函数一致。[十种故障](../autonomy/suite-score.mjs)分别只改变一个配置参数。某条正确用例在故障版上输出不同才算检出。编号按各接口内的顺序从 1 开始。原实现通过但漏掉某种故障归为 `weak`，存在错误预期优先归为 `invalid`，其余为 `ready`。
-- [逐轮复算](replay.mjs)中 `pairs` 第一位为 Astra，第二位为 Kimi，发给模型前将两票按字符排序。`fresh` 是本轮新增公共检查。`agreed` 表示全部有决定，`noRequest` 表示无人再查且仍有未决，`limit` 表示到达最终轮仍有未决，`invalidJSON` 为格式中断。
-- [材料可见性回放](checks.mjs)在收卷后加入。`offline.*.visibility` 只读已发给两端的用例和公共检查记录，比较结案至少需要一人或两人收到材料的差异。证据不足的原决定转为未决，不重新提问。它不能衡量理解程度或真正阅读了哪一行。
-- `first` 在相同首票上重算单人、任一 Y 即放行且双 N 才退回、双签三种办法，不推测改规则后模型会投什么。`offline` 是补充回放，首轮后直接用完整执行规则裁定所请求包或所有未决包，保留已封存决定。后者不受现场请求上限约束，均未发给成员。完整执行定义了本题验收标准，不是独立评委的准确率。
-- `taskBytes` 是发给两人的题面和后续消息的 UTF-8 字节和，不含系统提示、临时文件读取指令或输出。`originalUpfront` 是预附的原实现调用数，`originalRequested` 与 `mutantsRequested` 按去重后的包累加原实现和故障配置调用。每包每个用例都运行所有适用故障。未计复算、库一致性断言、跨组缓存、模型推理时间和账单。
+- The [original implementation](../commons/bench.mjs) reads quote, comment, and selection functions from the pinned snapshot. Check expected values by strict equality and verify that the previous library's unchanged compatibility configuration still matches the project functions. Each of [ten faults](../autonomy/suite-score.mjs) changes one parameter. Count a detection only when a correct case returns a different output on the faulty version. Number faults from 1 within each interface. Passing the original while missing a fault is `weak`. Incorrect expectations take precedence as `invalid`. The rest are `ready`.
+- In [iterative calculations](replay.mjs), the first element of `pairs` is Astra, and the second element is Kimi. Before distributing to the model, the two elements are sorted by character. `fresh` represents a new common check for this round. `agreed` indicates that all decisions have been made; `noRequest` means that no further checks are needed, but there are still unresolved issues. `limit` indicates that there are unresolved issues even after reaching the final round. `invalidJSON` indicates that the format is incorrect.
+- [Material Visibility Replay](checks.mjs) is added after the session ends. The field `offline.*.visibility` stores read-only information about cases that have been sent to both parties, as well as public inspection records. To conclude a comparison, it is necessary for at least one or two people to have received the materials. Decisions made due to insufficient evidence are marked as unresolved, and no further questions will be raised. This field cannot measure levels of understanding or whether a specific line was actually read.
+- `first`: Re-evaluation is performed for individual items under the same initial criteria. If either Y is satisfied, the item is released; otherwise, it is rejected after both N criteria are met. There are three methods: double signatures. It’s not known what the model will do after the rules are changed. `offline`: This refers to supplementary reviews. After the first round, the rules are fully applied to determine which requested items or all pending items should be processed. Decisions made during this phase are retained. The latter do not face any limits on the number of requests per member. The concept of “full execution” defines the acceptance criteria for this task, not the accuracy of independent judges.
+- `taskBytes` represents the UTF-8 bytes of the questions and subsequent messages sent to two individuals, excluding system prompts, temporary file reading commands, or output. `originalUpfront` represents the number of calls made by the original implementation. `originalRequested` and `mutantsRequested` are the total number of calls for the original implementation and fault configurations, after deduplication. Each test case for each package runs all applicable faults. No duplicates, library consistency assertions, cross-group caching, model inference time, or billing are included.

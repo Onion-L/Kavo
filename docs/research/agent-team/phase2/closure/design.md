@@ -1,17 +1,17 @@
-# 谁能要求继续，谁能同意结束
+# Who can request another round or agree to close a task?
 
-2026-12-28。以下主实验约定在收卷前写入工作区，没有外部时间戳。沿用 9a9260b 和上轮十种故障。先定题，再让两名成员各自决定，研究者不依据答案干预。
+2026-12-28. These terms were written into the workspace before responses were collected, without an external timestamp. Use 9a9260b and the ten faults from the previous study. Fix the questions before the two members decide independently. The researcher cannot intervene based on answers.
 
-## 单位与目标
+## Unit and objective
 
-一份任务是验收一包回归测试。共十二包，包含可交付、预期值有误、预期值正确但缺少关键覆盖的情形。出题者知道设计分布，不向成员提供比例或标签。要放行，所有预期须与锁定的项目函数一致，且该接口约定的每一种故障至少被一条正确测试区分。退回是完成本次验收决定，原工作仍未完成。分析时分开放行、退回、未决。
+A task is an acceptance decision on one packet of regression tests. The twelve packets include deliverable tests, tests with incorrect expected values, and tests with correct expectations but missing critical coverage. The designer knows the distribution and withholds proportions and labels from participants. To release a packet, all expectations must agree with the pinned project functions and at least one correct test must distinguish each required fault for that interface. Returning a packet completes the acceptance decision but leaves the underlying work unfinished. Analyze releases, returns, and unresolved cases separately.
 
-## 信息与过程
+## Information and procedure
 
-同一批包、相同顺序、相同验收标准。每个条件使用两个独立新会话，分别为 Astra 和 Kimi。声明组只见提交者的范围与就绪声明。用例组还能看输入输出。运行组还看到了原实现上逐用例的通过情况。三组都能自选加查，拿到所选包原实现通过数及检出的故障编号。访问权相同，初始材料量不同。请求查证不扣除原本的运行记录成本，单列底层执行数。
+Use the same packets, order, and criteria. Each condition uses two fresh independent sessions, one each for Astra and Kimi. The declaration group sees only the submitter's statements of scope and readiness. The case group also sees inputs and outputs. The execution group additionally sees individual test results on the original implementation. All three groups may request further checks and receive the number of passes on the original and the IDs of detected faults for selected packets. Access rights are identical while initial information volumes differ. Verification requests receive no credit for the cost of preexisting run records. Report underlying executions separately.
 
-每轮各自独立对仍开放的包给出 Y 放行、N 退回、? 请求运行故障检查、- 暂缓。两票相同且为 Y 或 N，当场封存，不得翻案。有人提出 ? 就触发一次该包的公共检查。每人每轮最多两包，同包只运行一次。不能重复请求旧证据。一轮结束后，仅在有新检查时，双方看到全部尚未结案的投票与新检查回执，重新对未结案包投票。最多两轮查证加一次最终投票。没有新请求则立即停下，分歧或暂缓记为未决，不强求共识，也不把耗尽预算当通过。若格式或预算不合规，停止该条轨迹并记录，不替成员决定。研究者只传递固定消息。
+Each round, members independently vote on open packets using Y for release, N for return, ? for fault checks, or - for deferral. Matching Y or N votes close the packet immediately and permanently. Any ? triggers one shared check. Each member may request at most two packets per round. Check a given packet only once and prohibit repeat requests for old evidence. Only if new checks occurred do both members see all votes on unresolved packets and new receipts, then vote again on open packets. Allow up to two verification rounds and one final vote. Stop immediately without new requests. Record disagreement or deferral as unresolved. Never force consensus or treat budget exhaustion as a pass. Stop and record a trajectory that violates format or budget without deciding for the participant. The researcher relays only predefined messages.
 
-## 事先设定的比较
+## Prespecified comparisons
 
-先比较有缺陷的包被放行的个数，再看正确结案、好包被退回、未决和开销。首轮相同判断但错误算一致误判。区分单方发起、双方重复、加查后成功结案。按同一批首轮票离线比较单人签字、任一人放行、双签，缺少决定保留未决。另算全部调用可执行规则及只看原实现通过率的对照。模型没有投过的反事实票不补造。数据按包配对，不把同一包的多轮投票当独立样本。
+First compare faulty packets released, then correct closures, valid packets returned, unresolved cases, and cost. Count matching incorrect initial decisions as shared errors. Distinguish unilateral requests, duplicate requests, and successful closure after further checks. Using the same initial votes, compare single signatures, release by either member, and dual signatures offline. Keep missing decisions unresolved. Also compute controls using all executable rules and only the original implementation's pass rate. Never invent counterfactual model votes. Pair data by packet. Repeated votes on one packet are dependent observations.

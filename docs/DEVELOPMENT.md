@@ -1,103 +1,103 @@
-# 开发与维护
+# Development and maintenance
 
-## 记录标准
+## Documentation standards
 
-- 现行文档只写需求、取舍、验收条件和维护规则。决策须说明依据、责任、失败处置和重评条件。每条规则只维护一处，变化时核对引用。
-- 评审时核对更换实现后文档是否仍成立，成功、失败及禁止行为是否可观察。人工排查变相的实现描述。源码摘抄、实现路径、调用关系、内部名称、字段表、协议报文、常量、命令清单和版本支持表不入文档。
-- 验证结果随交付或单独归档，记录环境、基线、观察、限制和复测条件。许可、归档、冻结实验和实测基线保留原貌，引用时注明范围。不得写入凭据、私人会话或原始日志。
-- [代码注释禁令](../AGENTS.md)同样适用于测试、脚本、工作流和原型。用独立步骤体现顺序，不把注释搬进文档或无用途的字符串。
+- Limit current documentation to requirements, trade-offs, acceptance criteria, and maintenance rules. For each decision, give the rationale, who is responsible, how to handle failure, and when to reconsider. Maintain each rule in one place and check references when it changes.
+- During review, ask whether the document would still hold after replacing the implementation and whether success, failure, and prohibited behavior are observable. Look for disguised implementation details by hand. Exclude source excerpts, implementation paths, call graphs, internal names, field tables, protocol messages, constants, command inventories, and version support matrices.
+- Include verification results with the delivery or archive them separately. Record the environment, baseline, observations, limitations, and conditions for retesting. Preserve original licenses, archives, frozen experiments, and measured baselines. State their scope when citing them. Never include credentials, private sessions, or raw logs.
+- The [ban on code comments](../AGENTS.md) also applies to tests, scripts, workflows, and prototypes. Express order through separate steps. Do not move comments into documentation or unused strings.
 
-## 当前分工
+## Responsibilities
 
-| 改动涉及 | 首先核对 | 必须追到的结果 |
+| Area of change | Check first | Trace through to |
 | --- | --- | --- |
-| 项目、历史、附件、回退 | [项目与会话](subsystems/PROJECTS.md) | 实际目录、持久化结果、重开后的归属 |
-| 导航、输入、阅读、审查、终端 | [交互要求](subsystems/WORKSPACE.md)和[设计](../DESIGN.md) | 焦点、可见内容、操作目标与资源释放 |
-| 模型、工具、执行端、交接 | [执行与交接](subsystems/APP-SERVER.md) | 实际接收方、已发内容与可核对回执 |
-| 权限、审批、停止 | [授权边界](subsystems/APPROVALS.md) | 哪个请求获准，哪些副作用仍可能发生 |
-| 跨模块、依赖或数据兼容 | [架构约束](ARCHITECTURE.md) | 谁作最终决定，失败如何隔离，如何恢复和停用 |
+| Projects, history, attachments, rollback | [Projects and sessions](subsystems/PROJECTS.md) | Actual directory, persisted results, and ownership after reopening |
+| Navigation, input, reading, review, terminal | [Interaction requirements](subsystems/WORKSPACE.md) and [design](../DESIGN.md) | Focus, visible content, action target, and resource cleanup |
+| Models, tools, backends, handoffs | [Execution and handoffs](subsystems/APP-SERVER.md) | Actual recipient, content sent, and verifiable receipt |
+| Permissions, approvals, stopping | [Authorization boundaries](subsystems/APPROVALS.md) | Which request was authorized and which side effects remain possible |
+| Cross-module changes, dependencies, data compatibility | [Architecture constraints](ARCHITECTURE.md) | Final decision maker, failure isolation, recovery, and deactivation |
 
-## 验证
+## Verification
 
-固定输入和环境，先跑最小检查，确认命中目标。对照正常场景和只改变一个条件的反例，核对失败分支与最终副作用。全量检查范围见[项目规则](../AGENTS.md#交付前)。
+Fix the inputs and environment. Start with the smallest check and confirm that it exercises the intended behavior. Compare a normal case with a counterexample that changes one condition. Inspect failure paths and final side effects. See the [project rules](../AGENTS.md#before-delivery) for when to run the full suite.
 
-新增行为须能验证预期结果及禁止行为。仅在顺序影响正确性时固定顺序。配置、版本、开关或入口变化时，核实用户实际路径。
+New behavior must allow verification of both expected outcomes and prohibited actions. Require a specific order only when correctness depends on it. When configuration, versions, switches, or entry points change, check the path users actually take.
 
-### 修复缺陷
+### Fixing bugs
 
-1. 用最小场景复现。查清遗漏原因，在最早能可靠拦截的位置补检查。多个入口共享同一约束时优先验证共同决策。
-2. 让检查在改动前因目标原因失败。环境报错、过滤词未命中、全部跳过都不能算复现。需要补证时用隔离副本恢复原行为，不覆盖工作区。
-3. 原样复测并验证相邻反例。把预防性检查纳入日常验证。若原检查已有覆盖，修复绕过它的入口。
-4. 无法稳定复现时写清尝试过的条件、缺失证据和仍需验证的风险。不能用推测代替结果。
+1. Reproduce the issue with a minimal case. Find out why it slipped through and add a check at the earliest reliable point. When several entry points share a constraint, test the common decision first.
+2. Make the check fail for the intended reason before the change. Environment errors, filters that match nothing, and fully skipped runs do not count. If you need more evidence, restore the original behavior in an isolated copy. Preserve the working tree.
+3. Rerun the unchanged check and verify related counterexamples. Include the preventive check in routine verification. If an existing check already covers the case, fix the entry point that bypassed it.
+4. If reproduction is unreliable, document the conditions tried, missing evidence, and outstanding risks. Keep speculation separate from results.
 
-### 测试隔离
+### Test isolation
 
-使用可丢弃的目录、独立数据和合成内容。自动测试不得借用个人登录、用户配置或真实计费服务。外部程序的预期调用要能观测，任何意外启动都应使检查失败，即使调用者忽略错误。
+Use disposable directories, independent data, and synthetic content. Automated tests must never use personal logins, user configuration, or live billable services. Make expected external program calls observable. Any unexpected launch must fail the check, even if the caller ignores the error.
 
-界面测试和自动保存基准访问真实 SQLite 前，须确认使用隔离测试目录。批量构造会话前还需确认库为空。每个数据规模独立运行，避免复用上一组数据。
+Before UI tests or autosave benchmarks access a real SQLite database, confirm that they use an isolated test directory. Before bulk session creation, also verify that the database is empty. Run each dataset size independently to prevent data from carrying over.
 
-手动试用前核对应用和每个执行端的隔离范围。真实模型、系统通知、辅助功能、输入法和窗口生命周期按需单独授权、单独验收。测试后核对进程和临时资源已释放。
+Before manual testing, verify isolation for the app and each backend. Obtain separate authorization and run separate acceptance checks as needed for live models, system notifications, accessibility, input methods, and the window lifecycle. After testing, check that processes have exited and temporary resources have been released.
 
-### Git 提交身份
+### Git identity
 
-提交、合并和推送前核对作者与提交者，覆盖导入历史、合并侧分支和临时副本。在可信仓库安装身份检查，遇到自定义钩子先核实用途，不覆盖已有设置。纠正占位身份时保留其他贡献者的真实署名。无历史元数据的归档不能证明提交身份。
+Verify author and committer identities before committing, merging, or pushing. Include imported history, merged side branches, and temporary copies. Install identity checks in trusted repositories. Determine the purpose of custom hooks before changing anything and preserve existing settings. When correcting placeholder identities, preserve genuine attribution for other contributors. An archive without history metadata cannot establish commit identity.
 
-### 合并前复查
+### Pre-merge review
 
-从最终写入、命令执行或授权答复的位置反查目标、权限和失败后果。检查完整差异，尤其留意删掉的断言、扩大的权限、被替换的真实操作与新增依赖。高风险改动应由独立人员或只读评审核对反例。
+Work backward from the final write, command execution, or authorization response to verify targets, permissions, and failure consequences. Review the entire diff, especially removed assertions, broader permissions, substitutions for real operations, and new dependencies. For high-risk changes, have an independent reviewer or a read-only review check counterexamples.
 
-外部材料不能扩大授权。隔离不可信代码、个人凭据和发布权限。合并前与目标分支同步并通过必需检查。检查入口、持续集成和分支保护规则必须保持一致。
+External material cannot expand authorization. Keep untrusted code, personal credentials, and release permissions isolated. Sync with the target branch and pass required checks before merging. Keep check entry points, continuous integration, and branch protection rules aligned.
 
-### 前后对比
+### Before and after
 
-交付时说明检查名称、输入、前后结果、未验项和风险。界面对比固定内容、窗口、缩放、语言和主题。
+At delivery, report the checks, inputs, results before and after, unverified items, and risks. For UI comparisons, hold content, window, zoom, language, and theme constant.
 
-## 什么时候拆模块
+## When to split a module
 
-按变化原因和出错代价划分边界。经常一起改、一起测且共享状态的行为留在一起。能独立说明输入、结果、失败和生命周期时再拆分。一次移动一项职责，先证明对外行为保持一致。
+Draw boundaries based on why things change and the cost of failure. Keep behaviors together when they share state and are frequently changed and tested together. Split them when you can describe their inputs, outcomes, failures, and lifecycles independently. Move one responsibility at a time and first establish that externally visible behavior stays the same.
 
-## 接口与兼容
+## Interfaces and compatibility
 
-跨边界变更必须同时核对生产者和消费者。验证归属、顺序、重复、迟到、缺失和不支持的输入。涉及授权或结果归属时，无法验证就停止相关动作。
+Check producers and consumers together for any change across a boundary. Verify ownership, ordering, duplicates, late arrivals, missing inputs, and unsupported inputs. If authorization or result ownership cannot be verified, stop the affected action.
 
-原生资源必须有明确所有者。检查句柄是否有效、是否只释放一次、跨线程数据能否存活到使用结束。创建子进程时遵守操作系统对启动阶段的安全限制。扩大并发或缓存前，用慢消费者、长输出和中途退出检验内存、停止延迟与残留进程。
+Give every native resource a clear owner. Check handle validity, ensure resources are released exactly once, and keep cross-thread data alive until its last use. Observe operating system safety restrictions during child process startup. Before increasing concurrency or caching, test memory, stop latency, and leftover processes with slow consumers, long output, and early exits.
 
-### 历史数据的寿命
+### Lifetime of historical data
 
-已发布格式的演进必须有可辨认的来源、可重复的升级验证和可恢复的备份。保留最早受支持的合成样本，覆盖缺失、重复、冲突、未知结果和未完成操作。不修改既有迁移来解释过去的数据。升级失败时保留原件，禁止清空重试或让旧程序覆盖新数据。
+Changes to released formats require identifiable origins, repeatable upgrade checks, and restorable backups. Keep synthetic samples from the earliest supported version. Cover missing, duplicate, and conflicting data, unknown outcomes, and unfinished operations. Never revise an existing migration to reinterpret past data. If an upgrade fails, preserve the original. Never clear data to retry or let an older program overwrite newer data.
 
-### 依赖检查
+### Dependency checks
 
-通用界面能力不能反向依赖业务页面。原生权限和存储访问只能从指定责任边界进入。调整约束时在隔离副本构造越界依赖和循环依赖，确认失败确实由目标规则引起。检查静态规则遗漏的间接调用和执行时序。
+Shared UI capabilities must remain independent of business-specific screens. Access native privileges and storage only through the designated boundaries. When changing constraints, introduce forbidden and circular dependencies in an isolated copy and confirm that the intended rule causes the failure. Check indirect calls and timing that static rules miss.
 
-## 依赖与发布
+## Dependencies and distribution
 
-新增依赖前说明现有能力缺口、引入成本和退出办法。区分运行依赖、开发工具和用户自行安装的程序。按锁定来源重建，核对许可与完整性。资源变化须同步核实分发权和校验清单。需要向外部服务提交信息的审计须另行授权。
+Before adding a dependency, explain the capability gap, cost, and removal plan. Distinguish runtime dependencies, development tools, and programs users install themselves. Rebuild from locked sources and verify licensing and integrity. When assets change, recheck distribution rights and the checksum inventory. Audits that submit information to external services require separate authorization.
 
-## 发布与交接
+## Releases and handover
 
-以百年可维护为目标。每次发布保留可核验的源码、构建条件、工具和依赖来源、许可、产物摘要、验收结论、迁移与回退办法。分阶段发布前确定停止条件。无法重建、权限意外扩大或数据无法恢复时暂停发布。
+Aim for a century of maintainability. For each release, preserve verifiable source, build conditions, tool and dependency origins, licenses, artifact digests, acceptance results, and migration and rollback procedures. Define stop conditions before a staged rollout. Pause the release if it cannot be rebuilt, permissions expand unexpectedly, or data cannot be recovered.
 
-每年至少一次，并在更换维护者或关键依赖停更时，由接手人独立重建、读取旧记录并恢复备份。资料异地保管，按许可留存必要工具和依赖，介质或格式淘汰前转存。停止维护时保留离线读取或转换途径，停用无法验证的执行路径。
+At least annually, and whenever maintainers change or a critical dependency stops receiving updates, have a successor independently rebuild the project, read old records, and restore a backup. Store materials off-site, retain necessary tools and dependencies as licenses permit, and migrate before media or formats become obsolete. When maintenance ends, preserve an offline reading or conversion path and disable execution paths that cannot be verified.
 
-### macOS 试装与发布
+### macOS test builds and releases
 
-在 GitHub Actions 手动运行 Release 仅生成 Apple Silicon Mac 试装包。选分支时沿用应用配置的版本，选标签时使用标签版本。推送新版本标签后，工作流在验证通过时自动公开 GitHub Release。`v0.1.0` 这类标签发布为正式版，带 `-alpha.1`、`-beta.1` 或 `-rc.1` 这类后缀的标签标记为预发布版，序号从 1 开始。构建号区分同一版本的不同运行。
+Running Release manually in GitHub Actions produces only a test build for Apple Silicon Macs. Selecting a branch keeps the version in the app configuration. Selecting a tag uses the tag version. Pushing a new version tag automatically publishes a GitHub Release once verification passes. Tags such as `v0.1.0` produce stable releases. Suffixes such as `-alpha.1`, `-beta.1`, and `-rc.1` mark prereleases, numbered from 1. Build numbers distinguish runs of the same version.
 
-试装与发布只复用本仓库主分支推送时对同一提交的全量检查。检查进行中可并行打包，确认成功后才能上传。检查失败或取消时先重跑主分支检查。找不到匹配记录时独立运行全量检查。测试可复用编译缓存，安装包在独立环境中干净构建。编译应用前先用小型样本验证架构限制与磁盘映像挂载，成品仍须单独验收。
+Test builds and releases can reuse full checks only for the same commit pushed to the main branch of this repository. Packaging may run alongside checks, but uploads must wait for confirmed success. Rerun failed or canceled main-branch checks first. If there is no matching run, run the full checks independently. Tests may reuse compilation caches. Build installers from scratch in an isolated environment. Before compiling the app, use a small sample to verify architecture restrictions and disk image mounting. Verify the finished product separately.
 
-试装和正式发布都提供 DMG 和 ZIP。打开 DMG 后将 Kavo 拖入「应用程序」即可安装。制作镜像需要 Python 3.11 及以上，打包工具安装在独立环境中。每次制作后重新只读挂载，核对安装背景、图标位置、应用程序目录链接和包内签名。
+Both test builds and releases provide a DMG and ZIP. To install, open the DMG and drag Kavo to Applications. Building the image requires Python 3.11 or later, with packaging tools installed in an isolated environment. Remount every image read-only and check the installer background, icon positions, Applications link, and app bundle signature.
 
-手动试装仅对应用做本地签名。标签发布在全量检查通过后，由独立的 macOS 任务使用 Developer ID Application 签名并提交 Apple 公证。先给应用装订票据，解压最终 ZIP 验证应用，再用同一份应用制作 DMG，对镜像单独签名、公证并装订票据。两者都通过签名、票据和 Gatekeeper 检查，且两份下载的摘要均匹配，才能公开发布。签名失败不得回退到试装包。公证等待超时时，先在 Apple 核对提交状态再决定是否重试。
+Manual test builds use only a local app signature. After full checks pass for a tagged release, a separate macOS job signs the app with Developer ID Application and submits it for Apple notarization. Staple the ticket to the app first. Extract the final ZIP and verify the app. Then build the DMG from the same app, sign and notarize the image separately, and staple its ticket. Publish only after both pass signature, ticket, and Gatekeeper checks and both downloads match their digests. Never fall back to a test build after a signing failure. If notarization times out, check the submission status with Apple before deciding whether to retry.
 
-签名身份以带随机密码的 PKCS#12 导出，Base64 内容与密码分别放在 GitHub 的 `macos-release` 环境密钥中，仅允许 `v*` 标签部署。同一团队的 Apple 账户、团队标识和公证专用密码保存在仓库 Actions Secrets 中。证书到期或撤销时同时更换证书包和密码。每次签名使用临时钥匙串，结束后删除。签名前须确认运行机能从默认搜索列表找到刚导入的团队证书，应用和磁盘映像使用同一证书指纹。
+Export the signing identity as PKCS#12 with a random password. Store the Base64 content and password in separate GitHub environment secrets for `macos-release`. Restrict deployment to `v*` tags. Store the Apple account for the same team, team ID, and app-specific password for notarization in repository Actions secrets. Replace both the certificate bundle and password if the certificate expires or is revoked. Use a temporary keychain for each signing run and delete it afterward. Before signing, confirm that the runner can find the newly imported team certificate in the default search list. Use the same certificate fingerprint for the app and disk image.
 
-维护者推送版本标签前应核对待发布提交，确认试装包在目标设备可安装，完成[发布检查](PRODUCT.md#发布检查)并补齐验收与回退信息。如果标签指向的提交发生变化，或同一标签已有发布记录（含草稿），则停止发布并核对原提交和附件。保留已发布版本，修订使用新版本号。
+Before pushing a version tag, verify the release commit, confirm that the test build installs on the target device, complete the [release checks](PRODUCT.md#release-checks), and supply acceptance and rollback details. If the tag moves to a different commit or already has a release, including a draft, halt publication and inspect the original commit and assets. Preserve published releases and give revisions new version numbers.
 
-### 干净重建
+### Clean rebuild
 
-从指定提交的全新副本开始，记录平台、工具链、依赖来源及缓存条件。禁止携带原工作区构建产物、凭据和个人数据。安装锁定依赖，验证全量检查确实运行且锁定内容没有变化。再从桌面启动交付物，按[发布检查](PRODUCT.md#发布检查)核对。
+Start from a fresh copy of the specified commit. Record the platform, toolchain, dependency sources, and cache conditions. Exclude build artifacts, credentials, and personal data from the original workspace. Install locked dependencies. Verify that the full checks ran and locked content stayed unchanged. Launch the deliverable from the desktop and perform the [release checks](PRODUCT.md#release-checks).
 
-### 从独立归档恢复
+### Restoring from an independent archive
 
-先用独立保存的摘要核对归档，解包后检查源码、测试材料、资源、许可与执行权限。离线完成可执行的验证，明确记录缺失条件。回退前停止任务、备份数据并在副本验证可读性。保留上一个可用归档，已派发而无终态的操作按[结果未知](subsystems/APP-SERVER.md#结果未知)处理。
+Verify the archive against an independently stored digest. After unpacking, check source, test materials, assets, licenses, and execute permissions. Run all checks possible offline and record missing prerequisites. Before rollback, stop tasks, back up data, and verify readability on a copy. Keep the last usable archive. Treat dispatched operations with no final state as [unknown outcomes](subsystems/APP-SERVER.md#unknown-outcomes).

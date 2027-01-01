@@ -1,49 +1,49 @@
-# Kavo 性能评分 · A · 92.85 / 100
+# Kavo performance score · A · 92.85 / 100
 
-2026-12-30T05:32:38.812Z · 7becbc0ba1600122b2cb4296ab689ba5ad855f3f · Apple M5 · 32 GiB · macOS 27.0 · 120 Hz · nsh 0.11.1 (9b9260c) · rustc 1.100.1 (20ddd0171 2026-11-25) · Bun 1.3.11。
+2026-12-30T05:32:38.812Z · 7becbc0ba1600122b2cb4296ab689ba5ad855f3f · Apple M5 · 32 GiB · macOS 27.0 · 120 Hz · nsh 0.11.1 (9b9260c) · rustc 1.100.1 (20ddd0171 2026-11-25) · Bun 1.3.11.
 
-固定基线为 7becbc0ba1600122b2cb4296ab689ba5ad855f3f。真实 CLI 仅探测离线协议初始化和内存，独立展示。总分来自 Kavo 与本地协议替身。
+The fixed baseline is 7becbc0ba1600122b2cb4296ab689ba5ad855f3f. The actual CLI only detects offline protocol initialization and memory, and is presented separately. The total score comes from Kavo and the local protocol test double.
 
-在 macOS 上运行 `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score` 完整复测，追加 `--rolling 上次快照路径` 同时比较上次结果。`bun run perf:score --show` 查看固定基线。
+Run the full test with `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score` on macOS. Add `--rolling <previous-snapshot>` to the command, and compare the results with the previous one. Use `bun run perf:score --show` to view the fixed baseline.
 
-单项 A 至 E 分别计 100、85、75、65、50 分，维度内等权，维度之间加权。总分与维度得分达到 90、80、70、60 分对应 A、B、C、D，其余为 E。
+Items A to E are scored 100, 85, 75, 65, and 50 points respectively. The weights within each dimension are equal, while the weights between dimensions are weighted. A score of 90, 80, 70, and 60 points corresponds to A, B, C, and D respectively. The remaining scores correspond to E.
 
-相对收益按降低比例分档。A、B、C 分别至少降低 50%、25%、10%，退化达到 10% 为 E，其余为 D。零基数不计收益。
+The relative returns are categorized based on the reduction ratio. A, B, and C represent reductions of at least 50%, 25%, and 10% respectively. A degradation of 10% is classified as E, while the remaining categories are classified as D. No returns are considered for the zero base.
 
-本次为基线首次测量，尚无相对收益。[原始快照](../../perf/baseline-7becbc0.json)保留三轮统计与执行端探测记录。[评测规则](../../perf/EVALUATION.md)说明评分口径和复测条件。
+This is the first measurement of the baseline, and there is no relative benefit yet. The [original snapshot](../../perf/baseline-7becbc0.json) retains the three-round statistics and backend detection records. The [testing rules](../../perf/EVALUATION.md) explain the scoring criteria and conditions for retesting.
 
-功能检查共 792 项通过、7 项跳过，另行执行的 Rust 测试 232 项通过、7 项忽略。性能用例单独运行。共核对 576 次适配器请求，含 240 次取消，未观察到意外 CLI 启动。Grok SDK 三次均因隔离环境未登录而无法初始化。
+A total of 792 functions passed, 7 functions skipped. 232 Rust tests were conducted separately, with 7 tests ignored. Performance tests were run independently. A total of 576 adapter requests were checked, including 240 cancellations. No unexpected CLI startup was observed. The Grok SDK failed to initialize in all three attempts due to the isolation environment not being logged in.
 
-第一轮采样时另有编译任务运行。下表列出波动较大的无窗口操作及编译结束后的独立复测，单位为毫秒。补测沿用每项预热 3 次、保留 20 次的口径，不参与评分。
+During the first round of sampling, there were additional compilation tasks running. The table below lists the operations without a window and the independent retesting after the compilation, with the unit being milliseconds. The supplementary testing followed the same pattern as the initial warm-up phase: 3 tests per item, with 20 tests retained. These tests were not included in the scoring process.
 
-| P95 | 第一轮 | 第二轮 | 第三轮 | 独立复测 |
+| P95 | First round | Second round | Third round | Independent Re-testing |
 | --- | ---: | ---: | ---: | ---: |
-| 输入 | 13.32 | 0.79 | 0.79 | 0.74 |
-| 上滚 | 99.84 | 5.45 | 5.80 | 5.51 |
-| 搜索后切换 | 25.64 | 8.52 | 8.82 | 8.15 |
-| 打开 101 条会话 | 92.51 | 43.06 | 45.49 | 41.05 |
-| 完整保存 200 条会话 | 28.82 | 11.46 | 13.42 | 11.27 |
+| Input | 13.32 | 0.79 | 0.79 | 0.74 |
+| Scroll down | 99.84 | 5.45 | 5.80 | 5.51 |
+| Switch after search | 25.64 | 8.52 | 8.82 | 8.15 |
+| Open 101 conversations | 92.51 | 43.06 | 45.49 | 41.05 |
+| Save 200 conversations completely | 28.82 | 11.46 | 13.42 | 11.27 |
 
-## 总评
+## Overall assessment
 
-| 维度 | 权重 | 得分 | 等级 | 最低档指标 |
+| Dimension | Weight | Score | Grade | Lowest-graded metric |
 | --- | ---: | ---: | ---: | ---: |
-| 应用启动 | 10% | 78.33 | C | 原生窗口打开至会话就绪 D |
-| 界面响应 | 15% | 91.43 | A | 原生打开搜索 D |
-| 会话管理 | 10% | 93.00 | A | 原生点击切换 D |
-| 执行链路 | 15% | 100.00 | A | — |
-| 流式渲染 | 10% | 100.00 | A | — |
-| 数据持久化 | 10% | 100.00 | A | — |
-| 内存占用 | 10% | 86.67 | B | 原生宿主空闲物理占用 C |
-| 长期稳定性 | 10% | 91.67 | A | 静置节点最大增量 C |
-| 工作区操作 | 5% | 100.00 | A | — |
-| CPU 与能耗 | 5% | 83.33 | B | 空闲中断唤醒 E |
+| App startup | 10% | 78.33 | C | Native window opening to session ready D |
+| UI responsiveness | 15% | 91.43 | A | Open search in native window D |
+| Session management | 10% | 93.00 | A | Click to switch in native window D |
+| Execution path | 15% | 100.00 | A | — |
+| Streaming rendering | 10% | 100.00 | A | — |
+| Persistence | 10% | 100.00 | A | — |
+| Memory usage | 10% | 86.67 | B | Idle native host footprint C |
+| Long-term stability | 10% | 91.67 | A | Maximum idle node growth C |
+| Workspace operations | 5% | 100.00 | A | — |
+| CPU and energy | 5% | 83.33 | B | Idle interrupt wakeups E |
 
-## 本地替身下的 Kavo 执行链路
+## Kavo execution with local test doubles
 
-每轮每端新建 1 次，续聊 13 次去掉前 3 次，停止 10 次。表内为三轮对应分位数的中位数，单位为毫秒。停止从请求取消至中断结果保存完成。
+Each round, the process is restarted 1 time, resumes the conversation 13 times, removes the first 3 times, and stops 10 times. The median of the corresponding percentile values for each round is shown in the table, with the unit being milliseconds. The stop occurs from the request cancellation to the completion of saving the interruption result.
 
-| 适配器 | 连接 P50 | 首发正文 P50 | 续聊 P50 | 续聊 P95 | 停止 P95 | 得分 | 等级 |
+| Adapter | Connection p50 | First reply text p50 | Resumption p50 | Resumption p95 | Stop p95 | Score | Grade |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | codex | 7.12 A | 65.81 A | 1.80 A | 2.52 A | 0.72 A | 100.00 | A |
 | opencode | 32.35 A | 33.92 A | 2.01 A | 2.29 A | 3.44 A | 100.00 | A |
@@ -54,13 +54,13 @@
 | grok | 27.76 A | 28.18 A | 25.71 A | 26.17 A | 2.89 A | 100.00 | A |
 | pi | 25.76 A | 26.18 A | 25.56 A | 26.57 A | 2.75 A | 100.00 | A |
 
-## 真实执行端
+## Real backends
 
-使用独立临时主目录并禁用外网，OpenCode 允许本机回环通信，不发送模型请求。版本不一致或未知时省略该端的相对收益。每轮启动新进程，计至初始化响应，Pi 计至首次状态返回。内存为进程树物理占用之和。三次成功才评级。强制回收统计关闭输入 2 秒后仍需终止的次数。
+Use a separate temporary root directory and disable the external network. OpenCode allows local loopback communication, and does not send model requests. When the versions are inconsistent or unknown, the relative benefits of this end are omitted. A new process is started with each round, and the count continues until the initialization response is received. The Pi count continues until the first state is returned. The memory is the sum of the physical memory occupied by the process tree. A rating is only given after three successful attempts. The number of times it is necessary to terminate after the input is closed for 2 seconds is forced to be recycled.
 
-握手 A 到 D 上限为 500 / 800 / 1200 / 2000 ms，10 秒占用上限为 100 / 200 / 400 / 800 MB。
+The maximum duration for handshake A to D is 500/800/1200/2000 milliseconds. The maximum memory usage within 10 seconds is 100/200/400/800 MB.
 
-| 执行端 | 版本 | 就绪/3 | 握手中位 ms | 1 秒 MB | 10 秒 MB | 强制回收 | 异常 |
+| Backend | Version | Ready / 3 | Median handshake (ms) | At 1 second (MB) | At 10 seconds (MB) | Forced cleanup | Errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | codex | 0.180.0 | 3 | 255.06 A | 17.70 | 17.94 A | 0 | — |
 | opencode | 1.19.6 | 3 | 462.77 A | 224.33 | 223.18 C | 0 | — |
@@ -72,151 +72,151 @@
 | pi | 1.1.0 | 3 | 197.32 A | 89.46 | 89.45 A | 0 | — |
 | grokCli | 1.0.122 | 3 | 429.73 A | 34.77 | 35.41 A | 0 | — |
 
-Grok 的默认 SDK 桥与原生 grokCli 分开记录。auth 表示需要认证，exit 表示提前退出，missing 表示未安装，invalid 表示协议不匹配，timeout 表示超时，rejected 表示请求被拒绝。
+The default SDK bridge of Grok is documented separately from the native grokCli. “auth” indicates that authentication is required; “exit” indicates early exit; “missing” indicates that it has not been installed; “invalid” indicates that the protocol does not match; “timeout” indicates a timeout; and “rejected” indicates that the request was rejected.
 
-## 原生窗口持续负载
+## Sustained native window load
 
-初始静置和每轮 50 次切换后各等待 60 秒，随后三轮各滚动 30 秒。增长项取相对初始静置的最大非负差，覆盖本次观察窗口。
+After the initial pause, each cycle of 50 transitions is followed by a 60-second wait, and the subsequent three cycles each last for 30 seconds. The growth item is determined by the maximum non-negative difference relative to the initial pause, and this value is used to cover the observation window for this cycle.
 
-| 累计切换 | 静置 MB | JS 堆 MB | 节点 | 静置 CPU % | 切换最高帧 P95 ms | 滚动 FPS 中位 | 滚动最高帧 P95 ms |
+| Total switches | Idle (MB) | JS heap (MB) | Nodes | Idle CPU % | Highest frame p95 during switching (ms) | Median scrolling FPS | Highest frame p95 while scrolling (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 63.5 | 5.4 | 438 | 1 | — | — | — |
 | 50 | 67.4 | 5.5 | 469 | 1 | 3.19 | 83 | 1.75 |
 | 100 | 54.2 | 5.5 | 469 | 1 | 2.95 | 84 | 2.59 |
 | 150 | 54.6 | 5.5 | 469 | 2 | 2.85 | 81 | 1.72 |
 
-## 计分明细
+## Score breakdown
 
-原生打开、输入、搜索和点击包含自动化驱动往返及状态确认，不能当作主线程阻塞时间。流式更新在无窗口环境测至布局，未计屏幕显示。
+Native opening, input, search, and click operations include automated driving and status confirmation. These operations should not be used as blocking time for the main thread. Streaming updates are tested in a windowless environment, and screen display time is not included.
 
-三轮范围对应每轮计分指标。单轮只有一次时仅用于三轮中位数。没有物理屏幕呈现时间或整机电量测量。CPU 和中断唤醒用于观察负载。
+Ranges across three runs refer to each run's scoring metric. A single reading per run contributes only to the three-run median. Physical display time and whole-machine power were unmeasured. CPU and interrupt wakeups indicate load.
 
-### 应用启动
+### App startup
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 原生窗口打开至会话就绪 | p50 ms | 1503.00 | 1490.63–1997.21 | 1 | 1997.21 | D | 500 / 800 / 1200 / 2000 |
-| 打开空工作区 | p95 ms | 19.42 | 17.99–36.39 | 20 | 37.58 | B | 10 / 20 / 50 / 100 |
-| 打开 101 条会话的工作区 | p95 ms | 45.49 | 43.06–92.51 | 20 | 102.42 | B | 30 / 60 / 100 / 200 |
+| Native window opening to session ready | p50 ms | 1503.00 | 1490.63–1997.21 | 1 | 1997.21 | D | 500 / 800 / 1200 / 2000 |
+| Open an empty workspace | p95 ms | 19.42 | 17.99–36.39 | 20 | 37.58 | B | 10 / 20 / 50 / 100 |
+| Open a workspace with 101 sessions | p95 ms | 45.49 | 43.06–92.51 | 20 | 102.42 | B | 30 / 60 / 100 / 200 |
 
-### 界面响应
+### UI responsiveness
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 原生输入 | p95 ms | 192.49 | 189.44–218.32 | 10 | 218.32 | C | 50 / 100 / 200 / 500 |
-| 原生打开搜索 | p95 ms | 224.42 | 224.20–292.90 | 10 | 292.90 | D | 50 / 100 / 200 / 500 |
-| 长会话输入一个字符 | p95 ms | 0.79 | 0.79–13.32 | 20 | 40.28 | A | 8.34 / 16.67 / 33.34 / 50 |
-| ⌘K 打开搜索 | p95 ms | 3.94 | 3.50–18.22 | 20 | 29.86 | A | 8.34 / 16.67 / 33.34 / 50 |
-| 长会话上滚 480 点 | p95 ms | 5.80 | 5.45–99.84 | 20 | 103.78 | A | 8.34 / 16.67 / 33.34 / 50 |
-| 滚动帧 p95 中位 / 单帧预算 | 倍 | 0.15 | 0.14–0.17 | — | — | A | 1 / 1.5 / 2 / 3 |
-| 切换最高帧 p95 / 单帧预算 | 倍 | 0.35 | 0.34–0.38 | — | — | A | 1 / 1.5 / 2 / 3 |
+| Native input | p95 ms | 192.49 | 189.44–218.32 | 10 | 218.32 | C | 50 / 100 / 200 / 500 |
+| Open search in native window | p95 ms | 224.42 | 224.20–292.90 | 10 | 292.90 | D | 50 / 100 / 200 / 500 |
+| Type one character in a long session | p95 ms | 0.79 | 0.79–13.32 | 20 | 40.28 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Open search with ⌘K | p95 ms | 3.94 | 3.50–18.22 | 20 | 29.86 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Scroll up 480 points in a long session | p95 ms | 5.80 | 5.45–99.84 | 20 | 103.78 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Median scrolling frame p95 / frame budget | × | 0.15 | 0.14–0.17 | — | — | A | 1 / 1.5 / 2 / 3 |
+| Highest switching frame p95 / frame budget | × | 0.35 | 0.34–0.38 | — | — | A | 1 / 1.5 / 2 / 3 |
 
-### 会话管理
+### Session management
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 新建独立会话 | p95 ms | 0.70 | 0.45–0.93 | 8 | 0.93 | A | 50 / 100 / 200 / 500 |
-| 原生点击切换 | p95 ms | 478.54 | 464.80–479.29 | 50 | 480.64 | D | 50 / 100 / 200 / 500 |
-| 粘贴关键词，筛到 1 条会话 | p95 ms | 3.61 | 3.61–10.09 | 20 | 28.06 | A | 8.34 / 16.67 / 33.34 / 50 |
-| 回车切换到 200 条消息的会话 | p95 ms | 8.82 | 8.52–25.64 | 20 | 38.95 | A | 15 / 30 / 60 / 100 |
-| 200 会话仅保存选择 | p95 ms | 0.45 | 0.44–1.19 | 20 | 1.51 | A | 5 / 10 / 25 / 50 |
+| Create standalone session | p95 ms | 0.70 | 0.45–0.93 | 8 | 0.93 | A | 50 / 100 / 200 / 500 |
+| Click to switch in native window | p95 ms | 478.54 | 464.80–479.29 | 50 | 480.64 | D | 50 / 100 / 200 / 500 |
+| Paste a keyword to filter down to 1 session | p95 ms | 3.61 | 3.61–10.09 | 20 | 28.06 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Press Enter to switch to a session with 200 messages | p95 ms | 8.82 | 8.52–25.64 | 20 | 38.95 | A | 15 / 30 / 60 / 100 |
+| Save only the selection among 200 sessions | p95 ms | 0.45 | 0.44–1.19 | 20 | 1.51 | A | 5 / 10 / 25 / 50 |
 
-### 执行链路
+### Execution path
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| codex 首发至连接 | p50 ms | 7.12 | 5.79–7.74 | 1 | 7.74 | A | 100 / 200 / 400 / 800 |
-| codex 首发至正文 | p50 ms | 65.81 | 64.70–77.55 | 1 | 77.55 | A | 150 / 250 / 500 / 1000 |
-| codex 原线程续聊至正文 | p50 ms | 1.80 | 1.63–2.31 | 10 | 3.11 | A | 50 / 100 / 200 / 500 |
-| codex 续聊至正文长尾 | p95 ms | 2.52 | 2.15–3.11 | 10 | 3.11 | A | 100 / 200 / 350 / 600 |
-| codex 取消至确认保存 | p95 ms | 0.72 | 0.68–1.23 | 10 | 1.23 | A | 50 / 100 / 200 / 500 |
-| opencode 首发至连接 | p50 ms | 32.35 | 30.19–32.76 | 1 | 32.76 | A | 100 / 200 / 400 / 800 |
-| opencode 首发至正文 | p50 ms | 33.92 | 31.46–34.03 | 1 | 34.03 | A | 150 / 250 / 500 / 1000 |
-| opencode 原线程续聊至正文 | p50 ms | 2.01 | 1.88–2.33 | 10 | 2.88 | A | 50 / 100 / 200 / 500 |
-| opencode 续聊至正文长尾 | p95 ms | 2.29 | 2.00–2.88 | 10 | 2.88 | A | 100 / 200 / 350 / 600 |
-| opencode 取消至确认保存 | p95 ms | 3.44 | 2.87–6.01 | 10 | 6.01 | A | 50 / 100 / 200 / 500 |
-| claude 首发至连接 | p50 ms | 27.48 | 25.44–29.45 | 1 | 29.45 | A | 100 / 200 / 400 / 800 |
-| claude 首发至正文 | p50 ms | 27.94 | 25.93–30.04 | 1 | 30.04 | A | 150 / 250 / 500 / 1000 |
-| claude 原线程续聊至正文 | p50 ms | 26.87 | 26.17–28.32 | 10 | 30.37 | A | 50 / 100 / 200 / 500 |
-| claude 续聊至正文长尾 | p95 ms | 28.20 | 26.60–30.37 | 10 | 30.37 | A | 100 / 200 / 350 / 600 |
-| claude 取消至确认保存 | p95 ms | 2.85 | 2.80–3.04 | 10 | 3.04 | A | 50 / 100 / 200 / 500 |
-| glm 首发至连接 | p50 ms | 26.93 | 26.84–30.18 | 1 | 30.18 | A | 100 / 200 / 400 / 800 |
-| glm 首发至正文 | p50 ms | 27.36 | 27.18–30.65 | 1 | 30.65 | A | 150 / 250 / 500 / 1000 |
-| glm 原线程续聊至正文 | p50 ms | 25.50 | 25.31–29.65 | 10 | 30.76 | A | 50 / 100 / 200 / 500 |
-| glm 续聊至正文长尾 | p95 ms | 26.21 | 25.93–30.76 | 10 | 30.76 | A | 100 / 200 / 350 / 600 |
-| glm 取消至确认保存 | p95 ms | 2.73 | 2.53–3.98 | 10 | 3.98 | A | 50 / 100 / 200 / 500 |
-| kimi 首发至连接 | p50 ms | 26.47 | 25.51–29.61 | 1 | 29.61 | A | 100 / 200 / 400 / 800 |
-| kimi 首发至正文 | p50 ms | 26.91 | 25.95–30.05 | 1 | 30.05 | A | 150 / 250 / 500 / 1000 |
-| kimi 原线程续聊至正文 | p50 ms | 25.63 | 25.37–27.74 | 10 | 30.03 | A | 50 / 100 / 200 / 500 |
-| kimi 续聊至正文长尾 | p95 ms | 27.05 | 25.76–30.03 | 10 | 30.03 | A | 100 / 200 / 350 / 600 |
-| kimi 取消至确认保存 | p95 ms | 2.66 | 2.57–2.87 | 10 | 2.87 | A | 50 / 100 / 200 / 500 |
-| antigravity 首发至连接 | p50 ms | 26.35 | 25.80–29.30 | 1 | 29.30 | A | 100 / 200 / 400 / 800 |
-| antigravity 首发至正文 | p50 ms | 26.75 | 26.26–29.85 | 1 | 29.85 | A | 150 / 250 / 500 / 1000 |
-| antigravity 原线程续聊至正文 | p50 ms | 25.49 | 25.04–28.45 | 10 | 32.33 | A | 50 / 100 / 200 / 500 |
-| antigravity 续聊至正文长尾 | p95 ms | 26.67 | 26.29–32.33 | 10 | 32.33 | A | 100 / 200 / 350 / 600 |
-| antigravity 取消至确认保存 | p95 ms | 2.63 | 2.31–3.19 | 10 | 3.19 | A | 50 / 100 / 200 / 500 |
-| grok 首发至连接 | p50 ms | 27.76 | 26.05–33.83 | 1 | 33.83 | A | 100 / 200 / 400 / 800 |
-| grok 首发至正文 | p50 ms | 28.18 | 26.48–34.38 | 1 | 34.38 | A | 150 / 250 / 500 / 1000 |
-| grok 原线程续聊至正文 | p50 ms | 25.71 | 24.91–28.25 | 10 | 30.61 | A | 50 / 100 / 200 / 500 |
-| grok 续聊至正文长尾 | p95 ms | 26.17 | 25.42–30.61 | 10 | 30.61 | A | 100 / 200 / 350 / 600 |
-| grok 取消至确认保存 | p95 ms | 2.89 | 2.71–2.96 | 10 | 2.96 | A | 50 / 100 / 200 / 500 |
-| pi 首发至连接 | p50 ms | 25.76 | 25.23–30.71 | 1 | 30.71 | A | 100 / 200 / 400 / 800 |
-| pi 首发至正文 | p50 ms | 26.18 | 25.65–31.27 | 1 | 31.27 | A | 150 / 250 / 500 / 1000 |
-| pi 原线程续聊至正文 | p50 ms | 25.56 | 25.43–27.98 | 10 | 29.04 | A | 50 / 100 / 200 / 500 |
-| pi 续聊至正文长尾 | p95 ms | 26.57 | 25.82–29.04 | 10 | 29.04 | A | 100 / 200 / 350 / 600 |
-| pi 取消至确认保存 | p95 ms | 2.75 | 2.72–4.87 | 10 | 4.87 | A | 50 / 100 / 200 / 500 |
+| codex first send to connection | p50 ms | 7.12 | 5.79–7.74 | 1 | 7.74 | A | 100 / 200 / 400 / 800 |
+| codex first send to reply text | p50 ms | 65.81 | 64.70–77.55 | 1 | 77.55 | A | 150 / 250 / 500 / 1000 |
+| codex resuming original thread to reply text | p50 ms | 1.80 | 1.63–2.31 | 10 | 3.11 | A | 50 / 100 / 200 / 500 |
+| codex tail latency to reply text on resumption | p95 ms | 2.52 | 2.15–3.11 | 10 | 3.11 | A | 100 / 200 / 350 / 600 |
+| codex cancellation to confirmed save | p95 ms | 0.72 | 0.68–1.23 | 10 | 1.23 | A | 50 / 100 / 200 / 500 |
+| opencode first send to connection | p50 ms | 32.35 | 30.19–32.76 | 1 | 32.76 | A | 100 / 200 / 400 / 800 |
+| opencode first send to reply text | p50 ms | 33.92 | 31.46–34.03 | 1 | 34.03 | A | 150 / 250 / 500 / 1000 |
+| opencode resuming original thread to reply text | p50 ms | 2.01 | 1.88–2.33 | 10 | 2.88 | A | 50 / 100 / 200 / 500 |
+| opencode tail latency to reply text on resumption | p95 ms | 2.29 | 2.00–2.88 | 10 | 2.88 | A | 100 / 200 / 350 / 600 |
+| opencode cancellation to confirmed save | p95 ms | 3.44 | 2.87–6.01 | 10 | 6.01 | A | 50 / 100 / 200 / 500 |
+| claude first send to connection | p50 ms | 27.48 | 25.44–29.45 | 1 | 29.45 | A | 100 / 200 / 400 / 800 |
+| claude first send to reply text | p50 ms | 27.94 | 25.93–30.04 | 1 | 30.04 | A | 150 / 250 / 500 / 1000 |
+| claude resuming original thread to reply text | p50 ms | 26.87 | 26.17–28.32 | 10 | 30.37 | A | 50 / 100 / 200 / 500 |
+| claude tail latency to reply text on resumption | p95 ms | 28.20 | 26.60–30.37 | 10 | 30.37 | A | 100 / 200 / 350 / 600 |
+| claude cancellation to confirmed save | p95 ms | 2.85 | 2.80–3.04 | 10 | 3.04 | A | 50 / 100 / 200 / 500 |
+| glm first send to connection | p50 ms | 26.93 | 26.84–30.18 | 1 | 30.18 | A | 100 / 200 / 400 / 800 |
+| glm first send to reply text | p50 ms | 27.36 | 27.18–30.65 | 1 | 30.65 | A | 150 / 250 / 500 / 1000 |
+| glm resuming original thread to reply text | p50 ms | 25.50 | 25.31–29.65 | 10 | 30.76 | A | 50 / 100 / 200 / 500 |
+| glm tail latency to reply text on resumption | p95 ms | 26.21 | 25.93–30.76 | 10 | 30.76 | A | 100 / 200 / 350 / 600 |
+| glm cancellation to confirmed save | p95 ms | 2.73 | 2.53–3.98 | 10 | 3.98 | A | 50 / 100 / 200 / 500 |
+| kimi first send to connection | p50 ms | 26.47 | 25.51–29.61 | 1 | 29.61 | A | 100 / 200 / 400 / 800 |
+| kimi first send to reply text | p50 ms | 26.91 | 25.95–30.05 | 1 | 30.05 | A | 150 / 250 / 500 / 1000 |
+| kimi resuming original thread to reply text | p50 ms | 25.63 | 25.37–27.74 | 10 | 30.03 | A | 50 / 100 / 200 / 500 |
+| kimi tail latency to reply text on resumption | p95 ms | 27.05 | 25.76–30.03 | 10 | 30.03 | A | 100 / 200 / 350 / 600 |
+| kimi cancellation to confirmed save | p95 ms | 2.66 | 2.57–2.87 | 10 | 2.87 | A | 50 / 100 / 200 / 500 |
+| antigravity first send to connection | p50 ms | 26.35 | 25.80–29.30 | 1 | 29.30 | A | 100 / 200 / 400 / 800 |
+| antigravity first send to reply text | p50 ms | 26.75 | 26.26–29.85 | 1 | 29.85 | A | 150 / 250 / 500 / 1000 |
+| antigravity resuming original thread to reply text | p50 ms | 25.49 | 25.04–28.45 | 10 | 32.33 | A | 50 / 100 / 200 / 500 |
+| antigravity tail latency to reply text on resumption | p95 ms | 26.67 | 26.29–32.33 | 10 | 32.33 | A | 100 / 200 / 350 / 600 |
+| antigravity cancellation to confirmed save | p95 ms | 2.63 | 2.31–3.19 | 10 | 3.19 | A | 50 / 100 / 200 / 500 |
+| grok first send to connection | p50 ms | 27.76 | 26.05–33.83 | 1 | 33.83 | A | 100 / 200 / 400 / 800 |
+| grok first send to reply text | p50 ms | 28.18 | 26.48–34.38 | 1 | 34.38 | A | 150 / 250 / 500 / 1000 |
+| grok resuming original thread to reply text | p50 ms | 25.71 | 24.91–28.25 | 10 | 30.61 | A | 50 / 100 / 200 / 500 |
+| grok tail latency to reply text on resumption | p95 ms | 26.17 | 25.42–30.61 | 10 | 30.61 | A | 100 / 200 / 350 / 600 |
+| grok cancellation to confirmed save | p95 ms | 2.89 | 2.71–2.96 | 10 | 2.96 | A | 50 / 100 / 200 / 500 |
+| pi first send to connection | p50 ms | 25.76 | 25.23–30.71 | 1 | 30.71 | A | 100 / 200 / 400 / 800 |
+| pi first send to reply text | p50 ms | 26.18 | 25.65–31.27 | 1 | 31.27 | A | 150 / 250 / 500 / 1000 |
+| pi resuming original thread to reply text | p50 ms | 25.56 | 25.43–27.98 | 10 | 29.04 | A | 50 / 100 / 200 / 500 |
+| pi tail latency to reply text on resumption | p95 ms | 26.57 | 25.82–29.04 | 10 | 29.04 | A | 100 / 200 / 350 / 600 |
+| pi cancellation to confirmed save | p95 ms | 2.75 | 2.72–4.87 | 10 | 4.87 | A | 50 / 100 / 200 / 500 |
 
-### 流式渲染
+### Streaming rendering
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Markdown 更新 | p95 ms | 1.21 | 1.12–1.26 | 20 | 1.26 | A | 8.34 / 16.67 / 33.34 / 50 |
-| 100 行代码块更新 | p95 ms | 1.06 | 1.05–1.51 | 20 | 1.52 | A | 8.34 / 16.67 / 33.34 / 50 |
-| 长文本更新 | p95 ms | 2.37 | 2.18–2.49 | 20 | 2.96 | A | 16.67 / 33.34 / 50 / 100 |
-| 410 行工具输出 | p95 ms | 2.56 | 2.53–9.20 | 20 | 13.98 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Markdown update | p95 ms | 1.21 | 1.12–1.26 | 20 | 1.26 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Update 100-line code block | p95 ms | 1.06 | 1.05–1.51 | 20 | 1.52 | A | 8.34 / 16.67 / 33.34 / 50 |
+| Long text update | p95 ms | 2.37 | 2.18–2.49 | 20 | 2.96 | A | 16.67 / 33.34 / 50 / 100 |
+| 410 lines of tool output | p95 ms | 2.56 | 2.53–9.20 | 20 | 13.98 | A | 8.34 / 16.67 / 33.34 / 50 |
 
-### 数据持久化
+### Persistence
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 读取 1 条会话 | p95 ms | 0.21 | 0.18–0.50 | 20 | 0.72 | A | 5 / 10 / 25 / 50 |
-| 修改草稿并完整保存 1 条会话 | p95 ms | 0.46 | 0.44–1.22 | 20 | 1.27 | A | 5 / 10 / 25 / 50 |
-| 只更新草稿文字，1 条会话 | p95 ms | 0.55 | 0.50–2.14 | 20 | 5.73 | A | 5 / 10 / 25 / 50 |
-| 只更新草稿文字，200 条会话 | p95 ms | 0.71 | 0.60–1.83 | 20 | 4.11 | A | 5 / 10 / 25 / 50 |
-| 读取 200 条会话 | p95 ms | 6.12 | 5.82–13.62 | 20 | 17.58 | A | 15 / 30 / 60 / 120 |
-| 修改一份草稿并完整保存 200 条会话 | p95 ms | 13.42 | 11.46–28.82 | 20 | 29.50 | A | 20 / 40 / 80 / 160 |
-| 草稿定时器触发后提交文字 | p95 ms | 0.05 | 0.05–6.13 | 20 | 9.12 | A | 5 / 10 / 25 / 50 |
-| 200 会话旧库备份、试迁移和升级 | p95 ms | 46.38 | 44.75–98.70 | 20 | 113.88 | A | 150 / 300 / 600 / 1200 |
+| Load 1 session | p95 ms | 0.21 | 0.18–0.50 | 20 | 0.72 | A | 5 / 10 / 25 / 50 |
+| Edit a draft and fully save 1 session | p95 ms | 0.46 | 0.44–1.22 | 20 | 1.27 | A | 5 / 10 / 25 / 50 |
+| Update draft text only, 1 session | p95 ms | 0.55 | 0.50–2.14 | 20 | 5.73 | A | 5 / 10 / 25 / 50 |
+| Update draft text only, 200 sessions | p95 ms | 0.71 | 0.60–1.83 | 20 | 4.11 | A | 5 / 10 / 25 / 50 |
+| Load 200 sessions | p95 ms | 6.12 | 5.82–13.62 | 20 | 17.58 | A | 15 / 30 / 60 / 120 |
+| Edit one draft and fully save 200 sessions | p95 ms | 13.42 | 11.46–28.82 | 20 | 29.50 | A | 20 / 40 / 80 / 160 |
+| Commit text when draft timer fires | p95 ms | 0.05 | 0.05–6.13 | 20 | 9.12 | A | 5 / 10 / 25 / 50 |
+| Back up, rehearse migration, and upgrade a 200-session database | p95 ms | 46.38 | 44.75–98.70 | 20 | 113.88 | A | 150 / 300 / 600 / 1200 |
 
-### 内存占用
+### Memory usage
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 原生宿主空闲物理占用 | MB | 60.64 | 57.79–63.52 | — | — | C | 30 / 50 / 80 / 150 |
-| 切换期与随后静置的峰值 | MB | 67.80 | 54.90–67.90 | — | — | A | 80 / 120 / 180 / 300 |
-| 静置末段 JS 堆 | MB | 5.50 | 5.50–5.50 | — | — | B | 4 / 8 / 16 / 32 |
+| Idle native host footprint | MB | 60.64 | 57.79–63.52 | — | — | C | 30 / 50 / 80 / 150 |
+| Peak during switching and subsequent idle time | MB | 67.80 | 54.90–67.90 | — | — | A | 80 / 120 / 180 / 300 |
+| JS heap at end of idle period | MB | 5.50 | 5.50–5.50 | — | — | B | 4 / 8 / 16 / 32 |
 
-### 长期稳定性
+### Long-term stability
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 相对初始静置的最大内存增量 | MB | 3.90 | 3.90–3.90 | — | — | A | 5 / 10 / 20 / 40 |
-| 静置 JS 堆最大增量 | MB | 0.10 | 0.10–0.10 | — | — | A | 0.5 / 1 / 2 / 5 |
-| 静置节点最大增量 | 个 | 31.00 | 31.00–31.00 | — | — | C | 5 / 20 / 50 / 100 |
+| Maximum memory growth from initial idle | MB | 3.90 | 3.90–3.90 | — | — | A | 5 / 10 / 20 / 40 |
+| Maximum idle JS heap growth | MB | 0.10 | 0.10–0.10 | — | — | A | 0.5 / 1 / 2 / 5 |
+| Maximum idle node growth | Count | 31.00 | 31.00–31.00 | — | — | C | 5 / 20 / 50 / 100 |
 
-### 工作区操作
+### Workspace operations
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 列出 200 个文件 | p95 ms | 2.81 | 2.29–5.86 | 20 | 8.82 | A | 10 / 20 / 50 / 100 |
-| Git 单文件差异 | p95 ms | 32.38 | 26.42–112.80 | 20 | 145.93 | A | 50 / 100 / 200 / 500 |
-| 本机 PTY 至提示符 | p95 ms | 16.21 | 16.04–53.02 | 20 | 56.82 | A | 25 / 50 / 100 / 200 |
-| 创建独立 Git 工作树 | p95 ms | 83.77 | 63.28–263.71 | 20 | 323.96 | A | 150 / 300 / 600 / 1200 |
+| List 200 files | p95 ms | 2.81 | 2.29–5.86 | 20 | 8.82 | A | 10 / 20 / 50 / 100 |
+| Single-file Git diff | p95 ms | 32.38 | 26.42–112.80 | 20 | 145.93 | A | 50 / 100 / 200 / 500 |
+| Local PTY to prompt | p95 ms | 16.21 | 16.04–53.02 | 20 | 56.82 | A | 25 / 50 / 100 / 200 |
+| Create a separate Git worktree | p95 ms | 83.77 | 63.28–263.71 | 20 | 323.96 | A | 150 / 300 / 600 / 1200 |
 
-### CPU 与能耗
+### CPU and energy
 
-| 指标 | 口径 | 中位 | 三轮范围 | 单轮样本 | 最差单次 | 等级 | A / B / C / D 上限 |
+| Metric | Measure | Median | Range over three runs | Samples per run | Worst sample | Grade | A / B / C / D upper limits |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 静置末段 CPU | % | 1.00 | 1.00–2.00 | — | — | A | 1 / 3 / 5 / 10 |
-| 切换期和随后静置的峰值 CPU | % | 5.00 | 5.00–5.00 | — | — | A | 50 / 100 / 150 / 200 |
-| 空闲中断唤醒 | 次/s | 305.41 | 280.12–305.82 | — | — | E | 10 / 30 / 60 / 120 |
+| CPU at end of idle period | % | 1.00 | 1.00–2.00 | — | — | A | 1 / 3 / 5 / 10 |
+| Peak CPU during switching and subsequent idle time | % | 5.00 | 5.00–5.00 | — | — | A | 50 / 100 / 150 / 200 |
+| Idle interrupt wakeups | Per second | 305.41 | 280.12–305.82 | — | — | E | 10 / 30 / 60 / 120 |

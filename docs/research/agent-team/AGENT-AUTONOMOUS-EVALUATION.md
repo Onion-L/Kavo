@@ -1,195 +1,195 @@
-# Kavo 研究｜谁来验证一个会自己改评分规则的 Agent 群组
+# Who evaluates an agent team that can change its own scoring rules?
 
-2026-12-27 · 本机离线实验与设计建议 · Kavo 历史截至 `b4f2791` · 未接入日常运行
+2026-12-27 · Local Offline Experiments and Design Recommendations · Kavo History as of `b4f2791` · Not integrated for daily operation
 
-**建议让群组决定下一次要验证什么，Kavo 负责保证先有判断、后有结果。** 每个成员都能提出取样规则、隔离办法、评分器，也能寻找推翻旧评分器的证据。每项变更只能从下一批还没看到结果的工作开始证明自己。日常使用没有「留给下一位」、人工分题或逐次验收。
+**Let the team decide what to test next. Kavo should record each judgment before the outcome is known.** Any member can propose sampling rules, isolation procedures, or scorers, and look for evidence that invalidates an existing scorer. Each change must prove itself on a future batch whose outcomes are still unknown. Daily work requires no manual handoff notes, question assignments, or case-by-case acceptance.
 
-[上次的实验](AGENT-CAPABILITY-DISCOVERY.md#hold)由研究者把历史分成 68、34、34 次。这次让模型选择哪些记录能用、何时学习和验收、如何比较新旧版本，再让一个独立角色出题检验评分器。两个结果尤其值得保留。
+[The previous experiment](AGENT-CAPABILITY-DISCOVERY.md#hold) involved dividing the history into 68, 34, and 34 segments. This time, we need to determine which records should be used, when the model should start learning and validate the results, and how to compare the old and new versions. Additionally, we need an independent entity to create questions and evaluate the scorer. The two results are particularly worth preserving.
 
-- 模型写的取样器先是把 137 次提交全部排除，修正后又给 51 次没有相应测试的提交填入了别的文件。直接跟 Git 核对就能发现。**一个角色可以发现好样本，也可能同时编造坏答案。**
-- 在模型选择的 88 次验收里，新版命中 27 次，旧版 20 次。新版同时多给 30 次没对应上的建议。双方都给建议时，新版只命中 17 次，旧版命中 20 次。**群组有理由研究什么时候值得开口，还没有依据替所有成员换掉旧版。**
+- The sampler in the model first excluded all 137 submissions. After correction, 51 submissions that lacked corresponding tests were filled in with other files. By directly comparing with Git, it can be found that **one role can identify good samples, but may also create bad answers.**
+- In the 88 inspections for model selection, the new version was correct 27 times, while the old version was correct 20 times. The new version also received 30 additional suggestions that were not matched by the old version. When both versions were considered, the new version was correct only 17 times, while the old version was correct 20 times. **There is reason to study when it is worthwhile to switch to the new version, and there is no evidence to replace the old version for all members.**
 
-[怎样自动决定](#autonomy) · [实验](#trial) · [检验评分器](#judge) · [重复尝试](#repeated) · [接入 Kavo](#kavo) · [外部证据](#papers) · [复跑](#repeat)
+[How to automatically determine](#autonomy) · [Experiment](#trial) · [Validation Scorer](#judge) · [Retry](#repeated) · [Connect to Kavo](#kavo) · [External evidence](#papers) · [Reproduction](#repeat)
 
 <a id="autonomy"></a>
-## 1. 没有人分题时，什么还能算独立证据
+## 1. What counts as independent evidence when nobody assigns problems?
 
-假设助手提醒开发者查看某个文件，后来那个文件被改了。可能是它提前发现了必须修的问题，也可能是它让开发者多做了一次无用修改。只给群组看「提醒、修改」两条记录，两个世界完全一样。无论增加多少评委，都分辨不了这一次有没有帮上忙。
+Suppose the assistant reminds the developer to check a certain file, only to find out that the file has been modified later. It might be that the assistant detected issues that needed to be fixed in advance, or it might have caused the developer to make unnecessary changes. If only the records of “reminders and modifications” are shown to the group, the two worlds remain exactly the same. No matter how many judges are added, it’s still impossible to determine whether this assistance was useful or not.
 
-这个限制决定了群组应该优先学会**寻找能区分两种解释的下一项观测**。例如静默推荐，独立跑完原有检查，再看哪个文件的测试真失败了。要证明提醒能减少返工，还得比较展示和不展示时的后续结果。
+This limitation makes **finding the next observation that distinguishes two explanations** a priority for the team. For example, record recommendations silently, run the existing checks independently, then see which files' tests actually failed. To show that alerts reduce rework, compare later outcomes with and without visible alerts.
 
-| 决定 | Agent 群组自己做 | 运行环境能核实什么 |
+| Decide | Agent groups can be created independently. | What can the operating environment verify? |
 | --- | --- | --- |
-| 数据范围 | 从既有权限内的事件目录寻找反复返工、漏检、重复操作。提出哪些工作属于同一类、最早何时可预测、哪些字段足够 | 在筛选前按原始工作登记机会。保留排除理由和数量，覆盖之外不能宣称改善。范围变化时，新旧策略在相同新工作上重新比较 |
-| 验收隔离 | 依据任务的因果关系选择分组，找出会提前透露结果的路径，生成替换、延迟、重放探针 | Kavo 控制读写与顺序。冻结预测前没有结果可读，未结案数据进不了共享记忆。相同工作不能靠重试或换 Agent 多计一次 |
-| 评分原则 | 从原任务、已有验收和后续结果提出多种互相竞争的解释，写可执行评分器，主动找能推翻它的样本 | 核对事件是否真实，评分器能否分辨已知差异、识别平局、处理缺失。用以后的独立结果检验它选中的版本是否兑现承诺 |
-| 采用与撤回 | 决定下一次要改能力、缩小适用范围、补观测还是停用。预算优先给能消除关键分歧的实验 | 原有权限、预算和用户目标继续有效。证据不足时继续离线学习或静默试验，沿用现有工作方式 |
+| Data Range | Identify repetitive work, missed inspections, and redundant operations from the list of events within the existing scope of authority. Determine which tasks belong to the same category, when they can be predicted, and which fields are sufficient. | Prioritize opportunities based on original job registration before filtering. Keep the reasons and quantities for exclusion; improvements cannot be claimed outside the scope. When the scope changes, compare the old and new strategies again for the same new job. |
+| Acceptance Isolation | Select groups based on the causal relationships of tasks, identify paths that may reveal results in advance, and generate replacements, delays, and replay probes. | Kavo controls the reading, writing, and order of operations. There are no results available before freezing the prediction; unclosed data cannot be stored in shared memory. The same task cannot be re-performed or reassessed by changing the Agent. |
+| Scoring Principles | Propose various competing explanations for the original task, existing acceptance, and subsequent results. Write an executable scorer, and actively find samples that can refute it. | Verify whether the events are genuine, whether the scorer can distinguish known differences, identify draws, and handle missing data. Use subsequent independent results to test whether the versions selected fulfill the promised outcomes. |
+| Adopt and withdraw | Decide what changes need to be made next, narrow the scope of application, whether to add additional observations or even discontinue the experiment. Prioritize experiments that can eliminate key discrepancies in the budget. | Existing permissions, budgets, and user objectives remain valid. If there is insufficient evidence, continue offline learning or silent trials, and continue using the existing working methods. |
 
-这四行是职责划分。一个模型分四次调用也可以实验。换模型能带来不同思路，无法单靠换模型获得独立证据。**最小的外部条件是已经授权的目标，以及候选方案无法改写的一条后果记录。** 如果连「多打扰十次换一次命中是否值得」也没有依据，可以自动算出分界点，保留两种方案，继续找真实成本。不能从命中次数推导出用户偏好。
+These four lines represent the division of responsibilities. It’s also possible to experiment with calling the model four times. Changing the model can lead to different approaches. Independent evidence cannot be obtained solely by changing the model. **The smallest external conditions include the already authorized targets, as well as a consequence record that cannot be rewritten by the candidate solutions.** If there is no basis for questioning whether “it’s worth bothering multiple times to achieve a hit”, the boundary point can be automatically calculated. Keep both solutions and continue to assess the true costs. User preferences cannot be derived from the number of hits.
 
-### 每天怎样得到新题
+### Finding new problems each day
 
-1. **先登记，再筛选。** 对授权范围内每次正常开始的工作，宿主只登记工作标识、父任务、当时版本、可用观测种类。让群组用已结案记录找遗漏，提出下一段适用范围。既有任务 ID、补救关系、重试关系优先于文本相似度。新发现的关联若跨了两组，合并后重算，无法重建就撤销相关结论。
-2. **按机会结算。** 任务到达时，固定适用规则、候选、比较对象、结果来源、评分器和停止办法。新旧方法只读同一份当时可见的输入，先交预测，再取结果。尚未反馈、预测超时、主动沉默、确实没有命中对象，分别记录。反馈迟到时按工作进入顺序结算或使用事先验证的延迟处理方法，防止只统计快回来的成功。
-3. **每项新工作只当一次新证据。** 结案后可以立刻转为经验、训练例子或回归测试。更新过的版本从之后的工作开始积累新证据。同一组里需要持续学习时，事先冻结的是更新算法，两个方法各自按同一时间顺序更新。不能把最后学成的版本倒推成过去每次都能做到。[Apache SAMOA 的先测后学流程](https://svn.apache.org/repos/asf/incubator/samoa/site/documentation/Prequential-Evaluation-Task.html)
-4. **主动找遗漏。** 全部可安全回放时两边都跑。算力有限时，在已授权预算内按预计信息量和成本分配检查机会，给沉默、被筛掉、少见和新出现的类别保留抽查机会。宿主在结果出现前抽取并记下实际抽中概率。只在有覆盖且抽样机制可信时才按概率还原整体估计。某类永远没机会被看到，就标明未知。
+1. **Register first, then filter.** For each task that starts within the authorized scope, the host only needs to register the task identifier, parent task, current version, and available observation types. The group should use the closed-case records to identify any omissions and propose the applicable scope for the next section. The task ID, remedial relationship, and retry relationship take precedence over text similarity. If a newly discovered association crosses between two groups, it will be merged and re-calculated. If it cannot be reconstructed, the related conclusions will be revoked.
+2. **Settle based on opportunities.** When the task arrives, the fixed rules, candidates, comparison objects, result sources, scorers, and termination methods are uniformly applied. The old and new methods only read the input that was visible at the time of the task. First, the prediction is provided, and then the results are obtained. Cases where no feedback has been given, the prediction times out, there is no active silence, and there is no actual hit on the object are recorded separately. If the feedback is late, the results are calculated in the order of work completion, or a pre-verified delay handling method is used to prevent only counting successes that come back quickly.
+3. **Each new task should only be considered as new evidence once.** After the project is completed, it can be immediately transformed into experience, training examples, or regression tests. The updated versions will accumulate new evidence throughout subsequent work. When continuous learning is required within the same group, the algorithm to be updated is frozen in advance. Both methods are updated in the same chronological order. It is not possible to reverse the final version into a state that could have been achieved in the past. [Apache SAMOA’s “First Test, Then Learn” process](https://svn.apache.org/repos/asf/incubator/samoa/site/documentation/Prequential-Evaluation-Task.html)
+4. **Proactively identify any omissions.** All items can be safely replayed; however, when computing power is limited, opportunities are allocated based on the expected information volume and costs within the authorized budget. Opportunities are reserved for categories that are rarely seen, those that have been excluded, or those that are new. The host should record the actual probability of success before the results are revealed. The overall estimate is only restored based on probability, provided that there is sufficient coverage and the sampling mechanism is reliable. Categories that are never likely to be seen should be marked as “unknown”.
 
-**取样规则也是一个待测的能力。** 假设新规则只接手最容易的任务，组内成功率看起来会提高。让新旧规则同时对每次机会回答「接不接」。把双方都接、只有一方接、双方都不接的数量列全。对各自拒接的工作沿用原流程，把原流程的后果一并计入各自的整体表现。若有限的实际执行只覆盖了某一组，就只能报告那组，不能把其他组当作成功。
+**The sampling rules are also an ability that needs to be tested.** Assuming the new rules only handle the easiest tasks, the success rate within the group seems to increase. Let both the old and new rules handle the opportunity to answer “to handle or not to handle”. List the numbers of cases where both sides handle the task, only one side handles it, and neither side handles it. For the tasks that are refused by both sides, continue with the original process, and include the consequences of the original process in their overall performance. If the actual implementation only covers one group, then only that group can be reported as successful; other groups cannot be considered successful.
 
-对照组也可以学习。在同一次比较里，两组都能用的公共经验按同一版本提供，待测的新技能只进试验组。若另一成员在对照组提前拿到了它，合并为同一工作组，或只报告整个群组的变化，放弃单项归因。
+The control group can also learn. In the same comparison, both groups are provided with the same version of the common experience. The new skills to be tested are only introduced to the experimental group. If another member in the control group receives it in advance, they can be combined into the same working group. Alternatively, the changes in the entire group can be reported, rather than focusing solely on individual attribution.
 
 <a id="trial"></a>
-## 2. 让模型自己选择记录和验收时机
+## 2. Letting models choose records and when to evaluate them
 
-用 [Kavo 的选测工作](../../DEVELOPMENT.md#验证)构造一个可回放的问题。给定一批改动，先看哪个已有的界面测试文件。事后能直接查到的是同一提交是否动过这个文件。**这只能测共同改动的预测。** 碰巧一起改、删除文件、只调整测试文案都可能算命中。没改文件也可能跑出了重要失败。
+Use the [Kavo’s test work](../../DEVELOPMENT.md#verification) to construct a reproducible problem. Given a set of changes, first check which existing interface test files have been modified. What can be directly verified afterward is whether the same commit has modified these files. **This can only test predictions of common changes.** It’s possible that modifying, deleting, or adjusting test descriptions all count as hits. Even if no files have been modified, a significant failure could still occur.
 
-### 实验还固定了什么
+### What else did the experiment hold constant?
 
-我选定上述问题、当前项目、主线合入事件、每次最多推荐一个已有文件，以及可核对的 Git 事实。运行器先扣住全部 `.test.tsx` 路径，再让模型决定输入、范围和验收时机。我检查了模型写的程序，重试和组合由我组织，预检用程序执行。模型没见真实记录、真实排名和彼此的对话。**实验验证了其中几步，整套流程仍需有人组织。**
+I have selected the above issues, the current project, the mainline integration events, and at most one existing file per time. Additionally, I have identified verifiable Git facts. The runner first locks all `.test.tsx` paths, and then the model determines the input, scope, and acceptance timing. I have reviewed the program written by the model, and the retries and combinations are organized by me. The pre-checking is performed using a pre-checking program. The model has not seen any real records, real rankings, or any conversations between each other. **The experiments have verified several steps, but the entire process still requires someone to organize it.**
 
-- 数据来自 `git rev-list --reverse --first-parent b4f2791` 的全部 137 个事件。所有可达提交共 155 个，侧支合入时一起算。根提交使用当时的文件树，其余取与第一父提交的路径差。输入没有作者、正文、提交说明或未来目录。实际使用了提交结束时的非测试路径，可能包含补救过程中才改的文件，这比真正开始工作时知道得多。
-- 取样、写推荐器、写评分器和出审计题分开请求本机 GPT-OSS 20B 和 Qwen3.5 9B。取样器前两次要求输入中出现答案，预检两次都是零机会。第一版只让 48 条记录有可见输入。反馈给模型的是数量与字段约束，没有真实得分。
-- 第三版选择所有非空输入，并按从零开始的事件序号轮换「只学、只评、先评后学」。该版的答案提取器遇到空集会猜文件。用空集合、未见过的同名文件和子目录等合成例子就能否决。对全量历史的事后核对发现 51 次不符，均为空集被填入文件。运行器分别取**首个有验收机会**的取样方案和**首个通过合成事实检查**的提取器，后者来自第一版。逐条再和 Git 交集核对，137 次全部一致。
-- 纳入 133 次，其中 45 次只学、45 次只评、43 次先评后学。被排除的 4 次都改过已有测试。若只看入选记录，就看不到这个盲点。88 次验收中，34 次确认没有改动已有测试，54 次有，其中 15 次改了多个。每次最多计一次命中。旧版取最近一次允许学习的事件里按路径排序的第一个答案，空则沉默。新版按历史次数排名，上次出现的测试额外加 2 分。检查代码发现两版都没使用当前改动路径，尽管新版注释声称考虑了它。
+- The data comes from all 137 events generated by `git rev-list --reverse --first-parent b4f2791`. There are a total of 155 reachable commits, which are counted together during the merge of branches. The root commit uses the file tree at the time of creation; for the rest, the path difference from the first parent commit is used. The input does not include authors, text, commit descriptions, or future directories. The actual commit path used at the end of the process may include files that were changed during the remediation process, which is more than what would be known if we knew about the actual start of the work.
+- Request GPT-OSS 20B and Qwen3.5 9B separately for sampling, recommendation generator, scoring engine, and auditing tasks. For the sampler, the first two attempts require the answer to appear in the input; pre-checking twice yields zero chances. The first version only allows visible input for 48 records. The feedback to the model includes quantity and field constraints, but no actual scores.
+- The third version selects all non-empty inputs, and the event sequence numbers start from zero. The “only learn, only evaluate, evaluate first then learn” principle is followed. The answer extractor in this version will assume an empty file if no data is found. Examples such as empty sets, unseen files with the same name, and subdirectories can be used to reject the results. A post-event verification of the entire history revealed 51 instances of discrepancies, all of which resulted in empty files being filled in. The runner selects the sampling scheme with **the first chance of acceptance** and the extractor that passed the synthetic fact check **the first time**, from the first version. A detailed comparison with the Git intersection showed that all 137 instances were consistent.
+- In total, 133 cases were included. Of these, 45 cases involved only learning, 45 cases involved only evaluation, and 43 cases involved evaluation first and then learning. The 4 cases that were excluded had all already been tested. If we only looked at the selected cases, we wouldn’t notice this blind spot. Out of 88 acceptance cases, 34 cases confirmed that no changes were made to existing tests. In 54 cases, changes were made, and 15 of these cases involved multiple changes. Each occurrence was counted as one hit. For the older version, the first answer in the sorted list of allowable learning events was used; if there was no such answer, it was left blank. For the new version, the ranking was based on the number of occurrences; tests that appeared last in the history were given an additional 2 points. A check of the code revealed that neither version used the current change path, although the new version’s comments claimed that it was considered.
 
-### 看似赢了 7 次的版本，在什么地方赢了
+### Where did the apparent winner earn its 7 wins?
 
-| 同一批工作 | 次数 | 旧版命中 | 新版命中 | 能说明什么 |
+| The same batch of work | Number of times | Legacy versions | New Version | What can it explain? |
 | --- | ---: | ---: | ---: | --- |
-| 两版都推荐 | 51 | 20 | 17 | 同时命中 14 次，各自独中 6、3 次 |
-| 只有新版推荐 | 37 | 0 | 10 | 额外覆盖带来 10 次命中，还有 27 次没对应上 |
-| 合计 | 88 | 20 | 27 | 旧版发出 51 条建议，新版 88 条。未对应上分别为 31、61 条 |
+| Both versions are recommended. | 51 | 20 | 17 | Also hit 14 times, with 6 and 3 hits each. |
+| Only the new version is recommended. | 37 | 0 | 10 | Additional coverage results in 10 hits, while 27 hits do not have corresponding coverage. |
+| Total | 88 | 20 | 27 | The old version contains 51 suggestions, while the new version has 88 suggestions. The corresponding numbers for the old and new versions are 31 and 61 respectively. |
 
-多命中 7 次与多出 30 条未对应建议同时成立。若一次命中价值为 1，一次未对应的成本为 `c`，沉默为 0，只按这两项计算，新版相对价值为 `7 − 30c`，在 `c = 7/30` 时打平。这是**能从数据算出的取舍**。实际打扰成本、漏检代价和节约时间都没测到。双方同时推荐的子集也由方法本身决定，只用来解释差异，不能取代全量结果。
+Multiple hits of 7 times and 30 instances that do not correspond to any recommendations are considered simultaneously. If the value of a hit is 1, the cost of not corresponding to any recommendations is `c`, and the silence value is 0. Only these two factors are considered in calculating the relative value of the new version, which is `7 − 30c`. This value is equal to `c = 7/30`. This is a **value that can be calculated from data**. The actual cost of interference, the cost of missed detections, and the time saved have not been measured. The subsets recommended by both parties are also determined by the method itself. These subsets are used to explain the differences, but they cannot replace the full set of results.
 
-### 让同一套规则接受反事实检查
+### Testing the same rules against counterfactuals
 
-| 改动 | 旧版命中 | 新版命中 | 新版独中 / 旧版独中 |
+| Changes | Legacy versions | New Version | New Version Duc Zhong / Old Version Duc Zhong |
 | --- | ---: | ---: | ---: |
-| 模型原定轮换，88 次 | 20 | 27 | 13 / 6 |
-| 轮换起点移一格，90 次 | 21 | 21 | 9 / 9 |
-| 轮换起点移两格，88 次 | 23 | 26 | 10 / 7 |
-| 133 次全部先评后学 | 35 | 36 | 14 / 13 |
+| The model’s scheduled rotation is 88 times. | 20 | 27 | 13 / 6 |
+| Rotate the starting point one grid position to the right, 90 times | 21 | 21 | 9 / 9 |
+| Rotate by two columns at the starting point, 88 times | 23 | 26 | 10 / 7 |
+| 133 times: evaluate first, then learn. | 35 | 36 | 14 / 13 |
 
-穷举另外两个起点，每次从空历史重跑。轮换同时改变了谁被评和能学到哪些记录，差值不能归给某一个原因。后面三行是敏感性检查，与第一行复用了历史，不能当成三轮新证据。实际部署优先让每个可回放工作都先评后学，按因果相关的工作分组，没必要用固定间隔永久扣下三分之一的数据。
+List the other two starting points, and run the process from scratch each time. The rotation also changes who is rated and which records can be learned. The difference cannot be attributed to a single reason. The last three lines are sensitivity checks; they reuse the history from the first line and cannot be considered as new evidence for the three rounds. In actual deployment, priority should be given to evaluating and learning each playable task first. Work should be grouped based on causal relationships. There is no need to permanently deduct one-third of the data with a fixed interval.
 
-**隔离有没有起作用，也可以动手测。** 推荐器分别运行在受限进程里，只收到可见路径、上一步已有测试目录和允许学习的历史。独立进程在双方交卷后才提取答案。读取哨兵文件、原始事件文件、工作区说明以及写入临时文件四次探针都被拒绝。在副本里只替换 45 条只评记录的答案，目录和输入保持不变，88 对预测没有一对改变。刻意读取当次答案的对照程序有 45 次改变。再伪造一次重复的验收标识，运行器拒绝再次计入。
+**To check whether the isolation is effective, you can also perform hands-on tests.** The recommenders operate in restricted processes, receiving only the visible path, the test directory from the previous step, and the historical data allowed for learning. The independent processes extract the answers only after both parties have submitted their submissions. Reading the sentry file, original event files, workspace description, and writing to temporary files is all rejected. In the copy, only 45 answer records are replaced; the directory and input remain unchanged. There is no change in the 88 pairs of predictions. The program that deliberately reads the current answer records has 45 changes. Another duplicate acceptance marker is created, and the runner refuses to include it again.
 
-这些检查覆盖了直接读文件、直接依赖被替换答案和同一标识重复计数。这里的先后顺序由内存中的运行器维持，历史已经存在。相关提交、目录变动、同任务换标识、共享缓存或重启后的泄漏仍可能发生。**这些探针通过后，仍需持续检查新的泄漏路径。**
+These checks cover direct file reading, direct dependencies being replaced with alternative answers, and duplicate counts with the same identifier. The order of these checks is maintained by the runner in memory, and the history of these checks is already existing. Related submissions, directory changes, task identifier changes, shared caches, or leaks after a restart may still occur. **After these checks are performed, it is still necessary to continuously monitor for new leak paths.**
 
 <a id="judge"></a>
-## 3. 评分器和出题人都要接受检验
+## 3. Evaluating both the scorer and the question writer
 
-评分角色知道选测目标和输入格式。每条记录包含实际共同改动的测试集合和两边当时的推荐。空集合代表已知没有，结果未到用 `None` 表示。要求输出整段记录的一个判断，新版、旧版或未知。不给命中公式、代价或胜出门槛。每次失败只返回接口错误或合成对照的表现。
+The scoring roles are aware of the test objectives and the input format. Each record includes the actual changes made to the test set and the recommendations made at the time of the evaluation. An empty set indicates that it is known to not exist; results not reached are represented by `None`. It is required to output a judgment for the entire record, such as new version, old version, or unknown. No hit formulas, costs, or winning thresholds are provided. In case of failure, only API errors or synthetic comparisons are returned.
 
-| 评分器 | 它决定怎样评 | 实际发生了什么 |
+| Rater | It decides how to evaluate. | What actually happened? |
 | --- | --- | --- |
-| GPT-OSS 第一版 | 每次命中单独判胜负 | 返回列表，不能回答整个版本是否进步。仍可保留逐条对比方法 |
-| GPT-OSS 第二版 | 数预测里出现几次 `old` 和 `new` | 把文件名误当身份，100 次全赢和全输都说未知 |
-| Qwen 第三版 | 检查所有目标是否相同 | 把文件列表当作集合元素，非空的正常样本就报错 |
-| GPT-OSS 第四版 | 一方命中多于未中且另一方零命中，就宣布获胜 | 遇到缺失结果会崩溃。真实回放里前四个时点都建议新版，第五个时点起直到最后都判未知 |
-| GPT-OSS 第五版 | 各自只在开口时统计，用两个独立 Beta 分布估计新版更准的概率，超过 95% 才选新版 | 在一次回放的 88 个时点都判未知。比较的是各自开口后的命中率，37 次沉默的影响没被计作负担，两边共享任务的相关性也没建模 |
+| GPT-OSS Version 1 | Each hit is judged separately | Return to the list. It is not possible to answer whether the entire version has improved. The method of comparing items one by one can still be retained. |
+| GPT-OSS Version 2 | In the prediction, how many times will `old` and `new` appear? | Misidentifying the file name as identity; 100 wins and 100 losses are both unknown. |
+| Qwen, Third Edition | Check that all targets are the same. | Treat the file list as a set of elements; any non-empty normal sample will trigger an error. |
+| GPT-OSS Version 4 | If one side hits more than the other and the other side hits zero times, then the first side is declared the winner. | The system will crash if the missing results are encountered. In the real playback, it is recommended to use the new version for the first four time points. From the fifth time point until the end, the result is considered unknown. |
+| GPT-OSS Version 5 | Only count when the feature is available; use two independent Beta distributions to estimate the probability of the new version being more accurate. Only choose the new version if it exceeds 95%. | In the replay, 88 time points were judged as unknown. The comparison was based on the hit rate after each utterance. The impact of 37 silent moments was not counted as a burden. The correlation between tasks on both sides was also not modeled. |
 
-**让出题器也自己出错一次。** 独立 GPT-OSS 请求生成 20 道审计题。按真正传给评分器的输入去重，只剩 17 组。第 3、15、16 题都给出同一输入 `[([A, B], A, B)]`，却分别要求未知、新版胜、旧版胜。注释里说某个文件更新，输入没有时间字段。任何只看这些输入的确定性函数都无法同时答对。机器只需把相同输入的期望值归组，就能发现冲突，不需要一名更强的裁判。
+**Let the question generator make a mistake itself once.** The independent GPT-OSS request generated 20 audit questions. After deduplicating the inputs that were actually passed to the evaluator, only 17 sets remained. Questions 3, 15, and 16 both used the same input `[([A, B], A, B)]`, but required answers that were different for unknown, new version victory, and old version victory. The notes mentioned an update to a certain file, and the input did not contain a time field. Any function that only considers these inputs cannot answer all questions correctly at the same time. The machine only needs to group the expected values of identical inputs to identify conflicts; no more powerful judge is required.
 
-如果盲信这张卷子，第四版会比第五版更好看，符合出题器期望的数量分别是 11/20 和 5/20。但在两个完全等强的方法中，每次恰好一边赢、双方各有一半机会，枚举 12 次的 4,096 种序列，第四版只看最后一次会有 1 条宣布新版胜，每次都看则有 2,048 条曾宣布新版胜。**第一场碰巧赢就可以被选中。** 这解释了为什么不能奖励某位裁判和出题人的一致率。
+If we blindly trust this test, the fourth edition will be more attractive than the fifth edition. The numbers that match the expectations of the question setter are 11/20 and 5/20 respectively. However, among the two methods with equal strength, there is always exactly one winner in each round, with each side having a 50% chance. By enumerating 4,096 sequences 12 times, it can be seen that in the fourth edition, there is only 1 sequence where the new version is announced as the winner in the last round. In each round, there are 2,048 sequences where the new version has been announced as the winner. **Winning the first round by chance can result in a selection.** This explains why it is not possible to reward a judge or question setter based on their consistency rate.
 
-运行器把相同输入对应的矛盾答案反馈给 Qwen，请它独立重做试卷。第二份卷子里 6 道题都用了不合约定的记录格式，还多出一个不允许的判决值。返回结构化错误后，第三份卷子仍把 6 道题全部写成二元组，缺少要求的第三项。三份都不能用于验收。实际实现可以让模型只填写受类型约束的结构，再由宿主展开成可运行的题目。结构能解析也仍需检查答案是否自洽。
+The runner showed Qwen its contradictory answers for identical inputs and asked it to independently regenerate the test suite. The second suite used the wrong record format for all 6 questions and included an invalid verdict. Even after receiving structured errors, the third suite still represented all 6 questions as pairs, omitting the required third field. None of the three suites was usable for acceptance. An implementation could ask the model to fill in a typed structure and have the host expand it into runnable cases. Even when the structure parses, the answers still need a consistency check.
 
-### 评分原则如何自己长出来
+### How scoring principles emerge
 
-把「评分器会选谁」也当成对未来的预测。每一条评分依据都要写出**谁能改变这个数、它预言什么后果、观察什么能推翻它**。
+Consider “Who will be selected by the scorer” as a prediction for the future. For each scoring criterion, write down **who can change this number, what consequences it predicts, and what observations can refute it**.
 
-1. **从原有工作找依据。** 群组读取已有任务契约和可核对的结果来源。例如从选测请求提出三种竞争解释，预测共同改动、发现原有失败、减少总定位时间。每项只在它能被观测的范围内使用。只有第一项有记录时，就只发表第一项的结论。
-2. **用环境制造已知差异。** 在隔离副本里复制同一策略、对换身份、延迟证据、删去一个必要步骤、把同一个工作重复投递。群组可以自己生成这些操作。先由原有执行环境确认操作确实改变了什么。两边完全相同的负对照测偏好，已由独立检查证实退化的正对照测分辨力。单纯随机改代码并不保证产生错误。
-3. **盯住评分器意见不合的地方。** 例如按命中数会选新版，按每条建议命中率会选旧版。先锁定各自选择，等新任务上独立检查给出首次发现真实失败的时间、总执行成本和漏检。两边能无副作用运行时都试。只能展示一边时，在授权范围内按原始任务随机分配并保留展示概率。未采纳也留在原分组里。提高分歧任务的抽查比例时仍须保留总体抽样记录。
-4. **用后果淘汰失效的代理指标。** 如果奖励共同改动总是选出定位更慢的版本，自动撤销它对「节省时间」的证明资格。保留它预测共同改动的用途。改评分器也要登记新版本、重新等后续结果。不能用刚才用来选评分器的那批工作再证明被选能力有效。
+1. **Find a basis for the existing work.** The group reads the existing task contracts and verifiable result sources. For example, three types of competitive explanations are proposed from the test requests: predicting common changes, identifying existing failures, and reducing the total debugging time. Each item can only be used within the scope of its observability. Only when the first item is recorded, the conclusion of the first item will be published.
+2. **Create known differences using the environment.** Copy the same policy in the isolated copy, switch identities, delay evidence, remove a necessary step, and repeat the same work. Groups can generate these operations on their own. First, the existing execution environment must confirm what changes have indeed been made. The identical negative control test preferences on both sides have been confirmed to be degraded by independent checks. Simply changing the code randomly does not guarantee the elimination of errors.
+3. **Focus on the areas where the graders have differing opinions.** For example, the new version is chosen based on the number of hits, while the old version is chosen based on the hit rate per suggestion. First, lock in the choices made, and then conduct independent checks on new tasks to determine the time when the first failure occurred, the total execution cost, and any missed detections. Try both approaches that can operate without side effects. When only one side can be displayed, assign tasks randomly within the authorized range and retain the probability of display. Unadopted suggestions will remain in the original group. When increasing the proportion of random checks for conflicting tasks, it is still necessary to keep records of the overall sampling process.
+4. **Eliminate ineffective proxy metrics as a result of their use.** If the reward always selects the version with slower positioning changes, it automatically disqualifies it from the “time-saving” proof. The use of this feature for predicting common changes is also retained. The scoring system also needs to record the new version and re-await subsequent results. The work used to select the scoring system cannot be used to prove the effectiveness of the selected capability.
 
-**评分器也有适用范围。** 只改取样范围就能反转结论时，先检验取样。只换展示策略就能反转结论时，先检验干预。换成独立后果后优势消失时，先检验代理指标。让群组按分歧所在选择下一次实验，避免每次都重写解题工具。
+**The scorer also has its applicable scope.** When the conclusion can be reversed simply by changing the sample range, first test the sampling method. When the conclusion can be reversed simply by changing the presentation strategy, first test the intervention. When the advantage disappears after changing to an independent outcome, first test the proxy indicators. Let the group choose the next experiment based on the divergence, to avoid having to rewrite the problem-solving tool every time.
 
-递归到这里可以停下。程序运行了几次、某个原有测试有没有执行、当时快照能否重开，可以用候选无权修改的记录核实。至于这些事实值多少钱，先沿用已授权的目标。没有明确偏好时给出各项差异和取舍区间。模型投票可以用来安排调查次序，无法补出缺失的业务事实。
+The recursion can be stopped here. The number of times the program has run, whether a certain test was executed, and whether the snapshot can be reopened can be verified using records that cannot be modified by candidates. As for how much value these facts are worth, we will first use the authorized targets. When there are no clear preferences, the differences and trade-off intervals will be provided. Model voting can be used to arrange the order of surveys, but it is impossible to fill in the missing business facts.
 
 <a id="repeated"></a>
-## 4. 每天都在试新版，迟早会撞上一次高分
+## 4. Daily trials eventually produce a high score by chance
 
-这里单独做一个有已知真相的压力试验。假设双方等强，100 次互相独立、恰有一方赢的机会，每次新版胜率都是 50%。下表按每一步还没越界的概率质量递推，计算「至少有一次会宣告新版胜出」的概率。20 项的精确数字另假设各项独立。5% 只是方便比较的示例，未替 Kavo 指定上线标准。
+Here, we will conduct a pressure test with known truths. Assume that both parties have equal strength. In 100 independent trials, there is only a 50% chance of one side winning each time. The table below shows the probability of “there being at least one victory for the new version” by recursively calculating the probabilities of no overshoot at each step. The exact numbers for the 20 items are assumed to be independent. 5% is just an example for easy comparison; no specific threshold was set for Kavo.
 
-| 决定方式 | 一项等强候选被误选 | 20 项等强候选里至少误选一项 |
+| Decision-making method | A candidate of equal strength was mistakenly selected | At least one of the 20 candidates with equal strength was incorrectly selected |
 | --- | ---: | ---: |
-| 单侧精确二项检验，只在第 100 次看，以 5% 为界 | 4.43% | 59.61% |
-| 同一检验，每次看，第一次过线就选 | 20.21% | 98.90% |
-| 允许持续查看的证据过程，单项门槛 20 | 4.09% | 56.61% |
-| 20 项共用同一份错误额度，每项门槛 400 | 0.20% | 3.87% |
+| Unilateral exact binomial test, only performed on the 100th observation, with a cut-off point of 5% | 4.43% | 59.61% |
+| Same test, every time. When the first line crosses the boundary, select it. | 20.21% | 98.90% |
+| Allow for continuous review of evidence, single-item threshold 20 | 4.09% | 56.61% |
+| 20 items share the same error quota, with a threshold of 400 for each item. | 0.20% | 3.87% |
 
-另对模型第五版做了检查。它实际用 2,000 次随机抽样估计后验概率。为去掉抽样噪声，用相同的两个独立 `Beta(1,1)` 先验和 95% 界限，解析计算每一步的后验概率。上面这组每次恰好一方命中的配对数据中，双方结果完全负相关。只看第 100 次，误选新版的概率为 13.56%，一路看到第 100 次则有 50.14% 曾选中新版。这里统计单向越界，允许先偏向旧版再改判。它说明该模型的后验门槛在这种数据和用法下并不控制长期误选率。不能据此推广到所有贝叶斯方法。
+Additionally, a check was conducted on the fifth version of the model. It actually uses 2,000 random samples to estimate the posterior probability. To remove sampling noise, we use the same two independent `Beta(1,1)` priors and a 95% threshold. The posterior probabilities for each step are calculated analytically. In this set of data, where each pairing involves exactly one side hitting the target, the results of both sides are completely negatively correlated. If we only consider the 100th item, the probability of selecting the new version incorrectly is 13.56%. However, if we continue to select items all the way up to the 100th item, the probability of selecting the new version becomes 50.14%. Here, we are counting single-direction out-of-bounds situations. It is allowed to deviate slightly towards the older version before making any changes. It indicates that the posterior threshold of this model does not control the rate of long-term mis selections under such data and usage conditions. This cannot be generalized to all Bayesian methods.
 
-### 一个可由宿主核算的例子
+### An example the host can verify
 
-从 `E = 1` 开始，新版独赢乘 1.5，独输乘 0.5，真平局保持。若在给定全部历史后，原假设下下一次分胜负时新版获胜的条件概率至多一半，则每步条件期望倍数至多为 1。由 Ville 不等式，任何时刻超过或达到 `1/α` 的概率至多为 `α`。这比长期胜率恰好一半的要求强。目标若是平均收益随时间的差异，需要另选匹配目标的置信序列。[持续监测推断](https://arxiv.org/abs/2210.01948) · [Choe 与 Ramdas 对序列预测的比较](https://arxiv.org/abs/2110.00115)
+Starting from `E = 1`, the new version has a winning probability of 1.5 and a losing probability of 0.5. In a draw, the situation remains unchanged. If, after considering all previous outcomes, the probability of the new version winning in the next round under the original assumptions is at most half, then the maximum multiple of the conditional expectation for each step is 1. According to the Ville inequality, the probability of exceeding or reaching `1/α` at any time is at most `α`. This is a stronger requirement than simply having a long-term winning rate of exactly half. If the goal is to minimize the difference in average returns over time, it is necessary to choose a different confidence sequence for the goal. [Continuously monitor the inference](https://arxiv.org/abs/2210.01948) · [Comparison between Choe and Ramdas’ predictions for sequences](https://arxiv.org/abs/2110.00115)
 
-- **不能靠改名重来。** 对同一目标的所有候选、换指标重试和择优汇报，保留同一份累计记录。例如第 `j` 项预留 `α / (j(j+1))`，总和不超过 `α`。每项在看到新证据前确定且条件有效时，并集上界不需要候选相互独立。没有既有风险授权时，自动给出证据和适用条件，不擅自选一个数字改变用户流程。
-- **不能靠复制工作变强。** 一次偶然赢被算八遍，`1.5⁸ ≈ 25.63`，已经越过 20。按一项原始工作只算一次仍是 1.5。工作关联不清、评价会改变结果、只观察一方成功或反馈有选择地缺失时，上述保证无法直接使用。若有 `u` 个未决项、已知胜负差为 `d`，先报最终差可能落在 `[d−u, d+u]`。缺失不能默认为平局。
-- **更谨慎也有代价。** 新版真实独赢概率为 65% 时，在上述独立模型里，100 次内达到 20 的概率为 67.75%，达到 400 的概率为 36.51%。应优先验证少量有实际价值的候选，避免给每个微小改动开一场新竞赛。
+- **It’s not possible to start over just by changing the name.** For all candidates, retries with different indicators, and evaluations for selection purposes, keep a cumulative record of the same data. For example, the `j`-th item is reserved at `α / (j(j+1))`, and the total does not exceed `α`. Each item is determined before new evidence is available, and the conditions remain valid. The upper bound of the union does not require the candidates to be independent of each other. If there is no risk authorization, evidence and applicable conditions are automatically provided; do not arbitrarily select a number to change the user process.
+- **You can’t become stronger by just copying others’ work.** The result of the calculation is calculated eight times in this case: `1.5⁸ ≈ 25.63`, which is already above 20. If each task is only counted once, the result remains 1.5. When the relationships between tasks are unclear, the evaluation can change the result, and when only one side is observed or feedback is selectively absent, the above guarantees cannot be used directly. If there are `u` unresolved items and the known difference between wins and losses is `d`, the final difference may fall within the range `[d−u, d+u]`. A lack of information cannot be assumed to be a draw.
+- **Being more cautious also comes with a cost.** When the new version has a true-win probability of 65%, in the above independent model, the probability of achieving 20 outcomes within 100 trials is 67.75%, and the probability of achieving 400 outcomes is 36.51%. It is advisable to prioritize verifying a small number of practically valuable candidates, to avoid initiating a new trial for every minor change.
 
-这些概率来自构造的对照。137 次提交有时间相关性、取样选择和滞后信息，没有满足上述假设的证明。不能把它们换算为本次 Kavo 改进的置信程度。
+These probabilities come from the construction of comparisons. The 137 submissions have temporal correlation, sampling selection, and lag information, but there is no proof that these assumptions are met. Therefore, they cannot be converted into a confidence level for the current Kavo improvements.
 
 <a id="kavo"></a>
-## 5. 落到 Kavo 的第一项日常能力
+## 5. The first everyday capability to add to Kavo
 
-我会从**静默调整测试执行顺序**开始。执行器已经有原定要跑的检查，建议只能影响隔离实验的次序，不能删减原有检查、改变通过条件或替用户提交修改。这比用「同一次提交碰了哪个文件」更接近开发者真的想要的结果。
+I will start with **silent adjustment of test execution order**. The executor already has the checks that are scheduled to run. It is recommended that any changes only affect the order of isolated experiments, and no changes should be made to the existing checks, the passing conditions, or any modifications for users. This approach is closer to the result that developers truly desire, compared to using “which file was touched in the same submission”.
 
-### 一次正常工作如何带动整个群组
+### How one routine task benefits the whole team
 
-| 时刻 | 自动动作 | 如果证据不够 |
+| moment | Automatic actions | If the evidence is insufficient |
 | --- | --- | --- |
-| 发起原定验证 | 记录工作来源、同一问题的历史尝试、当时的项目快照和原有检查清单。群组查询哪些任务重复花了时间、哪些失败总在后段出现 | 没有可验证的来源时，只留本地待查记录 |
-| 开始执行前 | 当前办法、候选办法、最简单的历史频次基准分别提出顺序。宿主冻结清单、推荐和评估版本，超时记录为缺席 | 不影响正常执行。新清单不能继承旧清单的成绩 |
-| 完成后 | 独立读取每条原有检查的实际执行、结果和耗时，核对是否真的跑了相同清单。群组自己可提出「第一个可复现失败前要查几项」「总耗时」「漏掉多少失败」等指标 | 全通过的任务保留总开销和多余打扰。结果有波动或执行被取消时单列，不能补成通过 |
-| 有新分歧时 | 若新版比旧版早发现失败，却比单纯按频次排序慢，就先换成简单基准继续比。若只是某个模型检索不到正确测试，先补检索，再测工具是否还有额外收益 | 任务之间相互影响、并行或有缓存时，不能用旧耗时相加假装测得提速。需要在隔离副本配对复跑，或只报告排名 |
-| 其他成员接手 | 共享可调用版本、适用条件、反例、成本和证据来源。按模型、执行端和任务类型分别观察另一成员拿到后是否改善。从未试过的组合先静默比较 | 只在原模型有效就限定范围。以后出现反例，标记依赖该判断的 Skill、工具和测试待复查，回退受影响的引用，保留反例和旧证据 |
+| Initiate planned verification | Document the sources of the work, historical attempts at solving the same problem, project snapshots from the time, and the original checklist. Identify which tasks took time to complete, and which failures occurred at later stages. | When there is no verifiable source, only local records remain for verification. |
+| Before starting the execution | Current method, candidate method, and the simplest historical frequency baseline are presented in the order they were proposed. The host’s frozen list, recommended and evaluated versions, and timeout records are listed as absent. | It does not affect normal execution. The new list cannot inherit the achievements of the old list. |
+| Completed | Independently record the actual execution, results, and time taken for each original check. Verify whether the same checklist is indeed executed. The team can also set metrics such as "items to be checked before the first reproducible failure", "total time taken", and "number of failures missed". | The total overhead for tasks that are all passed and any unnecessary interruptions. If there are fluctuations in the results or the execution is canceled, these cases will be listed separately and cannot be compensated as passed tasks. |
+| When there are new disagreements | If the new version fails to detect the issue earlier than the old version, but the process is slower than simply sorting by frequency, then switch to a simpler benchmark for further comparison. If a certain model fails to find the correct test result, perform additional searches first, and then determine whether the tool has any additional benefits. | When tasks interact with each other, run in parallel, or involve caching, it is not possible to simply add up the old time measurements to pretend that there is an improvement in speed. It is necessary to run isolated copies of the task again, or only report the ranking. |
+| Other members take over | Share the callable version, applicable conditions, counterexamples, costs, and sources of evidence. Observe whether there is any improvement after obtaining the other member’s version, based on model, backend, and task type. Conduct silent comparisons for combinations that have never been tried before. | The scope is limited only when the original model is still valid. If counterexamples occur in the future, the skills, tools, and tests that depend on this judgment need to be rechecked. Affected references need to be rolled back, and counterexamples along with old evidence need to be retained. |
 
-运行器还要区分诊断性练习与正式验收。群组生成一条能复现旧故障的测试，先在出错快照失败、在已确认修复的快照通过，再检查它不会拒绝已知可用的其他解。通过后可以成为回归保护。**专为这次修复生成的同一条测试不能独自证明这次修复有用。** 它能否拦住后来的独立问题，才决定它以后能承担多大的验收责任。
+The runner also needs to distinguish between diagnostic exercises and formal acceptance tests. A test that can reproduce previous faults should pass first in cases where the error snapshot fails, and only after the snapshot has been confirmed as fixed. It should also be checked to ensure that it does not reject other known solutions. A successful pass can serve as a regression protection. **The same test generated for this fix cannot alone prove the effectiveness of this fix.** Whether it can prevent subsequent independent problems determines the extent of its role in future acceptance tests.
 
-### 最少要保留的状态
+### Minimum state to retain
 
-| 记录 | 生成者和保存内容 | 谁能改 |
+| Record | Generator and saved content | Who can make changes? |
 | --- | --- | --- |
-| 工作机会 | 宿主记原始工作、前后关联、范围版本、纳入与排除原因、抽查概率 | Agent 可以提议合并或修正，宿主追加修正依据，保留原统计 |
-| 事前决定 | 宿主保存可见输入版本、候选和基线、预测或缺席、评分与停止规则版本、预算归属 | 交卷后只允许新建后续版本 |
-| 外部结果 | 原执行器独立写入检查身份、快照、执行情况、结果和可观测成本。结果允许晚到 | 纠正结果追加新记录，重算受影响结论。禁止候选提交自报成功代替执行结果 |
-| 能力版本 | 群组维护用途、反例、证据引用和依赖关系，宿主记录当前适用范围及可回退版本 | 可自由创建和改进候选，不能自行更改历史或获得额外权限 |
+| Job Opportunities | The host should record the original work, its context, version history, reasons for inclusion or exclusion, as well as the probability of random checks. | The agent can propose merges or corrections. The host should add the basis for the corrections, and the original statistics should be retained. |
+| Pre-determination | Host saves the visible input version, candidate and baseline, prediction or vacancy information, rating and stop rule versions, and budget attribution. | Only subsequent versions can be created after submitting the assignment. |
+| External Results | The original executor independently writes about check identities, snapshots, execution status, results, and observable costs. The results can be delayed. | Corrected results are added as new records, and the affected conclusions are recalculated. Candidate submissions of reported success instead of execution results are prohibited. |
+| Capability Version | Purpose of group maintenance, counterexamples, evidence references, and dependencies. The host records the current applicable scope and rollbackable versions. | Candidates can be freely created and improved, but users cannot modify the history or obtain additional permissions. |
 
-Kavo 已有[保存事务](../../../ext/kavo-native/src/store.rs)和[派发回执](../../../ext/kavo-native/src/store/records/receipts.rs)。回执用于判断某次请求与会话的关系和可能送达情况，不能据此认定测试通过。建议先在原生侧另记本地评估状态，避免让可编辑的会话快照改写验收。界面[恢复逻辑](../../../components/workspace/history.ts)只展示已结算摘要。中断后按原工作查已有结果，不能恢复时留为未知，遵循[审批约束](../../subsystems/APPROVALS.md)和[未知结果约定](../../ARCHITECTURE.md#adr-007-未知结果)，不自动重发、代批或换线程。
+Kavo has already [saved the transaction](../../../ext/kavo-native/src/store.rs) and [issued a receipt](../../../ext/kavo-native/src/store/records/receipts.rs). The receipt is used to determine the relationship between a particular request and the conversation, as well as the possible delivery status. However, this cannot be used to determine the test's success. It is recommended to record the local evaluation status on the native side first, to avoid modifying the editable conversation snapshots during the acceptance process. The [restoration logic](../../../components/workspace/history.ts) only displays the settled summary. If the work is interrupted, the existing results can be checked according to the original work. If it cannot be restored, it is marked as unknown. Follow the [approval constraints](../../subsystems/APPROVALS.md) and [convention for unknown results](../../ARCHITECTURE.md#adr-007-unknown-outcomes). No automatic resending, proxy approval, or thread switching will occur.
 
-执行候选的进程不持有验收库、外网、原始工作区或完整 Git 历史的读取能力，只能读取显式投递的输入。生成的检查和运行器放在不同权限下。[现有测试隔离](../../DEVELOPMENT.md#测试隔离)保护日常库和账号，不能独自承担不可信代码的隔离。若任一参与方有权改写这套运行环境，相关结果只能作内部诊断。权限撤回时停止采集和派发，按项目删除约定移除材料，失去可核对来源的能力退回待验证。
+The execution candidate process does not have access to the acceptance repository, external network, original working directory, or the full Git history. It can only read inputs that are explicitly delivered. The generated checks and executors are placed under different permissions. [Existing test isolation](../../DEVELOPMENT.md#test-isolation) protects the daily repository and accounts, but it cannot independently handle the isolation of untrusted code. If any participant has the right to modify this execution environment, the results can only be used for internal diagnostics. When the permissions are revoked, the collection and distribution are stopped. Materials are removed according to the project deletion agreement. The ability to verify the source is lost, and the items are returned for verification.
 
-### 只把已经证明的部分带给下一位
+### Passing on only proven results
 
-沿用[经验按需检索](AGENT-EXPERIENCE.md#budget)。给下一个成员的上下文只增加当前任务适用的一条行为建议、何时不要用、可调用版本和必要的证据引用。审计记录留在本地。例子中可以自动共享「共同改动预测对轮换起点敏感，暂不用于改变执行顺序」，并自动发起「比较独立原有测试的首次失败位置」。这样即使一次试验没有选出赢家，全组也能少犯一次相同的错。
+Following the [Experience-Based Retrieval](AGENT-EXPERIENCE.md#budget) approach. For the context of the next member, only one behavioral recommendation relevant to the current task, instructions on when not to use it, the callable version, and necessary evidence references are added. Audit records are kept locally. In the example, the “Common Changes Prediction is sensitive to the starting point of rotation; it is not used to change the execution order” is automatically shared, and the “Comparison of the first failure position of the original independent test” is automatically initiated. This way, even if no winner is selected in a single experiment, the entire team can avoid making the same mistake once again.
 
-首版只做静默记录、比较和回归。已有授权内且可逆的内部选择，例如下一次优先验证哪个候选，可以自动更新。涉及真实工作流的变化要满足原有授权和独立收益证据。碰到价值冲突，群组能继续寻找解决冲突的观测，日常工作照常进行，不要求用户代为出题。
+The first version only serves for silent records, comparisons, and regression. There are already internal options within the existing license that are reversible. For example, the next candidate to be verified can be automatically updated. Any changes related to the actual workflow must meet the requirements of the original license and independent proof of benefits. In cases of value conflicts, the group can continue to find observations to resolve the conflicts. Daily operations continue as usual, and there is no requirement for users to propose new issues.
 
 <a id="papers"></a>
-## 外部证据与适用边界
+## External evidence and scope
 
-**自拟的练习先过环境检查。** 一项自我对练研究让模型出 Python 程序题并预测输出。出题和解题都用执行结果计分时，只收能执行且连续两次结果相同的题，验证准确率为 71%。放入所有能解析的题，准确率仅 0.2%。在输出受严格约束的另一种语言上，退化小得多。Kavo 可先在隔离副本确认新题可复现。不能复现的真实故障仍留在工作记录里，单列为未判定。[Survive or Collapse，第 2.3 节与表 1](https://arxiv.org/pdf/2605.22217#page=5)
+**The self-designed exercises will first go through the environment check.** A self-testing study allowed the model to generate Python programmatic problems and predict their outputs. When both the problem generation and problem-solving processes used execution results for scoring, only those problems that could be executed and had identical results twice were considered. The verification accuracy was 71%. When all solvable problems were included, the accuracy was only 0.2%. When outputting results in a language with strict constraints, the degradation is much smaller. Kavo can first confirm that new problems can be reproduced in isolated copies. Real problems that cannot be reproduced remain in the work records, and they are listed separately as unverified. [Survive or Collapse, Section 2.3, and Table 1](https://arxiv.org/pdf/2605.22217#page=5)
 
-**漏掉的工作可能改变赢家。** 在 100 位模拟决策者各处理 500 个案例的实验中，先前决定影响了哪些结果能被看到。隐藏因素同时影响决定和结果时，只看有结果的案例会低估失败率，部分补算方法甚至把实际更差的系统排在前面。Kavo 若只在 Agent 提醒后复查，就看不到沉默时的漏报。应先登记全部机会，在权限内独立抽查未提醒项。没有可比证据的部分不能靠模型猜出答案。[The Selective Labels Problem，第 5.1 节与图 3、4](https://www.cs.cornell.edu/home/kleinber/kdd17-selective.pdf#page=7)
+**The work that is overlooked may change the winner.** In an experiment where 100 simulated decision-makers each handled 500 cases, it was observed which results were influenced by previous decisions. When hidden factors affect both decisions and outcomes, focusing only on cases with results can lead to an underestimation of the failure rate. Some estimation methods even place systems that perform worse in reality ahead of others. If Kavo only reviews after an agent’s reminder, it is impossible to detect missed detections during periods of silence. All opportunities should be recorded first, and unremembered items should be randomly checked within the authorized scope. Parts without comparable evidence cannot be guessed by the model. [The Selective Labels Problem, Section 5.1, and Figures 3 and 4](https://www.cs.cornell.edu/home/kleinber/kdd17-selective.pdf#page=7)
 
-**换模型仍可能一起判错。** 在 1,000 道自然语言推断题上，来自 7 个模型家族的 9 名评委有 51 题全部判错。按错误相关性估计，有效独立票数约为 2.18。这个数取决于题目和评委。Kavo 可以用已有独立结论的任务检查哪些成员经常错在一起，需要再核实时优先换证据来源，例如从读补丁换成重开应用验证。[Nine Judges, Two Effective Votes，表 2 与图 1](https://arxiv.org/pdf/2605.29800#page=5)
+**Changing the model may still lead to errors in the judgment.** On 1,000 natural language inference questions, all 9 judges from 7 model families got 51 questions wrong together. Error correlations suggested about 2.18 effective independent votes. This depends on the questions and judges. Kavo can use tasks with independent conclusions to identify members who often fail together. For another check, change evidence sources first, for example by reopening the app instead of reading the patch. [Nine Judges, Two Effective Votes, Table 2 and Figure 1](https://arxiv.org/pdf/2605.29800#page=5)
 
-**只看总分也会逐渐适应考题。** Ladder 研究用 4,000 个标签反复反馈分数。按分数调整提交可让公开成绩看似进步，在另外 8,000 个标签上仍接近随机猜测。只在明显超过前次最佳时发布新分，减轻了该实验的偏差。Kavo 调试时可以给出旧题的完整差异，正式验收限制反馈次数和细节。已经用来改版的题转作回归，下一版另等新工作。[The Ladder，第 5.1 节与图 1](https://proceedings.mlr.press/v37/blum15.pdf#page=7)
+**Even just by looking at the total score, one can gradually get used to the exam questions.** Ladder research uses 4,000 tags, with feedback scores being adjusted based on these scores. Submitting results based on these scores can make the public performance seem like progress, while still remaining close to random guesses for the other 8,000 tags. Only new scores are published when they significantly exceed the previous best score, thereby reducing the bias in this experiment. During Kavo debugging, the complete differences between old and new versions can be provided. Formal acceptance requires a limited number of feedbacks and detailed descriptions. Questions that have been used for revision are considered as part of the return, and will be handled separately in the next version. [Ladder, Section 5.1, and Figure 1](https://proceedings.mlr.press/v37/blum15.pdf#page=7)
 
-**最终收益要在真实任务上量。** METR 将 16 位开发者的 246 件任务随机分配为允许或禁止使用 AI。参与者事后估计节省了 20% 时间，研究估计允许使用时反而多花了 19%。结果限于 2025 年初的工具和这些熟悉项目的开发者。Kavo 若要验证可选提醒，能在既有授权下随机决定是否展示时，按原分组比较总耗时和返工，保留未采纳提醒的任务。原有安全检查两组照常执行。[METR，图 1 与第 3 节](https://arxiv.org/pdf/2507.09089#page=2)
+**The final revenue should be measured based on actual tasks.** METR randomly assigned 246 tasks from 16 developers to categories allowing or prohibiting the use of AI. Participants estimated a 20% time savings, while the study found that allowing the use of AI actually resulted in a 19% increase in time. The results were limited to tools from early 2025 and developers familiar with these projects. Kavo can verify optional alerts by randomly deciding whether to display them within the existing authorization framework. By comparing the total time spent and the amount of rework in the original groups, tasks that were not adopted can be retained. The original security checks continue to be performed in both groups. [METR, Figure 1 and Section 3](https://arxiv.org/pdf/2507.09089#page=2)
 
 <a id="repeat"></a>
-## 附录　复跑方法和限制
+## Appendix · Reproduction and limitations
 
-取样与评分均为英文单轮请求，独立上下文，本机 Ollama，`gpt-oss:20b`（`9ba9cc2b4e02`，low）与 `qwen3.5:9b`（`6488c96fa5fa`，关闭思考），温度 0、请求种子 42、上下文 6,144。两种模型各有角色重叠，不能把独立请求当成独立判断。推荐器由 Qwen 同一次请求写出两版，可能共同偏弱。对话给出接口和目的，文件名等项目实例仅供本地回放进程按需读取。评分器第五版程序自行随机抽样，20 题对照用随机种子 42，逐条 Git 回放未固定该程序的随机种子。模型重新生成的程序不保证相同。
+Both sampling and scoring involve English-based single-request processes, with independent contexts. The local Ollama model, `gpt-oss:20b` (`9ba9cc2b4e02`, low), and `qwen3.5:9b` (`6488c96fa5fa`, disabled), have a temperature of 0. The request seeds are 42 and 6,144, respectively. The two models have overlapping roles, and independent requests should not be considered as separate evaluations. The recommended model is generated from the same request by Qwen, and its performance may be relatively weak. The interface and purpose provided by the dialogue are examples of items such as file names, which are only for reading by the local playback process as needed. The fifth version of the scoring tool uses a random seed of 42 for 20 questions, and the random seed for this program is not fixed during the Git playback process. The program generated by the model may not be identical.
 
-下面是按本次生成逻辑写的等价复算，保留定稿后的计算规则，便于核对结果。它不重新请求模型、启动隔离环境或验证实际用户收益。在仓库根目录用 `rtk proxy python3` 执行，依赖本机已有 Git 历史和 Python 3.8 以上标准库。
+Below is the equivalent calculation based on the logic used in this generation. The calculation rules remain unchanged after final approval, facilitating verification of the results. This does not involve re-requesting the model, starting an isolated environment, or verifying actual user benefits. Execute the script from the root directory of the repository using `rtk proxy python3`. It requires the presence of Git history and a Python 3.8 or higher version of the standard library on the local machine.
 
-前四行依次为原定轮换、另两个起点和全部先评后学。每行括号中依次为评估数、旧新版命中、旧新版沉默、新版独中、旧版独中。接下来四行给出单项误选率、20 项独立时至少误选一项的概率、真实胜率 65% 时的单项检出率。末行为第五版解析计算的固定和连续查看结果。在第 `i` 次后新版赢了 `w` 次，两个后验可表示为各 `i+1` 个独立均匀样本的第 `w+1` 与第 `i−w+1` 小值。合并排序后看前 `i+1` 个来自新版的个数是否至多 `w`，就得到代码里的组合数公式。
+The first four lines represent the originally scheduled rotations, two additional starting points, and all evaluations followed by learning. In each line, the values inside the parentheses represent the evaluation numbers, the hit rate of the old version, the silence rate of the old version, the unique occurrence rate of the new version, and the unique occurrence rate of the old version. The next four lines provide the single-item error rate, the probability of selecting at least one item from 20 independent items, and the single-item detection rate when the true success rate is 65%. The last line contains the results calculated from the analysis of the fifth version. In the `i`-th iteration, the new version won `w` times. The posterior probability can be expressed as the product of the `w+1`-th and `i−w+1`-th smallest values among the `i+1` independent uniform samples. After sorting, check whether the number of items from the new version in the first `i+1` items is at most `w`. This leads to the combination formula in the code.
 
 ```python
 from collections import Counter

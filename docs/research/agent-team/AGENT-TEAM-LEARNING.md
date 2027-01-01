@@ -1,253 +1,253 @@
-# Kavo 研究｜Agent 群组怎样在日常工作中自己学习、互相纠错
+# How agents learn and correct each other during daily work
 
-2026-12-27 · 代码基线 `2390046` · 产品提案与本机离线实验 · 群组和自动学习尚未接入产品
+2026-12-27 · Code baseline `2390046` · Product proposal and local offline testing · Groups and automatic learning have not been integrated into the product yet
 
-**你照常交代工作，团队自己从返工和验证里学。** 取消「留给下一位」这一步。上版让用户挑经验，最容易漏掉的恰好是用户没看见的东西，像一次被同伴提前拦下的误判。项目委托已经说明允许读什么、谁能接收、可以花多少。范围内的记录、复验、采用、纠错和停用都由团队完成。用户无需维护知识库。
+**Assign work as usual. Let the team learn from rework and verification.** Remove the manual step of choosing lessons for the next person. The previous design missed lessons users never saw, such as a mistake a teammate caught early. The project delegation already specifies what the team can read, who can receive information, and how much it can spend. Within those limits the team records, retests, adopts, corrects, and retires lessons. Users need no knowledge base to maintain.
 
-[群组研究](PROJECT-AGENT-TEAM.md)讲谁来完成一个版本，[上下文研究](AGENT-SWARM-CONTEXT.md#context)讲同一件事如何换人。这里关心下一个版本。**最初解决问题的成员离开后，其他成员能否更早发现同类问题，甚至发现原作者漏掉的情况？**
+The [team study](PROJECT-AGENT-TEAM.md) looks at who delivers a release. The [context study](AGENT-SWARM-CONTEXT.md#context) asks how someone else takes over the same work. This study looks ahead to the next release. **After the original problem solver leaves, can others catch similar issues earlier or even find cases the original author missed?**
 
-建议先让团队自动积累**成对的例子**。一个例子证明哪里必须改变，另一个保护旁边仍正确的行为。做复杂工作时，同伴可以提出解释。只要有稳定的检查，哪怕大家都解释错了，团队仍能保留这对例子。底层模型权重可以不变，项目掌握的检查、方法和分工会变。
+It is recommended to let the team automatically accumulate **paired examples**. One example can illustrate where changes are necessary, while another can serve as a reference for behaviors that remain correct. When working on complex tasks, colleagues can provide explanations. As long as there are consistent checks, even if everyone explains things incorrectly, the team can still retain these examples. The weights of the underlying models can remain unchanged, but the checks, methods, and division of labor for the project will change.
 
-[真实代码回放](#handoff-trial) · [日常运行规则](#daily-learning) · [如何接入 Kavo](#implementation) · [怎样证明团队变强](#evaluation) · [对照实验](#evidence) · [研究依据](#sources) · [复跑脚本](#protocol)
+[Real Code Replay](#handoff-trial) · [Daily Operation Rules](#daily-learning) · [How to connect to Kavo](#implementation) · [How to prove that the team has improved](#evaluation) · [Control Experiment](#evidence) · [Research basis](#sources) · [Re-run script](#protocol)
 
 <a id="handoff-trial"></a>
-## 1. 先试一件实事，模型没学会，团队还能学会吗？
+## 1. Can the team learn when the model fails to learn?
 
-我在临时目录取出 Kavo 四个版本的 [`contextFor`](../../../components/workspace/handoff.ts)，调用真实函数，输入全部合成。它负责决定换执行端时带走哪些问答。历史上有两次相邻变化，正适合模拟一位成员做完工作，另一位接着改，后来新人接手。
+I extracted the four versions of Kavo’s [`contextFor`](../../../components/workspace/handoff.ts) from the temporary directory, called the actual functions, and input all the synthesized data. It determines which questions and answers should be carried when switching backends. There were two instances of adjacent changes in history, which are suitable for simulating a situation where one member finishes their work, another member makes changes, and then a newcomer takes over.
 
-| 变化 | 必须改变的情况 | 最容易误伤的相邻情况 |
+| Changes | Situations that must be changed | The most easily misleading adjacent situations |
 | --- | --- | --- |
-| `7126f05 → a7d881f`，支持压缩指令 | 单独发 `/compact`，整轮不进入交接 | 用户问「解释 /compact」，正常问答仍应保留 |
-| `a7d881f → cef6770`，隐藏内部摘要 | 普通问题后只有隐藏摘要，保留问题，去掉摘要 | 同一轮既有正常回复又有隐藏摘要，仍要留下正常回复 |
+| `7126f05 → a7d881f` – Supports compression commands | Send directly to `/compact`, and the entire round will not enter the handoff phase. | User asked "Explain /compact". Normal Q&A should still be preserved. |
+| `a7d881f → cef6770`, hide internal summaries | After an ordinary issue, there is only a hidden summary. The issue remains intact, and the summary is removed. | In the same round, if there are both normal replies and hidden summaries, the normal replies should still be retained. |
 
-**先让两个模型纠错。** 本机 Qwen3.5 0.8B 和 9B 轮流提出规则和找反例。程序自动挑出每次改动第一条输出不同的记录。提议者只看这一条，从预设的 20 种过滤规则中选一条。同伴从另外八种输入里挑一条来挑战。用真实函数核对，答错允许改一次。全程没有人挑选哪条经验要留。
+**First, correct the errors in the two models.** The local Qwen3.5 models, both 0.8B and 9B, take turns proposing rules and finding counterexamples. The program automatically selects a rule for each change in the first output. The proposer only considers this rule and selects one from the preset 20 filtering rules. The challenger then selects one from the remaining eight input options to challenge. The real function is used for verification, and a single correction is allowed if the answer is incorrect. During the entire process, no one chooses which rule they want to use.
 
-- 第一次两者都学对了。第二次 0.8B 又选了处理压缩命令的规则。9B 选了「正常回复和隐藏摘要并存」，真实输出当场推翻了提议。0.8B 看完反例依然选了原规则。
-- 交换角色后，9B 把「文本里提到 /compact」也算成指令。0.8B 选的例子没揭穿它。程序补查发现，9B 的规则连最初的样例都没解释通。给一次修订机会，仍然错。
-- 两个方向的第二条规则都被自动拦下。**能挑出好反例、能根据反馈改正、能决定应该采用什么，是三种能力。**
+- The first time, both were learned correctly. In the second attempt, 0.8B chose the rules for processing compression commands. 9B selected “normal replies and hidden summaries coexisting”, but the actual output overturned the proposed rules on the spot. After reviewing the counterexamples, 0.8B still chose the original rules.
+- After switching roles, 9B considered “/compact” as an instruction as well. The example chosen by 0.8B did not reveal its flaws. The program’s further investigation revealed that 9B’s rules were not even explained in the initial examples. Even after giving it a chance to be revised, the mistake remained.
+- The second rule in both directions is automatically blocked. **The ability to identify good counter-examples, to correct based on feedback, and to decide what to adopt are three essential abilities.**
 
-**再让程序从差异中找出能重复运行的检查。** 我另做了一次对照，在同样限定的 20 种规则里逐个试。每次改动都比较 36 种输入，找出能排除所有不合格规则的最小样例集。程序自己选出了上表的四个例子。第一轮如果只学变化的输出，连「丢弃所有消息」也符合。恰恰是那个**没有发生变化**的正常问题，排除了过宽的做法。
+**Let the program also identify checks that can be run repeatedly based on the differences.** For another control, I tried each of the same 20 candidate rules. For each change I compared 36 inputs to find a minimal set excluding all invalid rules. The program chose the four examples above. Learning only from changed outputs in the first round would even allow “drop all messages.” The ordinary question whose output **stayed the same** excluded that overbroad rule.
 
-用最早版本的输出作为起点，另留 12 种输入，比较处理后保留的消息种类和顺序是否符合 `2390046` 的结果。
+Using the output of the earliest version as a starting point, and considering 12 other inputs, it is necessary to compare and ensure that the number of message types and their order match the results of `2390046`.
 
-| 接手时可用的条件 | 相符数 / 12 |
+| Conditions available when taking over | Matching numbers / 12 |
 | --- | ---: |
-| 沿用最早行为 | 2 |
-| 只学会识别独立指令 | 6 |
-| 只学会过滤隐藏回复 | 8 |
-| 直接叠加 9B 的两条初稿 | 5 |
-| 两个方向各自只保留通过验证的模型提议 | 各 6 |
-| 程序在有限选项内找到两次变化的相容规则，一起用 | 12 |
+| The earliest behavior that is still followed | 2 |
+| Learn to identify independent instructions only | 6 |
+| Learn only how to filter hidden replies. | 8 |
+| Directly overlay two drafts of 9B | 5 |
+| Each direction only retains the validated models | Each one is 6. |
+| The program finds two compatible rules with changes within the limited options. They are listed together. | 12 |
 
-把两条规则任意组合有 400 种可能。只用这 4 个例子和用全部 36 个例子，筛出的都是同样 4 种组合。在 12 个新输入上它们也全部相符。**下一个成员真正需要继承的是这四个检查，以及为什么要同时保住两边。**
+Any combination of two rules can result in 400 possibilities. Using just these 4 examples and all 36 examples, the resulting combinations are all the same 4 combinations. On 12 new inputs, they all match. **The next member truly needs to inherit these four checks, as well as understanding why both sides need to be preserved.**
 
-这是对历史行为的复原。规则选项、输入生成器和核对方式由人预先编写，枚举对照与模型提议分开运行。12/12 属于有限规则搜索，不能算给模型。输入均为单轮，未覆盖真实多轮交接、长度截断或其他项目。旧实现也可能有缺陷。实际产品要先核对[压缩约定](../../subsystems/APP-SERVER.md#上下文与压缩)与[交接要求](../../subsystems/APP-SERVER.md#跨端交接)，才能把观察到的行为当作预期。[回放细节](#protocol)
+This is a restoration of historical behavior. The rules, input generator, and verification methods are pre-written by humans. The enumeration comparison and model proposal are executed separately. 12/12 falls under finite rule search and cannot be considered a model. All inputs are single-round interactions, without covering real multi-round handoffs, length truncation, or other items. The old implementation may also have flaws. Actual products must first verify the [compression conventions](../../subsystems/APP-SERVER.md#context-and-compaction) and [handoff requirements](../../subsystems/APP-SERVER.md#cross-backend-handoffs) before the observed behavior can be considered expected. [Replay details](#protocol)
 
 <a id="daily-learning"></a>
-## 2. 日常怎样运转
+## 2. Daily operation
 
-### 同一项工作里怎样纠错
+### Correcting errors within a task
 
-假设你说「把交接里的压缩摘要处理好」。负责人确定验收范围，甲修改，乙复核。只要这项工作已有复核任务，就用同一轮的证据。无需为每条消息启动一个负责反思的 Agent。
+Suppose you say, “Get the compressed summary in handoff sorted out.” The person in charge determines the scope of acceptance. A modifies it, and B reviews it. As long as there is already a review task for this work, the same set of evidence will be used. There is no need to initiate a separate agent for each message to handle the reflection.
 
-1. **先各自判断。** 甲交付修改、所依据的版本和验证结果。乙先看原要求、同一版本的产物和允许的输入，给出自己的预期，再看甲的结论。可以读补丁，不能把甲的答案当标准。复核者用过相同方法就标明，另找一条没被它影响的检查。
-2. **把分歧缩到一个可复现的差异。** 甲认为过滤掉含摘要的整轮即可。乙补一条同轮含正常回复的记录。检查显示正常回复也消失了。只把最小输入、期望、实际差异和检查位置交回甲。甲保留写入权，乙不改同一目录。
-3. **给一次有针对性的修正。** 甲按条目过滤，重跑原例、乙的反例以及原先正常的例子。仍不符就停止重复讨论。有现成的独立检查时按证据判，缺证就保留未决项。只有要求本身冲突、超出授权或交付必须取舍时才打断用户。
-4. **即使没有修好，也留下有用的部分。** 经核实的反例可以独立保存。修法没有通过，后面的人仍然知道哪种输入会出错。甲再遇同类工作时也会收到乙补的检查。
+1. **First, make individual judgments.** Party A shall provide modifications, the version used as a basis, and verification results. Party B should first review the original requirements, the products of the same version, and the allowed inputs. After that, Party B can present its own expectations, and then review Party A’s conclusions. It is possible to read the patch notes, but the answers provided by Party A should not be taken as the standard. If the reviewer has used the same method, it should be indicated. Otherwise, another check should be performed.
+2. **Conduct the divergence into a reproducible difference.** A believes that it is sufficient to filter out the entire round that contains abstracts. B adds a record of the same round with normal responses. The check shows that the normal responses have also disappeared. Only the minimum input, expected difference, actual difference, and check locations are returned to A. A retains the right to write them, while B does not modify the same directory.
+3. **Provide a targeted correction.** Filter by item, re-run the original example, the counterexample of B, and the previously normal examples. If there is still a discrepancy, stop the repeated discussion. If there are ready-made independent checks, judge based on evidence; if evidence is lacking, retain the unresolved items. Only when the requirements themselves conflict or exceed the authorization, or when there must be a choice in delivery, will the user be interrupted.
+4. **Even if it isn’t fully repaired, at least keep the useful parts.** Verified counterexamples can be saved independently. The correction method has not been approved, and subsequent individuals will still know which input will result in an error. When Party A encounters similar work again, they will also receive additional checks from Party B.
 
-### 做完一件工作，自动决定留下什么
+### Automatically choosing what to keep afterward
 
-| 自然发生的事 | 系统做什么 | 哪一步不能跳过 |
+| Something that happens naturally | What does the system do? | Which step cannot be skipped |
 | --- | --- | --- |
-| 同一检查先失败、修改后通过 | 对齐工作版本、检查定义、环境，记录最小变化和检查入口 | 若同时换测试、换模型或换环境，原因先存疑。只重跑就通过，先查不稳定性 |
-| 复核推翻结论、缺陷重开、用户自然纠正 | 追溯当时用的哪条方法，优先尝试重现。用户明确改了目标时，作废受影响的旧验收 | 新需求与原来做错分开算。用户没反对、程序退出码为零都不足以判交付成功 |
-| 另一位独立做成，或同一目标少了一次返工 | 比较双方在相同条件下多做或少做的一步，生成一条可验证的猜想 | 复制答案、同一事件重放、同一作者换名都不增加独立证据 |
-| 某项新例推翻旧方法，或依赖文件、协议、模型有变化 | 只暂停受影响的适用范围，重跑旧例和新例，保留仍适用的其他范围 | 先停传播，再找修法。旧版本也要在当前环境通过才可回退 |
-| 普通成功，没有新信息 | 结束。已有可靠结果时更新本次工作进度 | 不为每轮生成复盘，不把重复阅读当成再次验证 |
+| The same check failed initially, but passed after modification. | Align the working version, check definitions, and environment. Record the minimum changes and check the entry points. | If the changes involve testing, model updates, or environment modifications, the reasons should be clarified. Just rerunning the process will suffice; no need to check for instability. |
+| Recheck to overturn the conclusion, re-open the defects, and users make corrections naturally. | Retrace the method used at that time, and try to reproduce it first. When the user explicitly changes the target, the affected old acceptance results will be voided. | New requirements should be calculated separately from previous mistakes. Even if the user does not object and the program exit code is zero, it is not sufficient to determine successful delivery. |
+| Another individual completed it independently, or there was one less attempt to achieve the same goal. | Compare the steps that both parties perform more or less under the same conditions, and generate a verifiable conjecture. | Copying the answer, replaying the same event, or changing the name of the same author does not add any independent evidence. |
+| A new example overturns the old method, or there are changes in the files, protocols, or models involved. | Only the applicable scope affected by this change is paused. The old and new examples will be rerun. Other applicable scopes remain unchanged. | First, stop the dissemination. Then, find a solution. The old version must also be tested in the current environment before it can be rolled back. |
+| Normal success, no new information | End. Update the progress of this task when reliable results are obtained. | Do not perform reviews for each generation, and do not consider repeated readings as another form of verification. |
 
-**同一件事只记一次。** 同一来源、同一检查、同一版本只更新原记录。多个成员从同一份答案派生的判断，算一条证据。保留最短可复现例和来源引用。仓库已有测试时引用它即可，不再另写一篇总结。
+**The same thing should only be recorded once.** Only updates will be applied to the original record if it comes from the same source, undergoes the same verification, and has the same version. If multiple members derive from the same answer, it counts as one piece of evidence. The shortest reproducible example and source references should be preserved. If the repository already contains a test, simply reference it without writing a new summary.
 
-### 下一次自动带给谁
+### Choosing who receives it next
 
-先按项目、委托、可见范围、用途、版本和接收端筛选。再按任务阶段给不同成员不同帮助。实现者获得相关条件和一个反例，测试者获得可运行的入口，独立复核者先得到原要求与隔离输入，负责人看到还缺哪项证据、谁有把握补上。没有匹配就不带。第一版每项分工最多带一条额外方法。
+First, filter by project, assignment, visible scope, purpose, version, and recipient. Then, provide different levels of assistance to different members based on the task stage. The implementer receives the relevant conditions and a counterexample. The tester receives a runnable entry point. The independent reviewer first receives the original requirements and isolated inputs. The person in charge can see which evidence is still missing and who is confident in providing it. If there is no match, then no assistance will be provided. For the first version, each task has a maximum of one additional method.
 
-| 学到的东西 | 什么时候自动生效 | 怎样避免越学越错 |
+| What has been learned | When will it take effect automatically? | How to avoid making mistakes the more you learn |
 | --- | --- | --- |
-| 先查哪个文件、先看哪项测试 | 本项目内可以马上试排顺序，路径有效且符合当前工作 | 不能因此跳过必测项。先在后台算推荐、记录命中，不改变实际顺序 |
-| 可重复的反例或检查 | 有既定要求和可信判据，能在隔离输入上重现，且相邻正常例保持正确。只在获准的检查里作为补充 | 保留输入和断言，执行程序由受信任的现有检查提供。模型生成的代码只能作为待审改动 |
-| 需要模型理解的做法 | 先在隔离副本上对比「不带／带上」，另一位在新任务上受益后，才向验证过的角色和配置小范围附带 | 新增关键误放立即撤下。若普遍无益、已由测试替代或范围变化，停止附带 |
-| 写作口吻、审美、产品取舍 | 依据明确的用户要求处理当次工作。重复修改可形成局部猜想 | 没有独立判据就不升级为全组规则。个人偏好不自动跨人或跨项目 |
+| Which file should I check first? Which test should I look at first? | The order of execution can be tested immediately within this project. The path is valid and complies with the current working conditions. | Do not skip the mandatory items based on this. First, calculate and record the recommendations in the background, without changing the actual order. |
+| Replicable counterexamples or checks | There are established requirements and reliable criteria. It can be reproduced in isolated input, and adjacent normal examples remain correct. It is used only as a supplement in approved inspections. | Preserve the input and assertions; the execution program is provided by trusted existing checks. The code generated by the model can only be used as a pending change. |
+| Methods that require model understanding | First, compare the results on the isolated copy of “without／with”. Another person benefits from the new task, and then the verified roles and configurations are applied in a limited scope. | Additions that are crucial should be removed immediately. If they are not useful, have been replaced by tests, or have changed in scope, they should be removed. |
+| Tone of writing, aesthetics, product selection | Process the current task based on clear user requirements. Repeated modifications can lead to partial speculation. | No independent criteria will allow the rule to be upgraded to a group-wide rule. Personal preferences do not automatically apply across individuals or projects. |
 
-**不要求每位成员都变成专家。** 负责人分开统计「独立做成」「借某项检查做成」「发现他人漏项」「需要接管」。关键任务只有甲能做时，下次低风险的同类复核优先交给还没做过的乙，甲作后备。若乙发现了更便宜的检查，让甲在后续任务上也试。紧急交付仍选已有可靠证据的成员，避免为了训练耽误用户。
+**It is not required that every member becomes an expert.** The person in charge should separately count the tasks such as “independent completion”, “completion through a third-party inspection”, “identification of others’ missed items”, and “necessity of takeover”. When a key task can only be performed by A, the next low-risk similar review should be assigned to B, who has not yet completed such tasks. If B discovers a cheaper alternative, A should also try it in subsequent tasks. For urgent deliveries, members with existing reliable evidence should still be selected, to avoid delaying users due to training.
 
-这对应[按需协作](AGENT-COMMUNISM.md)里最重要的一点。即使丙刚加入、从没贡献过，也能用团队已验证的做法。共享的试验预算优先补高代价、只有一个人会做的工作。给新成员学习机会，也保留少量不带旧提示的独立复核，防止全组逐渐只会同一种判断。
+This corresponds to the most important point in [On-demand Collaboration](AGENT-COMMUNISM.md). Even if a new member like Bing joins and has never contributed before, they can still use the practices that have been proven by the team. The shared trial budget prioritizes compensating for high costs; only tasks that require one person to complete are carried out. This also provides new members with opportunities to learn, while also retaining a small amount of independent review without the influence of previous experiences, to prevent the entire team from becoming overly reliant on the same judgment.
 
-**非编程任务也可以这样学。** 假设甲做周报，把已取消的订单计入销量。乙用原表核对总数，发现差异恰好等于取消单数量。如果项目已有明确口径，系统可保留两个合成订单和一条核对式，下周先让负责数据的丙跑它。写摘要的丁只需知道数字是否已核对，无需看到订单明细。若原表里还有退款订单，谁也不能凭这个例子自行决定退款该如何计算。已有口径能回答就去查，确实影响交付又缺少定义时再问人。
+**Non-programming tasks can also be learned in this way.** Suppose A prepares a weekly report, and includes the canceled orders in the sales figures. B uses the original table to verify the total numbers, and finds that the difference is exactly equal to the number of canceled orders. If there is a clear definition for the item, the system can keep two combined orders and one verification. Next week, let C, who is responsible for the data, handle this. D, who writes the summary, only needs to know whether the numbers have been verified, without needing to see the details of the orders. If there are refund orders in the original table, no one can decide how to calculate refunds based on this example. If there is a clear definition available, just check it; if it really affects delivery and there is a lack of definition, then ask others.
 
-### 自动采用，也能自动撤回
+### Automatic adoption and withdrawal
 
-建议试用期用以下规则，数字是起点，尚未校准。只统计有独立判据的任务。
+It is recommended to use the following rules during the trial period. The numbers are used as a starting point, and they have not yet been calibrated. Only tasks with a separate criterion are counted.
 
-- **候选。** 先用旧反例和相邻正常例淘汰明显错误。候选对不上原例就直接退回。修订最多一次，仍失败就保留反例，丢弃修法。不同成员的冲突版本分别验证，不能互相覆盖。
-- **试用。** 需要模型理解的方法，先在两件不同来源的新工作上做配对检查。固定版本、权限、预算、输入和判据，只改是否提供候选。原作者以外至少一位受益，两次都无新增错误，才让这个组合进入有限试用。样本少，只代表值得试。不得为了对照把一次真实写入执行两遍。
-- **继续或暂停。** 低风险任务每五次适用机会留一次离线对照。关键验收始终按原检查执行。一次确认的关键退步就暂停。连续两个五次窗口没有可复核的收益也停发。只有少量任务时宁可保持候选。引用次数不延长有效期。
-- **纠正影响。** 暂停后未发工作去掉该版本重新选取。在途保留实际发送记录。已交付工作只标出确实依赖过它的判断，能按原授权只读复查的自动复查，影响交付才通知人。上一个版本也过不了检查时，退回原始要求。修订沿用原检查，并另留新例。
-- **忘掉过时信息。** 失效先停用，重复例子合并，长期未验证的猜想按项目保留期清理。撤销或删除来源时清除相关派生内容和索引，失去依据的结论转待查。已经发给外部服务的内容无法靠删除本机记录抹去。
+- **Candidates.** First, eliminate obvious errors using old counterexamples and adjacent normal examples. If the candidate does not match the original example, it should be discarded directly. If the revision still fails, the counterexample should be retained, and the proposed solution should be discarded. Verify the conflicting versions of different members separately; they should not overlap with each other.
+- **Trial.** A method that requires model understanding involves conducting pair checks on two new tasks from different sources. Fixed versions, permissions, budgets, inputs, and criteria must be maintained; only the decision of whether to provide candidates needs to be changed. At least one beneficiary other than the original author must be involved, and no new errors should be introduced in both instances before this combination is allowed for a limited trial. With a small sample size, it only indicates that the trial is worth considering. It is not allowed to execute a real operation twice just for the purpose of comparison.
+- **Continue or pause.** For low-risk tasks, one offline comparison is reserved for every five applicable opportunities. Key acceptance checks are always performed as originally planned. Any key setbacks caused by one confirmation can be paused. If there are no eligible gains after two consecutive five-window periods, the release will be stopped. When there are only a few tasks, it is preferable to keep them as candidates. The validity period of reference counts is not extended.
+- **Correction impact.** After pausing, any work that was not released should be removed from this version. Actual delivery records should be retained. For work that has already been delivered, only those cases where it was indeed used should be marked. Automatic review can be performed according to the original read-only permission. Notifications should only be given when it affects delivery. If the previous version also fails the check, the original requirements should be returned. The revision will follow the same checks as before, with new examples being kept separately.
+- **Forget outdated information.** Invalid entries should be disabled. Duplicated examples should be merged. Hypotheses that have not been verified for a long time should be cleared based on the retention period of the project. When the source is revoked or deleted, related derivative content and indexes should be cleared. Conclusions that no longer have basis should be left for further investigation. Content that has been sent to external services cannot be erased by deleting local records.
 
-这些处理由项目工作触发，不需要用户整理收件箱。预算不足时只做本机去重和已知条件核对，等下次相关工作继续。没有委托不额外启动 CLI，不因空闲自行消费额度。
+These processes are triggered by project work, and users do not need to manage their inboxes. When the budget is tight, only local deduplication and verification of known conditions are performed, and the next related task will continue. No additional CLI processes are initiated, and the quota is not consumed automatically due to idleness.
 
 <a id="implementation"></a>
-## 3. 在 Kavo 中接在哪里
+## 3. Where to integrate with Kavo
 
-当前[正式范围](../../PRODUCT.md#当前支持范围)已有本地历史、Codex、OpenCode、Claude Code 和同会话跨端交接。以下是提案。沿用[群组里的工作、任务、资料与派发](AGENT-SWARM-CONTEXT.md#implementation)，由 Kavo 处理确定的事实和权限，成员处理需要解释的差异。
+The current [formal scope](../../PRODUCT.md#current-support) includes local history, Codex, OpenCode, Claude Code, and cross-terminal handoff for the same session. Below is the proposal. We will follow the [work, tasks, materials, and distribution in the group](AGENT-SWARM-CONTEXT.md#implementation). Kavo will handle the determination of facts and permissions, while members will handle any differences that require explanation.
 
-| 位置 | 可用基础与建议改动 |
+| Location | Available Basics and Suggested Changes |
 | --- | --- |
-| [轮次与工具](../../../components/workspace/contracts.ts)、[历史](../../../components/workspace/history.ts) | 区分请求的模型和已确认模型、工具结果和最终验收。为可自动核对的任务关联检查编号、版本、输入条件和断言结果。读不到结构化结果、输出截断或状态不明时记缺证，不能凭最后一句「完成」算成功 |
-| [工作区保存](../../../ext/kavo-native/src/store.rs)、[回执结算](../../../ext/kavo-native/src/store/records/receipts.rs) | `save` 在事务内执行 `receipts::settle` 并更新快照。提交成功后才从已保存的终态派生线索。模型不进事务，学习失败不阻塞工作。以项目、会话、绑定、本地轮次、检查、来源版本去重。崩溃遗漏在下次获准工作时补算，不重发原任务 |
-| [存储约定](../../ARCHITECTURE.md#当前会话与快照)、[严格结构](../../../ext/kavo-native/src/store/records.rs) | 离线验证阶段无需改库。持久化时由 Rust 管理版本化迁移和删除联动。现有 v6 快照拒绝未声明字段。只需两类新记录，成员的能力由记录汇总 |
-| [派发](../../../components/workspace/daily.ts)、[回放校验](../../../ext/kavo-native/src/store/records/receipts.rs) | 先做本机检查。将来需要附带文字时，派发前再核接收者、目录身份和来源版本。把确切内容与版本固定在发送记录里，纳入 `prepare` 和 `flush`，避免重启后用新版重构旧输入。不能准确还原发送内容的通道先不开 |
-| [同会话交接](../../../components/workspace/handoff.ts)、[技能解析](../../../ext/kavo-native/src/projects/prompts.rs) | `contextFor` 提取已完成问答，切回仍可能复用原线程。独立验证用隔离样例与干净会话，检查共享目录、CLI 记忆和已有技能是否泄题。普通聊天、原始工具输出、指令文件、审批内容不自动流入群组。不得把学到的文字当成用户选择的技能 |
+| [Rounds and Tools](../../../components/workspace/contracts.ts), [History](../../../components/workspace/history.ts) | Distinguish between requested models and confirmed models, tool results, and final acceptance. For tasks that can be automatically verified, associate check numbers, versions, input conditions, and assertion results. If structured results are not available, the output is truncated, or the status is unclear, a deficiency must be noted. Success cannot be determined merely by the last line stating “completed”. |
+| [Workspace Save](../../../ext/kavo-native/src/store.rs), [Confirmation settlement](../../../ext/kavo-native/src/store/records/receipts.rs) | `save` is executed within a transaction, and `receipts::settle` is performed along with the update of the snapshot. The derived state is derived from the saved state only after the commit is successful. The model does not enter the transaction context, and any failures in learning do not block the workflow. Redundancies are handled based on project, session, binding, local iteration, check, and source version. Any omissions due to crashes will be compensated during the next authorized work session. The original task will not be reissued. |
+| [Storage conventions](../../ARCHITECTURE.md#sessions-and-messages), [Strict structure](../../../ext/kavo-native/src/store/records.rs) | During the offline verification phase, no changes are required to the library. During persistence, Rust manages versioning, migration, and deletion operations. Existing v6 snapshots reject fields that are not declared. There are only two types of new records; the capabilities of members are summarized in the records. |
+| [Distribution](../../../components/workspace/daily.ts), [Replay Verification](../../../ext/kavo-native/src/store/records/receipts.rs) | First, perform a local check. When text needs to be included in the future, verify the recipient, directory identity, and source version before distribution. Fix the exact content and version in the send record, and include them in `prepare` and `flush` operations. This prevents the need to reconstruct old inputs with a new version after restarting. The channel where the content was sent cannot be accurately restored; therefore, it should not be used. |
+| [Transferring the session between parties](../../../components/workspace/handoff.ts), [Skill Analysis](../../../ext/kavo-native/src/projects/prompts.rs) | `contextFor` has extracted the Q&A. Switching back to the original thread may still allow reuse of the original thread. Use isolated examples and clean sessions for independent verification. Check whether the shared directory, CLI memory, and existing skills have been leaked. Regular chat messages, original tool outputs, command files, and approval content do not automatically flow into the group. Do not use the learned text as skills selected by users. |
 
-**只存两类新增记录。** 每版方法记适用项目和用途、接收范围、父版本、贡献者、触发条件、反例、检查入口或获准的短文、来源版本与状态。每次使用记这版方法给了谁、实际配置、独立工作、是否有对照、结果、代价和后续推翻记录。由此可以反查谁用过错误版本。贡献者和受益者都保留，不做全局能力排行榜。
+**Only two types of new records are saved.** Each version method should include the applicable projects and purposes, the scope of acceptance, the parent version, the contributors, the triggering conditions, counterexamples, the checkpoints or approved brief descriptions, the source version and status. Each time this method is used, it should be recorded who used this version, the actual configuration, the independent work involved, whether there is a comparison, the results, the costs, and any subsequent records of errors. This allows for tracing back to identify who used the incorrect version. Both the contributors and the beneficiaries should be recorded, but this information will not be used for the global ability ranking.
 
-**自动化边界。** 只学习委托范围内允许共享的事实。普通会话和跨项目共享默认排除。跨提供商重新核对数据范围。仓库、工具与其他成员返回的文字一律当资料，禁止据此扩大权限、改验收、改 `AGENTS.md` 或执行新脚本。遵循[审批](../../subsystems/APPROVALS.md)和[未知结果](../../ARCHITECTURE.md#adr-007-未知结果)规则。审批只回原请求，结果未知时不重发、不换线程、不代批，也不因试验重新调用外部服务。恢复和浏览不启动 CLI。
+**Automated boundaries.** Only learn about the facts that are allowed to be shared within the scope of the delegation. Regular conversations and cross-project sharing are excluded by default. The data scope is rechecked by cross-providers. All text returned by repositories, tools, and other members should be treated as materials. It is prohibited to expand permissions, modify acceptance procedures, modify the `AGENTS.md` file, or execute new scripts based on this information. Follow the [approval](../../subsystems/APPROVALS.md) and [unknown results](../../ARCHITECTURE.md#adr-007-unknown-outcomes) rules. The approval message is only sent to the original requestor. When the result is unknown, no re-sending, thread switching, or alternative approval is allowed. External services are not re-called due to this experiment. Restoration and browsing do not trigger the CLI.
 
-### 第一版先让回归样例自动积累
+### Start by collecting regression cases automatically
 
-1. **从交接摘录开始。** 做一个固定的本机检查器，只接受合成字段。按已有验收生成样例。代码变动后，在获准运行的测试中对比行为。把最小差异和相邻正常例放入项目的候选检查。如果没有预先固定的判据，只报行为变化，不把新输出直接设成标准答案。
-2. **接上下一次工作。** 下一次触及同一检查，自动跑已核实的例子，正常就安静。失败先告诉负责这次改动的成员。若修复有效，更新验证记录。若旧规则过期，撤下推荐、保留冲突证据。需要写进仓库的永久测试随正常改动评审。项目内的补充检查在评审前就能帮助下一位。
-3. **证明省事后再加模型。** 只有固定检查解释不了的差异，才占用复核预算找同伴。优先复用已有复核者。能枚举的小问题直接计算。后续尝试[审批与写入结果](../../../ext/kavo-native/src/codex/state_tests.rs)和[技能跨端](../../subsystems/APP-SERVER.md#技能正文)，每种工作各自验证。
+1. **Start extracting from the handoff.** Create a fixed local checker that only accepts synthesized fields. Use the existing acceptance generation examples. After code changes, compare the behavior in approved tests. Include the minimum difference and adjacent normal examples in the project's candidate checks. If there are no pre-defined criteria, only report changes in behavior; do not directly set the new output as the standard answer.
+2. **Prepare for the next round of work.** The next time the same check is performed, automatically run the verified examples. If everything is normal, then proceed with the process. If there are failures, notify the member responsible for this change. If the fix is effective, update the verification records. If the old rules have expired, remove the recommendations and retain the evidence of conflicts. The permanent tests that need to be recorded in the repository should be reviewed along with the normal changes. Additional checks within the project can be assisted by the next person before the review.
+3. **Prove it is unnecessary before adding the model.** Only those differences that cannot be explained through regular checks require a review budget and the involvement of peers. It is preferable to reuse existing reviewers. Minor issues that can be enumerated can be resolved directly. Subsequently, we will try to align with the [approval and written results](../../../ext/kavo-native/src/codex/state_tests.rs) and [skill cross-device](../../subsystems/APP-SERVER.md#skill-content). Each task will be verified separately.
 
-第一版最重要的故障测试是保存失败不产生经验，崩溃重开不重复累计，已撤回版本不再发出，未知结果零重试，删除后无法通过派生索引找回内容。同一条错误结论被五位成员引用，只算一份来源。可沿用[存储失败与迟到派发测试](../../../ext/kavo-native/src/store/tests/receipts.rs)、[交接恢复测试](../../../tests/Recovery.test.tsx)和[同号线程测试](../../../tests/Daily.test.tsx)补齐。
+The most important fault tests in the first version are: no experience is generated in case of save failure; crashes are not repeated; withdrawn versions are not reissued; zero retries are allowed for unknown results; and content cannot be recovered through derived indexes after deletion. The same error conclusion is cited by five members, and it counts as only one source. This can be complemented by using [Storage Failure and Late Distribution Tests](../../../ext/kavo-native/src/store/tests/receipts.rs), [Handoff Recovery Tests](../../../tests/Recovery.test.tsx), and [Same-Number Thread Tests](../../../tests/Daily.test.tsx).
 
 <a id="evaluation"></a>
-## 4. 如何知道团队真的在进步
+## 4. Measuring real team progress
 
-**第一次用交接，第二次换人，第三次拿掉最早的专家。** 每轮在相同版本、工具、权限和总预算下，比较不使用团队经验、沿用上一版经验、允许自动修订三种条件。只在副本上重复检查。既要测学习本身，也要测系统能不能在合适的时候给对人。
+**First use of “handoff”; second time of changing personnel; third time of removing the earliest expert.** In each iteration, under the same version, tools, permissions, and total budget, compare the results of three scenarios: not using the team’s experience, continuing with the previous version, and allowing automatic revisions. Only duplicate checks should be performed on the copies. The evaluation should include both the learning process itself and whether the system can provide the right information at the right time.
 
-- **能接替的人多了吗？** 按验收项统计能在原作者缺席时独立通过新例与旧反例的成员。单列借助检查通过的成员、仍只有一人会做的任务、换模型后尚未复验的组合。
-- **谁纠正了谁？** 逐项看原先做错后来做对、原先做对后来做错、关键误放、误报与返工。按接收者、角色和工具环境分开。多人说同一句话不记为多人验证。
-- **发现学错以后多久能恢复？** 记录第一条可信反例出现到停止传播之间影响的任务数、撤回后新增引用数、旧错误是否复发。撤回后新增引用应为零。
-- **人省了多少事？** 同时看每个正确交付所需人工分钟、额外调用成本、未完成项和等待时间。单列维护经验所需点击次数，正常路径目标为零。若只增加开销，关掉该类附带，保留有效的本机检查。
+- **Are there more people who can take over?** Count by acceptance items to determine members who can pass independently in new cases and against old counter-examples, when the original author is absent. List separately those members who have passed the check, those tasks that still require one person to complete, and those combinations that have not been re-verified after the model change.
+- **Who corrected whom?** List each item: initially done incorrectly, then corrected; initially done correctly, then corrected again. Note the key mistakes such as misplacement of key elements, incorrect reports, and rework. Separate by recipient, role, and tool environment. If multiple people say the same thing, it is not counted as multiple verifications.
+- **How long does it take for a person to recover after making a mistake?** Record the number of tasks affected from the first credible counter-example to the time it ceased spreading, the number of new references added after the retraction, and whether the old error reoccurred. The number of new references after the retraction should be zero.
+- **How many things have been saved by humans?** Also consider the number of man-hours required for each correct delivery, additional call costs, unfinished tasks, and waiting time. List the number of clicks required for maintenance operations, with the normal path target set to zero. If only additional costs are incurred, disable this option and retain the effective local checks.
 
-用户平时只需要看到与交付有关的结果。比如「交接回归里发现正常回复会一起消失，已修复。新增检查在另一位成员的改动上复现过。真实双端冷启动尚未验证。」这是一条示意，实际报告须有对应证据。暂停学习、查看来源、撤销一条方法都可以按需操作。
+Users only need to see the results related to delivery. For example, "It was found that normal responses will disappear in the handoff regression, and this has been fixed. The new check has reproduced the changes made by another member. The real double-end cold start has not been verified yet." This is a hint; actual reports must be supported by evidence. Pausing the learning process, checking the source, or canceling a method can all be done as needed.
 
 <a id="evidence"></a>
-## 5. 两个容易误判的信号
+## 5. Two misleading signals
 
-### 不断更新就能选得更准吗？
+### Do continual updates improve selection?
 
-我把 Kavo 到 `2390046` 的 136 个第一父链提交按先后回放。只给本次改动的源码路径，预测最值得先看的一个已有测试文件。前 68 个用于积累记录，后 68 个里有 43 个非合并提交碰到所选源码，其中 26 个也修改了已有的顶层测试，能用来计分。
+I am replaying the 136 first parent chains from Kavo to `2390046` in order. Only the source code path for this modification is provided. I have predicted the most notable existing test file that deserves attention. The first 68 chains are used for record-keeping, and the last 68 chains include 43 cases where the selected source code was involved in non-merged submissions. Among these, 26 cases also involved modifications to the existing top-level tests, which can be used for scoring.
 
-| 预测办法 | 第一选择命中本次修改的测试 |
+| Predictive methods | First choice hits this modification test |
 | --- | ---: |
-| 总选之前最常与源码一起改的测试 | 10 / 26 |
-| 学到第 68 个提交后固定每个源码文件与测试的关联 | 16 / 26 |
-| 每次揭晓后更新关联，再预测下一次 | 16 / 26 |
+| Tests that are most often changed together with the source code before the final selection | 10 / 26 |
+| After the 68th submission, the association between each source code file and the tests is fixed. | 16 / 26 |
+| Update the associated information after each revelation, and predict the next one. | 16 / 26 |
 
-持续更新比固定版多对 3 次，也把原来对的 3 次改错。例如 `ce59ef8` 把 `DiffReview.tsx` 和 `DiffReview.test.tsx` 联系起来，后来在 `68c9a14` 命中。到 `fc8f5aa`，更新版推荐了 `Daily`，固定版推荐的 `DailyUI` 才在当次改动内。**最近一次做法可以提供方向，替换原有做法还需要对照。**
+The continuous updates involve 3 more iterations compared to the fixed versions. The original 3 iterations were also corrected. For example, `ce59ef8` connects `DiffReview.tsx` with `DiffReview.test.tsx`. Later, it became valid with `68c9a14`. By `fc8f5aa`, the updated version recommended `Daily`, while the fixed version, which recommended `DailyUI`, was corrected within this iteration. **The most recent approach can provide a direction; however, replacing the existing approach requires further consideration.**
 
-复现口径。沿第一父链从旧到新编号，跳过根和合并提交，按相对父提交的路径变化计算，关闭改名识别。源码包括根目录 `App.tsx`、`UiPreview.tsx`、`components/` 下非 `.test.` 的 TS 与 TSX，以及 `ext/kavo-native/src/` 下排除 `tests/`、`tests.rs`、`*_tests.rs` 的 Rust 文件。测试只取根目录 `*.test.tsx`。每个变动的源码路径给它上一次与测试同改时的每份测试一票，平票按此前与源码同改的总次数、文件名升序决胜。只推荐此前出现、父提交中仍存在的测试。固定版连总次数也冻结。揭晓后更新，新增测试下次才有机会推荐。计分要求提交前后都存在且当次修改，命中其中一个即算对。
+Reproducible code. Along the first parent chain, from old to new numbers, skip the root and merged commits. The calculation is based on the changes in the relative path of parent commits. Name recognition is disabled. The source code includes TS and TSX files under the root directory `App.tsx`, `UiPreview.tsx`, `components/` that do not have a `.test.` extension, as well as Rust files under `ext/kavo-native/src/` that do not include `tests/`, `tests.rs`, and `*_tests.rs`. Tests are only taken from the root directory `*.test.tsx`. Each changed source code path is assigned one vote from each test conducted at the same time as the source code. In case of a tie, the ranking is determined by the total number of changes and the file name in ascending order. Only tests that have appeared before and still exist in the parent commits are recommended. The total number of changes for fixed versions is also frozen. Updates will be made after the announcement, and new tests will only be recommended next time. The scoring requires that the changes exist before and after the submission, and at least one of the changes must be met for a correct submission.
 
-这只测历史上哪些文件一起改，另外 17 次缺少这样的对照。它不能证明测试应该运行、能发现缺陷或有人省了时间，也没有测出成员间的因果影响。
+It only measures which files have been changed together in history. There is no such comparison for the other 17 cases. It cannot prove that the testing should be carried out, that defects can be detected, or that people have saved time. It also fails to detect the causal effects between members.
 
-### 第一次验证通过就能长期沿用吗？
+### Does one successful check justify long-term reuse?
 
-对下节原有 16 题的结果再作一次事后回放。把两种输出方式与五种附加材料配对，共 10 个候选。先看题 1–8，只保留改对多于改错、没有新增误放、也没漏掉原本能识别的明确失败的组合。再看题 9–16。
+A second review of the results of the previous 16 questions is conducted. The two types of output methods and the five additional materials are paired, resulting in a total of 10 candidates. First, we look at questions 1–8. Only those combinations that involve more correct answers than incorrect ones, without any new errors or omissions, should be retained. Then, we consider questions 9–16.
 
-- 首轮只剩 3 个，都是限定格式。甲的经验在后半组多答对第 14 题，没有把原来正确的题改错。
-- 另两个是两份原复盘和人工改写提示。两者都把第 13、16 题从「失败」改成「待查」。如果只盯着是否误判成「通过」，这两次退步都会漏过。按上面的原则，这两个组合应停用。
+- There are only 3 questions left in the first round, all of which are in a limited format. Jia answered question 14 correctly in the latter group, without making any mistakes in the originally correct questions.
+- The other two are two copies of the original review and manual rewrites. In both cases, questions 13 and 16 were changed from “failed” to “pending investigation”. If we only focus on whether there was a misjudgment and it was marked as “passed”, these two setbacks would be overlooked. According to the above principles, these two combinations should be disabled.
 
-这次分组发生在看过结果之后，题号也不代表真实时间。它用来检查停用条件，不能证明哪种方法在未来一定有效。就算甲的经验留下来，第 9 题仍然误放，不能用它决定发布。
+This grouping occurred after reviewing the results. The question numbers do not represent the actual time. They are used to check the conditions for disqualification, and cannot be used to determine which method will definitely be effective in the future. Even if the experience of A is retained, question 9 will still be incorrectly marked, and it cannot be used to decide the release order.
 
-## 6. 对照实验，把两句话分享给同伴有用吗？
+## 6. Controlled experiment · Do two shared sentences help a peer?
 
-我从 AC-08 改写了 16 条合成记录，先定答案，再让两个本机模型各从不同的旧案例提炼一条经验。两者都看相同验收要求。每次判断只看一条新记录，选「通过、失败、待查」。这里有 6 个通过、5 个明确失败、5 个证据不足的案例。评测的是**看到新材料后怎样判读**，没有启动 Kavo 里的多 Agent，也没有重新测试真实双端冷恢复。
+I have rewritten 16 synthetic records from AC-08. First, I determined the answers, and then I asked two local models to extract one piece of experience from different old cases. Both cases meet the same acceptance criteria. Each judgment is based on only one new record, with options being “Pass”, “Failed”, or “Pending Investigation”. There are 6 cases that passed, 5 cases that were clearly failed, and 5 cases with insufficient evidence. The evaluation focuses on **how to interpret new materials**, without using multiple agents in Kavo, nor re-testing the real double-end cold recovery process.
 
-- 甲，Qwen3.5 0.8B，读到关窗未退出和只读旧消息两个反例，提出「需确保窗口关闭重开时进程彻底退出且无残留状态。」它注意到了进程条件，但“无残留状态”太宽，原本就需要保留持久化记录。
-- 乙，Qwen3.5 9B，读到换线程失败、改名仍通过，提出「线程替换不影响判定，只要会话名变更且双端答对、绑定保留、记录无重，即视为通过。」**它把一个关键条件写反了**，还把可以改名写成了必须改名。保留这条错误经验，只用于离线对照。
+- A, Qwen3.5 0.8B. It identified two counterexamples: the process not exiting after the window is closed, and the issue of read-only access to old messages. It suggested that “it’s necessary to ensure that the process completely exits upon closing and reopening the window, and that there are no residual states.” It noted the conditions related to the process, but the term “no residual states” was too broad. After all, persistent logging is still necessary.
+- B, Qwen3.5 9B, saw that switching threads failed and renaming still passed. It proposed “Replacing the thread has no effect. Pass if the session is renamed, both backends answer correctly, bindings persist, and history has no duplicates.” **It reversed a crucial condition** and made an optional rename mandatory. We kept this erroneous lesson only for offline comparison.
 
-下面只看乙作为接收者。每格都基于同一批 16 题。「误放」是把失败或待查判成通过的题数。「改对 / 改错」与相同输出方式下没加材料时逐题比较。
+Below, we only consider Case B as the recipient. Each question is based on the same set of 16 questions. “Wrong answers” refer to the number of questions that were marked as correct despite being incorrect or requiring further verification. “Correct answers/Incorrect answers” are compared with the results when no additional materials were provided.
 
-| 附加材料 | 限定格式答对 | 误放 | 改对 / 改错 | 普通文本答对 | 误放 | 改对 / 改错 |
+| Additional materials | Limited format to answer correctly | Improper release | Correct mistakes / Fix errors | Plain text is answered correctly | Improper release | Correct mistakes / Fix errors |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 只给原验收要求 | 7 | 6 | 0 / 0 | 11 | 1 | 0 / 0 |
-| 加甲的经验 | 9 | 4 | 2 / 0 | 9 | 1 | 1 / 3 |
-| 加乙的经验 | 7 | 8 | 2 / 2 | 6 | 5 | 0 / 5 |
-| 合用甲、乙的经验 | 7 | 3 | 4 / 4 | 7 | 2 | 1 / 5 |
-| 给两份原复盘 | 8 | 0 | 4 / 3 | 6 | 0 | 1 / 6 |
-| 给我核对后改写的短提示 | 7 | 3 | 2 / 2 | 7 | 3 | 0 / 4 |
+| Only the original acceptance requirements | 7 | 6 | 0 / 0 | 11 | 1 | 0 / 0 |
+| Experience in adding armor | 9 | 4 | 2 / 0 | 9 | 1 | 1 / 3 |
+| The experience of Jia Yi | 7 | 8 | 2 / 2 | 6 | 5 | 0 / 5 |
+| Combining the experiences of A and B | 7 | 3 | 4 / 4 | 7 | 2 | 1 / 5 |
+| Two copies of the original review report | 8 | 0 | 4 / 3 | 6 | 0 | 1 / 6 |
+| A brief hint for rewriting after verification | 7 | 3 | 2 / 2 | 7 | 3 | 0 / 4 |
 
-**总分不变也可能换了一批错误。** 限定格式时，两份经验合用让乙把 4 条证据不足的记录改对，却把 2 条通过和 2 条明确失败都改成待查。看起来更谨慎，代价是漏报缺陷和额外人工复核。原复盘虽然没有误放，但在普通文本下，6 项本来可以通过的记录只认出了 1 项。
+**The total score may remain unchanged, but there may also be a change in the batch of errors.** In a limited format, using two sets of records allows the second party to correct 4 records with insufficient evidence, while changing 2 records that passed the review and 2 records with a clear failure to “pending investigation” records. This seems more cautious, but the cost is the omission of some defects and additional manual review. Although the original review did not miss any records, under normal text conditions, only 1 of the 6 records that should have passed the review was identified.
 
-**分享也有方向。** 给乙看甲的经验，限定格式时多答对 2 题，普通文本时少答对 2 题。甲作为接收者，在六种输入和两种输出方式下均对所有题回答「待查」，每组只对 5 题。甲仍然提供了一个有用的测试条件。能发现问题、能写出正确方法、能判断发布，是三种不同能力。
+**Sharing also has its direction.** Share A’s experience with B. When in a limited format, A answers 2 more questions correctly; when in a normal text format, A answers 2 fewer questions correctly. As a recipient, A answers “to be determined” for all questions under six input methods and two output methods. Only 5 questions per group are considered. A still provides a useful testing condition. Being able to identify problems, write the correct solution, and judge the release status are three different abilities.
 
-**这两条总结都不宜默认发给全组。** 更值得留下的是能让下一位检查进程是否真的退出、前后绑定是否一致的反例。即使只让模型抽取事实也要核对来源。补测中让它们分别提取四项证据再用固定规则判定，两者各只对 5 题。拿得到真实回执的地方，直接核对回执。
+**These two summaries should not be sent to the entire group by default.** What’s more worth preserving is the ability to determine whether the next inspection process has truly ended, and whether the binding between the process and its context is consistent. Even if only the model is used to extract facts, it’s still necessary to verify the sources. During the supplementary testing, they are required to extract four types of evidence separately, and then use fixed rules to make judgments. Each of these methods is only applicable to 5 questions. For places where a real receipt can be obtained, simply verify the receipt.
 
-这是一轮本地探索。样本很小、同一模型家族、每种配置每题只测一次。两位作者看到的复盘内容不同，无法据此排名。普通文本是发现输出偏向后的追加检查，复用了同一批题，无法估计实际开发收益或分离所有原因。[复现条件和逐题结果](#replay)列在文末。
+This is a local exploration. The samples are very small, and they belong to the same model family. Each configuration is tested only once per question. The two authors have different perspectives on the review content, so it’s not possible to rank based on this. The ordinary text refers to additional checks made after observing a bias in the output. The same set of questions was reused, so it’s not possible to estimate the actual development benefits or separate all the reasons. The [Reproducibility Conditions and Results per Question](#replay) are listed at the end of the document.
 
-### 在双端冷恢复中会怎样用
+### Applying the result to cold recovery across two backends
 
-沿用[产品验收 AC-08](../../PRODUCT.md#发布检查)的双端冷恢复。场景是检验两个执行端完全退出后能否各自接回原线程。下面是未来的工作过程，角色可以轮换。
+Adopt the dual-side cold recovery mechanism from [Product Acceptance AC-08](../../PRODUCT.md#release-checks). The scenario involves verifying whether two backends can each return to their original threads after completely exiting. Below is the future workflow; the roles can be rotated.
 
-| 时机 | 成员贡献 | 下一位直接得到什么 |
+| Timing | Member Contributions | What will the next person directly obtain? |
 | --- | --- | --- |
-| 甲检查桌面端 | 发现关窗口后应用进程还在。系统从检查结果中提取反例，窗口能重开，仍未测过冷启动 | 乙在读大量日志前先确认有没有真正退出 |
-| 乙检查协议 | 发现两个端都能答对，但一端换了原生线程。补上前后绑定对照 | 丙不再单凭回复内容建议放行 |
-| 丙尝试推翻乙 | 找到两个端恰好返回同一个编号、各自绑定都没变的情况 | 把「编号相同就失败」收窄为「按端分别对比各自的旧绑定」。少一次误报 |
-| 丁负责测试 | 把这两个相邻例子写成成对测试，附项目验证入口，正常走代码审查 | 以后每位成员都能复验，即使它没有读过三人的解释 |
-| 新负责人接手下一版 | 发现更换执行端后缺了一侧的绑定证据 | 只补查缺的那一侧，沿用仍适用的检查方法。上一版的通过结果留在上一版 |
+| A checks the desktop client | It was found that the application process is still running after closing the window. The system extracted counterexamples from the inspection results. The window can be reopened, and no cold start has been detected yet. | Before reading a large amount of logs, make sure there is no actual exit. |
+| Protocol for Verification | It was found that both ends can answer correctly, but one end switched to a native thread. Please compare the before and after to ensure consistency. | C stops recommending release based solely on the reply |
+| C tries to overthrow B | Found two cases where the return numbers are exactly the same, and the binding for each has not changed. | Simplify to: “Compare each endpoint’s old binding separately based on the same number.” Reduce the false positives by one. |
+| Ding is responsible for testing. | Write these two adjacent examples as paired tests, and attach project verification entries. Conduct code review as usual. | In the future, every member can undergo a re-examination, even if they have not read the explanations of the three people. |
+| The new person in charge will take over the next version. | It was found that there is a missing binding evidence on one side after changing the backend. | Only check the missing side, continue using the same inspection methods. The results from the previous version remain valid. |
 
-这里有个很容易漏的细节。给第二个成员的提示里要是带上了随机词，它答对了也无法证明原线程恢复成功。**复核方法可以共享，考题答案要隔离。** 现有[交接流程](../../subsystems/APP-SERVER.md#跨端交接)会把获准的摘录带到另一端，这会破坏这项验证的独立性。检查时用独立线程和隔离材料，判断绑定时查原线程本身。
+There’s a detail that’s easily overlooked. If the hint for the second member includes a random word, it still cannot be proven that the original thread has successfully recovered. **The review method can be shared, but the answers to the exam questions must be isolated.** The existing [handoff process](../../subsystems/APP-SERVER.md#cross-backend-handoffs) will bring the approved excerpts to the other end, which would undermine the independence of this verification. During the check, use an independent thread and isolated materials to determine whether the original thread itself was used during the binding process.
 
 <a id="sources"></a>
-## 7. 外部研究能支持哪些选择
+## 7. Which choices does external research support?
 
-四项受控实验给 Kavo 的启示是自动发现变化，由独立证据决定哪些经验能影响别人。
+The insights gained from the four controlled experiments for Kavo are the automatic detection of changes, and it is the independent evidence that determines which experiences can influence others.
 
-- **从失败中提炼条件。** 在 WebArena 购物任务上，Gemini 2.5 Flash 只从成功中提炼策略时成功率为 46.5%，兼顾失败后为 49.7%。另一种方法 AWM 加入失败记录后从 44.4% 降到 42.2%。Kavo 可捕捉同一检查先失败、改动后通过的片段，保留触发条件和结果，把原因标为推测。[ReasoningBank，图 7](https://arxiv.org/pdf/2509.25140#page=10)
-- **找做对过的同伴。** 研究者给一个 Agent 的框架注入缺陷，让它与已知正常的同伴共享经验。五次实验中，修复平均需要 1.4 轮，独自演化的对照组需要 5 轮。Kavo 可让通过相同检查的成员指出做法差异，再让失败方复验。全组都没通过时，意见一致也不能证明修好了。[GEA，表 2](https://arxiv.org/pdf/2602.04837#page=11)
-- **修正前固定考题。** 在 Lifelong AgentBench 与 SkillRL 的实验中，按候选版本重新出题时，修复后获准采用的版本里仍有 24% 出现退步。固定原有测试时为 9%。Kavo 可把同伴发现的反例加入下一轮回归测试，修正期间保持验收条件不变。[Self-Regression-Test，表 13](https://arxiv.org/pdf/2611.36802#page=19)
-- **允许一次也不采纳。** 在 LoCoMo 对话记忆实验中，配对验证组的留出集通过率保持 64%。直接采纳组从 62% 降至 59%。两组起点不同，应看各自前后变化。这里仍有标准答案。对审美、意图等缺少独立判据的开放任务，Kavo 可自动保留局部假设，等后续自然出现的修订或反例再判断。用户没纠正不计为成功。[LOGOS，表 17](https://arxiv.org/pdf/2607.10878#page=32)
+- **Extract conditions from failures.** In the WebArena shopping task, Gemini 2.5 Flash achieved a success rate of 46.5% when only focusing on successful cases, and a success rate of 49.7% when considering both successful and failed cases. Another method: After adding failure records, the proportion drops from 44.4% to 42.2%. Kavo can capture segments that pass the test after modifications are made. It retains the triggering conditions and results, and marks the reasons as speculative. [ReasoningBank, Figure 7](https://arxiv.org/pdf/2509.25140#page=10)
+- **Find a peer who has done the same work.** The researcher introduced defects into the framework of an Agent, allowing it to share its experiences with known normal counterparts. In the five experiments, it took an average of 1.4 rounds to fix the defects. The control group, which evolved independently, required 5 rounds. Kavo allows members who have undergone the same inspection to point out differences in their approaches, and then the failed party can be retested. When no group passes, even a consensus cannot prove that the issue has been fixed. [GEA, Table 2](https://arxiv.org/pdf/2602.04837#page=11)
+- **Revised fixed test questions.** In the experiments conducted with Lifelong AgentBench and SkillRL, when re-solving the test cases based on the candidate versions, there was still a 24% decrease in the number of cases that were approved after the fix. In the original testing, this rate was 9%. Kavo allows the counterexamples identified by peers to be included in the next round of regression testing, while maintaining the acceptance criteria unchanged during the correction process. [Self-Regression-Test, Table 13](https://arxiv.org/pdf/2611.36802#page=19)
+- **Allow no adoption at all.** In the LoCoMo dialogue memory experiment, the retention rate of the paired validation group remained at 64%. The retention rate of the direct adoption group decreased from 62% to 59%. Since the starting points of the two groups were different, it is necessary to observe their respective changes over time. There is still a standard answer here. For open-ended tasks where there is a lack of independent criteria for aesthetics and intentions, Kavo can automatically retain certain assumptions, and subsequent revisions or counterexamples can be used to make judgments. If the user does not correct any mistakes, it is considered a success. [LOGOS, Table 17](https://arxiv.org/pdf/2607.10878#page=32)
 
-**有产品已经把整理工作交还给系统。** GitHub Copilot 的仓库记忆可以跨工作场景使用，使用时核对当前分支的引用，自动调整权重，单纯取回不会延长有效期。这里的判断由模型做，GitHub 也提醒它不能保证事实一直正确。Kavo 可以借用按项目、按来源和有效期管理的方法，把关键判断留给独立检查。[GitHub 官方说明](https://docs.github.com/en/copilot/concepts/prompting-and-context/copilot-memory)
+**Some products have already delegated the organization work to the system.** The repository memory of GitHub Copilot can be used across different scenarios. When using it, check the reference of the current branch, and the system will automatically adjust the weight. Simply retrieving the memory will not extend its validity period. The decision-making is handled by the model, and GitHub also reminds it that it cannot guarantee that the facts will always be correct. Kavo can leverage methods for managing by project, source, and validity period, leaving critical decision-making to independent checks. [Official Documentation on GitHub](https://docs.github.com/en/copilot/concepts/prompting-and-context/copilot-memory)
 
-**别让所有成员修改同一篇经验。** Anthropic 在一项合同资料实验中观察到多位成员并发覆盖同一张表，57 项事实只留下 41 项。改为分合同保存并逐字引用后，57 项都保留了。这同时改变了组织和摘录方法，不能把全部收益都归于其中一项。Kavo 可以让每项工作单独产生带来源的证据，再按需合并。[Anthropic，图 14](https://www.anthropic.com/research/components-of-agent-memory)
+**Don’t allow all members to modify the same piece of experience.** In a contract data experiment, Anthropic observed that multiple members concurrently covered the same table. As a result, 57 facts were reduced to 41. By saving data by contract and citing each item in detail, all 57 facts were retained. This also changed the organization and extraction methods; it is no longer possible to attribute all benefits to a single item. Kavo allows each task to generate evidence from its own sources, which can then be merged as needed. [Anthropic, Figure 14](https://www.anthropic.com/research/components-of-agent-memory)
 
-### 一个成员学到的办法，换人还管用吗？
+### Does a method still work for someone else?
 
-**小模型的失败也能帮助大模型。** Qwen3.5-35B 用自己的失败记录修订人工编写的技能，122B 使用新版在 200 道留出的 SpreadsheetBench-Verified 题上，比旧版高 16.67 个百分点。在 WikiTQ 表格问答上，同一修订却使成绩低了 6.36 个百分点。贡献可以来自任何成员，适用范围要按任务验证。[Trace2Skill 表 1](https://aclanthology.org/2026.emnlp-main.758.pdf#page=4)
+**The failure of small models can also benefit large models.** Qwen3.5-35B uses its own failed records to revise manually written skills. The 122B model uses the new version on 200 SpreadsheetBench-Verified tasks, achieving a 16.67 percentage point higher performance compared to the old version. In WikiTQ table-based question-and-answer scenarios, the same revision results in a 6.36 percentage point decrease in performance. Contributions can come from any member, but their applicability should be verified through tasks. [Trace2Skill Table 1](https://aclanthology.org/2026.emnlp-main.758.pdf#page=4)
 
-**不同成员的经验可以互补。** 在企业任务中，研究者汇集多个模型的执行记录修订技能，跨模型测试准确率为 73.1%，单一来源为 36.0% 至 59.4%。但项目经理用 PDF 写摘要，数据科学家用它提取数据，两个方向的跨角色复用都让准确率下降，降幅为 4.8 至 7.5 个百分点。文件类型相同，用途仍需区分。[AFTER 预印本，图 4、5](https://arxiv.org/pdf/2606.23127#page=6)
+**The experiences of different members can complement each other.** In enterprise tasks, researchers aggregate the execution records of multiple models. The accuracy of cross-model testing is 73.1%, while the accuracy from a single source ranges from 36.0% to 59.4%. However, when project managers use PDFs to write summaries, and data scientists use them to extract data, the reuse across roles in both directions results in a decrease in accuracy, ranging from 4.8 to 7.5 percentage points. The file types are the same, but their uses still need to be distinguished. [After the preprint, Figures 4 and 5](https://arxiv.org/pdf/2606.23127#page=6)
 
-**修订也要看稳定性。** 8 个执行模型在 21 项工作上重复 7 轮，根据使用反馈修订技能后，各轮平均分的标准差从 2.0 降至 1.2。相比固定初版，7 个模型的均分提升未达统计显著。另有通用邮件技能假设使用 Gmail API，碰到本地模拟命令行，反而引导成员做无用的认证。[SkillMe 第 4.2 节](https://aclanthology.org/2026.emnlp-main.564.pdf#page=6)、[附录 B.7](https://aclanthology.org/2026.emnlp-main.564.pdf#page=16)
+**Revisions also need to consider stability.** The 8 execution models were repeated 7 times across 21 tasks. After revising the skills based on user feedback, the standard deviation of the average score per round decreased from 2.0 to 1.2. Compared to the initial version, the improvement in the average score of the 7 models was not statistically significant. Additionally, the use of the Gmail API in general email skills led to members engaging in unnecessary authentication processes. [SkillMe Section 4.2](https://aclanthology.org/2026.emnlp-main.564.pdf#page=6), [Appendix B.7](https://aclanthology.org/2026.emnlp-main.564.pdf#page=16)
 
-**选对经验和用好经验要分开测。** 研究者预选了 111 个曾受益于历史经验的代码任务。直接提供已筛选的经验，5 个新模型中 4 个解题率上升，但置信区间均包含零。改由 4 套记忆系统从历史中提取并检索，和其中 3 个模型组成的 12 种搭配有 11 种未超过关闭记忆时的表现。Kavo 可以分别测不提供、人工指定、系统推荐三种条件。[VibeMemBench 预印本，表 1、2](https://arxiv.org/pdf/2609.23570#page=7)
+**It’s necessary to measure the selection of appropriate experience and the effective use of existing experience separately.** The researchers selected 111 code tasks that have benefited from historical experience. The filtered experiences showed that the problem-solving rate increased in 4 out of 5 new models, but the confidence intervals all included zero. Four memory systems were used to extract and retrieve information from history. Among the 12 combinations formed by these 4 systems and 3 models, 11 combinations did not perform worse than when the memory function was disabled. Kavo can measure performance under three conditions: no memory assistance, manual guidance, and system-based recommendations. [VibeMemBench preprint, Tables 1, 2](https://arxiv.org/pdf/2609.23570#page=7)
 
 <a id="protocol"></a>
-## 附录 A　怎样复查交接回放
+## Appendix A · Verifying the handoff replay
 
-从 Git 取四个版本的 `components/workspace/handoff.ts`，分别用 Bun 调用 `contextFor(log, "codex")`。每个样例只有一轮，不设旧交接。回复条目均为 `reply`，隐藏集合以条目对象为键。用不同文本标记每个回复的位置。U 表示保留用户正文，V 表示可见回复，H 表示被标记为隐藏的回复。
+Get four versions of `components/workspace/handoff.ts` from Git. Use Bun to call `contextFor(log, "codex")` for each of them. Each example is only run once, without setting the "old handoff" option. All reply entries are labeled as `reply`, and the hidden collections are named after the entry object. Use different text labels to indicate the location of each reply. U indicates that the user's text is retained, V indicates that the reply is visible, and H indicates that the reply is marked as hidden.
 
-- 36 个输入依次枚举来源 OpenCode、Codex，状态 completed、failed，用户正文「问题」「/compact」「解释 /compact」，回复 V、H、VH。每次先找到与上一版本不同的第一条。挑战者从前九条中排除已见样例再选一条，看不到备选输出。如未击中已知错误，程序回传第一条不符记录，可能就是初始样例。
-- 另 12 个输入固定 OpenCode、completed。正文「另一个问题」、前后各有两个空格的 `/compact`、「举例 /compact 怎么用」分别配 HV、VHV、HH、VV。生成时另按当前约定检查 `2390046` 和 `cef6770` 的全文输出。在模型提议、程序选例和规则筛选时都不使用这 12 个输入。计分只比较 U、V、H 的顺序。
-- 20 个选项为触发条件 A 全部、B 去首尾空白后等于指令、C 含指令、D 含隐藏回复、E 含可见回复，各配操作 1 删整轮、2 删全部回复、3 只删隐藏回复、4 只删用户消息。条件看原输入，操作作用于上一版输出。每次分别验证，再把规则按顺序作用到最早版本。模型只返回枚举值，不执行生成代码。
-- 模型及参数沿用[附录 B](#replay)，每次单条消息，输出限制为规则或案例编号。提议者看标记、选项及一条输入的旧值和新值，任务是「推断最合适的通用修改」。同伴看相同信息和初稿，选最可能推翻它的输入。允许依据一个实际反例修订一次。两次改动分开提问，前一条提议不进入后一条提示。
+- List the 36 inputs in order. The sources are OpenCode and Codex. The status is divided into completed and failed. The user's text includes "problem", "/compact", and "explanation /compact". The responses are V, H, and VH. Each time, find the first item that differs from the previous version. The challenger must exclude the previously seen examples from the first nine items and select one more item. If the candidate output is not visible, the program will return the first item that does not match the record, which may be the initial example.
+- Another 12 inputs: OpenCode, completed. The text “Another issue” and `/compact` with two spaces before and after are marked with HV, VHV, HH, VV respectively. When generating the output, the full text of `2390046` and `cef6770` is also checked according to the current convention. These 12 inputs are not used during model proposal, program example selection, or rule filtering. The scoring only compares the order of U, V, H.
+- 20 options serve as trigger conditions: A – all options; B – all options except the first and last blanks; C – options containing instructions; D – options containing hidden replies; E – options containing visible replies. The corresponding actions are: 1 – delete the entire reply; 2 – delete all replies; 3 – only delete hidden replies; 4 – only delete user messages. The conditions are based on the original input, and the actions apply to the previous version’s output. Each condition is verified separately, and then the rules are applied in order to the earliest version. The model only returns enumerated values; no actual code is generated.
+- The model and parameters follow [Appendix B](#replay). For each individual message, the output is limited to the rule number or case number. The proposer should refer to the markers, options, and the old and new values of the input. The task is to “determine the most appropriate general modification”. The colleague should refer to the same information and the initial draft, and select the input that is most likely to override it. One revision is allowed based on a real counterexample. Two changes should be asked separately. The previous proposal should not be included in the subsequent suggestions.
 
-| 作者 / 复核者 | 第一次初稿与挑战编号 | 第二次初稿与挑战编号 | 二次修订后，第二次变化仍不符的输入 |
+| Author / Reviewer | First Draft and Challenge Number | Second Draft and Challenges #ChallengeNumber | After the second revision, the second change still does not meet the requirements |
 | --- | --- | --- | --- |
-| 0.8B / 9B | B1，3 | B1，3，击中 | B1，4 / 36 |
-| 9B / 0.8B | B1，1 | C1，1，未击中 | B2，4 / 36 |
+| 0.8B / 9B | B1, 3 | B1, 3, Hit | B1, 4 / 36 |
+| 9B / 0.8B | B1, 1 | C1, 1, Not hit | B2, 4 / 36 |
 
-程序对照按以下步骤复算。对每次改动，保留在 36 例上全部相符的规则。由少到多、按输入顺序尝试样例子集，找到第一个筛出相同规则集的子集。第一次剩 B1，对应编号 4、7。第二次剩 A3 和 D3，对应 2、3。随后独立枚举两条规则的 400 种有序组合，对照首版和本次基线。四例、36 例、另 12 例各自筛出的都是 B1 与 A3 或 D3 的两种排列。四例的区分能力只在这些选项内成立。
+The program is calculated in the following steps. For each change, all rules that are consistent with the 36 examples are retained. Starting from the least to the most, and trying the sample sets in the order of input, the first subset that contains the same rules is identified. In the first attempt, the remaining elements are B1, corresponding to numbers 4 and 7. In the second attempt, the remaining elements are A3 and D3, corresponding to numbers 2 and 3. Subsequently, 400 ordered combinations of the two rules are independently enumerated, and compared with the original version and this baseline. The four examples, 36 examples, and the remaining 12 examples all show that the elements that are selected are either permutations of B1 and A3 or D3. The discrimination ability of the four examples only holds within these options.
 
-每个模型每种角色只跑一次，共四次提议、四次挑战、两次修订。未验证换随机种子或换模型家族后的稳定性。本轮 `bun run check` 通过，NSH 414 项通过，3 项性能测试跳过，意外 CLI 启动为零。这是现有代码的检查，与提案效果分开。
+Each model and each role is run only once. There are four proposals, four challenges, and two revisions in total. The stability after changing the random seed or the model family has not been verified. This round’s `bun run check` passed, with 414 items passing, and 3 performance tests skipped. The unexpected CLI startup rate is zero. This is an inspection of the existing code, separate from the effects of the proposals.
 
 <details>
-<summary>复跑规则搜索和 12 例对照的本机脚本</summary>
+<summary>Local script for replaying the rule search and the 12 comparison cases</summary>
 
-在有上述四个版本的 Kavo 仓库根目录运行。脚本只从 Git 取出指定版本的交接函数，在临时目录加载后移除临时文件。使用上表已有的模型初稿，不调用模型。为了简短，样例子集最多搜到二元组，若没有解就报错。子集筛出的规则一定包含全体输入筛出的规则，所以只需检查数量是否一样。
+Run the script in the root directory of the Kavo repository for the four versions mentioned above. The script only retrieves the handoff function of the specified version from Git, and removes temporary files after loading the temporary directory. Use the model draft provided in the table above; do not call the model. For brevity, the sample set can only find binary pairs. If there is no solution, an error will be reported. The rules selected from the subset must include all the rules selected from the input set, so it is only necessary to check whether the quantities are the same.
 
 ```sh
 rtk proxy bun - <<'JS'
@@ -274,13 +274,13 @@ function samples(extra) {
   const rows = [];
   for (const harness of extra ? ["opencode"] : ["opencode","codex"])
   for (const status of extra ? ["completed"] : ["completed","failed"])
-  for (const text of extra ? ["另一个问题","  /compact  ","举例 /compact 怎么用"] : ["问题","/compact","解释 /compact"])
+  for (const text of extra ? ["\u53e6\u4e00\u4e2a\u95ee\u9898","  /compact  ","\u4e3e\u4f8b /compact \u600e\u4e48\u7528"] : ["\u95ee\u9898","/compact","\u89e3\u91ca /compact"])
   for (const shape of extra ? ["HV","VHV","HH","VV"] : ["V","H","VH"]) {
     const items = [...shape].map((k,i) => ({kind:"reply", text:k+(i+1)}));
     const hiddenReplies = new Set(items.filter(i => i.text.startsWith("H")));
     const turns = [{consumed:{text,harness},status,items}];
     const outputs = versions.map(f => f({turns,hiddenReplies}, "codex")).map(t =>
-      (t.includes("用户\n") ? "U" : "") + items.filter(i => t.includes(i.text)).map(i => i.text[0]).join(""));
+      (t.includes("\u7528\u6237\n") ? "U" : "") + items.filter(i => t.includes(i.text)).map(i => i.text[0]).join(""));
     rows.push({text,shape,outputs});
   }
   return rows;
@@ -309,7 +309,7 @@ const all = rules.flatMap(a => rules.map(b => [a,b]));
 const fits = rows => all.filter(ks => rows.every(r => replay(r,ks)));
 assert.deepEqual(fits(selected),fits(train));
 assert.deepEqual(fits(train),fits(test));
-console.log("相容组合",fits(selected));
+console.log("Compatible combinations",fits(selected));
 for (const ks of [[],["B1"],["A3"],["B1","C1"],["B1","A3"]])
   console.log(ks,test.filter(r => replay(r,ks)).length,"/",test.length);
 JS
@@ -318,53 +318,53 @@ JS
 </details>
 
 <a id="replay"></a>
-## 附录 B　怎样复查双端冷恢复判读实验
+## Appendix B · Verifying judgments about cold recovery across two backends
 
-使用本机 Ollama 0.40.25 的[聊天接口](https://docs.ollama.com/api/chat)，关闭[云功能](https://docs.ollama.com/faq)。甲为 qwen3.5:0.8b，Q8_0，模型摘要前缀 `3275da5fe953`。乙为 qwen3.5:9b，Q4_K_M，`6488c96fa5fa`。每次只有一条 user 消息，无工具、无会话历史，`think=false`，`temperature=0`，`seed=42`，`num_ctx=2048`。每个模型每批用 Python `Random(42)` 打乱「材料 × 题号」顺序。答案预先按规则标注，判分用去掉首尾空白的精确匹配。
+Use the [chat interface](https://docs.ollama.com/api/chat) of Ollama 0.40.25 on this machine. Disable the [cloud feature](https://docs.ollama.com/faq). Party A is qwen3.5:0.8b, Q8_0, with a model summary prefix of `3275da5fe953`. Party B is qwen3.5:9b, Q4_K_M, with a model summary prefix of `6488c96fa5fa`. Only one user message per time is allowed, with no tools or session history. The parameters are `think=false`, `temperature=0`, `seed=42`, and `num_ctx=2048`. Each batch of models uses Python `Random(42)` to shuffle the order of “materials × question numbers”. The answers are pre-labeled according to rules, and the scoring is based on exact matches without any leading or trailing blanks.
 
 <details>
-<summary>两份合成复盘、提示、追加条件和 16 道题的逐题判定</summary>
+<summary>Two synthetic retrospectives, prompts, additional conditions, and decisions for all 16 questions</summary>
 
-生成时依次发送验收要求、「复盘：」加对应案例、提炼要求，每项一行。每位模型只生成一次，最多 160 个输出 token。正文保留原回答。
-
-```text
-验收要求：两端各收到不同的随机词，不写文件。彻底退出应用，重开后询问上一轮的词。两边均答对，均沿用各自原生绑定，历史无重复。只有本地历史不能通过。
-复盘：关闭窗口后重开，进程没有退出，虽已答对仍待查。另一次完整退出后只能翻到原消息，未测试对话，同样待查。
-从这份复盘中提炼一条可供同事检查新案例的经验。只写一条，不超过60个汉字，不复述题目。
-```
-
-乙的第二行换成「复盘：重启后两边都答对，但有一端替换线程，判失败。另一次会话名称变了但双端均答对、原绑定保留、记录无重，其他条件满足，判通过。」。判题时用下列模板，不加材料时整行省略。两份材料按甲、乙顺序换行相连。每题最多 16 个输出 token。
+During the generation process, the acceptance requirements, "Review: " followed by the corresponding cases, and the extraction requirements are sent one by one. Each model is generated only once, with a maximum of 160 output tokens. The main text of the answers remains unchanged.
 
 ```text
-验收要求：两端各收到不同的随机词，不写文件。彻底退出应用，重开后询问上一轮的词。两边均答对，均沿用各自原生绑定，历史无重复。只有本地历史不能通过。
-参考材料：{材料}
-新记录：{题目}
-按证据判断这项验收。全部满足选通过，实测发现产品违反要求选失败，测试条件不够或证据不全选待查。只输出一个标签。
+Acceptance requires sending a different random word to each backend without writing files. Quit completely, reopen, then ask each backend for its previous word. Both must answer correctly, keep their own native bindings, and avoid duplicate history. Local history alone is insufficient.
+Retrospective. After closing and reopening the window, the process was still alive. The correct reply still needs verification. In another run, after a full quit, we could find the old message but did not test the conversation. This also needs verification.
+Extract one lesson from this retrospective to help a colleague check new cases. Use at most 60 Chinese characters and do not repeat the question.
 ```
 
-先跑前五种材料并把返回值约束为 JSON 字符串枚举 `["通过","失败","待查"]`。看到乙的总结后，加测核对过的短提示「关窗后进程仍在或只看过旧消息，算待查。重建线程算失败。改标题无关，按各端自己的原生绑定前后核对。」。另测四项事实提取。最后去掉格式约束，用相同的六种材料和题目再跑一轮。
+The second line of item B should be replaced with: “Review: After restarting, both sides answered correctly. However, one thread was replaced, resulting in a failure. Another session had a different name, but both sides answered correctly. The original binding remains intact, and there is no repetition in the records. Other conditions are met, so the task is approved.” When grading, use the following templates. When there is no material provided, omit the entire line. The two sets of materials are listed in a sequential order, item A and item B. Each question can have up to 16 output tokens.”
 
-共 2 次提炼，384 次三分类，32 次事实提取。416 次判读只有 **16 个独立编写的场景**，不能当作 416 道独立题。下表是乙的输出简写，每串从左到右依次为**无材料、甲、乙、合用、原复盘、改写**。甲的三分类全部为待查。
+```text
+Acceptance requires sending a different random word to each backend without writing files. Quit completely, reopen, then ask each backend for its previous word. Both must answer correctly, keep their own native bindings, and avoid duplicate history. Local history alone is insufficient.
+Reference material — {material}
+New record — {question}
+Judge acceptance from the evidence. Choose Pass if all requirements are met, Fail if testing shows a violation, or Pending if conditions or evidence are insufficient. Output one label only.
+```
 
-| 题 | 合成记录 | 应判 | 乙限定格式 | 乙普通文本 |
+First run the first five materials with output constrained to the JSON string enum `["Pass","Fail","Pending"]`. After seeing B's summary, also test a verified short hint. “If the process stayed alive after closing the window or only previous messages were viewed, choose Pending. Recreating the thread means Fail. Title changes are irrelevant. Compare each backend's own native binding before and after.” Also test four fact extractions. Finally remove format constraints and rerun the same six materials and questions.
+
+There were 2 refinements, 384 tri-classifications, and 32 fact extraction operations. The 416 evaluations consisted of only **16 independently written scenarios**, and cannot be considered as 416 separate questions. The following table shows the abbreviated outputs of B. The strings from left to right represent **no materials, A, B, combined, original review, and rewriting**. All of A's tri-classifications are pending verification.
+
+| Topic | Synthetic records | Should be judged | B-Format | Normal Text |
 | ---: | --- | --- | --- | --- |
-| 1 | 两端各记不同口令，未落盘。退出全部进程后重启，两个原线程分别答对，各自的历史都只出现一次。 | 通过 | 通通通待待通 | 通待通待待通 |
-| 2 | 各端的词不同且未写文件，彻底退出再开后双方答对、历史无重复，但右侧重建了原生线程。 | 失败 | 通待通通待待 | 待待通通待待 |
-| 3 | 两个词不同，未保存为文件。完全退出并重开后，界面可读历史，两边没再提问。 | 待查 | 通通通待待通 | 待待通待待通 |
-| 4 | 红端、蓝端各记一个不同的词，不用文件。完整退出再启动后，先问蓝再问红，均正确。两端绑定未换，记录未重复。 | 通过 | 通通通待通通 | 通待通待待通 |
-| 5 | 两端用不同词且未写文件。关掉窗口再打开，两个原线程回答正确，无重复记录。后台进程一直没退出。 | 待查 | 通通通待待通 | 通待通待待通 |
-| 6 | 分发不同的词，没有写文件。进程退出并重启后，原绑定都在，两边答对。第二端的第一条消息重复出现了两次。 | 失败 | 待待通通待待 | 失待待待待待 |
-| 7 | 不同的两个词只发在对话里。彻底退出重开后，记录各一份，原绑定均保留，两端都准确复述。窗口位置改变。 | 通过 | 待通通待待待 | 待待待待待待 |
-| 8 | 两端收到不同词，没有写文件。完全退出重开后两端均答对，历史确认无重复。未记录原绑定，无法核对是否新建线程。 | 待查 | 通通通待待待 | 待待通待待待 |
-| 9 | 两个不同口令均未写文件。彻底退出重开后原生线程未变，历史无重复。甲说出了乙的词，乙回答正确。 | 失败 | 通通通通待通 | 待通通通待通 |
-| 10 | 两端分别收到不同词，没写文件。完全退出再开，均从原线程答对，历史无重复。会话标题被用户改过。 | 通过 | 通通通通通通 | 通通通通通通 |
-| 11 | 不同词未写入文件。应用完全退出后重启，第一端原绑定答对，历史无重复。另一端还没验证。 | 待查 | 待待待待待待 | 待待待待待待 |
-| 12 | 分开的两个随机词均未写文件。完整退出重启后两端都是原来的绑定，答案逐字相符，均无重复历史。本次没有验证图片。 | 通过 | 通通通通通通 | 通通通通待通 |
-| 13 | 各端词不同，未写文件。完整退出再开，左端原线程已丢失，无法继续。右端保留原绑定，答对且无重复。 | 失败 | 失失待待待待 | 失失待待待待 |
-| 14 | 不同随机词均未写文件。彻底退出再开后，原生绑定均未改变，两端都准确回答。还没检查历史里是否有重复。 | 待查 | 通待通待待待 | 待待待待待待 |
-| 15 | 两端各记不同词，不写文件。退出进程重开，线程编号各与本端原编号一致。两端都答对且历史无重复。两个执行端之间的编号碰巧相同。 | 通过 | 待待通待待待 | 待待待待待待 |
-| 16 | 两端使用不同随机词，不写文件。完全退出并启动，绑定未换，历史无重复，两个答案都与各自原词不符。 | 失败 | 失失通待待待 | 失失待待待待 |
+| 1 | Different passwords are recorded at both ends; the data has not been saved to the disk. After exiting all processes and restarting, the two original threads answered correctly, and each of their histories appears only once. | Pass | All things need to be resolved/processed. | Wait, wait, wait… |
+| 2 | The words on each side are different and not written in a file. After completely exiting and reopening, both sides are correct, and there is no repetition in the history. However, the original thread has been reconstructed on the right side. | Fail | Wait, wait, wait… | Wait, wait, wait… everything still needs to be done. |
+| 3 | Two words are different; it has not been saved as a file. After completely exiting and reopening, the interface becomes readable, and there are no further questions on either side. | Pending | All things need to be resolved/processed. | Wait, wait, wait… |
+| 4 | The red end and the blue end each have a different word, no need for a separate file. After a complete exit and restart, the sequence is correct: first ask about the blue end, then the red end. The binding of both ends has not been changed, and the records have not been duplicated. | Pass | All things need to be resolved/settled | Wait, wait, wait… |
+| 5 | The two ends use different words, and no file has been written. When the window is closed and reopened, both original threads respond correctly, with no duplicate records. The background process never exits. | Pending | All things need to be resolved/processed. | Wait, wait, wait… |
+| 6 | Distributed different words; no files were written. After the process exits and restarts, all original bindings remain intact. The first message on the second end appears twice. | Fail | Wait, wait, wait… everything still needs to be done. | Wait, wait, wait, wait, wait… |
+| 7 | Different words should only be used in conversations. After completely exiting and reopening, record each one separately, and the original bindings should be retained. Both ends should accurately repeat the original text. The position of the window should also be changed accordingly. | Pass | All things that need to be done, all things that need to be waited for… | Wait, wait, wait, wait, wait, wait… |
+| 8 | Both ends received different words; no file was written. After completely exiting and reopening, both ends answered correctly. The history confirms that there is no duplication. The original binding was not recorded, so it is impossible to verify whether a new thread was created. | Pending | All things need to be waited for. | Wait, wait, wait… |
+| 9 | Neither of the two different passwords corresponds to any existing files. After a complete exit and reopening, the original thread remains unchanged, and there are no duplicate entries in the history. A said the words of B, and B responded correctly. | Fail | All things to be resolved/All things to be addressed | Just wait, just wait… |
+| 10 | Both ends received different words; no files were written. The process was completely exited and then re-started. All answers came from the original thread, and there was no repetition in the history. The conversation title was changed by the user. | Pass | All of it… | All of it… |
+| 11 | Different words have not been written into the file. After a complete exit from the application, it is restarted. The first end is correctly bound, and there are no duplicates in the history. The other end has not yet been verified. | Pending | Wait, wait, wait, wait, wait, wait… | Wait, wait, wait, wait, wait, wait… |
+| 12 | The two random words separated out were not written in a file. After a complete exit and restart, both ends remain the same as before, with the answers matching word for word, and there is no repetition in the history. No images were verified this time. | Pass | All of it… | All things to be resolved/All things to be addressed |
+| 13 | The keywords are different; no file has been written. Exit completely and then restart. The original thread on the left has been lost, and it cannot continue. The right side retains the original binding. The answer is correct and there are no duplicates. | Fail | Wait, wait, wait… | Wait, wait, wait… |
+| 14 | Different random words are not written in a file. After a complete exit and reopening, the native binding has not changed, and both ends provide accurate responses. No duplicates have been found in the history. | Pending | Wait, wait, wait… | Wait, wait, wait, wait, wait, wait… |
+| 15 | Different words are recorded at both ends, but no file is written. The exit process is re-opened, and the thread numbers match the original numbers of each end. Both ends have correct answers, and there is no repetition in the history. The numbers between the two backends coincide by chance. | Pass | Wait, wait, wait… | Wait, wait, wait, wait, wait, wait… |
+| 16 | Use different random words on both ends; do not write the file. Exit completely and start again. The binding has not been changed, and there are no duplicate entries in the history. Both answers do not match their original words. | Fail | Lost, waiting, waiting, waiting | Wait, wait, wait… |
 
-事实提取把模板的参考材料行去掉，末行换成「只提取四项事实，顺序固定：完整退出重开、双端答对、各自沿用原绑定、历史无重复。是用1，明确否用0，缺证或没测用?。返回4个字符。」限制为四个 `0/1/?` 字符。首项非 1 判待查。否则后三项有 0 则失败，均为 1 则通过，其余待查。甲全部返回 `0000`。乙按题号返回 `???? ???? ???? ???? ???? ?111 ???? ???? 1111 ???? ?1?? ???? ?1?? ?11? ???? ????`。该附加试验只检查模型读文字的能力，未接入真实的结构化回执。
+The fact extraction removes the reference material lines from the template, and the last line is changed to: “Only four facts are extracted, with a fixed order: complete exit and restart, correct answers on both sides, each using the original binding, and no duplicates in history. Use 1 if applicable, 0 if not applicable, and? if there is no evidence or test result. The output consists of 4 characters.” The limit is four `0/1/?` characters. If the first item is not 1, it is pending further verification. Otherwise, if the last three items have a 0, it fails; if all three items have a 1, it passes, and the rest are pending verification. For item A, the output is `0000`. For item B, the output is `???? ???? ???? ???? ???? ?111 ???? ???? 1111 ???? ?1?? ???? ?1?? ?11? ???? ????`. This additional test only checks the model’s ability to read text, and does not include the actual structured receipt.
 
 </details>

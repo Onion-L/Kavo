@@ -1,34 +1,34 @@
-# 技能标签发送验证
+# Verifying delivery of skill tags
 
-2026-12-27，macOS，Kavo `48d9a1f` 和 `d616fc6`。用 `nsh run --headless` 启动正式入口，`nsh test --attach` 操作原生窗口。两个版本分别使用临时库、临时 HOME 和新生成的测试文件。三个真实 CLI 均保留 Kavo 的只读权限，通过回环转发接入本机 Ollama 的 Qwen 3.5 9B。另见 [Claude Code 云端技能调用](CLAUDE-RESULTS.md#云端技能调用)。
+2026-12-27, macOS. Kavo versions `48d9a1f` and `d616fc6`. The official entry point is started using `nsh run --headless`, and the native window is operated using `nsh test --attach`. The two versions use temporary libraries, a temporary HOME directory, and newly generated test files. All three real CLI versions retain Kavo’s read-only permissions. The connection is established through loopback forwarding, and Ollama’s Qwen 3.5 9B is accessed. See also [Claude Code Cloud Skill Call](CLAUDE-RESULTS.md#cloud-skill-invocation).
 
-## 逐端结果
+## Results by backend
 
-每端分别测试项目 `.agents/skills`、项目专属目录和个人 `~/.agents/skills`。专属目录依次为 `.codex/skills`、`.opencode/skills` 和 `.claude/skills`。个人技能在另一个空项目里测试。下表只计从候选中选中后直接发送的轮次。
+Test the `.agents/skills` project separately for each end, as well as the project's dedicated directory and the personal `~/.agents/skills` directory. The dedicated directories are sequentially `.codex/skills`, `.opencode/skills`, and `.claude/skills`. The personal skills are tested in another empty project. The following table only counts the rounds where messages are sent directly after being selected from the candidates.
 
-| 执行端 | 原版精确匹配 | 新版精确匹配 | 新版首个任务请求 |
+| backend | Exact matching with the original version | New version: Exact matching | First Task Request for the New Version |
 | --- | --- | --- | --- |
-| Codex 0.180.0 | 3/3 | 3/3 | CLI 自行加入技能，Kavo 只发送名称 |
-| OpenCode 1.19.6 | 2/3 | 3/3 | 正文随当前请求到达，无头部元数据 |
-| Claude Code 2.1.358 | 0/3 | 3/3 | 正文随当前请求到达，无头部元数据 |
+| Codex 0.180.0 | 3/3 | 3/3 | The CLI adds the skill itself; Kavo only sends the name. |
+| OpenCode 1.19.6 | 2/3 | 3/3 | The main text is delivered with each request, without header metadata. |
+| Claude Code 2.1.358 | 0/3 | 3/3 | The main text is delivered with each request, without header metadata. |
 
-原版 OpenCode 两次项目测试分别调用了 2 次和 6 次工具。新版 9 轮均未调用工具，模型回复与对应技能内的随机值逐字一致。Kavo 的用户气泡、标题和已消费草稿都只含名称引用，工作区快照不含附加指令。CLI 自身的线程可以保留正文。
+The original OpenCode tool was called 2 times and 6 times in the two project tests. The new version was not called the tool at all in the 9 rounds. The model responses were word-for-word consistent with the random values within the corresponding skills. Kavo’s user bubbles, titles, and consumed drafts only contained name references, while the workspace snapshots did not contain any additional instructions. The CLI’s own threads could retain the main text.
 
-## 复验
+## Retesting
 
-1. 为各目录建立不同名称的 `SKILL.md`，将随机校验值只写入正文，要求模型仅输出该值。在描述中写入另一个标记，区分文件头和正文。
-2. 每次新建会话，从候选选中一个技能，不附加提示。检查标签和发出后的用户气泡。转发前对照首个模型任务请求中的校验值和元数据标记，排除标题生成，核对回复及工具次数。
-3. 在 OpenCode 另开会话，从 `/` 选中技能，移走文件再发送。实测草稿标签保留，提示重新选择，轮次为 `notSent`，模型请求数不变。
-4. 自动回归用 `sh tests/test.sh Daily.test.tsx --filter "daily commands"`。两个协议替身核对正文，重开后检查原用户消息，再手打相同名称并关闭候选，核对续聊未再次附带指令。
+1. Create a `SKILL.md` file with different names for each directory. The random verification value should only be written in the main text, and the model is required to output only this value. Write another tag in the description to distinguish between the file header and the main text.
+2. Every time a new session is created, select a skill from the candidates without any prompts. Check the tags and the user bubbles after sending. Before forwarding, compare the verification values and metadata markers from the first model task request. Exclude title generation, and verify the number of replies and tools used.
+3. Open a new session in OpenCode, select the skill from `/`, remove the file, and then send it. It was tested that the draft tag is retained, and a prompt to re-select the option is displayed. The order of processing is `notSent`, and the number of model requests remains unchanged.
+4. Automatic regression uses `sh tests/test.sh Daily.test.tsx --filter "daily commands"`. Two protocols are tested, the text is checked, the original user messages are rechecked, the same names are manually corrected, and the candidate option is disabled. The conversation is resumed without additional instructions.
 
-## 本机配置的三个云端模型
+## Three locally configured cloud models
 
-2026-12-27，macOS，NSH 0.11.1 原生开发宿主。给三个空白项目各放一个同名 `.agents/skills` 技能，正文里的校验值各不相同，名称、描述和输入框中都没有答案。每次在独立项目里选中候选，核对输入框后只发送一次。
+2026-12-27, macOS, NSH 0.11.1 native development host. Each of the three blank projects has a `.agents/skills` skill with the same name. The verification values in the text are different, and there are no answers for the name, description, or input fields. Each time a candidate is selected in a separate project, the input field is checked before sending the result only once.
 
-| 执行端 | 云端模型 | 入口 | 结果 |
+| backend | Cloud Model | Entrance | Results |
 | --- | --- | --- | --- |
-| Codex | GPT-6.3-Astra | 输入 $ 选中 | 正确返回该项目校验值 |
-| OpenCode | opencode/mimo-v2.6-flash-free | 输入 / 选中并附短提示 | 正确返回该项目校验值 |
-| Claude Code | Sonnet 5.5 | 输入 $ 选中 | 正确返回该项目校验值 |
+| Codex | GPT-6.3-Astra | Enter: $ Selected | Return the verification value of this project correctly |
+| OpenCode | opencode/mimo-v2.6-flash-free | Input / Select and provide a brief hint | Return the verification value of this project correctly |
+| Claude Code | Sonnet 5.5 | Enter: $ Selected | Return the verification value of this project correctly |
 
-三次回复均匹配，用户气泡只保留技能标签和用户附加的文字。检查 Kavo 快照确认没有正文里的指令句。另从 Claude 项目的 `.claude/commands` 选中普通模板，正文进入草稿可编辑，清空后未发送。这里验证 Kavo 的实际发送行为，OpenCode 和 Claude Code 的正文由 Kavo 附加。
+All three replies are matched. The user's bubbles only retain the skill tags and additional text. Check the Kavo snapshot to ensure there are no instructions in the text. Additionally, select the "Normal Template" from the `.claude/commands` section of the Claude project. The text can be edited in the "draft" mode. After clearing it, no message has been sent. This verification confirms the actual sending behavior of Kavo. The text in OpenCode and Claude Code is added by Kavo.

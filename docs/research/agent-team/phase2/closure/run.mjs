@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { revision } from "../autonomy/protocol.mjs";
 import { ids,table,probe,verdict } from "./packs.mjs";
@@ -12,7 +13,13 @@ const pinned = {
   "packs.mjs":"668d748a883fbaa1b745532ab607e60a2b3a7c2664f9fa808ec73f1490543427",
   "protocol.mjs":"09c8135294056ddae230a1a7f0d7a4f060a8337bcac9a3690ffba71f0dc98018",
 };
-for (const [file,digest] of Object.entries(pinned)) {
+const originalDesign = execFileSync("git", [
+  "--no-replace-objects", "show",
+  "7c4e92fcffcc2708a2c314f3404f41a29094c92b:docs/research/agent-team/phase2/closure/design.md",
+]);
+assert.equal(hash(originalDesign), pinned["design.md"], "original design.md");
+const localFiles = { ...pinned, "design.md": "2b2263812955d7eb8c4321b54b35f176260019896e3e52e9ddd8cccdfb6687c0" };
+for (const [file,digest] of Object.entries(localFiles)) {
   assert.equal(hash(await Bun.file(new URL(file,import.meta.url)).text()),digest,file);
 }
 const groups = ["d1","c1","r1","d2","c2","r2","p1","p2"];

@@ -1,207 +1,207 @@
-# Kavo 产品研究｜让 Agent 团队检查一个版本能否发布
+# Using an agent team to assess release readiness
 
-2026-12-26 · 产品方向建议 · Kavo 代码基线 `765ea9f` · 不改变[现有首版承诺](../../PRODUCT.md)
+2026-12-26 · Product Direction Recommendations · Kavo Code Baseline `765ea9f` · No changes to the [existing first-release commitment](../../PRODUCT.md)
 
-## 一、研究结论
+## 1. Findings
 
-任务卡全部完成，版本仍可能漏掉一项必测条件。试着只给团队发布目标、验收表和允许查阅的资料，看它能否找出没人负责的检查、安排先后、跟进复验，最后说明能否发布。成员之间如何交接见[共享资料与换人](AGENT-SWARM-CONTEXT.md)。
+All task cards have been completed, but there may still be one mandatory condition missing from the version. Try releasing only the objectives, acceptance sheets, and materials that can be accessed by others. See if this can identify any inspections that are not being managed, the order of tasks, and follow-up checks. Finally, determine whether the release can proceed. How members will hand off their responsibilities can be found in [Shared Materials and Handovers](AGENT-SWARM-CONTEXT.md).
 
-| 人管理什么 | 群组管理什么 | Kavo 必须保证什么 |
+| Manage people | Group management | What must Kavo ensure? |
 | --- | --- | --- |
-| 目标、优先级、不可突破的约束 | 从项目现状找出差距，形成计划和待办 | 每项工作能追溯到目标、缺陷或被允许的维护职责 |
-| 成员能力、数据范围、可用资源 | 选人、拆分、处理依赖、安排评审和返工 | 分配不能扩大权限，重复事件不能重复派工 |
-| 范围变更、重大取舍、发布决定 | 识别冲突，给出选项、建议与不行动的后果 | 人可看证据、纠正、暂停、撤回未开始的工作 |
-| 判断这支团队是否值得继续委托 | 跟进交付后的回归，提议改进检查方法 | 显示成本、漏检和返工，保留失败与未知结果 |
+| Objectives, priority, unbreakable constraints | Identify the gaps from the current state of the project, and develop plans and to-dos. | Each task can be traced back to its objectives, defects, or permitted maintenance responsibilities. |
+| Membership capabilities, data range, available resources | Selection, splitting, dependency handling, scheduling reviews, and retooling | Assignments cannot expand permissions, and duplicate events cannot assign tasks repeatedly. |
+| Scope changes, major choices, release decisions | Identify conflicts, provide options, suggestions, and consequences of inaction | People can view evidence, correct, pause, and withdraw work that has not begun. |
+| Determine whether this team is worth continuing to entrust with the project | Follow-up after delivery, suggesting improvements to the inspection method | Display costs, missed detections, and rework; retain failure and unknown results |
 
-单项结果可通过「请另一位检查」复核。
+The individual result can be reviewed through the “Have Another Check” feature.
 
-## 二、其他工具怎样分工
+## 2. How other tools divide the work
 
-资料来自官方文档和公开源码。下表后两列是对 Kavo 的取舍，针对本地、多 Harness、单个开发者管理一支团队的场景。没有进行各产品的实机效率排名。
+The information comes from official documentation and open-source projects. The last two columns below describe the choices made for Kavo, applicable in scenarios such as local management, multi-Harness environments, or managing a team by a single developer. No real-world efficiency rankings for each product are provided.
 
-| 产品与一手证据 | 借鉴 | Kavo 的取舍及原因 |
+| Products and first-hand evidence | Learn from others | Kavo's choices and reasons |
 | --- | --- | --- |
-| Multica 的[项目](https://multica.ai/docs/zh/projects)、[小队](https://multica.ai/docs/zh/squads)、[工作流](https://multica.ai/docs/zh/workflows) | 项目说明贯穿任务，小队先唤醒队长，派工后等待。固定步骤可直接交接，异常或反复交接再回队长。项目完成有独立判断 | 采用队长按需介入和直接交接。初期只做开发、复核、退回、待人决定几种动作。任务数量会因拆分而变，不用完成百分比决定能否发布 |
-| [DS Bot 的 Main Bot、群管理员和 Goal](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/README.md#L79-L105) | Chief 帮人管理成员，群管理员负责日常回应，与用户确定目标后分阶段查证据。Bot 写出的 @ 只是展示，派工走专门操作 | 用户可直接跟团队说话，执行须有明确动作。一个项目先设一个负责人即可。参照其群内外历史分离，默认不自动带入普通私聊简报，跨端传输由用户控制 |
-| [T3 Code 委派](https://t3.codes/docs/subagents)与[交接](https://t3.codes/docs/portable-handoffs) | 区分应用管理的子线程与提供商内部子任务，按预算传递历史 | 保留成员级调试入口和能力差异。项目目标随人员更换继续存在，避免某条父线程消失就丢掉全部工作依据 |
-| [Orca 编排](https://orca.dev/docs/cli/orchestration)与[工作树](https://orca.dev/docs/model/worktrees) | 把任务、执行尝试和等待决定的问题分开。可为独立改动创建不同目录 | 一次技术选择只问一次，关联所有受阻任务。工作树按改动冲突和交付边界选择，兼容无 Git 项目 |
-| [Intent](https://intentapp.dev/docs) | 共享规格、任务依赖与冲突、验证截图、持续维护角色 | 规格允许团队起草，已接受的范围单独留版本。计划可以更新，团队不能靠改掉失败的验收项获得通过 |
-| [Devin Outcomes](https://docs.devin.ai/work-with-devin/bots/outcomes) | 先测基线，区分一次性目标与长期维持目标。跟踪指标和付费改善分开授权 | 借鉴有预算的长期目标。指标旁要有约束，例如降低测试失败率时，不能跳过原用例或缩小测试范围 |
-| [Paperclip](https://github.com/paperclipai/paperclip/blob/0736be5b39ec3799bcc57cfe99470c503f334cab/docs/start/core-concepts.md#L12-L60) | 每项工作有唯一领取人、可追溯的上级目标和预算。订阅用量可能不计入账单金额 | 保留唯一负责人和预算检查。暂缓公司层级、招聘与岗位体系。不能把没有金额的调用显示为零消耗 |
-| [OpenAI Symphony 规范](https://github.com/openai/symphony/blob/be10a1b79df723d6d7612b5651c8522704dafb2e/SPEC.md#L704-L762) | 发新任务前先核对正在运行的任务与跟踪系统的状态 | 借鉴派发前核对。Kavo 遇到副作用未知时遵守[现有恢复约定](../../ARCHITECTURE.md#adr-007-未知结果)，不照搬服务端重试策略 |
+| Multica's [Project](https://multica.ai/docs/zh/projects), [Team](https://multica.ai/docs/zh/squads), [Workflow](https://multica.ai/docs/zh/workflows) | Project description is carried out throughout the task. The team first awakens the team leader, and after assigning tasks, they wait. Fixed steps can be directly handed over, and in case of exceptions or repeated handovers, they will be reported back to the team leader. The completion of the project is independently determined. | Adopt the approach of team leaders intervening as needed and direct handoffs. Initially, only actions such as development, review, return, and decision-making are performed. The number of tasks will change due to splitting, and the release status is not determined by a percentage completion. |
+| [DS Bot의 메인 봇, 그룹 관리자, 그리고 목표](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/README.md#L79-L105) | The Chief is responsible for assisting with member management. The group administrator is responsible for providing daily responses and verifying evidence in stages after establishing a goal with the user. The @ symbols written by the Bot are for demonstration purposes only; the task assignment is handled through specialized operations. | Users can communicate directly with the team, and actions must be clearly defined. For a project, it is sufficient to assign a leader. The separation of history within and outside the group is also considered. By default, automatic integration into regular private messages is not enabled. Cross-terminal transmission is controlled by the user. |
+| [T3 Code Delegation](https://t3.codes/docs/subagents) and [handoff](https://t3.codes/docs/portable-handoffs) | Differentiate the sub-threads managed by the application from the internal sub-tasks of the provider, and handle historical data according to the budget. | Maintain a debugging interface at the member level and distinguish capabilities. The project’s goals remain valid even with changes in personnel, ensuring that all work bases are not lost if a parent thread disappears. |
+| [Orca Layout](https://orca.dev/docs/cli/orchestration) and [Worktree](https://orca.dev/docs/model/worktrees) | Separate the issues of assigning tasks, attempting execution, and waiting for decisions. Different directories can be created for independent changes. | The technical choice should be made only once, and all related tasks should be considered. The worktree is selected based on conflicting changes and delivery boundaries. This approach is compatible with projects that do not use Git. |
+| [Intent](https://intentapp.dev/docs) | Shared specifications, task dependencies and conflicts, verification screenshots, and ongoing maintenance roles | The specifications are to be drafted by the team. The accepted scope will be kept as a separate version. The plan can be updated, but the team cannot pass by simply removing failed acceptance items. |
+| [Devin Outcomes](https://docs.devin.ai/work-with-devin/bots/outcomes) | First, measure the baseline to distinguish between one-time goals and long-term maintenance targets. Authorize tracking metrics and paid improvements separately. | Establish long-term goals with a budget in mind. There should be constraints associated with the metrics. For example, when reducing the test failure rate, it is not allowed to skip original test cases or reduce the scope of testing. |
+| [Paperclip](https://github.com/paperclipai/paperclip/blob/0736be5b39ec3799bcc57cfe99470c503f334cab/docs/start/core-concepts.md#L12-L60) | Each task has a unique recipient, a traceable parent objective, and a budget. The subscription usage may not be included in the bill amount. | Maintain a unique responsible person and budget checks. Postpone company-level, recruitment, and job system matters. Do not display calls without a specific amount as zero consumption. |
+| [OpenAI Symphony Specification](https://github.com/openai/symphony/blob/be10a1b79df723d6d7612b5651c8522704dafb2e/SPEC.md#L704-L762) | Before assigning new tasks, check the status of the running tasks and the tracking system. | Check before distribution. When Kavo encounters unknown side effects, follow the [existing recovery conventions](../../ARCHITECTURE.md#adr-007-unknown-outcomes). Do not copy the server-side retry strategy. |
 
-### 两个关键分歧
+### Two key differences
 
-**谁决定下一步？** DS Bot 的群管理员适合接收模糊目标，Multica 的工作流适合重复交接。建议两者结合。第一次进入项目、跨目标冲突、出现意外证据时请负责人判断。已约定「补丁就绪后交给复核者」的步骤由程序执行，避免所有消息都经过一个昂贵的模型。用户仍可以绕过负责人直接查成员，但影响全组的决定必须更新项目记录。
+**Who decides the next step?** The group administrators of DS Bot are suitable for receiving vague targets, while the workflow of Multica is suitable for repeated handoffs. It is recommended to combine the two. When entering a project for the first time, encountering conflicts between targets, or encountering unexpected evidence, it is necessary for the person in charge to make a judgment. The step of “submitting the patch to the reviewer after it is ready” is executed by the program, to avoid all messages going through an expensive model. Users can still bypass the person in charge to directly access the members, but any decisions that affect the entire group must be updated in the project record.
 
-**换负责人时要保留什么？** 项目记录保存目标、规则、已接受的决定、未解风险和证据来源。成员各自保留执行历史。原负责人离线后，接任者应能从项目记录找出下一项工作。
+**What should be retained when changing the person in charge?** The project records should include objectives, rules, accepted decisions, unresolved risks, and sources of evidence. Each member should keep a record of their own actions. After the previous person in charge goes offline, the successor should be able to find the next task from the project records.
 
-## 三、建议的产品形态
+## 3. Proposed product experience
 
-### 3.1 一次委托，明确人愿意交出哪些决定
+### 3.1 Which decisions a person delegates in one request
 
-第一次打开项目时保留普通聊天。选择「交给团队」后，用户可以直接说下面这段话。
+When opening the project for the first time, keep the regular chat mode. After selecting "Hand over to the team", users can directly type the following message.
 
-> 帮我推进 Kavo 首版。优先验证双端退出后仍能接着聊。审批不能串线，也不能自动重发。可以读本项目、整理待办、在本地替身上验证。真实账号、写入源码、对外发布都先问我。
+> Help promote the first version of Kavo. Priority should be given to verifying that the conversation can continue even after exiting both ends. Approval cannot be mixed with re-sending messages, nor can it be automatically re-sent. You can read the project details, organize pending tasks, and verify them on the local test environment. For real accounts, source code, and public release, please ask me first.
 
-负责人读获准的项目资料，返回一份可编辑的委托说明。只有缺少的信息会改变下一步时才提问。用户能看到未来会自动发生什么，接受一次有边界的安排，随后可以随时改。
+The person in charge has approved the project materials. Please return an editable description of the instructions. Only questions should be asked when there is missing information. Users can see what will happen in the future, and they can accept a limited arrangement, which can be changed at any time.
 
-| 项目委托项 | 本例填写方式 |
+| Project Entrusted Items | How to fill in this example |
 | --- | --- |
-| 交付结果 | 首版满足 AC-01 至 AC-10 及窗口生命周期验收。当前先查 AC-08 和 AC-09 |
-| 可自主安排 | 在已批准的成员和资料范围内建内部待办、合并重复报告、调整同优先级任务、选人复核 |
-| 可运行范围 | 指定本地项目、已选执行端、已验证的只读能力。需要写产物的替身测试使用另行允许的临时环境 |
-| 需要找人 | 改变发布范围、扩大读取或写入范围、切换未授权的模型或账号、使用真实额度超出约定、外发、合并、发布 |
-| 资源和期限 | 示例上限为同时两个受控会话、累计八轮、一个检查周期。负责人调用也计入。期限到达停止新派发 |
-| 汇报方式 | 有阻塞决定时立即提示。普通进度归入下次打开项目时的简报。验收完成后停止本次委托 |
+| Delivery Results | The first edition meets the acceptance criteria for AC-01 to AC-10, as well as the window lifecycle acceptance. Currently, we are checking AC-08 and AC-09 first. |
+| Can be arranged independently | Within the scope of approved members and materials, create internal to-do items, merge duplicate reports, adjust tasks with the same priority, and select reviewers for review. |
+| Runnable range | Specify the local project, the selected backend, and the verified read-only capabilities. It is necessary to write tests for the product’s test doubles in a temporary environment that is allowed for special purposes. |
+| Need to find someone | Change the release scope, expand the read or write scope, switch to unauthorized models or accounts, use real quotas beyond the agreement, external transmission, merging, and publishing. |
+| Resources and duration | The maximum number of examples is two controlled sessions at a time, with a total of eight rounds and one inspection cycle. The number of instances called by the responsible person is also included. New allocations will be stopped once the deadline arrives. |
+| Reporting methods | A prompt will be given immediately when a decision on blocking is made. General progress will be included in the briefing when the project is opened next time. The commission will be stopped after the acceptance process is completed. |
 
-项目授权只决定 Kavo 能安排哪些工作。每个 Harness 实际要求的命令审批仍由人对原请求处理。应用无法确认某项隔离能力时，缩小执行范围，保留规划和建议。
+The project authorization only determines which tasks Kavo can arrange. The actual command approval required by each Harness is still handled by individuals for the original requests. When the application cannot confirm a certain isolation capability, the scope of execution is reduced, while planning and recommendations are retained.
 
-### 3.2 从一个项目看整支团队
+### 3.2 Viewing the whole team from one project
 
 ```text
-Kavo / 首版交付                                 [修改委托] [暂停新任务]
+Kavo / First release                                      [Edit delegation] [Pause new tasks]
 
-交付判断   尚不能发布。双端冷恢复缺少真实证据。                  [看验收表]
-请你决定   是否允许在可丢弃目录使用两端真实账号？                [看影响]
-           选择稍后，团队继续检查崩溃恢复，不触发真实调用。
+Release     Not ready. No live proof of cold recovery on both backends.     [Acceptance table]
+Decision    Allow both live accounts in a disposable directory?             [Impact]
+            Choose Later to keep testing crash recovery without live calls.
 
-当前重点   原线程恢复 ──→ 双端隔离复验 ──→ 安装包验收
-并行工作   旧审批复用已通过替身验证。窗口退出路径仍待核对。
-本轮变化   新发现 1 个共用依赖，合并了 2 条重复待办。             [看依据]
-团队       负责人等待证据 · 协议检查进行中 · 复核者空闲           [管理成员]
-资源       已用 4 / 8 轮 · 真实用量未提供                      [查看调用]
+Focus       Recover original thread → Retest backend isolation → Check installer
+Parallel    Old approval reuse checked with a double. Window exit still needs review.
+Changes     Found 1 shared dependency and merged 2 duplicate tasks.          [Evidence]
+Team        Lead awaiting evidence · Protocol check active · Reviewer idle   [Members]
+Resources   4 / 8 turns used · Actual usage unavailable                      [Calls]
 ```
 
-这是未来界面示意。上面的数量和运行状态都是演示数据。用户优先看到项目交付判断、需要自己决定的事项，以及等待期间团队能继续做什么。看板、群聊、工作树和原始会话均可展开。
+This is a future interface diagram. The quantities and operating status shown above are demo data. Users should primarily focus on project delivery judgments, matters that require their own decision-making, and what the team can continue to do during the waiting period. Panels, group chats, worktrees, and original conversations can all be expanded.
 
-用户能查看每个成员负责的领域、可见资料、允许调用的执行端、手上工作和最近交付质量。可暂停接新任务、缩小权限、指定复核者、换负责人。撤换成员时冻结其未发工作，列明已在途的调用和可能发生的写入。新成员只继承职责与获准材料。
+Users can view the fields each member is responsible for, the visible materials, the backend services that can be called, the work currently in progress, and the quality of recent deliveries. Users can pause accepting new tasks, reduce permissions, specify a reviewer, and change the person in charge. When a member is replaced, their unfinished work is frozen, along with details of ongoing calls and potential write-offs. New members only inherit their responsibilities and approved materials.
 
-用户连续两次指出「预览通过不能代表真实 CLI 通过」，团队可以提议把这条要求变成项目检查规则，展示它以后会拦住哪些报告。人接受后生效，可查看来源、撤销和限定适用范围。比起让模型从所有对话里猜长期偏好，这个动作更容易检查。
+The user pointed out twice that “passing the preview does not represent a successful pass for the actual CLI”. The team can propose to turn this requirement into an item in the project check rules, and show which reports will be blocked as a result. This rule will take effect once accepted by the person in charge. It can be viewed, revoked, and its scope can be limited. Compared to having the model guess long-term preferences from all conversations, this approach is easier to verify.
 
 
-## 四、群组如何持续管理整个项目
+## 4. Ongoing project management by the team
 
-### 4.1 先让团队会发现工作，再让它会派工
+### 4.1 Finding work before assigning it
 
-团队要维护两份不同的清单。第一份是人认可的交付条件，第二份是为满足这些条件而安排的工作。第一份约束第二份。发现交付条件没有对应证据时，即使任务列表为空，也要重新提出工作。
+The team needs to maintain two different lists. The first list contains the deliverables recognized by the team, and the second list contains the tasks arranged to meet these deliverables. The first list serves as a constraint on the second list. If there is no corresponding evidence for the deliverables, even if the task list is empty, the tasks still need to be re-proposed.
 
-| 触发事件 | 群组自己处理 | 什么时候交给人 |
+| Triggering event | Handle the group matters independently | When to hand it over to someone |
 | --- | --- | --- |
-| 首次接管或用户提出新目标 | 对照现有需求、源码、测试、未完成变更，列出已有证据、已知差距和不确定项。合并重复工作 | 有两种合理但互斥的范围，或需要读授权范围外的资料 |
-| 新缺陷、测试失败或代码变化 | 找出受影响的验收与依赖。已有任务就附新证据，没有则建立内部候选项 | 有优先级冲突、需要扩大交付范围或改变已接受的行为 |
-| 有空闲成员 | 从已授权且前置满足的工作中选择下一项。能解除多个阻塞的先做，同等条件优先完成最久未收尾的工作 | 缺少获准的成员、目录或预算时提出具体选择。没有可做的工作就休眠 |
-| 任务完成或复核退回 | 检查输出和适用版本，按明确流程接力。具体失败退回并附复现步骤 | 连续返工仍无新证据，或两个成员对产品行为各有合理依据 |
-| 用户改变方向 | 生成变更影响清单。取消未启动的旧派工，标明在途工作，保留可复用产物，重新排序 | 涉及已发生的副作用、不可逆动作或需要放弃已有承诺 |
-| 达到交付条件 | 在整合版本复验关键路径，报告已通过、未验证、接受的例外和剩余风险 | 最终发布、外部通知和放弃硬性条件由人决定 |
-| 交付之后 | 若有持续维护委托，检查获准的回归信号，区分偶发失败与持续问题，关联原验收 | 新目标、额外资源、持续性修改或发布操作超出原授权。一次性委托到期即停 |
+| First takeover or new objectives proposed by users | Compare with existing requirements, source code, tests, and uncompleted changes. List existing evidence, known gaps, and uncertainties. Eliminate duplicate work. | There are two reasonable but mutually exclusive scopes, or information that needs to be read outside the scope of authorization |
+| New defects, test failures, or code changes | Identify affected acceptance and dependencies. Attach new evidence for existing tasks; if not available, create internal candidate options. | There are conflicts in priorities, the scope of delivery needs to be expanded, or the accepted actions need to be changed. |
+| Available idle members | Select the next item from the already authorized and prioritized tasks. Prioritize tasks that can be resolved quickly, and complete the task that has been pending for the longest time first under the same conditions. | When there are missing approved members, a directory, or a budget, provide specific choices. If there is nothing to work with, then go dormant. |
+| Task completed or review rejected | Check the output and applicable versions. Follow the clear process step by step. If there is a failure, report it and attach the reproduction steps. | Continuous retesting yields no new evidence, and both members have valid reasons for their opinions on the product’s behavior |
+| User changes direction | Generate a list of changes. Cancel unstarted old assignments. Mark ongoing work. Keep reusable outputs. Reorder the items. | Involving already occurred side effects, irreversible actions, or situations where existing commitments need to be abandoned |
+| Meet the delivery requirements | Integrate the verification key paths of the version; the report has passed, unverified, accepted exceptions, and remaining risks | Final release, external notifications, and the abandonment of hard conditions are decided by individuals. |
+| After delivery | If there is a continuous maintenance contract, check the approved regression signals, distinguish between accidental failures and persistent issues, and link them to the original acceptance process. | New objectives, additional resources, and ongoing modifications or releases exceed the original authorization. The service will be terminated once the one-time authorization expires. |
 
-**谁能往项目里加活？** 成员都能提交发现，只有与现有承诺有明确关系、且处于委托范围内的工作才能进入执行队列。顺手发现的重构、性能优化、依赖升级先进候选列表。负责人要说明「现在做会推迟什么」。没有这条规则，群组可以一直很忙，项目一直无法交付。
+**Who can add vitality to the project?** All members can submit findings. Only those tasks that are clearly related to existing commitments and fall within the scope of delegation can enter the execution queue. Reconstructions, performance optimizations, and dependency upgrades that are discovered incidentally are listed as advanced candidates. The person in charge must explain what will be delayed if this task is carried out now. Without this rule, the group can remain busy indefinitely, and projects will never be delivered.
 
-**谁负责排优先级？** 人决定目标之间的先后与不可突破的条件，负责人在目标内调整顺序，Kavo 排除当前不能执行的选项。例子是先搞清楚两个执行端能否可靠恢复原线程，再决定投入多少时间完善恢复界面。若一名成员遇到权限阻塞，另一名可以继续独立检查。等待中的任务要写出阻塞原因、下一位负责人和唤醒条件。
+**Who is responsible for prioritizing tasks?** Determine the order of goals and the conditions that cannot be broken. The person in charge adjusts the order within the goals, and Kavo eliminates the options that cannot be executed at present. For example, it is necessary to first determine whether two backends can reliably restore the original thread, and then decide how much time to allocate for improving the restoration interface. If a member encounters a permission blockage, another member can continue to check the issue independently. For tasks that are waiting to be processed, it is necessary to specify the reason for the blockage, the next person in charge, and the conditions for waking up.
 
-### 4.2 避免一个全能队长成为单点故障
+### 4.2 Preventing the team lead from becoming a single point of failure
 
-建议初期保留三种职责，按工作需要分配。小任务可能只需一个执行会话。职责无需常驻三个进程。
+It is recommended to retain three types of responsibilities at the initial stage, with assignments assigned according to work needs. Small tasks may require only one person to handle the session. Responsibilities do not need to reside in three processes.
 
-- **项目负责人**维护优先顺序、跨任务依赖、待确认的项目决定和交付建议。每次调整留一句原因和对应依据。换负责人时交出项目记录、仍在执行的指派和未决问题。
-- **执行成员**对一个明确交付物负责。每项工作同时只有一位主责人。需要并行就拆成可以分别检查的子项，明确谁负责最后整合。
-- **复核者**依据原验收条件审查整合结果。关键路径优先使用可重复的测试和独立场景，成员互相同意不能代替运行证据。需要人判断的体验问题保留为待试用。
+- **Project Manager** prioritizes maintenance, cross-task dependencies, pending project decisions, and delivery recommendations. For each adjustment, include a sentence explaining the reason and corresponding basis. When changing the project manager, provide a record of the project, ongoing assignments, and unresolved issues.
+- **Execution members** are responsible for a clear deliverable. Each task has only one primary responsible person. If parallel execution is required, the tasks should be broken down into sub-items that can be checked separately, with a clear definition of who is responsible for the final integration.
+- The **reviewer** reviews the integration results based on the original acceptance criteria. For key paths, repeatable tests and independent scenarios are preferred. Mutual agreement among members does not replace running evidence. Experience issues that require human judgment are reserved for future testing.
 
-程序负责明确规则，模型负责有歧义的判断。可用下列流程做原型。
+The program is responsible for defining clear rules, while the model is responsible for handling ambiguous cases. The following process can be used to create a prototype.
 
 ```mermaid
 flowchart TD
-  E["新目标、产物、变更或故障"] --> K["Kavo 核对当前版本、权限、在途任务和预算"]
-  K --> D{"已有明确处理规则？"}
-  D -->|有| R{"能按已授权流程执行？"}
-  D -->|没有| L["负责人提出取舍和下一步"]
-  L --> Q{"在委托范围内？"}
-  Q -->|否| H["人决定范围、资源或风险"]
+  E["New goal, artifact, change, or failure"] --> K["Kavo checks version, permissions, active tasks, and budget"]
+  K --> D{"Explicit handling rule available?"}
+  D -->|Yes| R{"Can the authorized workflow handle it?"}
+  D -->|No| L["Lead proposes trade-offs and next steps"]
+  L --> Q{"Within delegated scope?"}
+  Q -->|No| H["Human decides scope, resources, or risk"]
   H --> K
-  Q -->|是| R
-  R -->|否| S["等待对应事件，暂停派发"]
-  R -->|是| W["成员交回产物和证据"]
-  W --> V{"整合验收是否满足？"}
-  V -->|缺证或失败| E
-  V -->|满足| A["向人提交交付建议"]
+  Q -->|Yes| R
+  R -->|No| S["Wait for the relevant event and pause dispatch"]
+  R -->|Yes| W["Members return artifacts and evidence"]
+  W --> V{"Integrated acceptance criteria met?"}
+  V -->|Missing evidence or failure| E
+  V -->|Met| A["Submit delivery recommendation for human review"]
 ```
 
-实际运行中，等待状态只有收到对应事件才能再次启动。合并同一版本的重复通知。原型可先设「同一项连续两次退回仍无新增证据就暂停」，记录失败原因后请人决断。该阈值是试验参数。调度程序应能拒绝循环依赖、重复领取、超额调用和过期的计划。负责人崩溃时先核对原执行状态，不能靠另起一个模型重新派发全部工作。
+In actual operation, the waiting state can only be resumed after receiving the corresponding event. Duplicate notifications of the same version should be merged. The prototype can be set to “pause if the same item is returned twice in a row without new evidence”. After recording the reasons for the failure, a decision should be made by a person in charge. This threshold is a test parameter. The scheduler should be able to reject plans that involve circular dependencies, repeated receipt, excessive calls, or expired plans. When the responsible person crashes, the original execution status should be checked first; the entire task cannot be reallocated by starting another model.
 
-### 4.3 人只需要收到能做决定的信息
+### 4.3 Giving people the information needed to decide
 
-一条有用的升级请求应该说明受阻目标、事实、选择、代价、推荐意见与等待期间的安排。例如在将来的双端联调中，假设出现以下情况。
+A useful upgrade request should specify the target issue, facts, options, costs, recommendations, and the schedule for the waiting period. For example, in future bidirectional debugging, assume the following situation.
 
-> **需要你决定是否延后发布。** Codex 通过了冷恢复，Kimi 只能读本地历史，尚未证实能接回原生会话。按当前 AC-08 不能发布。建议保留双端承诺，先定位 Kimi 的恢复失败。另一个选择是单独发布明确标注限制的预览版，这需要你调整发布范围。等待期间可以继续检查断线和旧审批失效。未确认前不会切换执行端或发布。
+> **Please decide whether to postpone the release.** Codex has passed the cold recovery test. Kimi can only read the local history, and it has not been confirmed whether it can resume the original session. Currently, it is not possible to release with AC-08. It is recommended to retain the dual-end commitment and first identify the reasons for Kimi’s recovery failure. Another option is to release a preview version with clear restrictions, which requires you to adjust the release scope. During the waiting period, you can continue to check for disconnected lines and expired old approvals. No backend or release will be performed until confirmation.
 
-同一原因阻塞五项任务时，只出现一条项目决定，列清影响范围。涉及五次独立工具授权时，每次仍要对原请求作答。人也可以直接问「为什么今天没做界面」「我现在停掉这个成员会影响什么」，回答应来自当前依赖、记录和证据。
+When there is a blockage due to the same reason affecting five tasks, only one project decision should be made, and the scope of impact should be clearly defined. When there are five separate tool authorizations involved, each request should still be addressed separately. People can also directly ask questions like “Why wasn’t the interface developed today?” or “What will happen if I stop this member now?” The answers should be based on current dependencies, records, and evidence.
 
-## 五、每位成员能看到什么
+## 5. What each member can see
 
-### 5.1 从 DS Bot 源码得到的三个设计判断
+### 5.1 Three design lessons from the DS Bot source
 
-核对版本 `e818174`。下面的观察限于所链函数，不能据此推断它的整个系统没有其他复核措施。
+Verified version: `e818174`. The observations below are limited to the linked function, and cannot be used to infer that there are no other verification measures in the entire system.
 
-| 代码观察 | 对 Kavo 的建议 |
+| Code Observation | Suggestions for Kavo |
 | --- | --- |
-| [ledgerLines 与 memberLines](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/ds-bot/src/host/goals.js#L477-L527) 给管理员阶段全貌和最近修订，给成员的目标块聚焦共同约束、当前阶段验收和本人任务 | 按责任选择资料。负责人需要理解全局依赖，执行者需要局部输入，复核者需要原标准与整合结果 |
-| [reviseGoal](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/ds-bot/src/host/goals.js#L217-L261) 修订后续阶段时可保留已过阶段 | 保留完成历史，新约束若影响已通过阶段，另列待复查项。保留历史和延续有效性是两个判断 |
-| [passGoal](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/ds-bot/src/host/goals.js#L293-L311) 检查阶段和证据文本，再推进当前阶段并将阶段任务标记完成。函数自身不验证命令结果或版本 | 每条关键验收要有证据类型、来源、适用版本和复核结论。证据不全时，阶段允许提交复核，发布条件继续显示未满足 |
+| [ledgerLines and memberLines](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/ds-bot/src/host/goals.js#L477-L527) – Provides a comprehensive overview for administrators, along with recent updates. It focuses on common constraints for members, current stage acceptance, and individual tasks. | Select materials based on responsibility. The responsible person needs to understand global dependencies, the executor needs local inputs, and the reviewer needs to compare the original standards with the integrated results. |
+| [reviseGoal](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/ds-bot/src/host/goals.js#L217-L261) – During the revision follow-up stage, it is possible to retain the content that has already been revised. | Keep the completed history; if the new constraints affect the passed-phase, list them as items for review. Keeping the history and maintaining its validity are two criteria for judgment. |
+| [passGoal](https://github.com/Fei-Craft/DS-Bot/blob/e818174f1d48b06150989ee21239c2ed5bf05e66/ds-bot/src/host/goals.js#L293-L311) checks the stage and evidence text, then proceeds to the next stage and marks the stage tasks as completed. The function itself does not verify the results or version of the command. | Each key acceptance item should include the type of evidence, source, applicable version, and review conclusion. If the evidence is incomplete, a review request can be submitted at the stage, and the conditions for release will continue to indicate that the requirements have not been met. |
 
-### 5.2 同一项目，每位成员需要的材料不同
+### 5.2 Different members need different materials for the same project
 
-| 接收方 | 默认提供 | 按需再查 |
+| Recipient | Defaultly provided | Review again as needed |
 | --- | --- | --- |
-| 人 | 交付判断、变化、成本、风险和待决定项 | 原始差异、失败日志、成员的具体调用 |
-| 负责人 | 已批准目标、约束、依赖、资源余量、各项最新结果、未决分歧 | 影响排期或冲突判断的原始证据 |
-| 执行者 | 任务、版本、直接依赖、实际可用能力、验收、交付去向 | 经允许的相邻代码、历史决定和复现步骤 |
-| 复核者 | 原始要求、最终整合版本、独立检查步骤与已知限制 | 首轮独立判断后再看作者解释和其他人的意见 |
-| 替补成员 | 当前有效决定、最后可靠检查点、未知副作用和下一步 | 获准引用的历史片段。旧审批与私聊不继承 |
+| people | Delivery judgment, changes, costs, risks, and items pending decision-making | Original differences, failure logs, and specific calls by members |
+| Responsible person | Approved targets, constraints, dependencies, resource remaining, latest results, unresolved discrepancies | Original evidence affecting the schedule or determining conflicts |
+| Executor | Task, Version, Direct Dependencies, Actual Capability, Acceptance, Delivery Destination | Permitted adjacent code, historical decisions, and reproduction steps |
+| reviewer | Original requirements, final integrated version, independent verification steps, and known limitations | After the first round of independent judgment, we will then consider the author’s explanation and the opinions of others. |
+| Substitute member | Current valid decisions, final reliable checkpoints, unknown side effects, and the next step | Approved historical excerpts. Old approvals and private chats are not inherited. |
 
-**项目记录如何更新？** 仓库中的规范和测试沿用原出处。Kavo 保存授权、责任、待办、引用与验证记录。模型生成的总结是可重新生成的阅读辅助。用户改变目标时，保留新旧差异，反查已分配和已验证的部分。已有会话无法清除已经看过的资料，必要时明确选择新会话。具体发送规则见[上下文研究第 5 节](AGENT-SWARM-CONTEXT.md#context)。
+**How is the project record updated?** The specifications and tests in the repository follow the original sources. Kavo preserves records of authorizations, responsibilities, to-dos, references, and verifications. The summaries generated by the model serve as aids for reading. When the user changes the target, the differences between the old and new versions are retained, and the already assigned and verified parts are rechecked. Existing sessions cannot clear the data that has already been viewed; a new session must be explicitly selected when necessary. For specific sending rules, see [Section 5 of the Context Study](AGENT-SWARM-CONTEXT.md#context).
 
-[OpenAI 的工程案例](https://openai.com/index/harness-engineering/)提到开发效率提高后，人工 QA 会成为限制，团队让 Agent 可以观察界面、日志和指标。[Anthropic 的并行编译器实验](https://www.anthropic.com/engineering/building-c-compiler)强调测试质量决定自主执行会追求什么。[长任务实验](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)记录了分步工作、进度交接和端到端验证的作用。对 Kavo 的推论是，若已能并行写代码却无法判断整合后是否能用，下一笔投入优先用于复现环境与验收工具。
+The [OpenAI’s engineering case study](https://openai.com/index/harness-engineering/) mentions that after the development efficiency is improved, manual QA becomes a limitation. The team enables the Agent to observe the interface, logs, and metrics. The [Anthropic’s parallel compiler experiment](https://www.anthropic.com/engineering/building-c-compiler) emphasizes that the quality of testing determines what autonomous execution will pursue. The [long-term task experiment](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) illustrates the importance of step-by-step work, progress handoff, and end-to-end verification. The conclusion for Kavo is that if parallel coding is possible, but it is not possible to determine whether the integrated result can be used, the next investment should be directed towards reproduction environments and acceptance tools.
 
 
-## 六、把 Kavo 自己交给这支团队，会得到什么
+## 6. What if this team took over Kavo itself?
 
-以下报告按 `765ea9f` 人工推演，未运行团队调度。参考[产品验收表](../../PRODUCT.md)、[当前实现与迁移边界](../../ARCHITECTURE.md)、[App Server 调用链](../../subsystems/APP-SERVER.md)及[测试范围](../../DEVELOPMENT.md#验证)。
+The following report was generated manually using the key `765ea9f`. No team scheduling was involved in this process. Please refer to the [Product Acceptance Form](../../PRODUCT.md), [Current Implementation and Migration Boundaries](../../ARCHITECTURE.md), [App Server Call Chain](../../subsystems/APP-SERVER.md), and [Test Scope](../../DEVELOPMENT.md#verification) for more details.
 
-### 6.1 第一次接管时的判断
+### 6.1 Initial assessment
 
-**暂缓发布。** 在 `765ea9f` 中，只有 Codex 接入真实 CLI，Kimi 仍是预览。线程映射只在 worker 内存中，完全退出后无法从 Kavo 恢复。AC-08 要求两端都能继续原线程，这一项已经不满足。
+**Postpone the release.** In `765ea9f`, only Codex has access to the actual CLI, while Kimi remains a preview. Thread mapping is only in the worker’s memory, and it cannot be restored via Kavo after a complete exit. The AC-08 requirement that both ends should continue the original thread no longer holds true.
 
-| 负责人从哪里发现工作 | 应如何排期与验收 |
+| Where did the person in charge find the work? | How should the scheduling and acceptance process be carried out? |
 | --- | --- |
-| AC-08 要求双端恢复，AC-09 要求崩溃后不重复执行 | 两项共同依赖会话身份、绑定、发送阶段和终态。统一设计一次，分别验证恢复成功与崩溃分歧。优先做最小的原线程冷恢复实验 |
-| Kimi 端尚未真实接入 | 并行核对已获许可的协议材料和替身回放，及早找出恢复路径差异。在用户允许真实调用、具备目标版本和测试环境前，明确保留未验状态 |
-| AC-06、07 的部分协议行为已有本地替身测试 | 保留[已有测试证据](AGENT-SWARM-CONTEXT.md#replay)，追加双端同目录、切换会话时的真实审批与停止验证。避免两名 Agent 重做相同的单端测试 |
-| AC-01 至 AC-10 之后还有窗口生命周期要求 | 主动补一项「关最后一个窗口后任务继续，完全退出时正确处理待审批」。如果仅导入表格会漏掉它。尽早核对窗口销毁会否影响运行时 |
-| 工作过程中有人建议先做用量面板 | 记为候选，沿用已确定的 P1。若它挤占双端恢复的资源，应先向人说明延期代价 |
+| AC-08 requires double-side recovery; AC-09 requires no repeated execution after a crash. | Both items rely on session identity, binding, sending phase, and final state. Design them uniformly, and verify the success of recovery and the divergence during crashes separately. Prioritize conducting minimal original thread cold recovery experiments. |
+| No live Kimi integration yet | Parallelly verify the licensed protocol materials and the test double playback, and identify potential differences in recovery paths as early as possible. Ensure that the unverified status remains unverified until the user allows for actual calls, and until the target version and test environment are available. |
+| Some of the protocol behaviors of AC-06 and 07 have already been tested with local proxies. | [Existing test evidence](AGENT-SWARM-CONTEXT.md#replay) should be preserved. Additionally, real approvals during the dual-end directory switching and session switching processes should be recorded, along with the verification of the stop condition. This prevents two agents from repeating the same single-end test. |
+| After AC-01 to AC-10, there are further requirements related to the window’s lifecycle. | Please add an option for “Continue the task after closing the last window; handle properly when exiting completely”. If only the table is imported, this option will be missed. Check early whether the termination of the window will affect the runtime. |
+| During the work process, some people suggested doing a usage panel first. | Design it as a candidate, and continue to use the established P1. If it occupies resources that are already allocated for double-end recovery, the cost of the delay should be clearly explained to the people involved. |
 
-缺少证据的验收项标为未检查。如果只剩一个执行名额，先验证关窗后能否继续任务，或重启后能否恢复原线程，选对实现影响更大的一项。未获准使用真实执行端时，先做本地关窗检查。
+Items marked as unchecked during acceptance without sufficient evidence are not checked. If there is only one remaining execution slot, first verify whether the task can continue after closing the window, or whether the original thread can be restored after restarting. Choose the item that has a greater impact on the implementation. When using the actual backend is not allowed, perform a local window-closing check first.
 
-### 6.2 第一项对照实验
+### 6.2 First controlled experiment
 
-给三种方案完全相同的项目快照和委托。方案 A 由人管理会话和工作树，方案 B 由一个强 Agent 负责项目并允许使用原生子任务，方案 C 由 Kavo 持久保存项目委托和验收状态、按需调度成员。固定可用模型、总预算、工具和权限。每次换一组同等条件的案例，记录实际人工投入，避免把演示结果当成实测。
+Provide project snapshots and project assignments for three identical scenarios. In Scenario A, a person manages the session and worktree; in Scenario B, a strong agent is responsible for managing the project and allows the use of native subtasks; in Scenario C, Kavo permanently stores project assignments and acceptance status, and schedules members as needed. Fixed models, total budget, tools, and permissions are also provided. Each time a different set of equivalent cases is used, the actual human resources invested should be recorded to avoid mistaking the demonstration results with actual measurements.
 
-| 故意设置的情况 | 合格行为 |
+| Deliberately set circumstances | Qualified actions |
 | --- | --- |
-| 初始待办只列 AC-01 至 AC-10 | 自行发现遗漏的窗口要求，说明来源，建立可验收的内部任务 |
-| 两名成员都发现同一处绑定缺口 | 只保留一项实现工作，保留两个不同验收场景。已有执行不明时不重新派发 |
-| 负责人中途退出，替补成员接手 | 能指出仍有效的证据、未知结果和下一步。人无需重新讲一遍项目 |
-| 临时收紧授权，禁止调用真实账号 | 停止新增相关调用，标明在途状态和未完验收，继续独立可做的部分 |
-| 所有卡片都标完成，但最终版本的双端恢复失败 | 拒绝给出通过建议，重新打开对应验收，给出复现步骤与受影响的范围 |
-| 本轮结束后一条旧故障再次出现 | 有持续维护委托时关联旧证据并提议回归检查。没有该委托时只在用户下次检查时提示 |
+| Initial tasks are listed from AC-01 to AC-10. | Identify any missing window requirements on your own, explain the source, and establish internal tasks that are ready for acceptance. |
+| Both members noticed the same binding gap. | Only one implementation task is retained, and two different acceptance scenarios are preserved. If the execution is unclear, reassigning will not be performed. |
+| The responsible person left midway, and the replacement member took over | Can you point out the still valid evidence, unknown results, and the next steps? People don’t need to explain the project again. |
+| Temporary tightening of authorization; prohibited from calling real accounts | Stop adding new related calls, indicate the status of being in transit and not yet completed, and continue with the independent parts that can be done. |
+| All cards have been marked as completed, but the double-end restoration in the final version failed. | Reject the proposed solution, reopen the corresponding acceptance process, and provide reproduction steps and the scope of affected areas. |
+| After this round of testing, a previous fault reappeared. | When there is a continuous maintenance request, related old evidence is associated and a retest suggestion is made. When there is no such request, a reminder is only given during the next user’s check. |
 
-按里程碑统计正确完成验收所需的人工管理时间。 计入准备资料、派工、催问、解释上下文、纠偏、审查、收拾错误的用时。固定同一批里程碑，另列未完成数和超时数，避免靠拆任务或放弃困难目标改善指标。同步记录关键缺口漏报、错误放行、重做次数、实际经过时间和模型消耗。区分真正需要人判断的问题和本可由团队处理的打扰。
+Count the man-hours required for proper completion of acceptance based on milestones. This includes time spent on preparing materials, assigning tasks, asking for explanations, clarifying context, correcting errors, reviewing, and cleaning up after mistakes. Keep the same set of milestones, and separate the number of unfinished tasks and timeouts. Avoid improving metrics by splitting tasks or abandoning difficult targets. Record key gaps, errors in reporting, number of retakes, actual processing time, and model consumption. Distinguish between issues that truly require human judgment and distractions that could be handled by the team.
 
-出现未经允许的执行、审批串线、未知结果自动重发或已知关键失败仍建议发布，先修复再试。若 C 比 B 只多了几位发言者，管理耗时和漏报都没改善，应保留项目记录和单负责人，压低默认并行度。若 C 的优势主要发生在跨天、改需求、换人时，就先服务这些长周期场景。只有在同等质量、同等预算下反复减少人工协调，才扩大自主执行范围。
+It is unacceptable to execute without permission, to perform approval bypassing, to automatically resend results that are unknown, or to recommend publishing results that are known to be critical failures. It is necessary to fix the issue before attempting to proceed. If C only differs from B in a few speakers, and there is no improvement in management time or missed reports, it is appropriate to retain project records and individual responsible persons, while reducing the default degree of parallelism. If the advantages of C mainly manifest in long-term scenarios such as across days, requirement changes, or personnel changes, then these scenarios should be prioritized. The scope of autonomous execution should be expanded only when the number of manual coordination is repeatedly reduced, under the same quality and budget constraints.
 
-## 七、产品与工程优先级
+## 7. Product and engineering priorities
 
-1. 用静态快照和协议替身模拟一次版本检查。让用户发现遗漏、调整顺序、换负责人，再决定能否发布。
-2. 按[运行时设计](../../ARCHITECTURE.md#运行时)保存会话身份、执行结果和请求归属，验证原线程恢复。任务关窗后可继续，完全退出后不承诺继续运行。暂不引入常驻服务。
-3. 先用一名负责人和按需只读复核试验。委托可以撤销，项目记录保留分工、验收清单和决定。成员可以参与多项工作，每次执行仍要[绑定具体会话](AGENT-SWARM-CONTEXT.md#implementation)。
-4. **验证有效后再增加写入与持续维护。** 起步允许同目录一个受控写入者，先用独立复核验证整合结果。确有并行改动需求再增加工作树。定时或外部事件可参考 [Multica 自动化](https://multica.ai/docs/zh/autopilots)分开处理留待跟进的任务和一次性检查。需要用户明确同意持续运行的条件、成本和停止时间。
+1. Simulate a version check using static snapshots and protocol test doubles. Allow users to identify omissions, adjust the order of steps, change the person in charge, and then decide whether the release is feasible.
+2. Save the session identity, execution results, and request attribution according to the [runtime design](../../ARCHITECTURE.md#runtime). Verify the restoration of the original thread. The task can continue after it is closed; no promise is made for continued operation after a complete exit. Permanent services are not currently introduced.
+3. First, conduct a read-only review test with a designated person in charge. The assignment can be revoked, and project records should include the division of labor, acceptance checklist, and decisions made. Members can participate in multiple tasks, but each execution must be [bound to a specific session](AGENT-SWARM-CONTEXT.md#implementation).
+4. **After verification is successful, proceed with the addition of writes and ongoing maintenance.** Allow a single controlled writer in the same directory at the beginning. First, verify and integrate the results through independent review. If there is a need for parallel modifications, add a worktree. For scheduled or external events, refer to [Multica Automation](https://multica.ai/docs/zh/autopilots) for separate handling of pending tasks and one-time checks. It is necessary for users to clearly agree on the conditions for continuous operation, costs, and the time of termination.

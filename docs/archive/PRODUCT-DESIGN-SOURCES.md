@@ -1,53 +1,53 @@
-# Kavo 设计研究 · 七个可以复用的决定
+# Kavo Design Research · Seven Reusable Decisions
 
-在一个会话里打字时，另一个会话发来审批请求。怎样让人留意到它，又能写完手头这句话？这是[首版验收](../PRODUCT.md)里 AC-03、AC-05、AC-06 交叠的场景。以下用它检验七种做法。每节首段来自原团队，后面的练习是对 Kavo 的建议，尚未做用户验证。
+While typing in one session, an approval request comes from another session. How can one notice it, while still completing the current task? This is a scenario where AC-03, AC-05, and AC-06 overlap in the [First Release Acceptance](../PRODUCT.md) process. The following examples use this scenario to test seven approaches. The first paragraph of each section comes from the original team, while the subsequent exercises are suggestions from Kavo, and have not yet been verified by users.
 
-## 1. 多早需要做出能操作的版本？
+## 1. How early do we need a working prototype?
 
-GitLab 先判断决策的风险。高风险方向尽早请用户验证，低风险改动可以发布后收集反馈。原型能说明问题就开始做可运行的版本，交付后每周重走典型和非典型流程。建议连读「Ideate and iterate」和「Build and ship」。[GitLab · Product Designer Workflow](https://handbook.gitlab.com/handbook/upstream-studios/product-design/workflow/)
+GitLab first assesses the risks associated with decisions. High-risk areas should be verified by users as early as possible; low-risk changes can be released after collecting feedback. Once the prototype can explain the problem, start developing the runnable version. After delivery, re-examine typical and non-typical processes every week. It is recommended to combine the phrases "Ideate and iterate" with "Build and ship". [GitLab · Product Designer Workflow](https://handbook.gitlab.com/handbook/upstream-studios/product-design/workflow/)
 
-**练习**　间距可以看静态对照。审批要试键盘。让人用中文输入法在 A 选词，同时让 B 出现模拟请求。观察按回车后发生了什么，再问「两个会话现在各自怎么样了？」分开记录误触和漏看。两者需要不同的修正。
+**Practice** The spacing can be checked through static comparison. The approval process requires testing with a keyboard. Have someone use a Chinese input method to select option A, while at the same time generating a simulated request for option B. Observe what happens after pressing Enter, and then ask “How are the two sessions currently?”. Record any mistakes or omissions separately. The two situations require different corrections.
 
-## 2. 如何判断一个好看的方向能撑住整个产品？
+## 2. Can an appealing design support the whole product?
 
-Linear 在 2024 年把影响使用习惯的导航重构单独留待后续。团队把完整页面连成原型，检查平台环境、主题外观和信息层级。看原文三张前后对照图，再看「Milestones」下的进度图。[Linear · How we redesigned the Linear UI](https://linear.app/now/how-we-redesigned-the-linear-ui)
+In 2024, the navigation restructuring that affects usage habits will be reserved for later. The team has completed the integration of the entire page into a prototype, and is now checking the platform environment, theme appearance, and information hierarchy. Refer to the original three comparison diagrams, and then look at the progress chart under “Milestones”. [Linear · How we redesigned the Linear UI](https://linear.app/now/how-we-redesigned-the-linear-ui)
 
-> 核心视图压力测试 → 定义组件行为 → 实现并内部试用 → 邀请测试与分批开放 → 全量发布
+> Core view stress testing → Define component behavior → Implement and internally test → Invite for testing and phased release → Full release
 
-**练习**　固定同一组内容，保留日常聊天、长工具输出、等待审批三张图。窄窗口下再走一遍。只要有一张让人认错操作对象，就回头修正三张图共用的布局。个人项目可以用开发预览和小范围试用代替复杂的发布设施。
+**Practice** Keep the same set of content, and retain the three diagrams for daily chatting, long tool output, and waiting for approval. Repeat the process under a narrow window. If any of the diagrams indicates a mistake in the target object, then revise the layout used in all three diagrams. For personal projects, development previews and limited trials can be used instead of complex release facilities.
 
-## 3. 怎样练出对细节的判断力？
+## 3. How do we learn to judge details?
 
-到 2026 年，Linear 发现页面间的常用操作逐渐出现在不同位置。团队再次调整，降低侧栏的视觉分量，用应用内开关就地比较新旧版本。值得看带批注的侧栏对照图和开发工具栏演示。[Linear · A calmer interface for a product in motion](https://linear.app/now/behind-the-latest-design-refresh)
+By 2026, Linear found that common operations between pages were gradually occurring in different locations. The team made further adjustments, reducing the visual prominence of the sidebars, and using in-app switches to compare the old and new versions on the same page. It’s worth seeing the comparison charts with annotations and the development toolbars in the demonstration. [Linear · A calmer interface for a product in motion](https://linear.app/now/behind-the-latest-design-refresh)
 
-**练习**　先遮住新版，预测自己会改哪一处，再看作者改了什么。换到 Kavo 时检查例外。[侧栏](../../components/workspace/Sidebar.tsx)里运行和审批共用圆点形状，悬停时菜单还会替换圆点。试着只弱化普通行，给待审批行保留文字。鼠标经过或去掉颜色后，还能找到请求吗？
+**Practice** First, hide the new version. Predict which part you will modify, and then check what the author has changed. When switching to Kavo, check the exceptions in the [sidebar](../../components/workspace/Sidebar.tsx). The running and approval icons use the same dot shape; when hovered over, the menu will replace the dot. Try to only weaken regular lines, and keep text for lines that need approval. Can the request still be found when the mouse passes over or when the color is removed?
 
-## 4. 同一风格需要一样紧凑吗？
+## 4. Does a consistent style require uniform density?
 
-Apple 把字号、字重和行距组合成文本样式。看中文讲解中日历标题和长段落的演示，前者用字重强调，后者保持字号，比较三种行高。[Apple · 用户界面字体排印详情](https://developer.apple.com/cn/videos/play/wwdc2020/10175/)
+Apple combines font size, font weight, and line spacing to create text styles. Refer to the Chinese explanation for demonstrations of calendar titles and long paragraphs. The former uses increased font weight to emphasize, while the latter maintains the same font size. Compare the line heights of the three styles. [Apple · Details of User Interface Font Types](https://developer.apple.com/cn/videos/play/wwdc2020/10175/)
 
-**练习**　用同一条中英文混排的命令，分别放进会话标题、正文和审批详情。标题要能扫读，正文要能连续阅读，审批里的目标路径要能核对。把长路径的差异留在末尾试一次，检查人能否看见关键文件名。
+**Practice** Use the same set of commands, written in both Chinese and English, for the session title, body text, and approval details. The title should be readable without difficulty, the body text should be able to be read continuously, and the target path in the approval details should be verifiable. Any discrepancies in the long path names should be indicated at the end. Also, ensure that the person checking can see the key file names.
 
-## 5. 两处颜色一样，是否应该共用一个值？
+## 5. Should identical colors share a single value?
 
-GitHub Primer 把颜色分为基础值、通用用途和少量组件专用值。看「Color design tokens」中的 Wiki 明暗对照，引用名相同，主题决定实际颜色。[GitHub Primer · Color usage](https://primer.style/product/getting-started/foundations/color-usage/)
+GitHub Primer categorizes colors into basic values, general-purpose values, and special values for a few specific components. Refer to the Wiki examples in "Color design tokens" for a clear comparison. The names used in the examples are the same, and the theme determines the actual color. [GitHub Primer · Color usage](https://primer.style/product/getting-started/foundations/color-usage/)
 
-**练习**　假设明天要换品牌色，哪些地方该跟着变？选中项与待审批提示若需要独立调整，就分别命名。先在代码中区分用途，等某个组件确实有独特限制，再为它增加专用值。
+**Practice** Assuming that the brand color will be changed tomorrow, where should these changes be made? If it’s necessary to adjust the selected items and the “to be approved” notifications separately, then name them accordingly. First, distinguish the purposes in the code. Once there are specific restrictions for a certain component, then add a dedicated value for it.
 
-## 6. 怎样让文字也有辨识度？
+## 6. How can typography be distinctive?
 
-Mailchimp 区分稳定的品牌声音和随读者处境变化的语气。看「Tone」一节，尤其是任务完成时与遇到困难时的差别。[Mailchimp · Voice and Tone](https://styleguide.mailchimp.com/voice-and-tone/)
+Mailchimp distinguishes between a consistent brand voice and a tone that changes depending on the reader’s situation. Refer to the "Tone" section, especially the difference between the tone used when tasks are completed and when encountering difficulties. [Mailchimp · Voice and Tone](https://styleguide.mailchimp.com/voice-and-tone/)
 
-**练习**　给 Kavo 定一条写作约定，先交代能确认的事实。以修改文件为例，等待时写「Codex 正在等待你确认这条命令」。断线时写「连接已断开，无法确认命令是否执行。请先检查项目文件」。两句都交代现状，第二句多给一个安全的下一步。
+**Practice** Establish a writing agreement with Kavo. First, state the verifiable facts. For example, when waiting for a file to be modified, write "Codex is waiting for you to confirm this command". When the connection is lost, write "Connection has been lost; it is not possible to confirm whether the command was executed. Please check the project files first". Both sentences convey the current situation, and the second sentence provides a safe next step.
 
-## 7. 什么时候值得加入公共组件库？
+## 7. When should a component join the shared library?
 
-GOV.UK 把判断分两次。提案时要有多处需求的证据，也要确认现有方案无法满足。发布时再检查用户能否使用、是否符合现有规范、能否适配多种场景。第二张表特别列出了残障用户和辅助技术测试。[GOV.UK · Contribution criteria](https://design-system.service.gov.uk/community/contribution-criteria/)
+GOV.UK divides the evaluation into two steps. When proposing a solution, it is necessary to provide evidence of multiple requirements, as well as confirm that the existing solutions are insufficient. During the release phase, it is necessary to check whether the solution can be used by users, complies with existing standards, and can be adapted to various scenarios. The second table specifically lists the tests for users with disabilities and auxiliary technologies. [GOV.UK · Contribution criteria](https://design-system.service.gov.uk/community/contribution-criteria/)
 
-**练习**　把侧栏和[审批条](../../components/workspace/ApprovalBar.tsx)放在一起。两处可以共用状态名称和视觉提示，只有审批条需要核对请求并提交选择。先把共用部分放进[组件预览](../../UiPreview.tsx)对照，保留审批逻辑的独立性。记录测试过的场景和未覆盖的边界，供下次复用时判断。
+**Practice** Place the sidebar and the [approval bar](../../components/workspace/ApprovalBar.tsx) together. The two sections can share the status name and visual cues. Only the approval bar requires verification and submission of selections. First, place the shared sections in the [component preview](../../UiPreview.tsx) for reference, while maintaining the independence of the approval logic. Record the tested scenarios and unmet boundaries for future reference.
 
-## 下次看到好设计时
+## The next time you see good design
 
-合上参考图，用这句话复述，再画自己的版本。
+Close the reference diagram, repeat this sentence, and then draw your own version.
 
-> 它让人更容易做 ____，代价是 ____。我们的用户还需要 ____，所以保留 ____，改掉 ____。如果试用时出现 ____，就重新考虑。
+> It makes it easier for people to do ____, but the cost is ____. Our users still need ____, so we need to retain ____ and fix ____. If there are any issues during the trial, we need to reconsider.

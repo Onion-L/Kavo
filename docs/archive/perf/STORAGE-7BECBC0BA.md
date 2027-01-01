@@ -1,85 +1,85 @@
-# Kavo 大规模本地存储评测 · 2026-12-30
+# Kavo Large-Scale Local Storage Evaluation · 2026-12-30
 
-**建议保留 SQLite，把历史记录的读写单位从整个工作区缩小到单个会话。** 如果目标是长期保留数千个会话，值得安排这项改造。只有几百条短会话时，当前实现仍有余量。
+**It is recommended to retain SQLite, and reduce the unit for reading/writing of historical records from the entire workspace to a single session.** If the goal is to retain thousands of sessions over the long term, it’s worth scheduling this modification. When there are only a few hundred short sessions, the current implementation still has room for improvement.
 
-## 判断依据
+## Basis for the decision
 
-1. **同一份历史，写入方式决定开销。** 10,000 个会话时，单独保存草稿写 12 KiB，切换写 8 KiB。定长草稿走完整保存时，SQLite 仍能跳过大量未改动的页，但应用要处理所有历史。标题只多一个 ASCII 字符时，写页量升至约 119.7 MiB。不能把每次全量保存都当成相同的磁盘写入。
-2. **重开也需要缩小读取范围。** 约 119 MiB 的 JSON 原文在热缓存下取出只用约 40 ms，完整恢复接近 300 ms，独立进程峰值约 632 MiB。恢复还涉及解析、校验、合并状态和生成返回数据。单会话 1 万轮和 1,000 个会话各 10 轮的数据规模接近，两组都比短历史耗时。规划容量时要看历史总量。
-3. **发送会经过完整保存。** [发送前](../../../components/workspace/daily.ts#L1294)等待保存成功才启动执行端，[收尾时](../../../components/workspace/daily.ts#L1415)再次保存。[派发核验与回执](../../../ext/kavo-native/src/store/records/receipts.rs#L321)也会读取历史。以上来自代码核对，表中没有把各项相加估算发送耗时。
+1. **The same history, the writing method determines the overhead.** When there are 10,000 sessions, saving a draft alone requires 12 KiB of space, while switching saves 8 KiB. When a fixed-length draft is saved completely, SQLite can skip a large number of unchanged pages. However, the application must handle all historical data. When the title only differs by one ASCII character, the amount of data written increases to approximately 119.7 MiB. It is important not to treat every full save as the same disk write operation.
+2. **Reopening also requires reducing the reading range.** Reading about 119 MiB of raw JSON from a warm cache took only about 40 ms. Full recovery approached 300 ms, and a standalone process peaked at about 632 MiB. Recovery also involves parsing, validation, state merging, and response construction. One session of 10,000 turns and 1,000 sessions of 10 turns have similar volumes. Both take longer than short histories. Plan capacity by total history size.
+3. **The sent message will be saved completely.** [Before sending](../../../components/workspace/daily.ts#L1294): Wait for the save to succeed before starting the backend. [At the end of the process](../../../components/workspace/daily.ts#L1415): Save again. [Distribution verification and receipt](../../../ext/kavo-native/src/store/records/receipts.rs#L321) also reads the history. The above information comes from code verification; the table does not include the estimated sending time by adding up the various items.
 
-优先分开会话列表和正文，启动只取列表与当前会话，保存时只处理变更会话。保留独立的草稿、选中项、附件和文件版本。离线全文搜索、跨会话引用、写入冲突、回执和重开恢复都须维持原有语义。用旧库迁移、失败回滚和同负载复测验收，再看单会话长历史是否需要按轮拆分。本次没有迁移数据或改动产品存储逻辑。
+It is recommended to separate the conversation list from the main text. During startup, only the list and the current conversation will be retained. During saving, only the conversations that have changed will be processed. Independent draft files, selected items, attachments, and file versions should be preserved. Offline full-text search, cross-conversation references, write conflicts, receipt, and resume functionality must maintain their original semantics. For migration to the old database, failure rollback, and load-based testing and acceptance, it is necessary to determine whether the long history of a single conversation needs to be split by rounds. No data migration or changes to the product’s storage logic are involved in this process.
 
-## 读写耗时
+## Read and write times
 
-单位为 ms，每格为 p50 / p95。取三轮各自分位数的中位数。
+The unit is in milliseconds, and each interval is represented as p50/p95. The median of the respective percentiles of each group is taken.
 
-| 会话数 | 只取 JSON | 完整恢复 | 定长全量保存 | 标题加 1 字节 | 单存草稿 | 只切换 |
+| Sessions | Read JSON only | Full recovery | Fixed-length full save | Title + 1 byte | Draft only | Selection only |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 0.08 / 0.09 | 0.12 / 0.14 | 0.36 / 0.42 | 0.41 / 0.48 | 0.27 / 0.30 | — |
 | 200 | 0.91 / 1.01 | 5.62 / 6.07 | 10.85 / 11.64 | 13.29 / 13.88 | 0.54 / 0.66 | 0.32 / 0.38 |
 | 1,000 | 4.25 / 4.58 | 28.88 / 29.97 | 53.18 / 55.22 | 65.50 / 67.08 | 0.87 / 1.00 | 0.41 / 0.48 |
 | 5,000 | 20.86 / 22.04 | 145.28 / 147.54 | 264.36 / 283.48 | 330.21 / 336.58 | 0.86 / 1.02 | 0.41 / 0.49 |
 | 10,000 | 41.83 / 47.34 | 292.71 / 298.49 | 548.90 / 614.44 | 669.78 / 704.88 | 0.89 / 1.11 | 0.42 / 0.48 |
-| 单会话 1 万轮 | 4.17 / 4.49 | 27.42 / 28.38 | 50.76 / 55.46 | 63.70 / 67.83 | 0.78 / 0.89 | — |
-| 1,000 加附件 | 4.33 / 4.65 | 29.48 / 30.59 | 54.97 / 58.07 | 68.05 / 71.59 | 0.87 / 0.99 | 0.41 / 0.53 |
+| One 10,000-turn session | 4.17 / 4.49 | 27.42 / 28.38 | 50.76 / 55.46 | 63.70 / 67.83 | 0.78 / 0.89 | — |
+| 1,000 with attachments | 4.33 / 4.65 | 29.48 / 30.59 | 54.97 / 58.07 | 68.05 / 71.59 | 0.87 / 0.99 | 0.41 / 0.53 |
 
-## 文件大小、写页与重开内存
+## File size, pages written, and memory on reopen
 
-快照、库文件和峰值 RSS 单位为 MiB。写页为单次写入的 KiB 中位数。初次写入每轮只测一次，单位为 ms。
+Snapshots, database files, and peak values are measured in MiB. The write page is the median of KiB per write operation. The initial write is measured only once per round, and the unit is ms.
 
-| 会话数 | 快照 | 初始库 | 最终库 | 重开峰值 RSS | 首次写入 | 定长写页 | 标题加 1 字节写页 |
+| Sessions | Snapshot | Initial database | Final database | Peak RSS on reopen | First write | Pages written at fixed length | Pages written for title + 1 byte |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 0.01 | 0.04 | 0.05 | 4.39 | 2.44 | 16 | 32 |
 | 200 | 2.38 | 2.41 | 4.79 | 19.02 | 13.29 | 28 | 2464 |
 | 1,000 | 11.90 | 11.97 | 23.88 | 69.06 | 55.27 | 44 | 12244 |
 | 5,000 | 59.59 | 59.85 | 119.50 | 319.22 | 308.91 | 148 | 61288 |
 | 10,000 | 119.21 | 119.71 | 239.04 | 631.89 | 557.57 | 276 | 122588 |
-| 单会话 1 万轮 | 11.57 | 11.61 | 23.19 | 60.95 | 55.80 | 16 | 11888 |
-| 1,000 加附件 | 12.01 | 43.90 | 55.92 | 69.84 | 179.53 | 44 | 12368 |
+| One 10,000-turn session | 11.57 | 11.61 | 23.19 | 60.95 | 55.80 | 16 | 11888 |
+| 1,000 with attachments | 12.01 | 43.90 | 55.92 | 69.84 | 179.53 | 44 | 12368 |
 
-## 其他场景和波动
+## Other scenarios and variability
 
-| 操作 | 三轮 p50（ms） | p95 中位数（ms） | 最大值（ms） |
+| Operation | Three-run p50 (ms) | p95 Median (ms) | Maximum value (ms) |
 | --- | ---: | ---: | ---: |
-| 1 · 恢复 | 0.19 / 0.12 / 0.12 | 0.14 | 0.49 |
-| 1 · 定长保存 | 0.56 / 0.36 / 0.36 | 0.42 | 1.59 |
-| 1 · 标题增加 | 0.59 / 0.40 / 0.41 | 0.48 | 1.23 |
-| 200 · 恢复 | 7.50 / 5.62 / 5.53 | 6.07 | 10.74 |
-| 200 · 定长保存 | 15.31 / 10.85 / 10.56 | 11.64 | 21.78 |
-| 200 · 标题增加 | 18.05 / 13.06 / 13.29 | 13.88 | 29.62 |
-| 1,000 · 恢复 | 56.21 / 28.81 / 28.88 | 29.97 | 88.03 |
-| 1,000 · 定长保存 | 105.44 / 53.18 / 53.11 | 55.22 | 153.94 |
-| 1,000 · 标题增加 | 120.66 / 64.96 / 65.50 | 67.08 | 148.16 |
-| 5,000 · 恢复 | 151.02 / 145.28 / 144.25 | 147.54 | 356.27 |
-| 5,000 · 定长保存 | 291.56 / 264.36 / 264.34 | 283.48 | 655.12 |
-| 5,000 · 标题增加 | 346.88 / 330.21 / 327.01 | 336.58 | 715.79 |
-| 10,000 · 恢复 | 292.80 / 289.27 / 292.71 | 298.49 | 381.86 |
-| 10,000 · 定长保存 | 555.60 / 547.78 / 548.90 | 614.44 | 1279.51 |
-| 10,000 · 标题增加 | 688.12 / 665.46 / 669.78 | 704.88 | 842.53 |
-| 单会话 1 万轮 · 恢复 | 26.99 / 27.42 / 27.91 | 28.38 | 36.01 |
-| 单会话 1 万轮 · 定长保存 | 49.53 / 50.76 / 51.09 | 55.46 | 77.05 |
-| 单会话 1 万轮 · 标题增加 | 62.20 / 66.69 / 63.70 | 67.83 | 103.44 |
-| 1,000 加附件 · 恢复 | 29.81 / 29.48 / 29.45 | 30.59 | 34.03 |
-| 1,000 加附件 · 定长保存 | 55.78 / 54.48 / 54.97 | 58.07 | 95.03 |
-| 1,000 加附件 · 标题增加 | 68.05 / 66.50 / 69.18 | 71.59 | 79.94 |
-| 空库重开 | 0.09 / 0.09 / 0.08 | 0.12 | 0.25 |
-| 并发读 A | 41.56 / 38.26 / 39.20 | 43.21 | 78.37 |
-| 并发读 B | 41.41 / 38.22 / 39.20 | 43.13 | 75.67 |
-| 并发写 | 67.17 / 60.50 / 62.36 | 71.75 | 106.90 |
-| 捕获文件版本 | 86.68 / 85.23 / 85.25 | 96.65 | 127.37 |
+| 1 · Restore | 0.19 / 0.12 / 0.12 | 0.14 | 0.49 |
+| 1 · Fixed-length save | 0.56 / 0.36 / 0.36 | 0.42 | 1.59 |
+| 1 · Extend title | 0.59 / 0.40 / 0.41 | 0.48 | 1.23 |
+| 200 · Restore | 7.50 / 5.62 / 5.53 | 6.07 | 10.74 |
+| 200 · Fixed-length save | 15.31 / 10.85 / 10.56 | 11.64 | 21.78 |
+| 200 · Extend title | 18.05 / 13.06 / 13.29 | 13.88 | 29.62 |
+| 1,000 · Restore | 56.21 / 28.81 / 28.88 | 29.97 | 88.03 |
+| 1,000 · Fixed-length save | 105.44 / 53.18 / 53.11 | 55.22 | 153.94 |
+| 1,000 · Extend title | 120.66 / 64.96 / 65.50 | 67.08 | 148.16 |
+| 5,000 · Restore | 151.02 / 145.28 / 144.25 | 147.54 | 356.27 |
+| 5,000 · Fixed-length save | 291.56 / 264.36 / 264.34 | 283.48 | 655.12 |
+| 5,000 · Extend title | 346.88 / 330.21 / 327.01 | 336.58 | 715.79 |
+| 10,000 · Restore | 292.80 / 289.27 / 292.71 | 298.49 | 381.86 |
+| 10,000 · Fixed-length save | 555.60 / 547.78 / 548.90 | 614.44 | 1279.51 |
+| 10,000 · Extend title | 688.12 / 665.46 / 669.78 | 704.88 | 842.53 |
+| One 10,000-turn session · Restore | 26.99 / 27.42 / 27.91 | 28.38 | 36.01 |
+| One 10,000-turn session · Fixed-length save | 49.53 / 50.76 / 51.09 | 55.46 | 77.05 |
+| One 10,000-turn session · Extend title | 62.20 / 66.69 / 63.70 | 67.83 | 103.44 |
+| 1,000 plus attachments · Restoration | 29.81 / 29.48 / 29.45 | 30.59 | 34.03 |
+| 1,000 plus attachments · Fixed-length storage | 55.78 / 54.48 / 54.97 | 58.07 | 95.03 |
+| 1,000 plus attachments · Title increase | 68.05 / 66.50 / 69.18 | 71.59 | 79.94 |
+| Reopen of empty library | 0.09 / 0.09 / 0.08 | 0.12 | 0.25 |
+| Concurrent Reading A | 41.56 / 38.26 / 39.20 | 43.21 | 78.37 |
+| Concurrent Read B | 41.41 / 38.22 / 39.20 | 43.13 | 75.67 |
+| Concurrent writing | 67.17 / 60.50 / 62.36 | 71.75 | 106.90 |
+| Capture of file version | 86.68 / 85.23 / 85.25 | 96.65 | 127.37 |
 
-- 三轮依次按默认、反向、默认顺序跑完全部场景。第一轮前段有其他 Rust 编译任务同时运行，1,000 个会话时定长保存中位数达到 105 ms，后两轮均约 53 ms。第一轮 10,000 个会话时还出现一次超过 1.2 秒的保存，未确定原因。以上样本均保留。没有跨版本对比，也没有排除操作系统调度的影响。
-- 附件组在 1,000 个会话中各加入一个不同的 32 KiB 文本，共 31.25 MiB。首次写入包含附件入库，后续只传元数据。对比无附件组，库文件增大约 32 MiB，重开 RSS 只增加约 1 MiB。
-- 并发组在 1,000 个会话的库中同时启动两个完整读取和一个定长全量保存，三轮合计 69 组，含预热。每次重开均核对写入结果，没有读到部分更新。这个负载不能说明多写者争用时的吞吐量。
-- 文件组在独立 Git 仓库内增加 1,024 个各 16 KiB 的文件，另有 3 个小文件。每次更改 1 个文件后走真实的待发送保存流程，包含 Git 核对和读取工作目录。第一次捕获大文件集后库从 0.05 增至 16.71 MiB，23 次后为 18.84 MiB，独立内容共 1,049 份。去重有效，扫描和记录文件仍有独立成本。
-- 所有场景均通过内容检查，正式计时没有失败。评测进程保留合成数据并反复解析核对，万会话场景观察到进程占用约 6 GiB，运行时请留足内存。表内重开 RSS 由另一个进程单独测量。
+- The three rounds are executed in the order of default, reverse, and default. In the first round, there were other Rust compilation tasks running simultaneously. When there were 1,000 sessions, the median time for fixed-length saving reached 105 ms. The subsequent rounds lasted approximately 53 ms each. During the first round with 10,000 sessions, there was also a case where the saving time exceeded 1.2 seconds, but the exact reason remains unknown. All samples were retained. There was no comparison across different versions, and the impact of operating system scheduling was not excluded.
+- The attachment group contains a different 32 KiB text in each of the 1,000 sessions, totaling 31.25 MiB. The initial write includes the attachment itself, while subsequent writes only include metadata. Compared to the group without attachments, the library file increases by approximately 32 MiB. Reopening RSS only adds approximately 1 MiB.
+- The concurrency group started two full reads and one fixed-length full save in a library of 1,000 sessions. A total of 69 groups were involved, including warm-up phases. Each restart checked the write results to ensure no updates were missed. This load does not reflect the throughput during multi-writer contention.
+- The file group adds 1,024 files of 16 KiB each and 3 small files to an isolated Git repository. After changing 1 file, each run follows the actual pre-send save path including Git checks and reading the working directory. The database grew from 0.05 to 16.71 MiB after the first capture and to 18.84 MiB after 23 captures, with 1,049 distinct contents. Deduplication works, though scanning and recording files still have separate costs.
+- All scenarios have undergone content checks, and there were no failures during the official timing process. The evaluation process retains synthetic data and performs repeated parsing and verification. In the scenario with ten thousand sessions, it was observed that the process occupies approximately 6 GiB of memory. Please allocate sufficient memory during runtime. The reopening of RSS in the table is measured separately by another process.
 
-## 测量方法与边界
+## Methods and measurement scope
 
-- 基于 `7becbc0ba`，只加评测。Apple M5，10 核，32 GiB，macOS 27.0 arm64，SQLite 3.54.0，Rust 1.101.0 Release，Bun 1.3.11。运行 `bun run perf:storage` 可复测全部场景，命令后可加场景列表，例如 `bun run perf:storage 200 1000 long`。
-- 全部使用临时库、合成数据和本地 Git 仓库。常规场景每个会话 10 轮，含用户输入、工具输出和回答。每轮评测丢弃前 3 次，取后 20 次的第 10、19、20 个有序样本。各操作新开连接，文件缓存已热，计时包含开库和事务，不含输入构造、关库和结果断言。
-- 每次循环先走完整保存路径修改首个会话的定长草稿，再给首个会话标题追加一个 ASCII 字符并完整保存。随后完整读取，再单独取出 JSON 文本核对，独立更新草稿，切至最后一个会话并切回。单会话没有切换。递增版本号偶尔会改变位数。取原文与恢复是分别计时的操作，不能将两者相减当作精确的解析耗时。
-- 写入量用每个新连接的 SQLite 缓存写页计数乘以页大小估算，不计回滚日志、文件系统和 SSD 内部写入。库文件大小含可复用空间。峰值 RSS 来自另起的原生测试进程，只读重开并完整加载一次，包含进程本身，不含造数、前端或界面渲染。
-- 逐次核对恢复内容与合成快照、执行回执和数据库原文，检查选中会话，最终重开核对草稿。附件写入后逐个回读校验。并发组验证每个读者只读到完整的旧版本或新版本。文件组核对每轮捕获数和去重后的总数。失败即停止并清理该场景。
-- 结果只覆盖本地存储。未测冷盘、真实窗口、前端序列化与恢复、模型服务、并发多写、长时间运行和其他机器。并发组直接在独立连接同时发起读写，应用内常规存储接口还有串行队列。仅凭这些数据不能给出用户可见延迟或迁移后的性能。
+- Based on `7becbc0ba`, only evaluation tests are performed. Apple M5, 10 cores, 32 GiB memory, macOS 27.0 arm64, SQLite 3.54.0, Rust 1.101.0. The release version is Bun 1.3.11. Run `bun run perf:storage` to re-test all scenarios. A list of scenarios can be added after the command, for example, `bun run perf:storage 200 1000 long`.
+- All operations use temporary libraries, synthetic data, and a local Git repository. In typical scenarios, each session consists of 10 rounds, including user input, tool output, and responses. In each round, the first 3 responses are discarded, and the 10th, 19th, and 20th samples from the last 20 responses are used. Each operation starts with a new connection, and the file cache is already hot. The timing includes the opening of the database and transaction processing, but does not include input construction, database closure, and result assertion.
+- In each loop, first save the entire path to modify the first session’s fixed-length draft. Then, append an ASCII character to the title of the first session and save it completely. After that, read the entire file, extract the JSON text separately, and verify it. Update the draft independently, then switch to the last session and back. There is no switching between individual sessions. The increment in the version number occasionally changes the number of digits. The operations of taking the original text and restoring it are calculated separately. The time difference between the two operations should not be subtracted to obtain an accurate parsing time.
+- The write volume is calculated by multiplying the number of write operations for each new connection with the estimated page size. This does not include rollback logs, file systems, or internal writes to SSDs. The library file size includes reusable space. The peak RSS comes from another native test process, which is read-only and loaded once, including the process itself, but excluding numerical calculations, front-end operations, or interface rendering.
+- Compare the recovered content with the synthetic snapshot, the executed receipt, and the original database records. Check the selected session, and finally re-open the draft for verification. Write the attachments and read them back one by one for verification. The concurrency group verifies that each reader only reads the complete old version or new version. The file group checks the number of captures in each round and the total number after deduplication. If there is a failure, stop immediately and clean up the scenario.
+- The results only cover local storage. Tests have not been conducted on cold disks, real windows, front-end serialization and recovery, model services, concurrent multi-writing, long-term operation, and other machines. The concurrency group directly initiates read and write operations at the same time through independent connections. There are also serial queues within the application’s conventional storage interfaces. These data alone cannot provide users with visible latency or performance after migration.

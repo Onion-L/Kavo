@@ -1,47 +1,47 @@
-# 工作区状态、恢复点与变更审查
+# Workspace state, restore points, and change review
 
-2026 年 12 月 30 日 UTC。在 1,000 个变更文件之间，往返切换末两项的中位耗时由 123.778 ms 降到 30.056 ms。5 个文件时多 1.303 ms，200 个文件时多 0.095 ms，三轮范围均重叠。小列表没有稳定提速。
+December 30, 2026 UTC. Among 1,000 change files, the median time for switching between the last two items has decreased from 123.778 ms to 30.056 ms. There is a 1.303 ms increase for 5 files, and a 0.095 ms increase for 200 files. The ranges for all three scenarios overlap. There is no significant improvement in performance for small lists.
 
-## 条件
+## Conditions
 
-沿用[自动保存评测](KAVO-4e72877-AUTOSAVE.md)的机器与依赖。以 `4e72877b2` 为起点，每组只对照相应改动，之前的会话优化与测试代码在双方保持一致。各组同机串行，先改前再改后，交替三轮。每轮 23 次，舍弃开头 3 次，排序后取第 10、19 个值为 p50、p95，再分别取三轮中位数。括号给出三轮 p50 范围，最大值覆盖每侧全部 60 个保留值。时间单位为 ms，倍数按未舍入的 p50 计算。
+The machines and dependencies used in the [Automatic Save Evaluation](KAVO-4e72877-AUTOSAVE.md) are retained. Starting from `4e72877b2`, each group only compares the corresponding changes. The previous session optimizations and test code are consistent in both sides. Each group works on the same machine in a serial manner, first making changes before and then after, in three alternating rounds. Each round consists of 23 iterations. The first 3 iterations are discarded. After sorting, the 10th and 19th values are taken as p50 and p95, respectively. Then, the medians of the three rounds are taken. The p50 ranges are given in parentheses. The maximum value covers all 60 retention values on each side. The time unit is milliseconds, and the multiples are calculated based on the unrounded p50 values.
 
-使用合成文件、临时主目录、本地热文件缓存。Git 与 SQLite 组使用独立的 Rust Release 测试程序。界面与补丁组使用 `sh tests/test.sh <测试文件> --release`，实查两边运行的原生测试宿主均为 `target/debug/nsh-app-kavo-native-test`。未接入模型或线上服务。表中无断言失败或意外执行端启动。各计时边界不同，不相加。
+Use synthetic files, temporary root directories, and local hot file caches. The Git and SQLite groups use separate Rust release test programs. The interface and patch groups are tested using `sh tests/test.sh <test-file> --release`. Both test hosts running on both sides are `target/debug/nsh-app-kavo-native-test`. No models or online services are involved. There are no assertion failures or unexpected backend starts in the table. The timing boundaries are different and not added together.
 
-## 工作区卡片
+## Workspace card
 
-计时包含核对目录、列举编辑器、查询 Git 和统计新增行。unborn 是已暂存文件但还没有提交，local 是本地有提交，remote 为本地设置 origin 的默认分支指向 main，未访问网络。每次检查仓库目录、工作树类型、当前分支、分支数量、比较基准和增删行数。每组结束逐字节核对暂存区没有被改写。
+The timing includes checking the directory, listing the editor, querying Git, and counting the number of added lines. "unborn" refers to files that have been saved but not yet committed; "local" refers to files that have been committed locally; "remote" refers to the default branch of the origin branch set locally, which points to "main", and no network access is required. Each time, the repository directory, worktree type, current branch, number of branches, comparison basis, and the number of added or deleted lines are checked. After each group is completed, the temporary storage area is checked byte by byte to ensure it has not been modified.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | unborn | 61.062（60.708–69.724） | 37.618（36.219–37.673） | 74.126 / 39.076 | 129.651 / 44.745 | 1.62× |
 | local | 86.603（80.955–96.781） | 58.692（57.496–66.586） | 90.176 / 65.764 | 124.013 / 93.166 | 1.48× |
 | remote | 86.614（81.420–89.586） | 49.874（49.590–57.824） | 89.051 / 52.341 | 172.193 / 59.183 | 1.74× |
 
-## 发送前保存工作区恢复点
+## Saving a workspace restore point before sending
 
-1,024 个 16 KiB 文件和 3 个小文件，每次改一个文件。capture 包括开库、读取前后各一次 HEAD、分支与暂存区核验、文件读取及提交。captureBytes 按 SQLite 缓存写页折算为字节，不含日志。每个独立进程完成后另起进程重开验证。功能反例覆盖切换到同一提交的另一分支、只移动 HEAD 和只修改暂存区。
+1,024 files of 16 KiB, and 3 small files. Each file is modified once. The “capture” process includes opening the database, reading the HEAD before and after the operation, verifying the branch and the temporary storage area, reading the files, and committing them. The “captureBytes” is converted to bytes based on the SQLite cache write page, excluding logs. After each independent process is completed, a new process is initiated for verification. Functional examples include switching to another branch for the same commit, only moving the HEAD, and only modifying the temporary storage area.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | capture | 74.309（72.617–74.926） | 57.622（57.017–57.831） | 78.933 / 59.813 | 84.991 / 75.046 | 1.29× |
 | captureBytes | 184320（184320–184320） | 184320（184320–184320） | 200704 / 200704 | 200704 / 200704 | 1.00× |
 
-## 切换变更文件
+## Navigating changed files
 
-1560 × 680 的无窗口测试，使用固定补丁，每个文件有 16 行。先用文件标签页选中末项并返回连续视图。往返切换末两项，从点击按钮计至下一项按钮的可用状态改变，每次计时后复制补丁核对对应内容。两份源码只在变更面板的当前文件与位置查找上有差异。首次测试副本引用目录外的字体被拒，另一次嵌套工程引入独立构建，均弃用。正式三轮使用相同工程下两份独立源码和同一宿主。
+1560 × 680 test without a window, using a fixed patch. Each file has 16 lines. First, select the last item using the file tab and return to the continuous view. Switch between the last two items, and the availability status of the next button changes after each timing. Copy the patch after each timing to verify the corresponding content. The two source codes differ only in the current file and location search in the change panel. The first test failed because the font was referenced outside the directory. Another test used a nested project with a separate build, which was also discarded. The official version uses the same project with two independent source codes and the same host.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | nav5 | 27.416（27.244–28.376） | 28.719（27.266–29.514） | 31.708 / 31.574 | 32.538 / 32.755 | 0.95× |
 | nav200 | 31.829（31.499–36.949） | 31.924（27.702–32.561） | 36.319 / 32.657 | 37.704 / 33.202 | 1.00× |
 | nav1000 | 123.778（118.812–128.941） | 30.056（26.905–32.998） | 128.464 / 33.071 | 132.537 / 33.321 | 4.12× |
 
-## 统计补丁行数
+## Counting patch lines
 
-直接调用界面中的统计函数，每份补丁含文件头。tiny、usual、lines、meg、wide 分别增删 3、300、50,000、20,000、1 行，每行正文分别为 15、60、6、90、1,000,000 个 ASCII 字符。tiny 取每批 100 次调用的平均耗时。hunks 有 5,000 个独立区块，各替换一行。每个样本检查新增、删除、原文与新文四个计数。另对比 5,000 份生成输入，覆盖多种换行符、不完整标头和非 ASCII 内容，结果全部相同。
+The statistical functions in the interface are called directly. Each patch contains a file header. The numbers “tiny”, “usual”, “lines”, “meg”, and “wide” correspond to 3, 300, 50,000, 20,000, and 1 lines of changes, respectively. The body of each line contains 15, 60, 6, 90, and 1,000,000 ASCII characters. The time taken for 100 calls per batch is used to calculate “tiny”. There are 5,000 independent chunks, each of which replaces one line. Each sample checks the counts of additions, deletions, original text, and new text. Additionally, 5,000 samples are compared, covering various line breakers, incomplete headers, and non-ASCII content. The results are all identical.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | tiny | 0.004（0.004–0.004） | 0.003（0.003–0.003） | 0.004 / 0.003 | 0.004 / 0.004 | 1.10× |
 | usual | 0.324（0.318–0.333） | 0.241（0.236–0.242） | 0.340 / 0.259 | 0.347 / 0.276 | 1.34× |
@@ -50,14 +50,14 @@
 | wide | 12.863（12.514–13.089） | 8.375（8.076–8.458） | 13.305 / 8.571 | 13.364 / 8.741 | 1.54× |
 | hunks | 3.042（3.015–3.056） | 2.834（2.830–2.875） | 3.064 / 2.879 | 3.100 / 2.935 | 1.07× |
 
-按正则拆分整段文本的试验发生超时，已弃用。重连时尝试减少复制，10,000 轮历史校验的 p50 从 17.074 ms 变为 16.843 ms，范围重叠，已撤回这部分试验代码。
+The experiment to split the entire text using regular expressions timed out and has been abandoned. During reconnection, attempts were made to reduce the copying process. The p50 value after 10,000 rounds of historical verification decreased from 17.074 ms to 16.843 ms. There is a range overlap, and this part of the experiment code has been withdrawn.
 
-## 复测与限制
+## Retest and limitations
 
-先设置 `RUSTUP_TOOLCHAIN=1.100.1`，对照旧代码时保留相同的测量程序和输入。
+First, set `RUSTUP_TOOLCHAIN=1.100.1`. Keep the same measurement programs and inputs as in the old code.
 
-- `cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml workspace_card_refresh -- --ignored --nocapture --test-threads=1` 测卡片刷新。
-- `bun run perf:storage checkpoint` 测恢复点，`bun run perf --review` 测文件导航。
-- `bun run check` 主测试集通过 859 项，跳过 14 项，失败和意外启动均为零。独立 Rust 测试通过 251 项，忽略 14 项，与主测试集有重叠。辅助功能树遍历自测通过，`git diff --check` 通过。
-- 最终工作区复跑了 `bun run perf --review`、`bun run perf --live`、`bun run perf --autosave` 和全部 12 组 `bun run perf:storage`。单轮 p50 分别为千文件导航 28.540 ms、2,000 轮对话更新 0.664 ms、5,000 个会话末项标题落盘 0.677 ms 和工作区恢复点 57.889 ms。单轮验收值不参与三轮对照的倍数计算。
-- 登录会话处于锁屏状态，无法从同一个打包版窗口核对最后一条答复与可用输入框。没有完整评分，未验证打包版启动、长期内存和能耗。未测用户实际操作、物理画面呈现、线上模型或其他平台。这些局部测量不能证明全项目提速 100 倍。
+- `cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml workspace_card_refresh -- --ignored --nocapture --test-threads=1` Testing the card refresh.
+- `bun run perf:storage checkpoint` – Tests the recovery point; `bun run perf --review` – Tests the file navigation.
+- The `bun run check` main test set passed 859 items, skipped 14 items, and there were zero failures and unexpected starts. The independent Rust tests passed 251 items, with 14 items ignored, and there is overlap with the main test set. The auxiliary feature tree traversal self-test passed, and `git diff --check` also passed.
+- The final workspace was rerun with the commands `bun run perf --review`, `bun run perf --live`, `bun run perf --autosave`, and all 12 sets of `bun run perf:storage`. The single-round p50 results were 28.540 ms for the thousand files navigation, 0.664 ms for 2,000 rounds of dialogue updates, 0.677 ms for the 5,000 session item titles, and 57.889 ms for the workspace recovery point. The single-round acceptance values were not included in the multiple calculations for the three rounds of comparison.
+- The login session is in a locked screen state, making it impossible to compare the last response with the available input fields from the same packaged version window. There is no complete scoring, and the startup, long-term memory usage, and energy consumption of the packaged version have not been verified. The actual operations of the user, the physical display, online models, or other platforms have not been tested. These partial measurements cannot prove that the overall performance has improved by 100 times.

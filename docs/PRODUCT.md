@@ -1,84 +1,84 @@
-# 产品需求与验收
+# Product requirements and acceptance
 
-<a id="当前支持范围"></a>
+<a id="current-support"></a>
 
-## 验收范围
+## Acceptance scope
 
-在同一项目用不同的本机助手并行工作，逐项核对授权、进度、结果和重开后的状态。根据实现、自动化测试和目标环境验收，标明已验证、未验证、受阻或未实现。原型、历史演示和供应商声明不能作为开放依据。
+Run different local assistants in parallel on the same project. Check each task's authorization, progress, results, and state after reopening. Use the implementation, automated tests, and acceptance checks in the target environment to mark each capability as verified, unverified, blocked, or unimplemented. Prototypes, past demonstrations, and vendor claims are insufficient grounds for enabling a feature.
 
-优先验收本地个人工作流。远程连接、群组协作、跨会话自动共享和画布须另立需求、单独验收。
+Prioritize local workflows for individual users. Remote connections, team collaboration, automatic sharing across sessions, and canvases require separate requirements and acceptance checks.
 
-## 运行中交互与审查验收
+## Interactions and review during execution
 
-- 运行中编辑待发消息、切换目标和调整顺序，交替回答、审批和补充本轮。核对每个动作只产生预期效果且仅生效一次，暂停、取消编辑、失败或重启后能区分已发、待发和独立草稿。
-- 跨文件批注与正文或附件一起排队。修改文件后重开历史，核对原摘录和失效提示。
-- 多终端交替输入，保持一个持续输出。切换、收起、关闭单个终端和完全退出时核对其他任务是否受影响。
+- During a run, edit queued messages, switch targets, and reorder messages. Alternate between answering questions, handling approvals, and adding input to the current turn. Check that each action has only its intended effect, exactly once. After pausing, canceling an edit, failing, or restarting, distinguish sent messages, queued messages, and independent drafts.
+- Queue annotations from multiple files with message text or attachments. Modify the files, reopen history, and check the original excerpts and warnings about stale references.
+- Alternate input across multiple terminals while keeping one continuously producing output. Check the effect on other tasks when switching terminals, collapsing the panel, closing one terminal, and quitting completely.
 
-## Codex 回归
+## Codex regression checks
 
-先在 Codex 验证，再逐端复测。使用独立配置和可丢弃项目，故障注入仅限隔离环境。
+Verify Codex first, then repeat for each backend. Use independent configuration and disposable projects. Inject faults only in isolation.
 
-| 场景 | 通过条件 |
+| Scenario | Pass criteria |
 | --- | --- |
-| D01 首次使用 | 从空配置进入两个独立任务，能判断所用目录、账号与执行端，彼此不共享私有材料 |
-| D02 模型选择 | 选择不同能力的模型，核对请求选择和实际反馈。缺少证据时不声称已生效 |
-| D03 起草 | 中文组字、长文粘贴和文件引用可组合使用。切换、搜索、重命名均不丢失草稿 |
-| D04 阅读 | 长回复生成时上翻、调窄窗口、切换会话，仍可定位原文、复制内容、核对工具和处理审批 |
-| D05 修改 | 对可验证的文件操作分别拒绝与允许，检查实际文件、授权范围和重复申请 |
-| D06 隔离 | 交错运行两个任务，在生成和待审批时分别停止其中之一，另一任务不受影响 |
-| D07 续聊 | 让不同线程分别记住不同的合成信息，不写入共享文件。完全退出后分别追问，核对信息归属 |
-| D08 异常 | 覆盖派发前后中断、程序失联、目录替换、登录失效和保存失败。禁止静默重试或丢失原稿 |
+| D01 First use | Start two independent tasks with an empty configuration. Identify each directory, account, and backend. Private material stays separate. |
+| D02 Model selection | Choose models with different capabilities. Check the requested selection against actual feedback. Never claim a choice took effect without evidence. |
+| D03 Drafting | Combine Chinese text composition, long pasted text, and file references. Preserve drafts through switching, searching, and renaming. |
+| D04 Reading | While a long reply streams, scroll up, narrow the window, and switch sessions. Users can still find the original text, copy it, inspect tools, and handle approvals. |
+| D05 Editing | Deny and allow verifiable file operations separately. Check the actual files, permission scope, and repeat requests. |
+| D06 Isolation | Interleave two tasks. Stop one during generation and, in a separate run, while awaiting approval. The other task remains unaffected. |
+| D07 Resuming | Give different threads distinct synthetic facts to remember without using shared files. Quit completely, ask each thread about its fact, and verify attribution. |
+| D08 Failures | Cover interruptions before and after dispatch, loss of contact with a program, directory replacement, expired login, and save failures. Preserve drafts and prohibit silent retries. |
 
-最终试用由开发者在真实工作流程中完成一次经授权的修改、审查、测试与次日续聊。记录不得不切到其他工具的环节及影响。
+For the final trial, a developer completes an authorized change, review, test, and next-day follow-up in a real workflow. Record where switching to another tool was necessary and what impact it had.
 
-## 多个执行端的验收
+## Acceptance across backends
 
-逐端验证独立使用、检测、权限、执行、停止与恢复，再验协作。
+Verify standalone use, detection, permissions, execution, stopping, and recovery for each backend before testing collaboration.
 
-<a id="opencode-首批必验"></a>
+<a id="initial-opencode-checks"></a>
 
 ### OpenCode
 
-未安装其他执行端时复测共同场景。另验路径含空格、程序不兼容、模型失效、恢复后配置重置和历史冲突。敏感操作遵守本次选择，跨端不复用审批。升级后能核对原端草稿和未决结果。
+Repeat shared scenarios with no other backend installed. Also test paths containing spaces, incompatible programs, unavailable models, configuration resets after recovery, and history conflicts. Sensitive operations must follow the current selection. Never reuse approvals across backends. After an upgrade, users must be able to check drafts and unresolved outcomes from the original backend.
 
-<a id="后续执行端"></a>
+<a id="additional-backends"></a>
 
 ### Claude Code
 
-核对受管策略、身份、命令实际权限、后台任务和丢失回执。
+Verify managed policies, identity, effective command permissions, background tasks, and missing receipts.
 
-### GLM Agent、Kimi Code、Antigravity、Grok Build 和 Pi
+### GLM Agent, Kimi Code, Antigravity, Grok Build, and Pi
 
-各端分别验证自定义路径、独立收藏、模型切换、首次发送、流式回复、停止、重开续聊和跨端交接。未授权的执行端不能因打开会话而启动。检测失败、审批失效和缺少原线程时，按[输入与附件](subsystems/WORKSPACE.md#输入与附件)核对消息与草稿。只统计可核对的本机用量，不能把上下文占用当作计费量。
+For each backend, verify custom paths, independent favorites, model switching, first send, streaming replies, stopping, resuming after reopening, and handoffs. Opening a session must never start an unauthorized backend. When detection fails, approval expires, or the original thread is missing, check messages and drafts against [Input and attachments](subsystems/WORKSPACE.md#input-and-attachments). Count only verifiable local usage. Context occupancy cannot establish billable usage.
 
-### 拟评估的执行端
+### Backends under consideration
 
-Gemini、Qwen 和自定义执行端须分别验证身份、计费、隔离、恢复和停用路径，只开放可证明的权限。
+Verify identity, billing, isolation, recovery, and deactivation separately for Gemini, Qwen, and custom backends. Enable only permissions that can be demonstrated.
 
-<a id="后续协作验收"></a>
+<a id="future-collaboration-checks"></a>
 
-### 同一会话协作
+### Collaboration within one session
 
-- 切换执行端时删减分享内容，中断并切回。删除的材料不得重新加入，原端沿自己的历史继续。
-- 单次委托须与持续切换、文件引用区分。仅在能事先说明共享范围、回传对象和费用（含多次调用）时启用。审查与规划须证明无法越权读写或调用工具，不能仅靠提示词。
-- 用受邀方独有的线索核对回传目标。模拟保存前后崩溃，未完成的工作不自动汇总，已完成的结果至多交回一次。
-- 从审查转为实现须重新确认目标和写入范围。停止、并发写入或回传失败时，原始结果仍可找回，其他会话仍可使用。
+- Trim shared content when switching backends, interrupt the handoff, and switch back. Removed material must stay out. The original backend continues from its own history.
+- Distinguish one-time delegation from a persistent switch and from a file reference. Enable delegation only when users can see in advance what is shared, who receives the result, and what it costs, including repeated calls. Reviews and planning must demonstrably prevent unauthorized reads, writes, and tool calls. Prompts alone are insufficient.
+- Verify the return destination using a clue known only to the invited participant. Simulate crashes before and after saving. Never summarize unfinished work automatically. Return completed results at most once.
+- Reconfirm the target and write scope before moving from review to implementation. After a stop, concurrent write, or failed return, original results must remain retrievable and other sessions usable.
 
-## 发布检查
+## Release checks
 
-每个目标平台分别从安装后的应用验收，区分本地替身、真实执行端和原生窗口。每项记录通过、失败、受阻或未测，附合成输入和脱敏证据。
+Test the installed app separately on each target platform. Distinguish local test doubles, live backends, and native windows. Record each check as passed, failed, blocked, or untested, with synthetic inputs and redacted evidence.
 
-| 验收 | 发布前须证实 |
+| Check | Required evidence |
 | --- | --- |
-| AC-01 项目 | 移除后重新添加同一目录可找回工作，目录失效仍能读取历史 |
-| AC-02 执行端 | 可区分未检测、未登录、能力不足和连接失败，不静默切换计费方式 |
-| AC-03 会话 | 新建、归档、删除与恢复只影响明确选择的对象 |
-| AC-04 输入输出 | 输入意图无歧义，添加与发出之间发生的文件越界能被拦截 |
-| AC-05 并发 | 内容和状态归属正确，工作区写入冲突可被识别 |
-| AC-06 权限 | 危险操作有明确授权，后台请求不劫持当前输入 |
-| AC-07 停止 | 中断只影响原任务，保留已产生的结果 |
-| AC-08 恢复 | 离线可读，恢复后能核实原线程和实际选择 |
-| AC-09 断线 | 结果不明时可人工核对，不能自动重复执行 |
-| AC-10 桌面生命周期 | 桌面启动、关闭再开、带任务退出及退出取消均不改变任务归属 |
+| AC-01 Projects | Removing and adding the same directory restores work. History remains readable if the directory becomes unavailable. |
+| AC-02 Backends | Users can distinguish an undetected backend, missing login, insufficient capabilities, and connection failure. Billing methods never change silently. |
+| AC-03 Sessions | Creation, archiving, deletion, and restoration affect only the explicitly selected targets. |
+| AC-04 Input and output | Input intent is unambiguous. Files that move outside the allowed scope between selection and sending are blocked. |
+| AC-05 Concurrency | Content and state belong to the correct tasks. Workspace write conflicts are detectable. |
+| AC-06 Permissions | Dangerous actions have explicit authorization. Background requests never take over current input. |
+| AC-07 Stopping | Interruptions affect only the original task and preserve existing results. |
+| AC-08 Recovery | Records are readable offline. Users can verify the original thread and actual selections after recovery. |
+| AC-09 Disconnection | Users can investigate unknown outcomes manually. Operations never repeat automatically. |
+| AC-10 Desktop lifecycle | Desktop launch, closing and reopening, quitting with active tasks, and canceling quit all preserve task ownership. |
 
-授权范围扩大、任务串线、重复派发或数据不可恢复时阻止发布。性能风险按[评测规则](perf/EVALUATION.md)判读，发布证据按[维护要求](DEVELOPMENT.md#发布与交接)保存。
+Block release if permissions expand unexpectedly, tasks interfere with one another, requests are dispatched twice, or data cannot be recovered. Assess performance risks using the [evaluation rules](perf/EVALUATION.md) and retain release evidence under the [maintenance requirements](DEVELOPMENT.md#releases-and-handover).

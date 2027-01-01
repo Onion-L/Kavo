@@ -1,159 +1,159 @@
-# 万轮会话的请求保存与回执登记
+# Saving requests and recording receipts in a 10,000-turn session
 
-2026-12-30，原生 SQLite 存储层，合成数据。
+2026-12-30, Native SQLite storage layer, synthetic data.
 
-## 结论
+## Conclusion
 
-在已有 10,000 轮的单个会话继续发请求，**请求开始、首段写入、完成保存的 p50 分别从 35.327、36.116、35.590 ms 降到 0.602、0.646、0.579 ms**，耗时缩短约 98%。对应 p95 的三轮中位数为 0.740、0.790、0.710 ms。仍有少量慢样本，三项各自最慢为 3.736、3.835、0.903 ms。连续追加同一条回复的 p50 为 0.404 ms。
+Continuing requests in a single session with 10,000 existing turns, **p50 for request start, first chunk write, and completion save fell from 35.327, 36.116, and 35.590 ms to 0.602, 0.646, and 0.579 ms**, about 98% faster. Median p95 values across three runs were 0.740, 0.790, and 0.710 ms. A few slow samples remained, peaking at 3.736, 3.835, and 0.903 ms respectively. Continuous appends to the same reply had a p50 of 0.404 ms.
 
-此前三次保存都会读取当前会话的全部历史，再复制已保存的轮次。1,024 轮回归用例在改前仅保存新请求就读取了 363 页中的 359 页。现在常规单轮提交只读该会话的末轮，按原序号增量写入。绑定和可能执行两次回执登记也避免了重复加载，p50 分别为 0.712 和 0.425 ms。涉及保留历史、待答问题或切换执行端等情况仍可走完整校验。
+In the previous three saves, the entire history of the current session was read, and the saved iterations were copied. The 1,024 regression cases before the change only read 359 pages out of 363 pages, which were saved for new requests. Now, for a regular single iteration, only the last iteration of the session is read, and the data is written in the original sequence. The binding and the possibility of executing the receipt registration twice also avoid duplicate loading. The values for p50 were 0.712 and 0.425 ms, respectively. In cases involving retaining history, pending questions, or switching backends, the full verification process can still be carried out.
 
-**派发前校验仍需 30.060 ms**，与改前的 29.165 ms 处于相近范围。为支持线程恢复和历史回复比对，这一步仍会读取历史并构建按执行端轮次标识查找的回复表。写入路径仍读取会话目录，因此单会话万轮的结果不能外推到万会话同时存在的场景。
+**The verification step before distribution still takes 30.060 ms**, which is within the same range as the previous 29.165 ms. To support thread recovery and comparison with historical responses, this step still involves reading historical data and constructing a response table based on the identifier of each execution round. The write path still reads from the session directory; therefore, the results from a single session across thousands of rounds cannot be extrapolated to scenarios where thousands of sessions are active simultaneously.
 
-## 成本与校验
+## Cost and verification
 
-- 为防止复用未加载的轮次键，新增会话内轮次键唯一索引。请求开始写页从 32 增到 36 KiB，首段和完成保存分别维持 28 和 40 KiB。万会话、十万轮的最终库从 137.30 增至 138.84 MiB，约增加 1.1%。已有分表库缺少该索引时，会在首次需要按索引校验追加的事务中补建，稳态采样不包含这笔一次性开销。
-- 空库与短会话库的体积按两位小数计算增幅超过一成。复跑后核对原始字节与 SQLite `dbstat`，空库为 56 → 60 KiB，短会话为 96 → 100 KiB，均只增加了索引的一个 4 KiB 页。主表使用评测器已四舍五入到 0.01 MiB 的体积。
-- 两份程序各跑 12 个场景、每场景 3 轮，共 72 次，失败 0 次，意外执行端启动 0 次。单独用 10,000 个会话的 v17 合成旧库做了一次迁移，耗时 6.17 秒，核对了 300,000 条消息、完整快照、选择、最新草稿和备份。
-- 回归测试覆盖历史键冲突、旧草稿、补建索引、回执阶段以及完成保存失败后的事务回滚。另用独立连接的缓存未命中页数约束这几次写入，避免将机器速度作为测试通过条件。
+- To prevent the reuse of unloaded turn keys, a unique index for turn keys within a session has been added. The write page size for request starts from 32 KiB, increasing to 36 KiB. The first segment and completion storage are maintained at 28 KiB and 40 KiB, respectively. The final database size for ten thousand sessions and one hundred thousand rounds has increased from 137.30 MiB to 138.84 MiB, a decrease of approximately 1.1%. If the existing sub-table databases lack this index, it will be added during the first transaction that requires index-based verification. This one-time cost is not included in the steady-state sampling.
+- The volume of the empty database and the short session database increased by more than 10%. After rerunning the test, the comparison between the original bytes and SQLite `dbstat` showed that the empty database increased from 56 to 60 KiB, and the short session database increased from 96 to 100 KiB. Both cases only had an increase of one 4 KiB page in the index. The volume of the main table, as measured using the benchmark, was rounded to 0.01 MiB.
+- Each program ran 12 scenarios for 3 rounds each, totaling 72 runs, 0 failures, and 0 unexpected backend launches. A separate migration of a synthetic legacy v17 database with 10,000 sessions took 6.17 seconds. We verified 300,000 messages, the full snapshot, selection, latest drafts, and backup.
+- Regression testing covers historical key conflicts, old drafts, supplementary index construction, the receipt phase, as well as transaction rollback after the save operation fails. Additionally, independent connected cache misses are used to constrain these write operations, to avoid using machine speed as a condition for passing the test.
 
-## 如何复测
+## How to retest
 
-在工作区 7becbc0ba 的分表和流式追加优化之上，先用更新后的评测程序构建基线，再构建本次优化版。使用同一台 Apple M5、10 核、32 GiB、macOS 27.0 arm64，SQLite 3.54.0、Rust 1.101.0、Bun 1.3.11。两份 Release 产物串行运行，主评测每轮先运行优化版，再运行基线版，共三轮。每个场景使用独立临时库和合成数据。可用 `bun run perf:storage stream10 stream10000` 复测请求各阶段，`bun run perf:storage` 运行全部 12 个场景。
+In addition to the optimization of the dashboard and streaming functions in the workspace 7becbc0ba, we first built a baseline using the updated evaluation tool, and then built the optimized version. The same Apple M5 device was used, with 10 cores, 32 GiB of memory, macOS 27.0 arm64, SQLite 3.54.0, Rust 1.101.0, and Bun 1.3.11. Two versions of the application were run in series. The optimized version was run first in each round of evaluation, followed by the baseline version. A total of three rounds were conducted. Each scenario used separate temporary libraries and synthetic data. The `bun run perf:storage stream10 stream10000` command was used to re-test each stage, and `bun run perf:storage` was used to run all 12 scenarios.
 
-短会话从 10 轮开始，长会话从 10,000 轮开始。每个初始轮次包含用户输入、工具输出和回复。每轮评测在同一会话依次完成 23 个新请求，每个请求都经过以下步骤。
+Short sessions start with 10 rounds, while long sessions begin with 10,000 rounds. Each initial round includes user input, tool output, and responses. In each round, 23 new requests are completed within the same session, and each request follows these steps.
 
-1. `start` 持久化待发请求并更新草稿。
-2. `verify` 核验派发目标，检查此前轮次数量。该读操作仍需为线程恢复和历史回复核对准备原始记录。
-3. `bound` 和 `possible` 分别记录线程已绑定和请求可能已执行，执行端由本地测试代码模拟。
-4. `first` 首次保存 256 字节回复及执行端轮次标识。第一个请求另执行 23 次 `stream`，每次向同一回复追加 256 字节。每次写入后另开连接核对正文。
-5. `settle` 同时更新最终正文、耗时和完成状态，清理回执。全部请求完成后完整重开并比对整个快照及回执。
+1. `start`: Persistently pending a request and update the draft.
+2. `verify` – Verify the distribution targets and check the number of previous rounds. This read operation still requires preparing the original records for thread recovery and historical responses.
+3. `bound` and `possible` are used to record whether the thread has been bound and whether the request has been executed. The backend is simulated using local test code.
+4. `first`: Indicates the first save, with a 256-byte response and identification of the execution session. The first request is executed 23 times for the `stream` function. Each time, 256 bytes are added to the same response. After each write operation, open a new connection and verify the text content.
+5. The `settle` function also updates the final text, duration, and completion status. After all requests are completed, the process restarts and a comparison is performed on the entire snapshot and the confirmation message.
 
-每项前三次预热，之后采样 20 次。热文件缓存，计入开库和原生存储接口，排除输入构造、关库和额外断言。派发前校验使用评测器统一的开库方式。结果不含界面、前端序列化、真实模型、网络或工具执行时间。测试工程使用只读模式，未包含真实仓库的文件捕获耗时。各项中位数不能直接相加作为一次完整请求的延迟。
+For each item, the first three samples are warmed up, followed by 20 samples. Hot file caching is included in the database opening and native storage interfaces. Input processing, database closing, and additional assertions are excluded from this calculation. Perform pre-distribution verification using a unified method for database initialization. The results do not include information on interface complexity, front-end serialization, actual model size, network performance, or execution time of tools. The test project uses read-only mode, and does not include the time taken for file capture from the real repository. The medians of each item cannot be directly added together to represent the latency of a single, complete request.
 
-各表耗时为三轮 p50 的中位数 / 三轮 p95 的中位数，括号内为各轮 p50 范围。写页按 SQLite 缓存写页数乘页大小折算，未含日志和文件系统开销。首次写入、库体积和独立进程重开 RSS 每轮各测一次，列出中位数与范围。此前[流式写入报告](STORAGE-STREAMING.md)仅对单条回复连续追加采样，首尾各阶段只测一次，本次以重新测量的同条件基线为准。
+The time consumption for each table is based on the median of the p50 and p95 values for each round, with the p50 range indicated within parentheses. The page count is calculated by multiplying the SQLite cache write count by the page size, excluding the overhead of logging and the file system. The first write, database size, and reopening of the independent process are measured each round, with the median and range listed. Previously, the [Streaming Write Report](STORAGE-STREAMING.md) only measured continuous sampling for individual replies, with only one measurement taken at the beginning and end of each phase. This time, the measurement is based on the same conditions as before.
 
-## 轮次保存与派发校验
+## Turn persistence and dispatch validation
 
-| 场景与操作 | 优化前 ms | 优化后 ms | 写页 KiB |
+| Scenario and operation | Before (ms) | After (ms) | Pages written (KiB) |
 | --- | ---: | ---: | ---: |
-| 万轮续写 · 请求开始 | 35.327 / 55.925 （34.349–40.188） | 0.602 / 0.740 （0.541–0.625） | 32 → 36 |
-| 万轮续写 · 派发前校验 | 29.165 / 48.057 （28.339–31.413） | 30.060 / 30.341 （29.336–31.684） | — |
-| 万轮续写 · 登记绑定回执 | 28.712 / 32.892 （27.885–30.398） | 0.712 / 0.774 （0.613–0.719） | 12 → 12 |
-| 万轮续写 · 登记可能执行回执 | 28.637 / 30.989 （27.572–29.863） | 0.425 / 0.508 （0.369–0.442） | 8 → 8 |
-| 万轮续写 · 首段写入 | 36.116 / 37.598 （34.430–38.593） | 0.646 / 0.790 （0.599–0.743） | 28 → 28 |
-| 万轮续写 · 连续追加 | 0.434 / 0.757 （0.387–0.503） | 0.404 / 0.470 （0.358–0.416） | 20 → 20 |
-| 万轮续写 · 完成保存 | 35.590 / 37.842 （34.325–39.209） | 0.579 / 0.710 （0.544–0.604） | 40 → 40 |
-| 短会话 · 请求开始 | 0.523 / 0.637 （0.501–0.611） | 0.521 / 0.615 （0.477–0.601） | 32 → 36 |
-| 短会话 · 派发前校验 | 0.179 / 0.223 （0.177–0.215） | 0.186 / 0.230 （0.176–0.189） | — |
-| 短会话 · 登记绑定回执 | 0.371 / 0.470 （0.362–0.412） | 0.318 / 0.418 （0.302–0.323） | 12 → 12 |
-| 短会话 · 登记可能执行回执 | 0.363 / 0.414 （0.338–0.426） | 0.297 / 0.444 （0.285–0.313） | 8 → 8 |
-| 短会话 · 首段写入 | 0.545 / 0.716 （0.531–0.630） | 0.470 / 0.599 （0.460–0.615） | 28 → 28 |
-| 短会话 · 连续追加 | 0.412 / 0.511 （0.368–0.483） | 0.387 / 0.472 （0.371–0.402） | 20 → 20 |
-| 短会话 · 完成保存 | 0.529 / 0.607 （0.505–0.626） | 0.494 / 0.557 （0.456–0.571） | 40 → 40 |
+| Append after 10,000 turns · Start request | 35.327 / 55.925 （34.349–40.188） | 0.602 / 0.740 （0.541–0.625） | 32 → 36 |
+| Append after 10,000 turns · Pre-dispatch validation | 29.165 / 48.057 （28.339–31.413） | 30.060 / 30.341 （29.336–31.684） | — |
+| Append after 10,000 turns · Record binding receipt | 28.712 / 32.892 （27.885–30.398） | 0.712 / 0.774 （0.613–0.719） | 12 → 12 |
+| Append after 10,000 turns · Record possible execution receipt | 28.637 / 30.989 （27.572–29.863） | 0.425 / 0.508 （0.369–0.442） | 8 → 8 |
+| Append after 10,000 turns · Write first chunk | 36.116 / 37.598 （34.430–38.593） | 0.646 / 0.790 （0.599–0.743） | 28 → 28 |
+| Append after 10,000 turns · Continuous appends | 0.434 / 0.757 （0.387–0.503） | 0.404 / 0.470 （0.358–0.416） | 20 → 20 |
+| Append after 10,000 turns · Save completion | 35.590 / 37.842 （34.325–39.209） | 0.579 / 0.710 （0.544–0.604） | 40 → 40 |
+| Short Conversation · Request Begins | 0.523 / 0.637 （0.501–0.611） | 0.521 / 0.615 （0.477–0.601） | 32 → 36 |
+| Short Conversation · Pre-distribution Verification | 0.179 / 0.223 （0.177–0.215） | 0.186 / 0.230 （0.176–0.189） | — |
+| Short Conversation · Registration Binding Receipt | 0.371 / 0.470 （0.362–0.412） | 0.318 / 0.418 （0.302–0.323） | 12 → 12 |
+| Short Conversation · Registration may result in a receipt | 0.363 / 0.414 （0.338–0.426） | 0.297 / 0.444 （0.285–0.313） | 8 → 8 |
+| Short Conversations · First Paragraph Writing | 0.545 / 0.716 （0.531–0.630） | 0.470 / 0.599 （0.460–0.615） | 28 → 28 |
+| Short Conversations · Continuous Additions | 0.412 / 0.511 （0.368–0.483） | 0.387 / 0.472 （0.371–0.402） | 20 → 20 |
+| Short Conversation · Completed Save | 0.529 / 0.607 （0.505–0.626） | 0.494 / 0.557 （0.456–0.571） | 40 → 40 |
 
-## 反向复测
+## Retesting in reverse order
 
-主评测的文件捕获耗时从 80.828 增至 96.577 ms，三轮范围重叠。为检查运行顺序的影响，另取万轮续写和文件捕获两个场景，每轮先运行基线版，再运行优化版，共三轮、12 次，失败 0 次。复测时观察到多进程 Rust 编译，以下结果单列。三项写入的 p50 仍低于 0.8 ms，p95 均超过 1 ms，单次请求开始最慢 4.501 ms。文件捕获的耗时差异未稳定复现，无法据此判定有提升或退化。
+File capture in the main evaluation rose from 80.828 to 96.577 ms, with overlapping three-run ranges. To check order effects, we repeated appends to a 10,000-turn session and file capture, baseline first each round. Across three rounds there were 12 runs and 0 failures. Concurrent Rust compilation was observed during retesting, so these figures are separate. All three write p50 values remained under 0.8 ms and p95 exceeded 1 ms. The slowest request start was 4.501 ms. The file capture difference was inconsistent and establishes neither improvement nor regression.
 
-| 操作 | 优化前 ms | 优化后 ms |
+| Operation | Before (ms) | After (ms) |
 | --- | ---: | ---: |
-| 请求开始 | 69.182 / 92.778 （54.729–74.133） | 0.780 / 1.431 （0.735–0.823） |
-| 首段写入 | 70.051 / 97.218 （63.052–92.225） | 0.767 / 1.310 （0.763–0.811） |
-| 完成保存 | 66.782 / 100.589 （60.810–69.448） | 0.760 / 1.490 （0.700–0.772） |
-| 派发前校验 | 53.644 / 89.349 （48.688–64.968） | 50.204 / 74.862 （49.570–58.498） |
-| 文件捕获 | 185.233 / 241.786 （181.340–189.149） | 179.578 / 225.260 （176.098–187.624） |
+| Request started | 69.182 / 92.778 （54.729–74.133） | 0.780 / 1.431 （0.735–0.823） |
+| Write the first paragraph | 70.051 / 97.218 （63.052–92.225） | 0.767 / 1.310 （0.763–0.811） |
+| Complete and save | 66.782 / 100.589 （60.810–69.448） | 0.760 / 1.490 （0.700–0.772） |
+| Pre-distribution verification | 53.644 / 89.349 （48.688–64.968） | 50.204 / 74.862 （49.570–58.498） |
+| File Capture | 185.233 / 241.786 （181.340–189.149） | 179.578 / 225.260 （176.098–187.624） |
 
-## 其余存储场景
+## Other storage scenarios
 
-| 场景与操作 | 优化前 ms | 优化后 ms | 写页 KiB |
+| Scenario and operation | Before (ms) | After (ms) | Pages written (KiB) |
 | --- | ---: | ---: | ---: |
-| 空库 · 恢复 | 0.091 / 0.115 （0.091–0.103） | 0.091 / 0.100 （0.089–0.091） | — |
-| 1 会话 · 工作区头 | 0.087 / 0.116 （0.084–0.087） | 0.084 / 0.116 （0.083–0.084） | — |
-| 1 会话 · 恢复 | 0.173 / 0.231 （0.162–0.174） | 0.157 / 0.212 （0.155–0.158） | — |
-| 1 会话 · 通用保存草稿 | 0.335 / 0.535 （0.329–0.407） | 0.328 / 0.401 （0.314–0.335） | 20 → 20 |
-| 1 会话 · 标题增加一字节 | 0.358 / 0.705 （0.335–0.389） | 0.329 / 0.387 （0.311–0.343） | 20 → 20 |
-| 1 会话 · 仅保存文字 | 0.272 / 0.355 （0.270–0.313） | 0.275 / 0.330 （0.272–0.287） | 12 → 12 |
-| 200 会话 · 工作区头 | 0.093 / 0.132 （0.088–0.100） | 0.085 / 0.103 （0.084–0.088） | — |
-| 200 会话 · 恢复 | 0.506 / 0.541 （0.491–0.538） | 0.469 / 0.530 （0.465–0.492） | — |
-| 200 会话 · 读取一页 | 0.171 / 0.263 （0.158–0.174） | 0.147 / 0.183 （0.144–0.156） | — |
-| 200 会话 · 通用保存草稿 | 0.416 / 0.534 （0.412–0.420） | 0.374 / 0.437 （0.369–0.391） | 20 → 20 |
-| 200 会话 · 标题增加一字节 | 0.401 / 0.472 （0.378–0.414） | 0.378 / 0.431 （0.359–0.382） | 20 → 20 |
-| 200 会话 · 仅保存文字 | 0.350 / 0.483 （0.329–0.356） | 0.307 / 0.388 （0.289–0.317） | 12 → 12 |
-| 200 会话 · 切换选择 | 0.294 / 0.530 （0.278–0.300） | 0.262 / 0.302 （0.258–0.271） | 8 → 8 |
-| 千会话 · 工作区头 | 0.133 / 0.178 （0.122–0.137） | 0.096 / 0.141 （0.090–0.117） | — |
-| 千会话 · 恢复 | 1.835 / 2.174 （1.806–1.868） | 1.745 / 1.877 （1.707–1.820） | — |
-| 千会话 · 读取一页 | 0.275 / 0.336 （0.255–0.275） | 0.189 / 0.244 （0.165–0.224） | — |
-| 千会话 · 通用保存草稿 | 0.441 / 0.607 （0.409–0.462） | 0.380 / 0.495 （0.359–0.423） | 20 → 20 |
-| 千会话 · 标题增加一字节 | 0.416 / 0.530 （0.377–0.433） | 0.360 / 0.441 （0.344–0.385） | 20 → 20 |
-| 千会话 · 仅保存文字 | 0.419 / 0.488 （0.403–0.449） | 0.354 / 0.393 （0.318–0.383） | 12 → 12 |
-| 千会话 · 切换选择 | 0.320 / 0.435 （0.295–0.333） | 0.278 / 0.329 （0.250–0.286） | 8 → 8 |
-| 五千会话 · 工作区头 | 0.176 / 0.264 （0.172–0.219） | 0.168 / 0.247 （0.163–0.200） | — |
-| 五千会话 · 恢复 | 9.239 / 9.795 （8.813–9.532） | 9.072 / 9.270 （8.848–9.282） | — |
-| 五千会话 · 读取一页 | 0.387 / 0.459 （0.322–0.400） | 0.315 / 0.384 （0.309–0.354） | — |
-| 五千会话 · 通用保存草稿 | 0.474 / 0.639 （0.448–0.512） | 0.437 / 0.518 （0.429–0.449） | 20 → 20 |
-| 五千会话 · 标题增加一字节 | 0.456 / 0.545 （0.435–0.470） | 0.421 / 0.499 （0.414–0.432） | 20 → 20 |
-| 五千会话 · 仅保存文字 | 0.508 / 0.546 （0.455–0.524） | 0.444 / 0.479 （0.433–0.483） | 12 → 12 |
-| 五千会话 · 切换选择 | 0.352 / 0.424 （0.347–0.360） | 0.319 / 0.372 （0.312–0.358） | 8 → 8 |
-| 万会话 · 工作区头 | 0.174 / 0.234 （0.168–0.378） | 0.206 / 0.337 （0.203–0.214） | — |
-| 万会话 · 恢复 | 21.797 / 26.212 （17.450–28.727） | 19.556 / 24.650 （18.630–21.075） | — |
-| 万会话 · 读取一页 | 0.358 / 0.441 （0.336–0.500） | 0.372 / 0.742 （0.351–0.386） | — |
-| 万会话 · 通用保存草稿 | 0.455 / 0.546 （0.435–0.713） | 0.463 / 0.725 （0.454–0.474） | 20 → 20 |
-| 万会话 · 标题增加一字节 | 0.428 / 0.490 （0.418–0.564） | 0.443 / 0.532 （0.404–0.466） | 20 → 20 |
-| 万会话 · 仅保存文字 | 0.473 / 0.531 （0.454–0.634） | 0.493 / 0.740 （0.470–0.524） | 12 → 12 |
-| 万会话 · 切换选择 | 0.328 / 0.378 （0.321–0.535） | 0.350 / 0.577 （0.340–0.361） | 8 → 8 |
-| 单会话万轮 · 工作区头 | 0.082 / 0.092 （0.082–0.099） | 0.083 / 0.099 （0.082–0.086） | — |
-| 单会话万轮 · 恢复 | 0.194 / 0.270 （0.192–0.248） | 0.201 / 0.246 （0.190–0.206） | — |
-| 单会话万轮 · 读取一页 | 0.178 / 0.208 （0.174–0.197） | 0.176 / 0.201 （0.172–0.179） | — |
-| 单会话万轮 · 通用保存草稿 | 0.354 / 0.447 （0.344–0.416） | 0.360 / 0.432 （0.339–0.385） | 20 → 20 |
-| 单会话万轮 · 标题增加一字节 | 0.356 / 0.440 （0.337–0.409） | 0.353 / 0.390 （0.337–0.404） | 20 → 20 |
-| 单会话万轮 · 仅保存文字 | 0.304 / 0.408 （0.278–0.345） | 0.294 / 0.362 （0.284–0.315） | 12 → 12 |
-| 附件 · 工作区头 | 0.093 / 0.120 （0.092–0.126） | 0.113 / 0.170 （0.094–0.119） | — |
-| 附件 · 恢复 | 2.089 / 2.174 （2.035–2.220） | 2.117 / 2.237 （2.070–2.199） | — |
-| 附件 · 读取一页 | 0.199 / 0.277 （0.189–0.259） | 0.246 / 0.354 （0.189–0.311） | — |
-| 附件 · 通用保存草稿 | 0.390 / 0.460 （0.383–0.435） | 0.425 / 0.488 （0.405–0.433） | 20 → 20 |
-| 附件 · 标题增加一字节 | 0.372 / 0.474 （0.369–0.428） | 0.409 / 0.451 （0.395–0.419） | 20 → 20 |
-| 附件 · 仅保存文字 | 0.349 / 0.408 （0.340–0.385） | 0.393 / 0.507 （0.361–0.420） | 12 → 12 |
-| 附件 · 切换选择 | 0.280 / 0.305 （0.263–0.311） | 0.302 / 0.366 （0.289–0.317） | 8 → 8 |
-| 并发 · 读一 | 2.334 / 3.207 （2.328–2.574） | 2.292 / 2.637 （2.248–2.999） | — |
-| 并发 · 读二 | 2.348 / 3.053 （2.337–2.534） | 2.312 / 2.581 （2.254–2.688） | — |
-| 并发 · 写 | 4.426 / 4.704 （4.399–4.485） | 4.457 / 4.774 （4.398–4.723） | 20 → 20 |
-| 文件捕获 · 捕获 | 80.828 / 85.012 （80.680–102.803） | 96.577 / 101.241 （85.076–102.173） | 172 → 176 |
+| Empty database · Restore | 0.091 / 0.115 （0.091–0.103） | 0.091 / 0.100 （0.089–0.091） | — |
+| 1 session · Workspace header | 0.087 / 0.116 （0.084–0.087） | 0.084 / 0.116 （0.083–0.084） | — |
+| 1 session · Restore | 0.173 / 0.231 （0.162–0.174） | 0.157 / 0.212 （0.155–0.158） | — |
+| 1 session · Save draft via general path | 0.335 / 0.535 （0.329–0.407） | 0.328 / 0.401 （0.314–0.335） | 20 → 20 |
+| 1 session · Add one byte to the title | 0.358 / 0.705 （0.335–0.389） | 0.329 / 0.387 （0.311–0.343） | 20 → 20 |
+| 1 session · Save text only | 0.272 / 0.355 （0.270–0.313） | 0.275 / 0.330 （0.272–0.287） | 12 → 12 |
+| 200 sessions · Workspace header | 0.093 / 0.132 （0.088–0.100） | 0.085 / 0.103 （0.084–0.088） | — |
+| 200 sessions · Restore | 0.506 / 0.541 （0.491–0.538） | 0.469 / 0.530 （0.465–0.492） | — |
+| 200 sessions · Read one page | 0.171 / 0.263 （0.158–0.174） | 0.147 / 0.183 （0.144–0.156） | — |
+| 200 sessions · Save draft via general path | 0.416 / 0.534 （0.412–0.420） | 0.374 / 0.437 （0.369–0.391） | 20 → 20 |
+| 200 sessions · Add one byte to the title | 0.401 / 0.472 （0.378–0.414） | 0.378 / 0.431 （0.359–0.382） | 20 → 20 |
+| 200 sessions · Save text only | 0.350 / 0.483 （0.329–0.356） | 0.307 / 0.388 （0.289–0.317） | 12 → 12 |
+| 200 sessions · Change selection | 0.294 / 0.530 （0.278–0.300） | 0.262 / 0.302 （0.258–0.271） | 8 → 8 |
+| 1,000 sessions · Workspace header | 0.133 / 0.178 （0.122–0.137） | 0.096 / 0.141 （0.090–0.117） | — |
+| 1,000 sessions · Restore | 1.835 / 2.174 （1.806–1.868） | 1.745 / 1.877 （1.707–1.820） | — |
+| 1,000 sessions · Read one page | 0.275 / 0.336 （0.255–0.275） | 0.189 / 0.244 （0.165–0.224） | — |
+| 1,000 sessions · Save draft via general path | 0.441 / 0.607 （0.409–0.462） | 0.380 / 0.495 （0.359–0.423） | 20 → 20 |
+| 1,000 sessions · Add one byte to the title | 0.416 / 0.530 （0.377–0.433） | 0.360 / 0.441 （0.344–0.385） | 20 → 20 |
+| 1,000 sessions · Save text only | 0.419 / 0.488 （0.403–0.449） | 0.354 / 0.393 （0.318–0.383） | 12 → 12 |
+| 1,000 sessions · Change selection | 0.320 / 0.435 （0.295–0.333） | 0.278 / 0.329 （0.250–0.286） | 8 → 8 |
+| 5,000 sessions · Workspace header | 0.176 / 0.264 （0.172–0.219） | 0.168 / 0.247 （0.163–0.200） | — |
+| 5,000 sessions · Restore | 9.239 / 9.795 （8.813–9.532） | 9.072 / 9.270 （8.848–9.282） | — |
+| 5,000 sessions · Read one page | 0.387 / 0.459 （0.322–0.400） | 0.315 / 0.384 （0.309–0.354） | — |
+| 5,000 sessions · Save draft via general path | 0.474 / 0.639 （0.448–0.512） | 0.437 / 0.518 （0.429–0.449） | 20 → 20 |
+| 5,000 sessions · Add one byte to the title | 0.456 / 0.545 （0.435–0.470） | 0.421 / 0.499 （0.414–0.432） | 20 → 20 |
+| 5,000 sessions · Save text only | 0.508 / 0.546 （0.455–0.524） | 0.444 / 0.479 （0.433–0.483） | 12 → 12 |
+| 5,000 sessions · Change selection | 0.352 / 0.424 （0.347–0.360） | 0.319 / 0.372 （0.312–0.358） | 8 → 8 |
+| 10,000 sessions · Workspace header | 0.174 / 0.234 （0.168–0.378） | 0.206 / 0.337 （0.203–0.214） | — |
+| 10,000 sessions · Restore | 21.797 / 26.212 （17.450–28.727） | 19.556 / 24.650 （18.630–21.075） | — |
+| 10,000 sessions · Read one page | 0.358 / 0.441 （0.336–0.500） | 0.372 / 0.742 （0.351–0.386） | — |
+| 10,000 sessions · Save draft via general path | 0.455 / 0.546 （0.435–0.713） | 0.463 / 0.725 （0.454–0.474） | 20 → 20 |
+| 10,000 sessions · Add one byte to the title | 0.428 / 0.490 （0.418–0.564） | 0.443 / 0.532 （0.404–0.466） | 20 → 20 |
+| 10,000 sessions · Save text only | 0.473 / 0.531 （0.454–0.634） | 0.493 / 0.740 （0.470–0.524） | 12 → 12 |
+| 10,000 sessions · Change selection | 0.328 / 0.378 （0.321–0.535） | 0.350 / 0.577 （0.340–0.361） | 8 → 8 |
+| One 10,000-turn session · Workspace header | 0.082 / 0.092 （0.082–0.099） | 0.083 / 0.099 （0.082–0.086） | — |
+| One 10,000-turn session · Restore | 0.194 / 0.270 （0.192–0.248） | 0.201 / 0.246 （0.190–0.206） | — |
+| One 10,000-turn session · Read one page | 0.178 / 0.208 （0.174–0.197） | 0.176 / 0.201 （0.172–0.179） | — |
+| One 10,000-turn session · Save draft via general path | 0.354 / 0.447 （0.344–0.416） | 0.360 / 0.432 （0.339–0.385） | 20 → 20 |
+| One 10,000-turn session · Add one byte to the title | 0.356 / 0.440 （0.337–0.409） | 0.353 / 0.390 （0.337–0.404） | 20 → 20 |
+| One 10,000-turn session · Save text only | 0.304 / 0.408 （0.278–0.345） | 0.294 / 0.362 （0.284–0.315） | 12 → 12 |
+| Attachments · Workspace header | 0.093 / 0.120 （0.092–0.126） | 0.113 / 0.170 （0.094–0.119） | — |
+| Attachments · Restore | 2.089 / 2.174 （2.035–2.220） | 2.117 / 2.237 （2.070–2.199） | — |
+| Attachments · Read one page | 0.199 / 0.277 （0.189–0.259） | 0.246 / 0.354 （0.189–0.311） | — |
+| Attachments · Save draft via general path | 0.390 / 0.460 （0.383–0.435） | 0.425 / 0.488 （0.405–0.433） | 20 → 20 |
+| Attachments · Add one byte to the title | 0.372 / 0.474 （0.369–0.428） | 0.409 / 0.451 （0.395–0.419） | 20 → 20 |
+| Attachments · Save text only | 0.349 / 0.408 （0.340–0.385） | 0.393 / 0.507 （0.361–0.420） | 12 → 12 |
+| Attachments · Change selection | 0.280 / 0.305 （0.263–0.311） | 0.302 / 0.366 （0.289–0.317） | 8 → 8 |
+| Concurrent · Reader 1 | 2.334 / 3.207 （2.328–2.574） | 2.292 / 2.637 （2.248–2.999） | — |
+| Concurrent · Reader 2 | 2.348 / 3.053 （2.337–2.534） | 2.312 / 2.581 （2.254–2.688） | — |
+| Concurrent · Writer | 4.426 / 4.704 （4.399–4.485） | 4.457 / 4.774 （4.398–4.723） | 20 → 20 |
+| File capture · Capture | 80.828 / 85.012 （80.680–102.803） | 96.577 / 101.241 （85.076–102.173） | 172 → 176 |
 
-## 首次写入与重开资源
+## Initial writes and resources on reopen
 
-| 场景与指标 | 优化前 | 优化后 |
+| Scenario and metric | Before optimization | After optimization |
 | --- | ---: | ---: |
-| 空库 · 最终库 MiB | 0.050 （0.050–0.050） | 0.060 （0.060–0.060） |
-| 空库 · 重开峰值 RSS MiB | 3.690 （3.670–3.690） | 3.750 （3.730–3.750） |
-| 1 会话 · 首次写入 ms | 2.450 （2.100–4.230） | 2.230 （2.130–2.540） |
-| 1 会话 · 最终库 MiB | 0.070 （0.070–0.070） | 0.070 （0.070–0.070） |
-| 1 会话 · 重开峰值 RSS MiB | 4.560 （4.550–4.630） | 4.590 （4.580–4.590） |
-| 200 会话 · 首次写入 ms | 22.110 （21.310–23.440） | 20.170 （19.330–20.700） |
-| 200 会话 · 最终库 MiB | 2.820 （2.820–2.820） | 2.860 （2.860–2.860） |
-| 200 会话 · 重开峰值 RSS MiB | 5.450 （5.420–5.450） | 5.450 （5.450–5.450） |
-| 千会话 · 首次写入 ms | 95.680 （91.280–102.010） | 91.250 （85.880–95.610） |
-| 千会话 · 最终库 MiB | 13.800 （13.800–13.800） | 13.950 （13.950–13.950） |
-| 千会话 · 重开峰值 RSS MiB | 8.330 （8.310–8.330） | 8.310 （8.310–8.330） |
-| 五千会话 · 首次写入 ms | 460.730 （456.620–534.370） | 524.270 （478.160–543.630） |
-| 五千会话 · 最终库 MiB | 68.640 （68.640–68.640） | 69.410 （69.410–69.410） |
-| 五千会话 · 重开峰值 RSS MiB | 22.920 （22.890–24.610） | 22.890 （22.880–22.890） |
-| 万会话 · 首次写入 ms | 1152.430 （990.830–1477.010） | 1117.000 （1064.750–1211.960） |
-| 万会话 · 最终库 MiB | 137.300 （137.300–137.300） | 138.840 （138.840–138.840） |
-| 万会话 · 重开峰值 RSS MiB | 38.780 （38.770–39.280） | 38.860 （38.840–38.890） |
-| 单会话万轮 · 首次写入 ms | 95.440 （93.850–111.930） | 87.000 （85.720–89.640） |
-| 单会话万轮 · 最终库 MiB | 13.400 （13.400–13.400） | 13.570 （13.570–13.570） |
-| 单会话万轮 · 重开峰值 RSS MiB | 4.750 （4.730–4.750） | 4.770 （4.750–4.780） |
-| 短会话 · 首次写入 ms | 3.040 （2.610–3.840） | 2.660 （2.410–3.300） |
-| 短会话 · 最终库 MiB | 0.090 （0.090–0.090） | 0.100 （0.100–0.100） |
-| 短会话 · 重开峰值 RSS MiB | 4.500 （4.480–4.530） | 4.550 （4.550–4.580） |
-| 万轮续写 · 首次写入 ms | 83.640 （75.420–93.890） | 85.940 （84.680–87.940） |
-| 万轮续写 · 最终库 MiB | 13.430 （13.430–13.430） | 13.600 （13.600–13.600） |
-| 万轮续写 · 重开峰值 RSS MiB | 4.560 （4.530–4.580） | 4.580 （4.580–4.590） |
-| 附件 · 首次写入 ms | 233.890 （227.200–261.170） | 243.530 （241.260–244.420） |
-| 附件 · 最终库 MiB | 45.730 （45.730–45.730） | 45.880 （45.880–45.880） |
-| 附件 · 重开峰值 RSS MiB | 9.550 （9.550–9.560） | 9.630 （9.610–9.640） |
-| 并发 · 最终库 MiB | 13.800 （13.800–13.800） | 13.950 （13.950–13.950） |
-| 并发 · 重开峰值 RSS MiB | 8.280 （8.270–8.300） | 8.390 （8.390–8.910） |
-| 文件捕获 · 最终库 MiB | 18.860 （18.860–18.860） | 18.870 （18.870–18.870） |
-| 文件捕获 · 重开峰值 RSS MiB | 4.530 （4.520–4.530） | 4.580 （4.560–4.660） |
+| Empty database · Final database (MiB) | 0.050 （0.050–0.050） | 0.060 （0.060–0.060） |
+| Empty database · Peak RSS on reopen (MiB) | 3.690 （3.670–3.690） | 3.750 （3.730–3.750） |
+| 1 session · Initial write (ms) | 2.450 （2.100–4.230） | 2.230 （2.130–2.540） |
+| 1 session · Final database (MiB) | 0.070 （0.070–0.070） | 0.070 （0.070–0.070） |
+| 1 session · Peak RSS on reopen (MiB) | 4.560 （4.550–4.630） | 4.590 （4.580–4.590） |
+| 200 sessions · Initial write (ms) | 22.110 （21.310–23.440） | 20.170 （19.330–20.700） |
+| 200 sessions · Final database (MiB) | 2.820 （2.820–2.820） | 2.860 （2.860–2.860） |
+| 200 sessions · Peak RSS on reopen (MiB) | 5.450 （5.420–5.450） | 5.450 （5.450–5.450） |
+| 1,000 sessions · Initial write (ms) | 95.680 （91.280–102.010） | 91.250 （85.880–95.610） |
+| 1,000 sessions · Final database (MiB) | 13.800 （13.800–13.800） | 13.950 （13.950–13.950） |
+| 1,000 sessions · Peak RSS on reopen (MiB) | 8.330 （8.310–8.330） | 8.310 （8.310–8.330） |
+| 5,000 sessions · Initial write (ms) | 460.730 （456.620–534.370） | 524.270 （478.160–543.630） |
+| 5,000 sessions · Final database (MiB) | 68.640 （68.640–68.640） | 69.410 （69.410–69.410） |
+| 5,000 sessions · Peak RSS on reopen (MiB) | 22.920 （22.890–24.610） | 22.890 （22.880–22.890） |
+| 10,000 sessions · Initial write (ms) | 1152.430 （990.830–1477.010） | 1117.000 （1064.750–1211.960） |
+| 10,000 sessions · Final database (MiB) | 137.300 （137.300–137.300） | 138.840 （138.840–138.840） |
+| 10,000 sessions · Peak RSS on reopen (MiB) | 38.780 （38.770–39.280） | 38.860 （38.840–38.890） |
+| One 10,000-turn session · Initial write (ms) | 95.440 （93.850–111.930） | 87.000 （85.720–89.640） |
+| One 10,000-turn session · Final database (MiB) | 13.400 （13.400–13.400） | 13.570 （13.570–13.570） |
+| One 10,000-turn session · Peak RSS on reopen (MiB) | 4.750 （4.730–4.750） | 4.770 （4.750–4.780） |
+| Short Conversation · First Write ms | 3.040 （2.610–3.840） | 2.660 （2.410–3.300） |
+| Short Conversations · Final Database MiB | 0.090 （0.090–0.090） | 0.100 （0.100–0.100） |
+| Short Conversation · Reopen Peak RSS MiB | 4.500 （4.480–4.530） | 4.550 （4.550–4.580） |
+| Append after 10,000 turns · Initial write (ms) | 83.640 （75.420–93.890） | 85.940 （84.680–87.940） |
+| Append after 10,000 turns · Final database (MiB) | 13.430 （13.430–13.430） | 13.600 （13.600–13.600） |
+| Append after 10,000 turns · Peak RSS on reopen (MiB) | 4.560 （4.530–4.580） | 4.580 （4.580–4.590） |
+| Attachments · Initial write (ms) | 233.890 （227.200–261.170） | 243.530 （241.260–244.420） |
+| Attachments · Final database (MiB) | 45.730 （45.730–45.730） | 45.880 （45.880–45.880） |
+| Attachments · Peak RSS on reopen (MiB) | 9.550 （9.550–9.560） | 9.630 （9.610–9.640） |
+| Concurrent · Final database (MiB) | 13.800 （13.800–13.800） | 13.950 （13.950–13.950） |
+| Concurrent · Peak RSS on reopen (MiB) | 8.280 （8.270–8.300） | 8.390 （8.390–8.910） |
+| File capture · Final database (MiB) | 18.860 （18.860–18.860） | 18.870 （18.870–18.870） |
+| File capture · Peak RSS on reopen (MiB) | 4.530 （4.520–4.530） | 4.580 （4.560–4.660） |

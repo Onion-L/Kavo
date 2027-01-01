@@ -1,48 +1,48 @@
-# 执行端双向交接验收
+# Verifying two-way handoffs between backends
 
-2026-12-27，macOS arm64，NSH 0.11.1，Codex CLI 0.180.0，OpenCode 1.19.6。按 [H02](../PRODUCT.md#后续协作验收) 在 Kavo 窗口验证。工作区从 `76e35be` 到 `11e3289`，交接实现未改。两端均通过原生窗口的模型菜单切换，使用只读权限。
+2026-12-27, macOS arm64, NSH 0.11.1, Codex CLI 0.180.0, OpenCode 1.19.6. Verify in the Kavo window by clicking [H02](../PRODUCT.md#future-collaboration-checks). The workspace has been changed from `76e35be` to `11e3289`, and the handoff implementation has not changed. Both ends switch through the native window’s model menu, using read-only permissions.
 
-## 方法和限制
+## Methods and limitations
 
-- 在临时目录新建项目和空库，用 `nsh run --headless` 启动正式入口，通过 `nsh test --attach` 操作 macOS 窗口。为 CLI 指定临时绝对路径包装脚本，隔离 Codex HOME、OpenCode XDG 和 Kavo 数据目录。仅发送合成测试内容。
-- 实际经过 Codex app-server 和 OpenCode ACP，均由本机 Ollama 0.40.25 的 Qwen 3.5 9B 推理。回环转发按接口选择本地模型，关闭推理和工具，Responses 仅保留受支持的消息项。计数器只核对合成标记在最新一条用户输入与全部用户历史中的出现情况。未伪造会话或回复。此项不验证云端账户、工具权限或厂商模型能力。
-- 最初两次独立的适配探针因 Ollama 不支持 additional_tools 而明确返回 400。修正转发后另开验收会话。测试库内保留失败记录，未自动重发。下列数字仅计验收会话。
+- Create new projects and empty libraries in the temporary directory. Start the official entry point using `nsh run --headless`. Access the macOS window through the `nsh test --attach` command. Specify a temporary absolute path for the CLI packaging script. Isolate the Codex HOME, OpenCode XDG, and Kavo data directories. Only send synthetic test content.
+- The actual processing is carried out by the Codex app-server and OpenCode ACP. Both systems use the Qwen 3.5 9B model from Ollama 0.40.25. For loopback forwarding, the local model is selected based on the interface. Reasoning and tools are disabled. The Responses only include message items that are supported. The counter only checks the occurrence of synthetic markers in the latest user input and all user history. No fake sessions or replies are created. This feature does not verify cloud account information, tool permissions, or the capabilities of the manufacturer’s model.
+- The first two independent adaptation probes explicitly returned a 400 error due to Ollama not supporting additional tools. After fixing the issue, another acceptance session was opened. Failure records are retained in the test database, and no re-sending occurred automatically. The following numbers only count the acceptance sessions.
 
-## 操作与结果
+## Actions and results
 
-| 操作 | 实测 |
+| Operation | Actual measurements/results |
 | --- | --- |
-| 在独立对话留隔离标记。项目内 Codex 记住公开、私有两个值 | 首轮完成，仅答 READY。独立标记从未出现在模型请求中 |
-| 选 OpenCode，预览后取消，再选，手工只保留公开摘要及原回复 | 取消后无派发。临时移走目标程序再发送，仍只有 Codex 一轮，原主、草稿和编辑后摘录均保留 |
-| 原样还原目标程序，手动发送一次，再请它将公开值写成 JS 声明 | OpenCode 收到公开值和新值，未收到私有值。首答拒绝记忆，明确代码任务后声明正确。第一次发送对应两次模型 HTTP 请求，Kavo 仅一轮 |
-| 切回 Codex，预览后要求组合原私有值和第二个值 | 预览只含 OpenCode 两轮，最新输入无原私有值，Codex 从原线程答对两个值 |
-| 再切 OpenCode，预览仅含一轮，删掉引用私有值的回答，填入新摘要并保留未发消息。完全停止宿主再启动 | 交接编辑和草稿保持原样，重开未请求模型。手动发送时最新输入只有新标记，原线程答对原公开值和新值。未放回删去的段落 |
-| 再切回 Codex，检查增量，发出长任务，在模型已收到请求后停止，重启 | 收到 interrupted，保留部分回答，无补发。前后两个原生线程 ID 分别相同，6 轮中 5 轮完成、1 轮中断，未决回执 0，数据库完整性通过，项目目录仍为空 |
+| Leave isolation markers in independent dialogues. In the Codex within the project, remember to distinguish between public and private values. | First round completed, only “READY” answers are accepted. Independent markers never appear in model requests. |
+| Select “OpenCode”, preview the result, then cancel the selection. Manually, only the public summary and the original reply should be retained. | After cancellation, no distribution will occur. The target program will be temporarily removed before being sent. Only one round of Codex will be retained, along with the original version, the draft, and the edited excerpts. |
+| Restore the target program as it was before, send it manually once, and then ask it to write the public value as a JavaScript declaration. | OpenCode received the public value and the new value; no private value was received. The first response was a refusal of memory, and after clarifying the code task, the statement was confirmed as correct. The first transmission involved two HTTP requests for the corresponding model; Kavo only processed one round. |
+| Switch back to Codex. After previewing, a combination of the original private value and the second value is required. | Preview only includes two rounds of OpenCode. The latest input does not have any original private values. Codex answered two values correctly from the original thread. |
+| Re-cut the OpenCode; the preview only includes one round. Remove the answers that reference private values. Enter a new summary and retain the parts that were not mentioned in the message. Completely stop the host and start again. | Handoff: Keep the editing and draft states unchanged, and re-open the model that was not requested. When sending manually, the latest input will only include new markers. The original thread will retain the original public value and the new value. The deleted paragraphs will not be restored. |
+| Switch back to Codex, check for increments, execute long tasks, stop after the model has received requests, and restart. | Received interrupted; some answers are retained, no further issuance. The original thread IDs before and after are the same. 5 out of 6 rounds were completed, with 1 round interrupted. The pending receipt is 0. Database integrity is confirmed. The project directory remains empty. |
 
-交接范围由用户确认。后续回答可能主动重复某个值，每次发送前应检查新摘录。再次复验可用不同随机标记按上表操作。停用只需取消待交接，已发轮次仍在原线程核对。替身回归见[跨端交接](../subsystems/APP-SERVER.md#跨端交接)。
+The scope of handoff is determined by the user. Subsequent responses may actively repeat certain values; therefore, it is necessary to check the newly extracted values before each transmission. To re-verify, use the same random markers as shown in the table above. To deactivate, simply cancel the pending handoff. Completed rounds will still be kept in the original thread. For more information on test double regression, see [Cross-device handoff](../subsystems/APP-SERVER.md#cross-backend-handoffs).
 
-## 合并后复验
+## Post-merge verification
 
-用合并后的 macOS 正式入口打开上面的 v4 验收库，保持模型服务关闭。对比自动保留的 v4 备份和 v5 新库，两个原生线程 ID、6 轮记录、OpenCode 程序绑定都一致。两个库均无未决回执，SQLite 完整性检查通过。
+Open the v4 acceptance database using the merged macOS official interface, while keeping the model service disabled. Compare the automatically retained v4 backup with the new v5 database. Both have the same native thread ID, 6 rounds of records, and OpenCode program binding. There are no unresolved receipts in either database, and the SQLite integrity check is passed.
 
-另开独立会话粘贴合成 PNG，预览、归档、恢复、重启后核对图片和正文。通过内置终端运行 `pwd`，分别核对项目目录和独立工作目录。收起后尝试删除，应用阻止操作且保留草稿。明确结束终端并确认删除后，独立会话及图片内容从新库移除，原交接会话的 6 轮记录仍与备份一致。
+Open a new independent session, paste the synthesized image into a PNG file. Preview, archive, and restart the process. After that, check the image and text. Use the built-in terminal to run `pwd` to verify the project directory and the independent working directory. Try to delete the file after it is closed; the application will prevent this operation, but the draft will remain. Clearly terminate the terminal and confirm the deletion. After that, the independent session and the image content will be removed from the new library. The 6 rounds of records from the original session remain consistent with the backup.
 
-## 三个云端模型之间的交接和图片识别
+## Handoffs and image recognition across three cloud models
 
-2026-12-27，macOS arm64，NSH 0.11.1。用独立 Kavo 数据目录，通过 `nsh run --headless` 和 `nsh test --attach` 运行正式入口，使用本机三个 CLI 的原有云端配置。Codex 使用 GPT-6.3-Astra，OpenCode 使用 opencode/mimo-v2.6-flash-free，Claude Code 使用 Haiku 5.5。全部只读。每张 PNG 中都有不同的字母数字代码，文件名和提示词里没有答案。
+2026-12-27, macOS arm64, NSH 0.11.1. The official entry point is executed using the `nsh run --headless` and `nsh test --attach` commands, with the independent Kavo data directory. The CLI on this machine uses the original cloud configuration. Codex uses GPT-6.3-Astra, OpenCode uses opencode/mimo-v2.6-flash-free, and Claude Code uses Haiku 5.5. All resources are read-only. Each PNG file contains a unique alphanumeric code; there are no answers in the file names or prompts.
 
-| 轮次 | 执行端 | 实测 |
+| Rounds | backend | Actual measurements/results |
 | --- | --- | --- |
-| 1 | Codex | 粘贴第一张图片，识别正确 |
-| 2 | OpenCode | 从交接摘录取回第一组代码，识别新粘贴的第二张图片，按顺序返回两组代码 |
-| 3 | Codex | 未附图，从 OpenCode 的回复取回第二组代码 |
-| 4 | Claude Code | 从 Codex 的回复取回第二组代码，再识别第三张图片，两组均正确 |
-| 5 | OpenCode | 从 Claude 的回复取回第三组代码，附加指定单词 |
-| 6 | Claude Code | 保留 OpenCode 增加的单词，按要求追加新词 |
-| 7 | Codex | 准确复述 Claude 的最新回复，包括两次追加的单词 |
+| 1 | Codex | Pasted the first image; recognition is correct. |
+| 2 | OpenCode | Retrieve the first group of code from handoff, identify the newly pasted second image, and return the two groups of code in sequence. |
+| 3 | Codex | No diagram attached. Retrieved from OpenCode's response, second set of code |
+| 4 | Claude Code | Retrieve the second set of code from Codex’s response, and then identify the third image. Both sets of code are correct. |
+| 5 | OpenCode | Retrieve the third set of code from Claude's reply, with the specified word appended. |
+| 6 | Claude Code | Preserve the words added by OpenCode, and add new words as required. |
+| 7 | Codex | Please accurately reproduce Claude’s latest reply, including the two additional words. |
 
-每次发送前查看交接预览并核对上一轮答案。只读复核 SQLite，单条会话 7 轮均为 completed，三个执行端各有一个原生绑定，返回各端时复用原绑定。共保存 3 个附件，待处理回执 0，完整性检查通过。本次覆盖三端两两往返。OpenCode Go 的 MiniMax M3 不在本次成功样本中。
+Before each submission, check the handoff preview and verify the answers from the previous round. The SQLite read-only review shows that all 7 rounds of single-session interactions are completed. Each of the three backends has a native binding, and the original bindings are reused when returning to each end. A total of 3 attachments have been saved. There is 0 pending receipt, and the integrity check is passed. This time, the coverage involves two-way interactions between three ends. The OpenCode Go MiniMax M3 is not included in this successful sample.
 
-### Skydive 单独复验
+### Separate Skydive verification
 
-用独立验收包打开新会话，选择同一组 Codex 和 OpenCode 云端模型。通过 ⇧⌘O 在 macOS 文件面板分两次选择不同 PNG。Codex 正确识别第一张，交给 OpenCode 后正确复述第一组代码并返回第二张图片中的代码。回传前核对预览，不再附图，Codex 准确返回第二组代码。两个原生绑定、三轮 completed、两张图片、待处理回执 0，退出后 SQLite 完整性检查通过。
+Open a new session using the independent acceptance package, and select the same set of Codex and OpenCode cloud models. Use ⇧⌘O to select the different PNG images in two steps on the macOS file panel. Codex correctly identifies the first image, and after transferring it to OpenCode, it correctly reproduces the first set of code. The second image also contains code. Before returning the image, check the preview; no additional images are attached. Codex accurately returns the second set of code. Two native bindings, three rounds of completion, two images, and a pending receipt of 0. After exiting, the SQLite integrity check passes.

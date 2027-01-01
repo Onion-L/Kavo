@@ -1,145 +1,145 @@
-# Kavo 研究｜不读取项目内容，怎样发现、提炼和共享通用能力
+# Discovering, distilling, and sharing capabilities without reading project content
 
-2026-12-27 · 本机隔离实验与产品设计 · Kavo 快照 `960338f` · 未接入产品
+2026-12-27 · Local Isolation Experiment and Product Design · Kavo Snapshot `960338f` · Not yet integrated with the product
 
-[上次的设计](AGENT-UNATTENDED-EVOLUTION.md#scope)留下一个问题。全局管理者看不到各项目内容，凭什么说两个工具在做同一件事？
+The [previous design](AGENT-UNATTENDED-EVOLUTION.md#scope) left one question open. How can a global coordinator determine whether two tools do the same thing without seeing either project’s contents?
 
-**把公共问题送到各项目内部，用受限的匹配结果发现候选，只用公共材料重建通用部分。最终能不能用，由接收项目用自己的证据决定。** 全局管理者知道某种行为值得提供，不必知道是谁需要它、在哪个文件里发生过、哪次任务出了错。
+**Send common issues to each project internally. Use restricted matching results to identify candidates. Rebuild the common parts using common materials. Whether the final result is usable or not is determined by the receiving project based on their own evidence.** The global manager knows that certain actions are worth facilitating, without needing to know who needs them, in which file they occur, or which task resulted in the error.
 
-这里有一条信息边界。假如 A 无论有没有学会某种能力，全局端能看到的一切都相同，全局端就无法判断 A 有没有学会它。可以让 A 在本地发现自己和公共能力重复，仍不能从零回传中挖出 A 独有的知识。是否允许传递**某种行为存在**这个事实，必须单独决定。
+There is a boundary regarding information. If A can see everything on the global end, regardless of whether or not it has learned a certain skill, the global end cannot determine whether A has learned that skill. Even if A can identify similarities between itself and common skills, it is still impossible to extract A’s unique knowledge from the zero input. Whether to allow the transmission of the fact that **certain behaviors exist** must be decided separately.
 
-[谁能看见什么](#roles) · [自动发现](#find) · [实测](#trial) · [目录以外](#novel) · [接入与防错](#runtime) · [一手研究](#papers) · [复算](#replay)
+[Who can see anything?](#roles) · [Automatic discovery](#find) · [Actual measurements/results](#trial) · [Other than the table of contents](#novel) · [Integration and Error Prevention](#runtime) · [First-hand research](#papers) · [Recomputation](#replay)
 
 <a id="roles"></a>
-## 1. 把全局管理者拆成三个职责
+## 1. Three responsibilities of the global coordinator
 
-| 参与者 | 能读什么 | 能做什么 |
+| Participants | What can be read? | What can be done |
 | --- | --- | --- |
-| 项目内的 Agent 和验证程序 | 当前项目授权的材料、公共能力目录和合成样例 | 识别需求，调用本地实现，找反例，选择适配方式，决定本地版本 |
-| Kavo 原生程序 | 项目身份、授权、批准的协议、获准回报的公共类别和来源关系 | 核对版本和权限，去重，检查允许送出的内容，满足发布条件时通知全局端 |
-| 全局能力管理 Agent | 公共定义、合成样例、通过发布检查的类别和公共验证结果 | 提炼共用方法、生成公共测试、维护版本。不能列出项目内容、定向追问某个项目或自行开通执行权限 |
+| Agents and verification programs within the project | Materials for the current project’s authorization, public capabilities directory, and synthesis examples | Identify requirements, leverage local implementations, identify counterexamples, select an appropriate adaptation method, and determine the local version. |
+| Kavo Native Program | Project identity, authorization, approved agreements, permitted public categories and source relationships | Verify version and permissions, remove duplicates, check the content allowed for sending, and notify the global endpoint when the release conditions are met. |
+| Global Capability Management Agent | Common Definitions, Synthetic Examples, Categories for Release Review, and Common Verification Results | Extract common methods, generate common tests, and maintain versions. It is not possible to list project contents, ask targeted questions about a specific project, or grant execution permissions on one’s own. |
 
-全局指当前用户的个人能力库。这里信任 Kavo 的本机执行和权限检查，把全局模型当作无项目读取权限的参与者。若模型还能通过通用终端、完整工作区挂载、共享检索索引、历史线程、缓存或错误日志读项目，分开提示词就没有隔离效果。给全局角色单独的运行环境和资料库，不能复用带私有上下文的对话。
+The “Global” refers to the current user’s personal capability library. Here, trust Kavo’s local execution and permission checks, and treat the global model as a participant without project-specific read permissions. If the model can also be accessed via a general terminal, mounted in a complete workspace, accessed through shared search indexes, historical threads, cached data, or error logs, then separating the prompts does not provide any isolation. A separate runtime environment and database are provided for the “Global” role; it is not possible to reuse dialogues with private context.
 
-项目可以独立选择参与方式。默认不把新经验送出去。
+The project can choose its participation method independently. By default, no new experiences will be sent out.
 
-- **完全隔离。** 不参与发现，也不接收新能力。
-- **只接收。** 按固定批次拿公共目录，在项目内检索、验证、使用。不给全局端回传查询、下载选择或采用结果。若连需求都敏感，需整包预置或统一批量分发，不能按项目临时请求某一条。
-- **允许贡献指定类别。** 只允许项目主动加入事先授权的行为类别。Kavo 在本地执行固定测试，最多提交该轮允许的规范编号。不能自动扩大到新增类别、任意文字、源码或真实用例。需求和已通过验证的供给分开登记。
+- **Complete isolation.** Do not participate in discovery, and do not accept new capabilities.
+- **Only accepting.** Retrieve the common directory in fixed batches, and perform retrieval, verification, and use within the project. No query, download options, or selection results will be returned to the global end. If even the requirements are sensitive, they need to be pre-set in packages or distributed in batches uniformly. It is not possible to request a specific item on a project-by-project basis.
+- **Allow specified categories for contributions.** Only projects can actively participate in the pre-authorized behavior categories. Kavo performs fixed tests locally, and only the specified specification numbers allowed in this round can be submitted. New categories, arbitrary text, source code, or actual test cases cannot be automatically expanded. Requirements and verified supplies must be registered separately.
 
-共享身份也有边界。项目内验证过某方法，不等于用户允许对外透露它在使用这种方法。仓库里的说明、下载来的 Skill 和模型输出都无权替用户更改这一点。
+Shared identities also have boundaries. A method has been verified within the project, but it does not mean that users are allowed to disclose its use. The instructions in the repository, the downloaded Skill, and the model outputs do not have the authority to change this for the users.
 
 <a id="find"></a>
-## 2. 从不同名字里找到相同的工作
+## 2. Recognizing the same work under different names
 
-以[上一轮的失效引用](AGENT-UNATTENDED-EVOLUTION.md#challenge)为例。一个工具检查被删除的代码模块，另一个检查被移除的文档页面。实现语言、路径、内部术语和测试都可以不同。
+Take the [previous round of invalid references](AGENT-UNATTENDED-EVOLUTION.md#challenge) as an example. One tool is used to check deleted code modules, while another is used to check removed document pages. The implementation languages, paths, internal terminology, and testing methods can all be different.
 
-1. **项目内找候选。** 日常工作出现新工具、反复手工步骤、新回归测试或反复求助时，先用当地上下文搜公共目录。模型只在项目里读取名称和向量。把输入、结果、失败方式和副作用与公共接口对齐。适配不了就保留未知。
-2. **先区分动作。** 只读检查、给出修改建议、写入文件和对外发送是不同能力。即使它们对每道题都作出一样的判断，也不能互相替代。共用纯判断部分时，写入和审批继续留在原项目。
-3. **在本地试公共样例。** 合成对象只有来源、目标和引用关系。尝试新增、移除、修改、同时修复。程序把本地实现的反应与预先公开的行为表比较。多个实现完全符合某一行为时可以得到同一编号。超时、部分适用、存在分歧或无法安全模拟副作用，就不作等价判断。
-4. **由本机程序汇总。** 先验证项目身份与授权，按共同来源去重，只在允许的范围内汇总。全局端无需拿到项目与编号的对应表。没有第二个贡献者时，获准的接收方仍可从已有目录自行匹配。
-5. **重新生成通用部分。** 全局端从公共行为表生成最小规则、合成回归和使用条件。规则可形成检查建议，合成例子可成为工具自测，稳定操作可形成工具，步骤和失败分支可形成 Skill。不能把来源项目的私有实现或对话直接交给全局模型去改写。
-6. **独立采用。** 新项目拿到版本后先在本地对比旧办法。检查适用范围、真实失败、相邻正常情形、权限和成本。允许无害差异时要明确边界。符合预授权才启用，否则停留在候选状态。不得因同一编号删除本地实现。
+1. **Find candidates within the project.** In daily work, when encountering new tools, repetitive manual steps, new regression tests, or repeated requests for assistance, first search the public directory using the local context. The model only reads the name and vector within the project. Align the input, results, failure modes, and side effects with the public interface. If it cannot be adapted, keep it as unknown.
+2. **First, distinguish the actions.** Read-only checks, providing modification suggestions, writing files, and sending outputs are different capabilities. Even if they make the same judgment for each question, they cannot be substituted for each other. When the common judgment part is used, writing and approval remain in the original project.
+3. **Test the public sample locally.** The composite object has only source, target, and reference relationships. Try to add, remove, modify, and simultaneously fix issues. The program compares the locally implemented responses with the pre-publicly available behavior tables. When multiple implementations fully conform to a certain behavior, they can be assigned the same number. Timeouts, partial applicability, disagreements, or inability to safely simulate side effects will not be considered for equivalence.
+4. **Summarized by the local program.** First, verify the project identity and authorization. Remove duplicates based on common sources, and aggregate data only within the permitted scope. The global endpoint does not need to obtain a corresponding table of project and number. If there is no second contributor, the approved recipient can still match from the existing directory.
+5. **Regenrate the general section.** The global endpoint generates minimum rules, synthetic regression, and usage conditions from the common behavior table. The rules can serve as inspection suggestions, and the synthetic examples can be used for tool self-testing. Stable operations can form tools, and the steps and failure branches can form skills. The private implementations or dialogues of the source projects should not be directly handed over to the global model for rewriting.
+6. **Use independently.** After obtaining the new project version, first compare it with the old method locally. Check the scope of application, actual failures, normal cases in adjacent areas, permissions, and costs. Define clear boundaries for allowable differences. Only enable the feature if it meets the pre-authorized criteria; otherwise, keep it in the candidate state. Do not delete the local implementation due to the same number.
 
-这里要区分三件事。**公共行为相同**说明值得比较。**核心可共用**说明各项目可以复用同一段判断。**可以替换**还需要接收项目验证完整输入输出、错误行为、副作用和本地收益。后两个结论不会由项目数量自动推出。
+Here, we need to distinguish three aspects. **The common behaviors are the same**, which indicates that they are worth comparing. **The core components can be shared**, meaning that each project can reuse the same set of judgments. **They can be replaced**, which requires the receiving project to verify the complete input/output, error behaviors, side effects, and local benefits. The last two conclusions are not automatically derived from the number of projects.
 
 <a id="trial"></a>
-## 3. 这次实际隔离了哪些东西
+## 3. What the experiment isolated
 
-我建立了八个独立目录。A 用 Kavo 已提交的 TS/TSX 文件和静态资源副本做本地验证，B 至 H 为我构造的对照。各参与者的实现和行为类别均为实验设定，没有从用户其他项目采集数据。全局选择用本机 Qwen3.5 9B 单独请求，项目内匹配、汇总和本地验证用确定性程序完成。
+I have established eight separate directories. A uses TS/TSX files and static resource copies submitted by Kavo for local verification. B to H represent the comparisons I have constructed. The implementation and behavior categories of each participant are experimental settings, and no data was collected from other projects of users. The global selection is performed using the local Qwen3.5 9B model, while intra-project matching, summarization, and local verification are handled by deterministic programs.
 
-### 第一关，同一个名字或三个例子都不够
+### First check · A shared name or three examples are insufficient
 
-来源有三种状态，缺失、存在但无引用、存在且引用。目标也有三种状态，缺失、版本一、版本二。从 8 个有效起点到 9 个终点，共 72 种变化。只取「原有引用保持，目标消失、保持或换版本」三道题，A 至 G 的结果完全相同。增加同步修复、新增引用、从未存在的目标等情况后，出现三类判断。
+There are three states for the source: missing, present but without references, and present with references. The target also has three states: missing, version one, and version two. From 8 valid starting points to 9 endpoints, there are 72 possible combinations. Only three cases are considered: “the original references remain, the target disappears, remains unchanged, or the version is changed”. The results from A to G are identical. After adding synchronization fixes, new references, and targets that never existed before, three additional categories of judgments arise.
 
-| 模拟参与者 | 72 个公共场景的表现 | 单独处理的原因 |
+| Simulated participants | Performance in 72 common scenarios | Reasons for handling separately |
 | --- | --- | --- |
-| A 模块检查、B 页面检查 | 同一类别，6 次报警 | 两种实现可以共用「目标消失后仍留有引用」这段逻辑 |
-| C 检查所有无效链接 | 8 次报警 | 目标从未存在也要报。换成 A 的规则会漏报 |
-| D 只保护原有的引用 | 2 次报警 | 新增引用不在范围内。换成 A 的规则会多报 |
-| E 带写操作的流程 | 与 A 判断相同 | 按宿主声明的动作类型分开，实验没有实际写入业务文件 |
-| F 支持重定向的页面 | 与 A 完全相同 | 公共场景没有重定向，留待项目自己验证 |
-| G 与 A 同源 | 与 A 完全相同 | 用预置来源关系去重，不能冒充独立佐证 |
-| H 只接收 | 没有参与上报 | 在本地接收公共包并自行测试 |
+| A module check, B page check | Same category, 6 alarms | Both implementations can share the logic of “retaining citations after the target disappears”. |
+| Check all invalid links. | 8 times of alarm notification | Even if the target never exists, it still needs to be reported. The rule that switches to A will miss such cases. |
+| D: Only protects the original citations. | 2 alarms | Newly added citations are not within the scope. Changing to rule A will result in more reports. |
+| E Process for writing operations | Same as the judgment of A | Separate by the action type as stated by the host. No actual writing to the business files occurred in the experiment. |
+| F: Supports redirection of pages | Completely identical to A | The public scenes do not have a redirection; it is left for the project to verify. |
+| G and A are of the same origin. | Completely identical to A | Use the preset source relationships to remove duplicates. Do not use them as independent evidence. |
+| H: Only accept | No participation in reporting | Receive public packages locally and test them independently |
 
-公共程序从八个布尔事实中，枚举最多三个条件的组合。576 条表达式剔除恒定结果并按行为合并，得到 311 类。各地只在本地比较 72 个答案。**编号是某一版公共表里的位置，不是对私有内容做哈希。** 项目案例的逐项结果仅用于本次研究核对。
+The public programs enumerate combinations of up to three conditions from eight boolean facts. 576 expressions are eliminated due to constant results, and after combining by behavior, 311 categories are obtained. Only 72 answers are compared locally. **The numbers indicate the positions in a certain public table; they do not represent hashing of private content.** The results of each project case are only used for this research verification.
 
-实验中原生程序的替身按「至少两个不同来源、同类只读行为」出候选。这个数字是用来观察误判的实验参数。A 加同源 G、只接收 H 或写操作 E 都不触发。A 加 B 触发，A 加 F 也触发。全局一侧只收到一条只读类别 256，没有项目清单、匹配次数和逐题向量。
+The test double of the original program in the experiment is selected based on “at least two different sources and similar read-only behaviors”. This number is used as an experimental parameter to observe potential misjudgments. A plus homologous G, only receiving H or write operations E do not trigger this behavior. A plus B triggers it, and A plus F also triggers it. On the global side, only one read-only category 256 is received, with no item lists, matching counts, or per-item vectors.
 
-全局程序用公共表查到两个等效条件，再让模型从中选一个。模型选出 `to_changed and not to_after and link_after`，意为目标发生了变化且现在不存在，同时引用仍在。程序检查表达式确实在允许集合内，并重放公共样例。模型附带的文字解释却错误地暗示「引用还在就意味着目标存在」。这段解释没有成为执行依据。全局产物只需要公共字段、可执行判断及其适用边界。
+The global program finds two equivalent conditions through the common table, and then allows the model to select one of them. The model selects `to_changed and not to_after and link_after`. This means that the target has changed and currently does not exist, while the reference still exists. The program checks that the expression is indeed within the allowed set, and then re-applies the common example. However, the text explanation accompanying the model incorrectly implies that “the reference still exists means the target exists”. This explanation does not serve as a basis for execution. The global result only requires common fields, executable judgments, and their applicable boundaries.
 
-### 第二关，本地测试可以推翻全局匹配
+### Second check · Local tests can disprove a global match
 
-| 接收端 | 留在项目内的验收 | 观察 |
+| Receiver | Acceptance within the project | Observation |
 | --- | --- | --- |
-| A | 每次从干净副本移除一个 TS/TSX 文件，用 Bun 打包剩余入口。82 次中 59 次失败，23 次通过 | 公共规则配本地路径提取，在这批删除试验中与打包结果一致。没有证明其他删除方式、类型或构建工具都适用 |
-| B | 10 个合成文档变更，其中 3 个应报警 | 10 次一致 |
-| C、D | 各 10 个本地变更，故意用错版本作反面对照 | C 漏报 1 次，D 多报 2 次。正常分发时两者不会被当作同类 |
-| F | 10 个合成变更，其中旧页面可重定向 | 公共规则直接接入时误报 1 次，项目拒绝直接替换 |
-| H | 未贡献任何类别，本地独立验证 10 个合成变更 | 10 次一致，说明只接收仍能受益 |
+| A | Every time a TS/TSX file is removed from the clean copy, the remaining entries are packaged with Bun. Out of 82 attempts, 59 failed, and 23 succeeded. | The extraction of the local path for common rules is consistent with the packaging results in this batch of deletion tests. It has not been proven that other deletion methods, types, or build tools are applicable. |
+| B | 10 changes in the synthesis document, of which 3 require notification | 10 times consistently |
+| C, D | 10 local changes, deliberately using the wrong version for contrast | False positive 1 times, false positive 2 times. These two types of errors will not be considered the same during normal distribution. |
+| F | 10 synthetic changes, including redirection of old pages | When the public rule is directly accessed, there is a 1-time false report. The project rejects direct replacement. |
+| H | No categories contributed, locally verified 10 synthesis changes | 10 times consistent, indicating that it is still beneficial to receive it |
 
-F 的旧页面虽然消失，访问者仍能打开新页面。我提供了四种项目内解析方式，程序用原有 10 个例子和补充的「跳到不存在的页面」「连续跳两次」自动选择。只有跟随重定向、检测循环并确认最终目标存在的版本通过全部 12 项。冻结选法后，另 8 项含长链、循环、断链和引用已移除的检查也全部通过。**改的是 F 对「目标存在」的解释，公共规则和对外汇总消息都没变。**
+Although the old pages of F have disappeared, visitors can still open new pages. I have provided four methods of project-specific parsing. The program automatically selects the appropriate method using the original 10 examples and the additional options such as “jump to a non-existent page” and “double jumps”. Only the versions that follow redirection, detect loops, and confirm the existence of the final target pass all 12 items. After freezing the selection method, the other 8 items, including those involving long chains, loops, broken chains, and citations, have all been removed. **What has changed is F’s interpretation of “existence of the target”; the common rules and external summaries remain unchanged.**
 
-### 第三关，检查谁真能读到什么
+### Third check · Who can actually read what?
 
-- macOS 受限进程按目录只读。全局端的确定性程序尝试读取八个项目哨兵、工作区说明、Kavo 副本入口与本地验收文件，11 次均被拒绝。A、B、F、H 也分别测试了同一组路径，只有本目录内的文件可读。全局模型请求另经检查，没有带项目标识、原始文件、各项目测试或随机哨兵。
-- 研究用可信启动器负责准备材料、持有目录映射并汇集诊断结果。受限进程和本地模型服务是不同进程。验证了给模型的输入内容，没有证明本机管理员、模型服务、时序和所有其他通道都不可泄漏。没有把实验中的诊断通道设计成给产品全局 Agent 的接口。
-- 重新组合模拟参与者时，已知 A 参与，再加一个项目，候选从无到有，就可能推知后者也具备该行为。**两个来源只是一项发布条件，不提供匿名保证。** 同样，类别 256 能恢复明确的行为。若连这个事实都敏感，只允许本地匹配。
+- Restricted macOS processes had read-only access by directory. A deterministic program on the global side tried reading eight project sentinels, the workspace instructions, the Kavo copy's entry point, and the local acceptance file. All 11 attempts were denied. A, B, F, and H tested the same paths individually and could read only files in their own directories. Separate checks confirmed that global model requests contained no project IDs, original files, project tests, or random sentinels.
+- The research-oriented trusted launcher is responsible for preparing materials, holding directory mappings, and aggregating diagnostic results. The restricted process and the local model service are different processes. The input content for the model has been verified, and it has been proven that the local administrator, model service, timing, and all other channels are not leakable. The diagnostic channels used in the experiment are not designed as interfaces for the product’s global Agent.
+- When recombining simulated participants, if participant A is already involved, and another project is added, the candidate list will expand from nothing to something. It is possible to infer that the latter also possesses this behavior. **These two sources are only a condition for publishing, and no anonymous guarantee is provided.** Similarly, category 256 can restore a clear behavior. If even this fact is sensitive, only local matching is allowed.
 
 <a id="novel"></a>
-## 4. 遇到目录里没有的新能力
+## 4. New capabilities missing from the catalog
 
-再设两个模拟项目 I、J。一个在目标内容变化或目标缺失时提醒仍在引用它的使用者，另一个排除目标存在且内容未变的情况。两种写法不同，行为相同。第一版公共表达式只允许若干条件同时成立，两边都返回无法匹配。没有把两次「未知」合并成一次命中。
+Set two additional simulation projects, I and J. One of them alerts users who are still referencing the target when the target content changes or is missing. The other excludes the situation where the target exists but the content remains unchanged. The two approaches are different, but the behavior is the same. The first version of the public expression only allows several conditions to be met simultaneously; in such cases, both sides return an invalid result. The two occurrences of “unknown” are not combined into a single match.
 
-我把公共表达能力扩展到允许「一个条件成立，另外两个条件中至少一个成立」。类别从 311 种增加到 1,073 种。两个项目独立重算，得到同一新类别。对每种实现再换用另外四种初始版本编号，共 252 种额外组合，公共表达式和各自实现一致。这里核实的是行为一致性，没有检验提醒是否值得打扰用户。表达范围的扩展由我加入，实验没有验证模型能自行发明所有新类别。
+I have extended the public expression capabilities to allow “one condition to be met, with at least one of the other two conditions also being met”. The number of categories has increased from 311 to 1,073. Two items are recalculated independently, resulting in the same new category. For each implementation, four additional initial version numbers are used, totaling 252 additional combinations. The public expressions and their respective implementations are consistent. What is verified here is the consistency of behaviors; there is no test to determine whether the reminders are worth disturbing users. The expansion of the expression range was added by me. The experiment did not verify whether the model can invent all new categories on its own.
 
-Kavo 可以按以下顺序处理真正的新能力。
+Kavo can process true new capabilities in the following order.
 
-1. **先在项目内分解。** 把新工作拆成已知的小动作与本地适配器。只有组合新颖时，优先从公共动作组合出候选。局部材料留在当地。
-2. **自动扩大公共问题范围。** 全局端只用公共接口的合法组合、公开文档和合成状态寻找当前目录的盲点。新版本统一下发，项目自己重算。新增的区分能力也增加可透露的信息，不能默认已有授权覆盖更细的分类。
-3. **需要新概念时走受控提案。** 在获准范围内可以只登记已批准的大类需求，例如「需要多步关系解析」。项目在本地验证去掉业务字段后还能否复现。通用实现从公开契约重新写，项目名、路径及历史样例不进入生成上下文。连大类都没有获准时保留本地版本，不自动输出自由文本。
-4. **允许存在重复。** 只有一个项目需要的复杂经验、强依赖项目内部语义的约定、无法证实脱离原数据仍然成立的技巧，继续留在原项目。在安全边界里独立做两遍，比一次错误共享更容易恢复。
+1. **First, decompose it within the project.** Break the new task into smaller, known actions and local adapters. Only when the combination is novel, prioritize selecting candidates from the combination of common actions. Local materials remain local.
+2. **Automatically expand the scope of public issues.** At the global level, blind spots in the current directory are identified using a combination of public interfaces, open documentation, and synthetic status. New versions are uniformly distributed, and projects need to recalculate their configurations. The newly added ability to distinguish between different categories also increases the amount of information that can be disclosed. Existing authorization mechanisms cannot cover finer-grained classifications by default.
+3. **When new concepts are needed, submit controlled proposals.** Within the approved scope, only the approved broad categories can be registered, such as “Needs multi-step relationship parsing”. The project must be verified locally to ensure that it can be reproduced after removing business fields. The general implementation should be rewritten from the public contract. Project names, paths, and historical examples are not included in the generated context. If the broad category is not approved, the local version should be retained, and free text will not be automatically output.
+4. **Allow for duplicates.** It’s complex experience that is only required for a single project, there are strong dependencies on the internal semantics of the project, and there are techniques that cannot be verified even when separated from the original data. It’s better to stay in the original project. Performing two independent tests within the safety boundaries is easier for recovery than sharing errors at once.
 
 <a id="runtime"></a>
-## 5. 接入 Kavo，谁有最后决定权
+## 5. Who has the final say in Kavo?
 
-Kavo 现有的[项目身份核对](../../../ext/kavo-native/src/projects.rs)和[项目及个人目录](../../../ext/kavo-native/src/projects/prompts.rs)适合用来定位来源。[本地指令约定](../../subsystems/PROJECTS.md#本地指令)能区分项目与个人的 Skill。它们不能证明工具等价，也不负责跨项目授权。建议将下列状态放在原生侧，按作用分开。
+Kavo’s existing [Project Identity Checker](../../../ext/kavo-native/src/projects.rs) and [Project and Individual Directory](../../../ext/kavo-native/src/projects/prompts.rs) are suitable for identifying the source of the skill. The [Local Command Conventions](../../subsystems/PROJECTS.md#local-instructions) help distinguish between project and individual skills. They do not prove tool equivalence, nor do they handle cross-project authorization. It is recommended to place the following states on the native side, with their functions separated.
 
-| 位置 | 最少保存什么 | 不应拥有的权力 |
+| Location | What should be saved at least? | Power that should not be possessed |
 | --- | --- | --- |
-| 项目私有库 | 原始经验、查询向量、适配器、测试、版本、反例、本地采用或退回原因 | 不能自行扩大导出类别或写入个人目录 |
-| Kavo 受信任的本地程序 | 允许的公共协议及版本、项目参与方式、同源关系、发布记录和撤回依据 | 不把原始内容、项目对照表、调用时间线或私有诊断转交全局模型 |
-| 全局个人库 | 公共操作定义、适用条件、合成测试、明确局限、版本依赖和撤回状态 | 不能读取项目清单、定向查询成员、覆盖项目版本或授予工具权限 |
+| Project private repository | Original experience, query vectors, adapters, testing, versions, counterexamples, reasons for local adoption or return | Do not expand the export categories on your own, nor write them into the personal directory. |
+| Kavo – Trusted Local Program | Allowed public protocols and versions, project participation, common origins, release history, and grounds for withdrawal | Do not transfer the original content, project comparison tables, call time lines, or private diagnostics to the global model. |
+| Global Personal Library | Public operation definitions, applicable conditions, synthesis tests, clear limitations, version dependencies, and withdrawal status | Unable to read the project list, perform targeted queries on members, override project versions, or grant tool permissions |
 
-**执行时建议有五道检查。**
+**It is recommended to have five checks during execution.**
 
-1. **先验明来源。** 沿用规范路径和目录身份，目录被替换时旧绑定失效。项目身份和独立证据来源是两件事。分支、复制品、从同一模板派生的同一实现、已经下载公共包后再报回的结果，不能轻易算成多次独立发现。来源不清时保留不确定性。
-2. **让数据出口可枚举。** 只接受固定版本、有限取值、固定次序的宿主计算结果。拒绝附带说明、报错、名称、路径、私有向量、时间戳和任意输出。不要让能读私有内容的模型自行选择要发送的一串编号。用无私有材料的干净实例跑公共题，能做成受限规则的优先在受限语言里计算。含私有常量、无法隔离的实现留在本地。不能依靠删几个敏感词作保证。
-3. **防止通过提问获取信息。** 采用固定批次和稳定范围，不提供按项目过滤、即时计数和自由探测接口。限制重复发布和新增字段，目录更新不能由全局模型随意构造一套题来问单个项目。限制频率只能减小风险。若要承诺统计隐私，需要另行定义保护单位以及多轮发布的总损失，原型没有这项保证。[NIST SP 800-226](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-226.pdf#page=25)
-4. **把发布和采用分开。** 公共测试通过只允许发布候选。接收侧核对来源、版本和副作用，先在不接触真实写入的副本验证，沿用[既有审批和停止约定](../../subsystems/APPROVALS.md)。实际证据不足时继续静默对比。自然语言规则和非确定性 Skill 要看多次真实任务的结果分布、成本和风险，不能只凭一次答复或上面的布尔匹配自动合并。
-5. **允许撤回。** 项目可以停止贡献或固定旧版本。撤回后停止新采集，按授权移除待发布材料并重算候选资格。发现公共版本自身有问题时统一暂停，接收端回到上一个可信版本。已经发布的知识未必能从所有副本收回，所以第一次允许送出的内容必须足够克制。
+1. **Prior source of information.** Adhere to the standard path and directory identity; when a directory is replaced, the previous binding becomes invalid. The project identity and the source of independent evidence are two different things. Branches, replicas, the same implementation derived from the same template, and results returned after downloading a public package cannot be easily considered as multiple independent discoveries. When the source is unclear, uncertainty should be preserved.
+2. **Enable enumerable data exports.** Only accepts host calculation results that are of a fixed version, with limited values, and in a fixed order. Rejections include any additional explanations, error messages, names, paths, private vectors, timestamps, or any other unnecessary output. Do not let a model that can read private content choose its own set of numbers to be sent. Use a clean instance without any private materials to run common tasks. If possible, prefer to calculate using restricted languages. Implementations that contain private constants or cannot be isolated should be kept locally. Relying on the removal of certain sensitive terms is not a sufficient guarantee.
+3. **Prevent obtaining information through questions.** Adopt a fixed batch and stable range; no filtering by project, real-time counting, or free detection interfaces are provided. Restrictions on duplicate releases and new fields are imposed. The update of the directory cannot be arbitrarily constructed by the global model for individual projects. Limiting the frequency can help reduce risks. If a commitment to statistical privacy is to be made, it is necessary to define separate protection units and the total loss from multiple releases. The prototype does not offer this guarantee. [NIST SP 800-226](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-226.pdf#page=25)
+4. **Separate the processes of release and adoption.** Only candidates that pass public testing will be allowed for release. The receiving side will verify the source, version, and side effects. First, verify with a copy that does not touch the actual written content. Follow the [existing approval and suspension agreements](../../subsystems/APPROVALS.md). If there is insufficient actual evidence, continue to compare silently. For natural language rules and uncertain skills, consider the distribution, cost, and risk of multiple real tasks. Do not simply rely on a single response or Boolean matching to automatically merge results.
+5. **Allow withdrawal.** The project can stop contributing or maintain the old version. After the withdrawal, new collections will be stopped. Materials to be removed under authorization will be rechecked, and the candidate status will be recalculated. If there are issues with the public version itself, it will be temporarily suspended, and the receiver will revert to the previous trusted version. The knowledge that has been published may not be fully recovered from all copies, so the content allowed to be sent for the first time must be carefully controlled.
 
-**首版我建议先做单向目录分发和项目内匹配，随后只对明确获准的纯判断类开放有限回报。** 用户在设置里控制项目参与方式和允许贡献的大类。项目页面能看到本地能力、共用版本、适用条件、上次本地验收以及停用入口。全局页面不展示哪个项目用了什么。无需逐条点击分享，也不用把个人库塞进每个 Agent 的上下文。沿用[按任务取经验](AGENT-EXPERIENCE.md#budget)，查询和采用在项目内完成。
+**For the first edition, I suggest starting with one-way directory distribution and internal project matching. Only for those who have clearly obtained permission, limited returns will be offered for pure judgment-related tasks.** Users control the participation methods and the major categories of contributions in the settings section. On the project page, users can see information such as local capabilities, shared versions, applicable conditions, last local acceptance results, and disables. The global page does not display which project uses which features. There is no need to click on each share option individually, nor is it necessary to include the personal library in the context of each agent. The process of retrieving and applying for experience is carried out within the project, following the [task-based experience retrieval](AGENT-EXPERIENCE.md#budget) approach.
 
-可参考 OpenSAFELY 将分析留在各环境、单独检查允许释放的结果这一做法。它仍保留人工审核，不能用作任意模型输出都能自动安全发布的证据。[联邦分析](https://docs.opensafely.org/federation/) · [结果发布检查](https://docs.opensafely.org/outputs/releasing-overview/)
+You can refer to OpenSAFELY regarding the practice of keeping analyses in various environments and conducting individual checks on the results that are allowed to be released. It still retains the need for manual review, and cannot be used as evidence for automatically releasing any model output in a safe manner. [Federal Analysis](https://docs.opensafely.org/federation/) · [Result Release Check](https://docs.opensafely.org/outputs/releasing-overview/)
 
 <a id="papers"></a>
-## 外部研究与边界
+## External research and limitations
 
-**用相同行为发现不同实现。** SLACC 给函数生成输入，按输入和输出的对应关系分组。在编程竞赛提交中，它找出 34 组同时包含 Java 和 Python 的候选，核验发现 2 组误报。例如两个实现分别用循环和内置函数求数组最小值。Kavo 可让各项目在本地用公共合成样例试验，比较结果类别、失败方式和副作用。论文验证了行为匹配的可行性，未测试项目隔离。样例一致只能说明值得复查，不能据此删除原工具。[SLACC，方法](https://arxiv.org/pdf/2002.03039#page=1) · [跨语言结果](https://arxiv.org/pdf/2002.03039#page=9)
+**Use the same behavior to discover different implementations.** SLACC generates inputs and groups functions by input-output behavior. It found 34 candidate groups containing both Java and Python in programming contest submissions. Verification found 2 false positives. For instance, one implementation finds an array minimum with a loop and another with a built-in function. Kavo projects could run common synthetic examples locally and compare result categories, failure modes, and side effects. The paper demonstrated behavioral matching but did not test project isolation. Matching examples warrant review without justifying deletion of the original tool. [SLACC method](https://arxiv.org/pdf/2002.03039#page=1) · [Cross-language results](https://arxiv.org/pdf/2002.03039#page=9)
 
-**用公共任务传递经验。** FedMD 的图像分类实验中，每种实验环境有 10 个参与方，每轮抽取 5,000 个公共样例。各方上传这些样例的分类分数，取回汇总结果，再用各自的私有数据训练。Kavo 可借用共同题目的思路，在获准范围内从合成样例的共同表现提炼通用规则，由接收项目自行验证。该研究已有共同的分类定义，没解决各项目怎样对齐任务含义，也没证明回传分数没有泄露风险。[FedMD，算法 1](https://arxiv.org/pdf/1910.03581#page=3) · [实验设置](https://arxiv.org/pdf/1910.03581#page=4)
+**Share experiences through public tasks.** In the image classification experiment of FedMD, each experimental environment has 10 participants. In each round, 5,000 common examples are selected. Each participant uploads the classification scores of these examples, and the aggregated results are retrieved. Then, each participant uses their own private data for training. Kavo can leverage the ideas from common tasks and extract general rules from the common performances of synthetic examples within the approved scope. The receiving projects are responsible for verifying these rules. This research has a common definition of classification, but it has not addressed how each project can align with the task’s meaning. It has also not proven that the returned scores pose no risk of leakage. [FedMD, Algorithm 1](https://arxiv.org/pdf/1910.03581#page=3) · [Experimental Setup](https://arxiv.org/pdf/1910.03581#page=4)
 
-**接收项目要有独立验收。** EvalPlus 给同一批编程题补充测试。在贪心解码的单次通过率上，原测试中 ChatGPT 为 73.2%，Phind-CodeLlama 为 71.3%。增加测试后分别为 63.4% 和 67.1%，排名翻转。这不能预测 Kavo 的误判率，但能说明为什么不能拿发现相似性的那批样例决定替换。接收方应保留自己的边界条件、历史回归和原有版本，先在副本内对照。[EvalPlus，第 7 页表 3](https://arxiv.org/pdf/2305.01210#page=7)
+**The received items should undergo independent acceptance checks.** EvalPlus has conducted additional tests for the same set of programming problems. In terms of single-pass success rates for the greedy decoding method, ChatGPT achieved 73.2% in the original test, while Phind-CodeLlama achieved 71.3%. After adding more tests, the respective rates dropped to 63.4% and 67.1%, indicating a reversal in ranking. This does not predict Kavo’s error rate, but it does illustrate why we cannot use the examples that show similarity to make a decision about replacement. The recipient should retain their own boundary conditions, historical data, and the original version, and compare them within a copy. [EvalPlus, Page 7, Table 3](https://arxiv.org/pdf/2305.01210#page=7)
 
-**向量也可能携带原文。** 一项文本嵌入研究在特定模型和同分布数据上，从 GTR 向量精确还原了 92% 的 32 token 短文本。换模型、数据集和长度后结果不同。不能把该数字套到项目代码，也不能因看不到明文就把私有描述的向量当作匿名数据。Kavo 可以把公共目录发到项目里做语义检索，私有查询和向量留在本地。连能力类别都不允许透露时，也不回传匹配结果。[Text Embeddings Reveal (Almost) As Much As Text，第 4 页表 1](https://aclanthology.org/2023.emnlp-main.765.pdf#page=4)
+**Vectors can also carry the original text.** A text embedding study, using a specific model and identically distributed data, accurately restored 92% of 32-token short texts from the GTR vectors. Results vary when the model, dataset, and length are changed. This figure cannot be applied to project code, nor can private descriptions be treated as anonymous data just because the plaintext is not visible. Kavo can send public directories to the project for semantic retrieval, while private queries and vectors remain local. Even when the ability categories are not allowed to be disclosed, the matching results will not be transmitted. [Text Embeddings Reveal (Almost) As Much As Text, Page 4, Table 1](https://aclanthology.org/2023.emnlp-main.765.pdf#page=4)
 
 <a id="replay"></a>
-## 附录　复算公共匹配
+## Appendix · Recomputing shared matches
 
-本次模型为本机 Qwen3.5 9B，温度 0、种子 42，只负责在两个公共等效表达式中选择，候选枚举和答案核对由程序执行。传回的候选只作为受限布尔规则解释，不运行模型生成的脚本。A 的构建对照使用 Bun 1.3.11，外部包保留为外部依赖。其他项目使用合成条件和预置本地验收。没有尝试读取用户其他真实项目。
+This model is the local Qwen3.5 9B model. The temperature is set to 0, and the seed is 42. It is only responsible for selecting one of two common equivalent expressions. The candidate enumeration and answer verification are performed by the program. The returned candidates are only used for the interpretation of restricted Boolean rules, and the scripts generated by the model are not executed. The construction of A uses Bun 1.3.11, and external packages are retained as external dependencies. Other items use synthetic conditions and pre-set local acceptance criteria. No attempt was made to read from other real projects of the user.
 
-下面用 Python 3 标准库复算公开表、合并条件和扩展后的匹配。它不重建目录隔离、模型调用和私有验证。来源字段 0、1、2 表示无来源、有来源但无引用、有引用，目标字段 0 表示不存在，正值代表不同版本。每种行为的集合以表中首次出现的次序编号，实际接入时要把协议版本和类别一起使用。示例里直接把合成函数放在一起便于复算，生产环境的 `local` 在各自项目内执行。
+The following uses the Python 3 standard library to perform calculations on public tables, merge conditions, and match expanded elements. It does not reconstruct directory separations, model calls, or private validations. The source fields 0, 1, 2 represent: no source, source but no reference, and reference. The target field 0 indicates non-existent; positive values represent different versions. The sets for each behavior are numbered in the order they first appear in the table. In actual implementation, the protocol version and category should be used together. In the example, the composite function is placed together for ease of calculation. The `local` in the production environment is executed within each project.
 
 ```python
 from itertools import product, combinations

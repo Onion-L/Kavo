@@ -1,140 +1,140 @@
-# Kavo 研究｜Agent 群组怎样把日常经验变成 Skill、工具和测试
+# Turning everyday experience into skills, tools, and tests
 
-2026-12-27 · 本机离线实验 · 实验快照 `2390046` · 文档基线 `b4f2791` · 尚未启用群组自动发布
+2026-12-27 · Local offline experiment · Snapshot `2390046` · Documentation Baseline `b4f2791` · Automatic publication by the team is disabled
 
-**每次返工后，让 Kavo 自动找出一种能让下一位成员少犯同类错误的做法。** 答案可能只是增加一个反例，也可能需要一段工作方法、一项工具或一条测试。系统可以同时提出多种方案，分别验收、分别停用。普通工作不需要用户挑选经验、编写 Skill 或整理测试库。
+**After each round of rework, have Kavo find a way to help the next member avoid the same mistake.** A counterexample may be enough. Other cases need a procedure, a tool, or a test. The system can propose several approaches, evaluate each independently, and retire them separately. Users should be able to work without curating lessons, writing skills, or organizing a test library.
 
-上次的[经验检索实验](AGENT-EXPERIENCE.md#trials)里，模型拿到了正确的用量规则，仍然可能把累计值当作本次读数。沿着这条失败往下做，最值得留下的是**能直接核对结果的程序，以及能发现程序退步的测试**。给每位成员再发一遍计算方法，实际效果很有限。
+In the [experience retrieval experiment](AGENT-EXPERIENCE.md#trials), the model sometimes mistook a cumulative usage total for the current reading even when given the correct rule. What proved most useful was **a program to verify results directly and tests to catch regressions in that program**. Repeating the calculation instructions for every member helped little.
 
-**这次试验的取舍**　16 道合成题，程序直接算对 16 道，给本机模型正确说明和工具输出后答对 8 道。程序又找到了两个旧样例漏掉的反例。10 条新界面测试里，建议 5 条常跑。暂不向该模型默认推荐计算 Skill。数字只适用于这组输入。
+**What we kept.** The program solved all 16 synthetic tasks. The local model solved 8 after receiving correct instructions and the tool output. The program also found two counterexamples missed by older examples. We recommend running 5 of the 10 new UI tests regularly and leaving the calculation skill out of this model’s default recommendations for now. These numbers apply only to the inputs tested.
 
-[日常生成](#create) · [本机实验](#experiment) · [验证和淘汰](#lifecycle) · [接入 Kavo](#integration) · [研究依据](#evidence) · [复跑脚本与逐题结果](#replay)
+[Daily generation](#create) · [Local Experiment](#experiment) · [Verification and elimination](#lifecycle) · [Connect to Kavo](#integration) · [Research basis](#evidence) · [Re-run script and results per question](#replay)
 
 <a id="create"></a>
-## 1. 平时工作会怎样变
+## 1. How everyday work changes
 
-假设用户只说「上下文用量好像算错了，查一下」。下面是未来群组的一次工作。当前 Kavo 已有对话、回执、技能选择和测试，尚未提供这一整套流程。
+It’s assumed that the user simply said, “The context usage seems incorrect. Please check it.” Below is a task from a future group. Currently, Kavo has features such as conversations, receipts, skill selection, and testing, but a complete set of processes has not yet been provided.
 
-1. **成员甲修问题。** 按本轮读数修正显示。系统发现同一项检查曾经失败、修改后通过，保存原要求、最小输入、预期、实际差异和涉及的版本。一次操作的重放、重试和他人转述只记一次。
-2. **成员乙找反例。** 乙先独立看原要求和允许的证据。固定窗口，改变累计值，发现显示本应保持不变。再检查哪些情况下根本没有资格算出数字。反例单独保存，甲提出的修法即使被拒也不影响它。
-3. **系统查现有能力。** 先找同类 Skill、已有计算函数、检查入口和测试。能够复用就补一处。相同失败反复出现却已被现有工具处理，优先查为什么没有用到它。项目已经能正确计算时，也许只需要补测试。
-4. **自动生成最小候选。** 工作方法写成短 Skill，确定步骤优先组合已经受信的本地操作，反例变成固定输入和可核实的断言。从同一证据出发，每种产物可以单独失败。
-5. **成员丙接手新任务。** 本机检查能确定答案，直接交付结果。只有证据冲突或需要解释时才展开 Skill。丙的使用结果反过来决定甲的方法继续用、缩小适用范围还是停用。甲离开后，来源、测试和版本都归项目。
+1. **Member A has issues with his problems.** The display is corrected based on the readings of this round. The system identifies that the same check has failed before, but has passed after modification. The original requirements, minimum input, expected results, actual differences, and the versions involved are preserved. The replay, retrying, and others’ descriptions of the operation are recorded only once.
+2. **Member B finds a counterexample.** Let’s first examine the original requirements and the evidence that is allowed. The fixed window and the changed cumulative values show that the display should remain unchanged. Also, check which situations where it is simply not possible to calculate the numbers. The counterexamples should be saved separately. Even if the proposed corrections by Party A are rejected, it will not have any impact on them.
+3. **System's current capabilities.** First, find similar functions, existing calculation functions, check the entry points, and conduct tests. If they can be reused, then add them. If the same errors occur repeatedly but have already been handled by existing tools, prioritize finding out why they haven’t been utilized. When the project can calculate correctly, perhaps only testing is needed.
+4. **Automatically generate the minimum candidate.** The working methods have been simplified into short skills. The order of steps has been prioritized, and the local operations that have been approved have been confirmed. Counter-examples have been transformed into fixed inputs and verifiable assertions. Starting from the same evidence, each outcome can fail independently.
+5. **Member Bing takes over the new task.** If a local check settles the question, deliver the result directly. Expand the skill only for conflicting evidence or when an explanation is needed. C's experience determines whether to keep, narrow, or retire A's method. After A leaves, the project retains the sources, tests, and versions.
 
-甲乙丙是职责，可以由已有工作中的成员轮换。没有新线索就结束。只做本机判断时不需要再启动模型。已经有可信检查时，也不必常驻一个负责点评的 Agent。
+A, B, and C are responsibilities that can be rotated among existing team members. If there are no new leads, the process ends. When making local judgments, there is no need to restart the model. If there are already trustworthy checkers, there is no need to have an agent responsible for evaluation.
 
-**顺利完成的工作也能贡献。** 例如两个成员在不同任务里，都先核对当前绑定，再取本轮用量，最后对照窗口。Kavo 可以按实际调用的操作、顺序和已验证的输入输出匹配，把每次变化的读数换成参数，保留共同前提，优先复用项目函数。下次遇到相同前提就让候选工具在旁边算一遍。两次成功是生成线索。只有能处理其他读数，也知道该何时拒绝，才值得接手。若记录里只有一句「完成了」，这条经验还不够生成工具。
+**The work that is completed successfully can also be contributed.** For example, when two members are involved in different tasks, they should first check the current bindings, then take the current usage level, and finally compare with the window display. Kavo can match the actual operations, order, and verified input/output values, and convert each change in the readings into parameters. It retains the common prerequisites and prioritizes the reuse of project functions. The next time the same prerequisites are encountered, the candidate tool can be used to calculate again. Two successful attempts are considered a successful clue. Only those tools that can handle other readings and know when to reject the task are worth considering. If the record only states “completed”, this experience is not sufficient to generate a tool.
 
-### 同一条经验该做成什么
+### Choosing the right form for a lesson
 
-| 日常反复遇到的难点 | 优先保留 | 自动生成的最小内容 | 什么时候可以结束 |
+| Common difficulties encountered in daily life | Prioritize preservation | Automatically generated minimal content | When can this be completed? |
 | --- | --- | --- | --- |
-| 经常漏看一个条件，换人就会错 | Skill | 触发场景、排除项、需要看什么证据、下一步怎么做、何时停止 | 另一位在新任务上能更可靠地决定下一步 |
-| 总在手工重复相同输入输出转换 | 工具 | 输入类型、来源、前提、纯计算或已准许的操作、输出、无法判断时的行为 | 程序直接给可复核结果，减少模型转述 |
-| 同类缺陷可能再次出现 | 测试 | 触发输入、独立预期、相邻正常例、验证入口 | 能揭穿相关错误，又不因无关改写误报 |
-| 只知道哪里失败，正确行为没有依据 | 复现样例 | 最小输入、观察、未知项和来源 | 等真实要求、独立证据或后续修复出现 |
-| 已有正确能力，只是一直没被找到 | 修订匹配条件 | 增加确切触发事件、别名或排除项 | 新的应触发和不应触发任务都通过，不增加重复条目 |
+| Often overlooking a condition, it will lead to errors when someone else takes over | Skill | Triggering scenarios, exclusions, evidence required, next steps, and when to stop | Another person can make more reliable decisions about the next step in a new task |
+| Always perform the same manual input-output conversion repeatedly | Tools | Input types, sources, prerequisites, purely computational or permitted operations, output, and behaviors in cases where it is impossible to determine | The program directly provides reviewable results, reducing the need for model paraphrasing. |
+| Similar defects may occur again. | Testing | Trigger input, independent expectation, adjacent normal case, verification entry | It can uncover related errors, without causing false reports due to irrelevant rewriting. |
+| Only know where the failure occurred; there is no basis for the correct actions. | Replicated example | Minimum input, observations, unknown items, and sources | Real requirements, independent evidence, or subsequent fixes |
+| There is already the correct ability, it’s just that it hasn’t been discovered yet. | Revised matching conditions | Add precise trigger events, aliases, or exclusions | Both tasks that should be triggered and those that should not be triggered are passed through, without adding duplicate entries. |
 
-一次严重且可复现的遗漏就值得保留测试。频繁出现的确定步骤才值得投入工具维护费。一个人的临时偏好只留在获准范围，不能变成全组规则。项目[记录标准](../../DEVELOPMENT.md#记录标准)里的「第 3 次独立出现」指长期维护文档中的重复问题记录，无需让反例等到第三次才受保护。
+A serious and reproducible oversight deserves to be retained for testing purposes. Only those steps that occur frequently deserve to be invested in tools for maintenance purposes. An individual’s temporary preferences should only remain within the permitted range, and cannot become part of the overall group rules. In the [Record Standards](../../DEVELOPMENT.md#documentation-standards) document, “The 3rd occurrence” refers to repeated issues that are recorded in the long-term maintenance documentation. This means that counterexamples do not need to wait until the third occurrence to be protected.
 
-### 谁决定继续改哪一个
+### Who decides which candidate to improve?
 
-Kavo 先看关键风险和单人依赖，再按已发生的返工、重复调用费与维护成本排序。可以用「预计还会出现几次 × 每次少花的时间 − 制作和维护时间」筛掉低收益工作。风险单列，一条能挡住严重误放的冷门测试不用靠高频证明价值。
+First, evaluate the key risks and individual dependencies. Then, sort the tasks based on the number of rework efforts, repeated calls, and maintenance costs. You can eliminate low-value tasks using the formula: “Number of occurrences × Time saved per occurrence − Development and maintenance time.” List the risks separately; one risk can prevent the need for expensive testing if it is misplaced. High-frequency testing is not necessary to determine the value of a task.
 
-学习默认随现有任务触发，在项目委托的预算内执行。同一失败每次只修一个最可能的原因，试点最多修订一次，再失败就保留证据等下次相关工作。没有新证据时不允许 Agent 围绕自己的总结反复生成新任务。
+The learning process is triggered by existing tasks by default, and it is carried out within the budget allocated for the project. For each failure, only one of the most likely causes can be fixed at a time. Pilot revisions are allowed at most once; if there is another failure, evidence should be retained for the next related task. When there is no new evidence, the Agent is not allowed to repeatedly generate new tasks based on their own summaries.
 
 <a id="experiment"></a>
-## 2. 用 Kavo 的上下文圆环验证这套办法
+## 2. Testing the approach with Kavo's context usage ring
 
-取 `2390046` 的独立副本，沿用[上下文圆环](../../../components/workspace/daily/ContextMeter.tsx)和[协议替身](../../../tests/app-server.sh)。没有读取个人会话，没有把任何 Skill 装进日常目录。工作区随后更新到 `b4f2791`，本实验涉及的圆环、回执和测试代码未变。
+Take a separate copy of `2390046`, using the [contextual ring](../../../components/workspace/daily/ContextMeter.tsx) and [protocol test double](../../../tests/app-server.sh). No personal sessions were read, and no Skills were added to the daily directory. The workspace was subsequently updated to `b4f2791`. The rings, receipts, and test code involved in this experiment remain unchanged.
 
-**哪些是人给的？** 我选择了一个已知问题，写好独立预期、有限的算法选项、生成模板和测试环境。程序根据证据排除选项、生成文件、回放输入、比较版本。模型承担读 Skill、做判断和转述的任务。新出现的数值冲突由我补充保护条件。实验覆盖这些步骤的可行性，没有证明模型能从任意聊天中独立完成整套开发。
+**Which ones are given by humans?** I identified a known issue, and wrote down independent expectations, limited algorithm options, generation templates, and test environments. The program eliminates options based on evidence, generates files, plays back inputs, and compares versions. The model is responsible for reading skills, making judgments, and translating information. Any emerging numerical conflicts are addressed by me within the protection conditions. The experiments cover the feasibility of these steps, and there is no proof that the model can independently complete the entire development process from any chat.
 
-### 2.1 从三个观察到三版候选
+### 2.1 From three observations to three candidates
 
-[跨层测试](../../../tests/Daily.test.tsx)给了 124,000 / 200,000 显示 62% 的正例。另用[原生测试](../../../ext/kavo-native/src/codex/tests.rs)的 12 / 100 读数和上次第 13 题的 100 / 1,000。累计值分别为 481,000、220、700。后两条的百分比按当前规则预先标注，不能算成两次独立的线上成功。后三条纠错样例是我按现有组件行为构造的，没有让候选程序给自己出答案。
+[Cross-layer testing](../../../tests/Daily.test.tsx) yielded 124,000/200,000, indicating a 62% positive rate. Additionally, using [native testing](../../../ext/kavo-native/src/codex/tests.rs), the results were 12/100, and the previous result from question 13 was 100/1,000. The cumulative values were 481,000, 220, and 700, respectively. The percentages of the last two results are marked according to the current rules; they cannot be considered as two separate successful outcomes. The last three examples of error correction were constructed based on the existing component behavior; no candidate program provided answers for these cases.
 
-让程序在 12 种解释里筛选。取本次或累计值，向下、最近整数或向上取整，最后选择是否限制在 100%。每次保留满足全部证据的选项，按固定顺序取第一个作为草稿。还有歧义时不能启用。
+Let the program filter among 12 possible interpretations. Take the current or cumulative value, round down to the nearest integer, or round up. Finally, decide whether to limit it to 100%. Keep the option that satisfies all conditions, and select the first one as the draft. This feature cannot be enabled when there is any ambiguity.
 
-| 新证据 | 剩余解释 | 对产物的影响 |
+| New evidence | Remaining explanation | Impact on the product |
 | --- | ---: | --- |
-| 三个整数百分比 | 6 | v1 选本次值、向下取整、不封顶。三个例子全对 |
-| 37 / 200 显示 19% | 4 | v1 得 18，改为 v2 四舍五入 |
-| 600 / 500 显示 100% | 2 | v2 得 120，改为 v3 封顶 |
-| 101 / 1,000 显示 10% | 1 | 排除总是向上取整。保留 v3，增加测试即可 |
+| Three integer percentages | 6 | v1: Select the current value, round down, no ceiling limit. All three examples are correct. |
+| 37 / 200: 19% displayed | 4 | v1: 18; changed to v2: rounding to the nearest whole number |
+| 600 / 500 shows 100% | 2 | v2 reaches 120, changed to v3 cap |
+| 101 / 1,000: 10% displayed | 1 | Exclude always rounding up. Keep v3, and add tests for verification. |
 
-最后一步很重要。**学到新东西可以只增加判断依据，现成 Skill 和工具无需发新版。** 如果只是多了一条成功记录，连新测试也未必需要。
+The last step is very important. **Learning new things can simply mean adding more criteria for judgment. Existing skills and tools do not need to be updated in the new version.** If there is just one additional record of success, there may not even be a need for a new test.
 
-### 2.2 工具通过 16 题后，又遇到反例
+### 2.2 A counterexample after the tool passed 16 questions
 
-最初三个版本的 `meter.py` 都是无外部副作用的纯函数。接受已规范化的执行端、本轮读数、窗口和归属确认。缺少有效输入则返回未知。测试标准早于运行固定，题目没有用于选取上述公式。12 条普通计算和 4 条缺证或无效输入上，v1、v2、v3 分别为 **12/16、15/16、16/16**。其他执行端、布尔值、负数、超界和非整数另作拒绝测试。
+The first three versions of `meter.py` are pure functions with no external side effects. They accept standardized backend data, current readings, windows, and ownership confirmation. If no valid input is provided, the result is considered unknown. The testing criteria precede the actual execution; the test cases do not use the aforementioned formulas. For the 12 ordinary calculations and 4 cases with missing or invalid inputs, v1, v2, and v3 are **12/16, 15/16, 16/16** respectively. Other backend data, boolean values, negative numbers, out-of-bounds values, and non-integer values are subject to additional rejection tests.
 
-后来用极大输入做压力检查。已用 945,755,921,747,804，窗口 9,007,199,254,740,991。在[原生允许的数值范围](../../../ext/kavo-native/src/codex.rs)内，精确整数运算得到 10%，实际圆环使用的 JS 浮点表达式得到 11%。这些是极端合成值，不能推断真实模型会有如此大的窗口，更不能仅凭差异判谁违背了产品要求。
+Later, a stress check was performed using the maximum input value. The values used were 945,755,921,747,804, and the window was 9,007,199,254,740,991. Within the [allowable range for native values](../../../ext/kavo-native/src/codex.rs), the precise integer operation resulted in 10%. The actual JavaScript floating-point expressions used in the ring resulted in 11%. These are extreme synthetic values; it is impossible to infer that the real model would have such a large window. Moreover, it is impossible to determine who has violated the product requirements based solely on the difference.
 
-**如何自我纠错？** 对出现分歧的输入停止自动裁决。我为 v4 加了一条保护，精确计算和界面计算不同就返回未知。原来 16 条仍然通过。另构造 600 条靠近舍入边界的大数输入，90 条分歧全部转为未知，其余 510 条保持一致。这是检测分歧的验证，v4 也使用了相同的浮点计算思路，不能把 600 条称作独立的正确率验证。
+**How to correct mistakes oneself?** Stop automatic judgment for inputs that result in discrepancies. I added a protection mechanism for v4: if the exact calculation and the interface calculation differ, it will return an unknown result. The original 16 rules still apply. Additionally, 600 rules were designed to handle large numbers near the rounding boundary. All 90 discrepancies were converted to unknown results, while the remaining 510 rules remained consistent. This is a verification for detecting discrepancies. v4 also uses the same floating-point calculation approach. Therefore, the 600 rules cannot be considered as independent verification of accuracy.
 
-### 2.3 Skill 格式正确，成员就能用好吗？
+### 2.3 Can members use a correctly formatted skill effectively?
 
-程序生成了三个版本的 `check-kavo-meter/SKILL.md`。三者都通过本机 skill-creator 的 `quick_validate.py`。v3 的核心是检查读数归属、选用 `last.totalTokens`、按窗口换算、取整并封顶。按 [Agent Skills 格式](https://agentskills.io/specification)检查文件只是第一步。还需要分别验证选取和使用。[触发评估方法](https://agentskills.io/skill-creation/optimizing-descriptions) [输出评估方法](https://agentskills.io/skill-creation/evaluating-skills)
+The program generated three versions of the `check-kavo-meter/SKILL.md` file. All three versions were validated using the `quick_validate.py` script from the local skill-creator. The core of version v3 involves checking the ownership of the readings, selecting `last.totalTokens`, converting values per window, rounding, and setting limits. Checking the file according to the [Agent Skills format](https://agentskills.io/specification) is just the first step. It is also necessary to verify the selection and use of these elements separately. The [Trigger Evaluation Method](https://agentskills.io/skill-creation/optimizing-descriptions) and [Output Evaluation Method](https://agentskills.io/skill-creation/evaluating-skills) are also required.
 
-**什么时候该选。** 用 6 条应该触发、6 条相似但不应触发的合成请求，让 Qwen3.5 9B 看描述判断。初稿误触发 3 条、漏 4 条。把描述收窄到「当前 Codex、有本次和窗口、只算整数百分比」，明确排除费用、外观、缺证和其他端，误触发降至 0，仍漏 3 条。两种描述在同组题上比较，只能作为下一轮改进线索。它也没有测试真实 CLI 是否会自动发现技能。
+**When should one choose?** Use 6 synthetic requests that should trigger, and 6 similar but not applicable requests, to let Qwen3.5 9B judge based on the description. The first draft mistakenly triggered 3 requests and missed 4 requests. The description was narrowed down to “Current Codex, including this session and window, only integers are considered”, explicitly excluding costs, appearance, missing certificates, and other aspects. The number of mistakenly triggered requests was reduced to 0, but still 3 requests were missed. Comparing the two descriptions on the same set of questions only provides clues for the next round of improvements. It also hasn’t been tested whether the real CLI can automatically identify skills.
 
-**拿到材料后做得怎样。** 同一个本机模型、同一批 16 题，每次单独提问。以下是把 Skill 正文或工具返回值直接作为材料的离线对照。工具由实验程序预先调用，模型并未自行选择调用。
+**How is the work done after receiving the materials?** The same local model, the same set of 16 questions. Each question is asked separately. Below is an offline comparison that directly uses the material from the Skill’s text or tool’s return value. The tool is called by the experimental program in advance, and the model does not call it on its own.
 
-| 给予模型的材料 | 数值答对 / 12 | 正确保留未知 / 4 | 总计 / 16 | 16 次输入 token 合计 |
+| Materials provided for the model | Correct answer / 12 | Properly preserve the unknown/4 | Total / 16 | 16 times input tokens, total |
 | --- | ---: | ---: | ---: | ---: |
-| 只给任务和原始读数 | 4 | 0 | 4 | 1,428 |
-| 加 v1 Skill | 2 | 4 | 6 | 2,260 |
-| 加 v3 Skill | 3 | 4 | 7 | 2,452 |
-| 原始读数和 v3 工具结果 | 4 | 0 | 4 | 1,643 |
-| 原始读数、v3 Skill 和工具结果 | 4 | 4 | 8 | 2,667 |
-| 程序直接采用 v3 工具结果，不经过模型 | 12 | 4 | 16 | 此步不调用模型 |
+| Just give the task and the original reading. | 4 | 0 | 4 | 1,428 |
+| Add v1 Skills | 2 | 4 | 6 | 2,260 |
+| Add v3 Skill | 3 | 4 | 7 | 2,452 |
+| Original readings and results from v3 tools | 4 | 0 | 4 | 1,643 |
+| Original readings, v3 Skills, and tool results | 4 | 4 | 8 | 2,667 |
+| The program directly uses the results of the v3 tool, without going through the model. | 12 | 4 | 16 | This step does not involve calling the model. |
 
-只看总分，v3 Skill 像是进步了。分开看，模型承认缺证的能力提高了，数字题反而比不用 Skill 少对一条。用一条只讲「何时缺证」的更短方法做新对照值得尝试。不能从这批题断言某条句子就是提升原因。
+Just looking at the total score, the improvement in Skill v3 seems significant. Looking at each aspect separately, the model’s ability to recognize missing evidence has improved, and there are fewer numerical problems compared to when the Skill wasn’t used. Using a shorter method that only focuses on “when evidence is missing” for new comparisons is worth trying. We cannot assume that a particular improvement in a particular sentence is the reason for the overall improvement.
 
-我又去掉原始读数，只让模型转述已核验的值。第一种提示要求「保留问号」，模型把数字也包成带问号的形式，按精确格式只通过 4/16。换成只允许一个整数或问号的提示，同组达到 16/16，仍花了 587 个输入 token。这是看过错误后的追加检查。既然程序已经知道答案，**直接保留结构化结果，让模型解释差异**更简单。
+I removed the original readings and only allowed the model to convey the verified values. The first prompt required “retaining the question mark”; the model also formatted the numbers with question marks. According to the precise format, only 4/16 was accepted. When the prompt changed to allowing only one integer or question mark, the same group achieved 16/16. This still required 587 input tokens. This was an additional check after reviewing the errors. Since the program already knows the answer, **it’s simpler to directly retain the structured results and let the model explain the differences**.
 
-本例建议保留工具的正常计算与缺证检查，分歧处停判。v1 和 v2 不再推荐。v3 的计算说明暂不作为该模型的默认 Skill。生成过三类产物并不要求三类都上线。
+It is recommended to retain the normal calculation and verification checks of the tool in this example. Stop evaluating at the points of divergence. v1 and v2 are no longer recommended. The calculation explanation for v3 is not currently set as the default skill for this model. The generation of three types of products does not require all three types to be available.
 
-### 2.4 怎样验证测试本身有价值
+### 2.4 Testing the value of the tests themselves
 
-**第一版生成的 8 个测试，全都误报。** 弹层里实际显示着正确百分比，但模板用 `app.texts("context-panel")` 没取到它。若允许生成器看到红灯就去改产品，一次「学习」反而会制造缺陷。保持全部预期不动，改为等弹层出现后，从当前可见文字筛出完整的百分比，要求只有一个且完全匹配。再加入下面两条新反例。原实现上，原用例和 10 条生成用例全部通过。
+**The 8 tests generated in the first version all reported false positives.** The actual displayed percentage in the pop-up is correct, but the template uses `app.texts("context-panel")` to retrieve it. If the generator is allowed to see the red light, it will modify the product, and this “learning” process may result in defects. Keep all expectations unchanged. Instead, wait until the pop-up appears, and filter out the complete percentage from the currently visible text. There should be only one matching value. Add the following two new counterexamples. In the original implementation, both the original test cases and the 10 generated test cases passed.
 
-**下一步，让通过的测试面对故意写错的实现。** 前六题是上面用过的三条观察和三条纠错记录。第 7 题是 0 / 120，第 8 题只记录大数下当前界面显示 11% 的现象，不参与淘汰决策。先用纯计算找候选，再分别通过真实组件、替身事件和弹层核对。
+**Next, have the passed tests face intentionally incorrect implementations.** The first six questions are the three observations and three error-correction records mentioned above. Question 7 has a score of 0/120. Question 8 only records the phenomenon where the current interface shows 11%, and does not participate in the elimination decision. First, find candidates through pure calculation, and then verify them using real components, test doubles events, and pop-ups.
 
-| 在副本里只改一处 | 现有那一条圆环用例 | 失败的生成用例编号 | 它抓到的差异 |
+| Just change one thing in the copy. | The existing circular example case | Failed Generation Case Numbers | The differences it has captured |
 | --- | --- | --- | --- |
-| 总是向下取整 | 通过 | 4、8 | 37 / 200 应为 19% |
-| 总是向上取整 | 通过 | 6、9、10 | 101 / 1,000 应为 10% |
-| 不封顶 | 通过 | 5 | 600 / 500 不应为 120% |
-| 最低显示 1% | 通过 | 7、10 | 0 / 120 应为 0% |
-| 最高只到 99% | 通过 | 5 | 超过窗口仍应显示 100% |
-| 先保留一位小数，再取整 | 通过 | 9、10 | 5 / 11 应为 45%，两次取整会得到 46% |
-| 仅对非零读数强制最低 1% | 通过 | 10 | 1 / 201 应为 0% |
-| 仅调换 `Math.min` 的两个参数 | 通过 | 无 | 等价改写不应报错 |
+| Always round down | Pass | 4, 8 | 37 / 200 should be 19% |
+| Always round up | Pass | 6, 9, 10 | 101 / 1,000 should be 10%. |
+| No ceiling | Pass | 5 | 600 / 500 should not be 120% |
+| Minimum display: 1% | Pass | 7, 10 | 0 / 120 should be 0% |
+| Highest limit: 99% only | Pass | 5 | The output should still display 100% even when the window is exceeded. |
+| First, round to one decimal place, and then round the number to the nearest integer. | Pass | 9, 10 | 5 / 11 should be 45%. After rounding twice, the result will be 46%. |
+| For non-zero readings, a minimum of 1% is mandatory. | Pass | 10 | 1 / 201 should be 0% |
+| Just swap the two parameters of `Math.min`. | Pass | No | Equivalent rewriting should not produce errors. |
 
-第 9、10 题来自程序找反例。给定一项能逃过已有样例的错误改法，按窗口 2 到 250、用量 1 到窗口减一的顺序枚举。用整数算出独立预期，保留第一处原行为吻合而错误版本偏离的输入。第 9 题抓到二次取整。再引入「非零至少显示 1%」，前九题竟全部通过，程序补出第 10 题。**每个新反例都要证明此前确实存在盲点。** 这七种错误是为研究设计的，未声称在仓库里发生过。表中只比较所选用例，不能推断全部既有测试都会漏掉它们。
+Questions 9 and 10 involve finding counterexamples using the program. Given a method to avoid errors in existing examples, enumerate them in the order of window 2 to 250, with the quantity ranging from 1 to the window minus one. Calculate the independent expected value using integers, and retain the input where the original line matches but the incorrect version deviates. Question 9 identified a case of rounding to the nearest integer. Additionally, the condition “at least 1% of non-zero values must be displayed” was introduced. All nine questions were successfully solved, and the program also produced a solution to Question 10. **Every new counterexample must demonstrate that there were blind spots in the previous examples.** These seven errors were designed for research purposes, and it is not claimed that they have occurred in actual use. The table only compares the selected examples, and it cannot be inferred that all existing tests will fail to detect these errors.
 
-**能不能自动少跑几条？** 枚举新增用例的所有子集，不用第 8 题，第 4、5、10 题就能抓到全部七种错误。只按这个数字淘汰会把明确的零值和 5 / 11 也丢掉。给零值和这个已知的二次取整反例各保留一条，得出 **4、5、7、9、10** 五条。试点中将它们列为常跑候选，其他留作快速计算或复查。原用例还覆盖压缩和草稿，保持不动。这里只验证了这七种错误下的覆盖关系，实际节时要另测。
+**Can it automatically reduce the number of runs by a few?** Enumerate all the subsets of the additional test cases. Without question 8, questions 4, 5, and 10 can cover all seven types of errors. If we eliminate only these cases, we will miss the zero values and the case where 5/11 is involved. We should keep at least one case for each zero value and this known rounding error. Thus, we have **4, 5, 7, 9, 10** as the five cases to consider. In the pilot phase, these cases will be listed as frequently occurring candidates; the others will be used for quick calculations or review purposes. The original test cases still cover compression and draft, so they remain unchanged. Here, we have only verified the coverage relationships under these seven types of errors. The actual performance will be measured at a later stage.
 
-### 2.5 能从真实修复中自动找到值得保留的经验吗？
+### 2.5 Can useful lessons be extracted automatically from real fixes?
 
-我用程序扫描到 `2390046` 为止的第一父链 136 次提交。33 次标题以 `fix(` 开头，其中 23 次在根目录的 `*.test.tsx` 补丁中新增了以 `test("` 起头的静态标题，共 80 个不同标题。逐个与父版本对比，这 80 个标题当时尚未出现，在实验快照里仍能按文件和标题找到。这个统计只说明有线索。改名可能被当作新增，原生测试和修改旧断言也会漏掉。
+I used the program to scan until the value of `2390046`. There were 136 commits related to the first parent chain. Out of these, 33 titles started with `fix(`. In 23 cases, additional static titles starting with `*.test.tsx` were added to the `test("` patches in the root directory. In total, there were 80 different titles. By comparing these titles with the parent version, it was found that these 80 titles did not appear at that time. They can still be found by file and title in the experimental snapshot. This statistics only provides a hint. Name changes might be counted as additions, and changes to old assertions might also be missed.
 
-为了自动找到便于复验的一件事，我选取「只改动一个组件代码文件，恰好替换一行，且有一个可定位测试标题」的提交。命中 `40e9ba5`。程序从补丁拿出新旧两行，在当前[输入框](../../../components/workspace/daily/Composer.tsx)确认新版只出现一次，再从 [Daily.test.tsx](../../../tests/Daily.test.tsx) 按标题定位对应测试。旧版和新版都运行同一个测试，替身模拟一条仍在处理的任务。
+In order to automatically find a suitable test case, I selected the submission that involves "only changing one component's code file, specifically replacing a single line, and having a test title that can be located." The result was `40e9ba5`. The program compares two lines: one from the old version and one from the new version. It then checks whether the new version appears only once in the [Input Box](../../../components/workspace/daily/Composer.tsx). Finally, it locates the corresponding test case in [Daily.test.tsx](../../../tests/Daily.test.tsx) based on the title. Both the old and new versions of the program run the same test, with the simulation indicating that there is still one task that is being processed.
 
-**只换回旧行，三次都通过。** 保持当前实现的两次对照也通过。我原先预计旧行会令测试失败，事实推翻了这个预期。这里用的是当前快照加历史的一行，不能代表当时的完整实现，也不能据此删除那行保护。
+**Only the old rows were replaced, and it was approved three times.** The comparison with the current implementation also passes. I originally expected that the old version would cause the test to fail, but this finding contradicts that expectation. What is used here is the current snapshot combined with the historical data. This cannot represent the complete implementation at that time, nor can we delete that line of protection based on this.
 
-我进一步在副本中把「误停任务」写进[指令菜单](../../../components/workspace/daily/Commands.tsx)的两处不同位置。只改键盘绑定回调，测试通过。让打开的菜单在实际关闭时额外调用取消，测试立即在「停止按钮仍可用」处失败。再加 300 毫秒观察时间，结论相同。给浮层的 `onCancel` 单独加可观察标记，能确认本次走到了这里。**同一个错误改在这次没走到的路径，不能拿来证明测试无效。** 也不能从这一次判断所有平台上的事件顺序。
+I further added the description “incorrectly stopped task” to two different locations in the [instruction menu](../../../components/workspace/daily/Commands.tsx). Only the keyboard binding callback was modified, and the test was successful. However, calling the cancel function when the menu is actually closed failed immediately, as the “stop button” remained functional. Adding a 300-millisecond observation period yielded the same result. Adding a separate `onCancel` function for the floating layer, along with a visible indicator, confirmed that this was the final step in the process. **The same error occurred in the path that was not covered in this test, so it cannot be used to prove that the test is invalid.** It is also impossible to determine the order of events across all platforms based on this test.
 
-这里成本最低的集体学习是给「改 Escape 绑定或指令菜单」关联已有检查，等下次同类修改时自动复验。可以提炼一条给复查者的短提示「先检查当前按键该由哪一层处理，再确认草稿和正在执行的任务保持原状」。提示本身还没做换人对照。复用现成检查就能满足要求时，无需新建 Skill 和第二个工具。
+The collective learning method with the lowest cost here is to bind the “Change Escape Binding or Command Menu” to existing checks. This will automatically recheck the same type of modifications in subsequent updates. A brief reminder for the reviewer can be: “First, check which layer the current key should be processed by, and then confirm that the draft and ongoing tasks remain unchanged.” The reminder itself has not yet been updated for cross-operator consistency. When using existing checks can meet the requirements, there is no need to create a new Skill or another tool.
 
 <a id="lifecycle"></a>
-## 3. 怎样让群组自己验证、改进和淘汰
+## 3. How teams verify, improve, and retire methods
 
-### 每次只承诺一个可检查的变化
+### One verifiable change at a time
 
-沿用[经验记录](AGENT-EXPERIENCE.md#form)。每套方法只多记录它想改变什么、怎样推翻、哪些成员真的受益。比如下面这条**设计示例**，实际工作中三种产物各有自己的版本和状态。
+Follow the [Experience Record](AGENT-EXPERIENCE.md#form). For each method, only record what it intends to change, how it will be implemented, and which members will truly benefit from it. For example, in the following **Design Example**, there are different versions and states of the three products in actual use.
 
 ```yaml
 goal: kavo.codex.context.percentage
@@ -149,108 +149,108 @@ artifacts:
 protects: [no-guess-on-missing-input, clamp-at-100, round-only-once]
 ```
 
-这是项目内的索引。Skill 正文只写使用者需要的判断和步骤。工具额外声明参数、返回类型、适用版本、权限和超时。测试单独保存独立预期的出处。使用记录只需关联具体版本、基线、实际接收端、发生了什么及验证结果。不能将「建议过」「发送了」「执行了」「结果有改善」合并成一次成功。来源相同的十次转述不增加证据强度。
+This is an index within the project. The main text of the skill only describes the judgments and steps required by the user. For tools, additional declarations such as parameters, return types, applicable versions, permissions, and timeouts should be specified. Test results should be saved separately and linked to specific versions, baselines, actual recipients, what happened, and verification results. The phrases “suggested”, “sent”, “executed”, and “result improved” cannot be combined to describe a single successful outcome. Ten repetitions with the same source do not increase the strength of evidence.
 
-### 把出题、解题和验收拆开
+### Separating problem design, solutions, and acceptance
 
-1. **先定预期。** 取用户明确要求、已有协议、可信测试或独立参考实现。只有新旧行为不同时先记差异。需求冲突单独标出，群组投票也不能改写用户要求。
-2. **给出题者留出独立空间。** 先让出题者看需求和失败输入，暂时隐藏候选补丁与作者结论。留出同类但不同来源的后续工作。按原事故和派生关系分组，不能把一次返工的不同改写拆到训练和验收两边。
-3. **每次修订都和两者比较。** 在相同快照、实际模型、权限和预算下，比较原流程、上一稳定版与候选。至少覆盖原错例、原来就做对的关键例、相似但不适用的例子、缺证和失效。用来调过参数的题转入日常回归集，下次另取未见案例。真实写入只做一次。
-4. **只让有依据的结果参与晋级。** 编译失败、环境异常、超时和随机失败分别记录，不能算发现缺陷。模型可能波动，重复配对并留每组的胜、平、负和未知。没有真值的主观任务可以比较返工或后续纠正，先不设自动阻断。
+1. **First, set expectations.** Choose from requirements clearly stated by users, existing agreements, reliable test results, or independent reference implementations. Only record the differences when the old and new behaviors differ. Conflicting requirements should be marked separately, and group votes cannot override user requirements.
+2. **Provide enough independent space for the questioner.** First, let the question setter see the requirements and failed inputs. Temporarily hide the candidate patches and the author’s conclusions. Reserve time for subsequent work from similar but different sources. Group the issues according to their original and derived relationships. Do not separate different revisions from the same iteration between training and acceptance phases.
+3. **Compare each revision with the previous one.** Under the same snapshot, actual model, permissions, and budget, compare the original process, the previous stable version, and the candidate version. At least cover cases where the original process was incorrect, key cases where the original process was correct, similar but not applicable cases, cases with missing evidence or invalidations. Cases involving parameter adjustment are transferred to the regular regression set; future cases not covered in the previous analysis will be collected separately. Only one true write operation is allowed.
+4. **Only results based on evidence will be considered for promotion.** Failed compilation, environmental anomalies, timeouts, and random failures are recorded separately, but these cannot be considered as actual defects. The model may exhibit fluctuations, and repeated pairings along with the results of wins, draws, losses in each group are unknown. There are no subjective tasks with true values that can be compared after rework or subsequent corrections. Automatic blocking is not enabled at this stage.
 
-| 验证中观察到什么 | 系统下一次自动尝试 | 什么情况下停下来 |
+| What were observed during the verification? | The system will attempt automatically the next time. | In what situations should we stop? |
 | --- | --- | --- |
-| Skill 没选中或频繁误选 | 只换描述或精确触发条件，加一对易混请求 | 描述正确仍找不到，检查执行端是否能发现它 |
-| 选对了却做错 | 缩到一个决策，补反例，确定步骤交给已有工具 | 新任务没有改善，停止给这个组合推荐 |
-| 工具单测通过，任务却错 | 分别核对输入归属、参数转换、调用返回和最终采用值 | 有冲突就报告未知，不能在模型转述里抹掉冲突 |
-| 测试在正确实现上也变红 | 固定时钟和数据，改查外显行为，重跑等价改写 | 仍不稳定就隔离，不能放宽预期来换通过 |
-| 老问题复发，测试却是绿的 | 找仍能通过的错误改法，生成能区分它的最小输入 | 没有独立预期就只保存复现样例 |
+| Skill not selected or frequently misselected | Only change the description or precise trigger conditions; add a pair of easily confused requests. | Even with a correct description, it still cannot be found. Check whether the backend can detect it. |
+| Choosed the right but did it wrong | Simplify to a single decision-making step, add counterexamples, and assign the confirmation steps to existing tools. | The new task has not improved; stop recommending this combination. |
+| The tool test passed, but the task still failed. | Check the input attribution, parameter conversion, return value of the call, and the final adopted value separately. | If there are conflicts, report them as unknown. Do not erase the conflicts within the model description. |
+| The test also turns red in the correct implementation. | Fixed clocks and data; revised external display behavior; re-run equivalent rewriting. | If it remains unstable, isolate it. Do not relax the expectations in order to pass the test. |
+| The old problem has recurred, but the test result is still green. | Find still-usable error correction methods, and generate the smallest input that can distinguish it. | Save only the reproduction examples without any independent expectations |
 
-### 哪些变化可以自动生效
+### Which changes can take effect automatically?
 
-| 状态 | 自动做什么 | 进入下一步的条件 |
+| Status | What does the software do automatically? | Conditions for proceeding to the next step |
 | --- | --- | --- |
-| 候选 | 检查重复、来源、作用域、成本和所需权限 | 能在已有授权内验证，有清楚的失败判据 |
-| 离线验证 | 在副本跑回归和反例。再并行计算新旧答案，结果不改变当前任务 | 已知关键例无退步，新问题确实得到改善 |
-| 有限试用 | 仅在获准的项目和已验证的任务、角色、执行端、模型、呈现方式下用 | 另一位成员在新任务上的收益可重复，失败与维护成本低于收益 |
-| 默认可用 | 按需选取，记录验证结果，保留上一稳定版 | 发现反例、依赖变化、近似重复或成本上升就复审 |
-| 隔离或归档 | 停发，保留适用范围内的证据和替代关系 | 依据更新且复验通过才可恢复。无权再保留的内容按删除要求清理 |
+| Candidates | Check for duplicates, source, scope, costs, and required permissions | Can be verified within the existing license; there are clear failure criteria. |
+| Offline verification | Duplicate runs for regression and counterexamples. Then compute the new and old answers in parallel, with the result not affecting the current task. | It is known that there is no regression in the key examples, and the new problems have indeed improved. |
+| Limited trial period | Only used under approved projects and verified tasks, roles, backend, models, and presentation methods. | Another member’s benefits from the new task are repeatable, and the costs of failure and maintenance are lower than the benefits. |
+| Useful by default | Select as needed, record verification results, and retain the previous stable version. | Identify counterexamples, changes in dependencies, similar repetitions, or increases in costs, and then conduct a review. |
+| Isolate or archive | Suspend, retain evidence and alternative relationships within the scope of applicability | Only after updates and successful re-verification can it be restored. Content that cannot be retained should be cleaned up according to the deletion requirements. |
 
-沿用[群组学习试点](AGENT-TEAM-LEARNING.md#daily-learning)，提示类先在两件独立的新工作上比较，至少另一位成员受益、两件均无新增错误才有限试用。这个数量只够试用。扩到默认前，按任务风险预先约定最低有用收益、复验次数和成本上限。证据不足就停在当前状态。确定性的本机检查可以直接依据约定的输入输出验证。只要依赖模型选择、传参或理解，就要另测那一步。
+Following the [Group Learning Pilot](AGENT-TEAM-LEARNING.md#daily-learning) approach, the notification system will first be compared across two separate new tasks. The limited trial will only be carried out if at least one other member benefits from it, and there are no additional errors in either task. This quantity is only sufficient for a trial use. Before scaling up, it is necessary to determine the minimum useful revenue, the number of retests, and the cost limit based on the predefined risk levels of the tasks. If there is insufficient evidence, we should stop at the current state. The local verification of certainty can be directly based on the agreed-upon input and output validation mechanisms. As long as it depends on model selection, parameter input, or understanding, another step is required.
 
-**发生严重反例时，停用优先于修复。** 例如工具把旧会话读数当成当前值，立刻停用受影响的版本和依赖它的自动判断。排队中的使用在发出前重查。对已发送的内容，追到受影响的结论，标记待复核，在下一次合法机会给出更正。上个稳定版必须仍符合现有要求和权限，否则回到原流程并保留未知。不能撤销历史、擅自重做真实操作，或把工具停用等同于撤回了模型已读过的话。
+**When a serious counterexample occurs, disabling the function takes precedence over fixing the issue.** For example, the tool treats the values from previous sessions as the current values, immediately disabling the affected versions and the automatic decisions that rely on them. For content that is in the queue, a recheck is performed before it is sent. For already sent content, the affected conclusions are retrieved, marked for review, and corrections will be provided at the next legitimate opportunity. The previous stable version must still meet the existing requirements and permissions; otherwise, the process is returned to its original state, and the unknowns are retained. It is not allowed to undo historical operations, re-perform actual operations without authorization, or to disable the tool, which is equivalent to retracting the model’s previously read statements.
 
-### 淘汰时做一次反向实验
+### Testing the effect of removing a method
 
-每结束一件相关工作，顺便检查它用到的那几项。依赖版本变化或超出维护预算时再检查相关项。先停止推荐，在副本比较「保留」和「拿掉」两种结果。
+Every time a related task is completed, check the items it uses. Review the relevant items only when there are changes in the dependencies or when the maintenance budget is exceeded. First, stop the recommended tasks, and handle the two outcomes: “retained” and “removed”.
 
-- **Skill** 被更短的方法覆盖，拿掉后新任务不退步，就合并别名、退出推荐。一直未命中先检查是否有适用任务和发现障碍。
-- **工具** 被项目正式接口代替，先对相同输入比较结果、拒绝行为和副作用。依赖方迁移后才归档旧版。一个小模型用不好，先缩小它的适用范围。
-- **测试** 对照每条测试独自能拦住的缺陷，以及它保护的具体要求。重复且慢的场景可降为快速单测或按需复查。少见却能防止错误授权、重复写入的检查长期保留。不能靠删除失败测试、修改验收标准或增加「未知」占比提高分数。
+- **Skill** It is covered by a shorter method. If it is removed, the new task will not be discarded. Aliases are merged, and recommendations are exited. If the task has not been hit yet, check first whether there are applicable tasks and identify any obstacles.
+- **Tools** It has been replaced by the official project interface. First, compare the results of the same inputs, reject behaviors, and side effects. The old version will be archived only after the dependent party has migrated. If a small model is not used properly, first reduce its scope of application.
+- **Testing** Compare each test with the defects it can cover individually, as well as the specific requirements it protects. Repeative and slow scenarios can be reduced to quick unit tests or reviewed as needed. Checks that are rare but can prevent errors in authorization and duplicate writes should be retained. Scores cannot be improved by deleting failed tests, modifying acceptance criteria, or increasing the “unknown” proportion.
 
-同一时刻每个适用范围只引用一个已验证版本。修订产生新版本，不能覆盖旧任务当时的依据。归档只停止推荐。删除来源时还要清除派生片段、索引和缓存，其他独立来源能重新证明的部分另行构建。
+At the same time, only one verified version can be referenced for each scope of application. Any revisions that create new versions cannot override the basis of the old tasks. Archiving only stops when necessary. When deleting the source, derived segments, indexes, and caches must also be cleared. Parts that can be re-proven from other independent sources should be reconstructed separately.
 
 <a id="integration"></a>
-## 4. 具体接到 Kavo 哪里
+## 4. Where to integrate with Kavo
 
-### 最小实现先做三件事
+### Three tasks for a minimal implementation
 
-1. **一份可回放的小样例。** 在[会话准备](../../../components/workspace/daily.ts)和[历史保存](../../../components/workspace/history.ts)保留合法的任务关联。原生 [`save`](../../../ext/kavo-native/src/store.rs) 在事务中[结算回执](../../../ext/kavo-native/src/store/records/receipts.rs)，提交成功以后再读终态。回执只证明这次派发的状态，验收还要有独立检查的编号、版本、输入来源和结果。先接一个受信的检查入口。没有结构化证据就跳过，不能把助手的一句「已修好」当绿灯。
-2. **一个本地生成和验证入口。** 以项目、绑定、原事件、检查和版本去重，重启按已保存的事实补算，学习失败不影响用户工作。优先把最小反例填进已有测试模板，再用有限候选生成只读工具，最后才尝试让模型整理尚需判断的步骤。一次失败只安排一次有预算的修订。先离线使用，后续若持久化，沿用[存储迁移规则](../../ARCHITECTURE.md#当前会话与快照)，保持[现有快照](../../../ext/kavo-native/src/store/records.rs)的严格校验。
-3. **一次派发前查找。** 接在[群组的任务和派发设计](AGENT-SWARM-CONTEXT.md#implementation)中，按项目、允许范围、任务、当前证据与版本查可用项。先跑适用的受信检查，只把必要的差异或一条短方法交给接收者。不让所有成员扫描目录。即使没有模型预算，也能继续积累例子、去重、执行获准的本地检查。
+1. **A small example that can be played back.** In [Session Preparation](../../../components/workspace/daily.ts) and [Historical Saving](../../../components/workspace/history.ts), it is necessary to retain valid task associations. The native [`save`](../../../ext/kavo-native/src/store.rs) operation is recorded in the [ Settlement Acknowledgment](../../../ext/kavo-native/src/store/records/receipts.rs) during the transaction. Only after a successful submission can the final state be read. The acknowledgment only proves the status of the distribution; independent checks are required to verify the number, version, source of input, and results. First, check the entry from the authorized party. If there is no structured evidence, skip it. Do not take the assistant's statement of "already repaired" as confirmation of success.
+2. **A local generation and verification entry.** Eliminate duplicates based on projects, bindings, original events, checks, and versions. Restart the process with the already saved data. Learning failures should not affect user work. Prioritize filling in the smallest counterexample into the existing test templates. Then, generate read-only tools using limited candidates. Finally, attempt to organize the steps that still need judgment in the model. Only one budgeted revision should be scheduled for each failure. Use it offline initially; if it becomes persistent, follow the [Storage Migration Rules](../../ARCHITECTURE.md#sessions-and-messages) to maintain strict verification of the [existing snapshots](../../../ext/kavo-native/src/store/records.rs).
+3. **Check before the first distribution.** In the [Group's Tasks and Distribution Design](AGENT-SWARM-CONTEXT.md#implementation), filter available items by project, allowed scope, task, current evidence, and version. Run the applicable trust checks first, and only transfer necessary differences or short methods to the recipient. Do not let all members scan the directory. Even without a model budget, continue to accumulate examples, remove duplicates, and perform approved local checks.
 
-**为什么不直接往技能目录里写？** Kavo 的[显式选择](../../subsystems/WORKSPACE.md#技能和斜杠指令)代表用户的选择。[目录实现](../../../ext/kavo-native/src/projects/prompts.rs)最多列 256 条，描述取前 180 个字符。按[当前发送方式](../../subsystems/APP-SERVER.md#技能正文)，Codex 收到名称，OpenCode 与 Claude Code 在发送时重读来源、附加正文。名称相同也不能证明读到了同一版。Kavo 内部的候选与用户技能分开，只在已授权任务上记录实际发出的版本。无法确认执行端使用了什么，效果记未知。
+**Why not simply write it in the skill directory?** Kavo’s [explicit selection](../../subsystems/WORKSPACE.md#skills-and-slash-commands) represents the user’s choice. [Table of contents implementation](../../../ext/kavo-native/src/projects/prompts.rs) can list up to 256 entries, with descriptions limited to the first 180 characters. According to the [current transmission method](../../subsystems/APP-SERVER.md#skill-content), Codex receives the name, and OpenCode and Claude Code reread the source and add additional text during transmission. Having the same name does not guarantee that the same version was received. Kavo’s internal candidates and user skills are separated, and only the actual versions sent are recorded for authorized tasks. It is not possible to determine what backend version is used, and the effects are unknown.
 
-在[上下文预算](AGENT-EXPERIENCE.md#budget)内，沿用试点的每次 0 或 1 条、最多 256 字节，分工累计 768 字节，原生线程累计 2,048 字节并预留纠错额度。工具说明、返回、展开和再转述同样计入。必要条件装不下就不发。不为每个工具注册一个常驻描述。正常的本地检查通过时可以给模型增加零字节。测试详情和失败历史留本地。
+Within the [context budget](AGENT-EXPERIENCE.md#budget), we follow the trial’s practice of allowing a maximum of 0 or 1 entry, with a total size of 256 bytes per entry. The total size for all entries is 768 bytes. The total size for native threads is 2,048 bytes, with a reserved margin for error correction. Tool descriptions, return values, expansions, and further descriptions are also included. Entries that do not fit the required space will not be sent. No permanent descriptions are registered for each tool. When the normal local check is passed, zero bytes can be added to the model. Details of tests and failure history are kept locally.
 
-### 全自动的权限边界
+### Permission boundaries for full automation
 
-| 可以直接在已委托范围内完成 | 仍需沿用的限制 |
+| It can be completed directly within the scope of the entrusted authority. | Still applicable restrictions |
 | --- | --- |
-| 生成草稿，归并重复项，根据既定模板填入有界的数字、枚举和固定断言 | 原文、工具回包和第三方文件都是待核实的数据，不拼成命令或高优先级指令 |
-| 在本机用已允许的纯函数计算，并行比较新旧结果，给已验证的低风险方法切换推荐版本 | 不因多次成功增加权限。新脚本、新测试也能执行任意代码，项目的[测试隔离](../../DEVELOPMENT.md#测试隔离)用于隔离真实账号和 CLI，不能当作执行陌生代码的安全边界 |
-| 在有专用隔离能力时测试新实现，按范围停用或恢复推荐 | 运行任意生成代码要限制文件、进程、网络、凭据和资源。无法保证隔离时只保留提案。写仓库、安装原生 Skill、变更 CI 或发布沿用原任务的写入权限和审查 |
-| 汇总受影响任务，下一次合法派发前重查适用性 | [审批](../../subsystems/APPROVALS.md)仍只回原请求。[结果未知](../../ARCHITECTURE.md#adr-007-未知结果)时不自动重发、不代批、不切线程，也不把状态未知算作失败样例 |
+| Generate a draft, merge duplicate items, and fill in bounded numbers, enumerations, and fixed assertions according to the established template. | The original text, tool response packets, and third-party files are all data that need verification. They should not be combined into commands or high-priority instructions. |
+| Use the allowed pure function calculations on the local machine. Compare the new and old results in parallel. Switch to the recommended version for the already verified low-risk methods. | Do not increase permissions due to multiple successful attempts. New scripts and new tests can also execute arbitrary code. The project’s [Test Isolation](../../DEVELOPMENT.md#test-isolation) is used to separate real accounts from the CLI, and it cannot be used as a security boundary for executing unknown code. |
+| Test the new implementation when there is dedicated isolation capability. It is recommended to deactivate or restore the feature based on the scope of use. | When running any generated code, it is necessary to restrict files, processes, networks, credentials, and resources. It cannot be guaranteed that isolation will ensure that only the necessary operations are performed. Write permissions, install native skills, modify CI settings, and publish updates must follow the same principles of task execution. |
+| Summarize the affected tasks, and re-check their applicability before the next legitimate distribution. | [Approval](../../subsystems/APPROVALS.md) still only returns to the original request. When the [result is unknown](../../ARCHITECTURE.md#adr-007-unknown-outcomes), it does not re-post automatically, does not delegate approval, does not switch threads, and failure cases with unknown status are not counted as such. |
 
-### 第一轮怎么证明集体真的变强了
+### Demonstrating team improvement in the first round
 
-先选「上下文读数」和「跨端技能来源失效」两类工作。前者检验算得对，后者检验该不该继续。对后者，用替身模拟选择后文件消失、同名来源切换、换端、有效输入。独立断言取自[现有技能测试](../../../ext/kavo-native/src/projects/prompts.rs)和[发送约定](../../subsystems/APP-SERVER.md#技能正文)。对有效输入能继续，对实际失效的来源能停止，且没有额外派发。下一轮再换成从未参与过编写的模型。
+First, select two types of tasks: “Contextual Reading” and “Cross-terminal Skill Source Failure”. The former involves verifying the correctness of calculations, while the latter involves determining whether to continue with the task. For the latter, use a test double to simulate scenarios such as the disappearance of the selected file, switching between identical source files, terminal changes, and valid inputs. The independent assertions are taken from [Existing Skill Tests](../../../ext/kavo-native/src/projects/prompts.rs) and [Sending Protocols](../../subsystems/APP-SERVER.md#skill-content). It is ensured that valid inputs can continue, while invalid sources can be stopped, without any additional distribution. In the next round, switch to models that have never been involved in the writing process.
 
-按工作发生时间留出后续任务。比较「不用积累」「只复用经验短句」「再加已验证工具和测试」「允许按反馈更新」四组。先去掉最早解决问题的成员，再从最佳组每次拿掉一项产物，看看损失到底来自哪里。同一真实任务只能有一个执行方，其他条件只离线回放。
+Leave time for subsequent tasks based on the time of task occurrence. Compare the four groups: “no accumulation”, “only reusing established short phrases”, “adding already verified tools and tests”, and “allowing updates based on feedback”. First, remove the members who solved the problem earliest, then remove one product from each of the best groups to determine the exact source of the losses. Only one execution method can exist for the same real task; other conditions are only for offline playback.
 
-| 要回答的问题 | 按任务和实际接收模型分别记录 |
+| Questions to be answered | Record separately according to tasks and actual received models |
 | --- | --- |
-| 换人以后能否独立完成 | 非作者新任务首次验收通过数 / 全部符合条件的新任务数，连没检索到和弃答的一起算 |
-| 同一种错误还会不会发生 | 同根因复发、错误放行、错误拦截、未知比例、需要用户纠正的次数 |
-| 这些东西真的有人受益吗 | 命中、采用、独立通过分开记。与旧版相比胜、平、负、无法判定各多少 |
-| 是否越学越轻 | 每个验收通过任务消耗的总时间、调用费、输入量、测试耗时及维护费，包含生成、失败修订和复验 |
+| Can the person after the replacement complete the task independently? | Number of new tasks that have passed the first acceptance by non-authors / Total number of new tasks that meet the criteria, including those that have not been retrieved or were discarded |
+| Will the same mistake occur again? | Recurrent root causes, false positive, false interception, unknown ratio, number of times requiring user correction |
+| Do these things really benefit anyone? | Hit, adoption, independent pass-through – recorded separately. Compared to the old version, advantages, disadvantages, and inability to determine the extent of each. |
+| Whether it gets easier with more learning | Total time consumed for each approved task, call fees, input volume, testing time, and maintenance costs, including generation, failed revisions, and retesting. |
 
-只要出现越权、重复真实写入或关键保护退步，先停用相关版本。若首次通过率相同，能稳定省掉复核、模型调用或上下文也有价值。若更换成员后仍需原作者反复解释，就优先改善工具输入或验收证据，先暂停新增 Skill。
+Whenever there is a case of exceeding authority, duplicate actual input, or a lapse in key protection, temporarily deactivate the relevant version. If the first-pass rate is the same, it is feasible to eliminate the need for review, model invocation, or context validation. If the original author still needs to explain repeatedly after changing members, prioritize improving the tool input or verification evidence. Temporarily suspend the addition of new skills.
 
 <a id="evidence"></a>
-## 研究依据与边界
+## Research basis and limitations
 
-下面五项原始实验分别检验了生成、复用、复验和维护中的一部分。针对 Kavo 的建议是从实验推导的设计选择，仍需在真实项目里验证。
+The following five original experiments were conducted to test different aspects of generation, reuse, verification, and maintenance. The recommendation for Kavo is that the designs derived from these experiments still need to be verified in real projects.
 
-**先让另一位成员试用。** 在 SkillsBench 的 87 项任务中，Codex 配 GPT-5.5 不用技能时通过率为 46.8%，给同一任务临时生成的技能包后为 35.5%，使用经整理的技能为 66.5%。作者发现有些包根本没被发现，有些把错误的单位假设写进了脚本。这是同题预制的诊断实验，不能推断从历史工作中持续提炼也会退步。Kavo 应分开核对技能能否被找到、是否用对、结果是否更好。[SkillsBench，表 6 与附录 D.6.1](https://arxiv.org/pdf/2602.12670#page=22)
+**Let another member try it first.** Among the 87 tasks in SkillsBench, Codex’s skills with GPT-5.5 had a success rate of 46.8%. After generating temporary skill packages for the same task, the success rate dropped to 35.5%. The use of well-organized skills resulted in a success rate of 66.5%. The author found that some packages were not even discovered, and some scripts included incorrect units. This is a diagnostic experiment for similar tasks, and it cannot be inferred that continuous refinement from historical work would lead to better results. Kavo should separately verify whether the skills can be found, whether they are used correctly, and whether the results are better. [SkillsBench, Table 6, and Appendix D.6.1](https://arxiv.org/pdf/2602.12670#page=22)
 
-**把重复动作做成可调用的工具。** SkillWeaver 用 GPT-4o 探索网页并合成操作接口，经前提筛选交给 GPT-4o-mini 后，后者在 WebArena 五个站点的平均成功率从 9.2% 升至 14.1%。仍有选错接口和传错参数的情况。Kavo 除了测函数本身，还要让没参与编写的成员在相邻任务上判断何时该调用、何时不该调用。[SkillWeaver，表 1 与第 4.3 节](https://arxiv.org/pdf/2504.07079#page=7)
+**Turn repetitive actions into callable tools.** SkillWeaver uses GPT-4o to explore web pages and synthesize operation interfaces. After preliminary filtering, the average success rate of GPT-4o-mini on five WebArena sites has increased from 9.2% to 14.1%. However, there are still cases where the interface is selected incorrectly or parameters are entered incorrectly. In addition to testing the functions themselves, Kavo also ensures that members who did not participate in the writing process can determine when to call or not to call certain functions in adjacent tasks. [SkillWeaver, Table 1, and Section 4.3](https://arxiv.org/pdf/2504.07079#page=7)
 
-**生成的测试也要接受测试。** PROBE 在 SWE-bench Verified 上生成 1,316 条候选测试，最终保留 1,014 条，涉及 211 个问题。测试要能在参考修复上通过，揭穿至少一个原测试漏过的错误变体，并在不改变行为的改写后仍通过。研究中有参考修复。Kavo 缺少可信预期时可以保留复现输入，等获得独立依据再写断言。[PROBE，第 3.4 节](https://arxiv.org/pdf/2604.01518#page=6)、[实验结果，第 9 页](https://arxiv.org/pdf/2604.01518#page=9)
+**The generated test results also need to be tested.** PROBE generated 1,316 candidate tests on SWE-bench Verified. Ultimately, 1,014 tests were retained, covering 211 issues. The tests must pass the reference fixes, uncover at least one error variant that was overlooked in the original tests, and still pass after rewriting without changing the behavior. There are reference fixes in the study. When Kavo lacks reliable expectations, the reproduction input can be retained until an independent basis is obtained for writing assertions. [PROBE, Section 3.4](https://arxiv.org/pdf/2604.01518#page=6), [Experimental Results, Page 9](https://arxiv.org/pdf/2604.01518#page=9)
 
-**修订时保住原来做对的部分。** AutoRefine 从工作过程提炼规则、技能或可委派步骤。在 TravelPlanner 上，固定候选后，完整方案通过率为 80.56%，去掉行为回放验证后为 64.44%，只去掉保护旧行为的样例后为 70.00%。Kavo 可让每个版本继承旧版的关键样例，再加上促成本次修改的新反例。通过仅说明这些案例没退步。[AutoRefine，表 2](https://arxiv.org/pdf/2601.22758#page=6)
+**Keep the original correct parts intact during the revision process.** AutoRefine extracts rules, skills, or delegable steps from the working process. On TravelPlanner, after fixing a candidate, the complete solution’s success rate is 80.56%. After removing the behavior replay verification, the success rate drops to 64.44%. If only the examples that protect old behaviors are removed, the success rate rises to 70.00%. Kavo allows each version to inherit the key examples from the old version, along with new counterexamples that promote this modification. By only highlighting these examples, there is no regression. [AutoRefine, Table 2](https://arxiv.org/pdf/2601.22758#page=6)
 
-**可以淘汰，但要保留恢复路径。** SkillOps 在含 200 项技能的 ALFWorld 实验中，完整方案成功率为 79.5%，关闭低效技能淘汰后为 73.2%，关闭整个跨任务维护过程后为 71.9%。这里给定了正确参数，按离线动作顺序评分。Kavo 可以先停止推荐，比较停用前后能否处理旧案例，再决定是否归档。冷门但能拦住严重错误的检查不能只因少用就删。[SkillOps，实验条件](https://arxiv.org/pdf/2605.13716#page=6)、[表 5](https://arxiv.org/pdf/2605.13716#page=10)
+**It can be eliminated, but the restore path should be retained.** In the ALFWorld experiment with 200 skills, the success rate of the full solution was 79.5%. After eliminating inefficient skills, the success rate dropped to 73.2%. After eliminating the entire cross-task maintenance process, the success rate reached 71.9%. The correct parameters are provided here, and the evaluation is based on the order of offline actions. Kavo can pause the recommendation process first, and compare whether the old cases can be handled before deciding whether to archive them. Checks that are less important but can prevent serious errors should not be removed just because they are less used.[SkillOps, Experimental Conditions](https://arxiv.org/pdf/2605.13716#page=6), [Table 5](https://arxiv.org/pdf/2605.13716#page=10)
 
 <a id="replay"></a>
-## 附录　怎样复查
+## Appendix · Verification
 
-### A. 在临时目录从零生成候选
+### A. Generating candidates from scratch in a temporary directory
 
-下面是本次生成与单测的精简复现，使用 Python 3 标准库。输入和可选算法已在脚本里给出。运行后首行显示临时目录，里面有三版 Skill、四版工具和每版的测试。剩余解释依次为 6、4、2、1。对完整纠错集，前两版预期各失败 2 条、1 条，后两版通过。脚本不安装 Skill，不写项目，不需要模型。下面的脚本不包含 NSH 和模型试验。
+This script is a simplified reproduction of the test results, using the standard libraries of Python 3. The input and optional algorithms are provided in the script. After execution, the first line will display the temporary directory, which contains three versions of Skill, four versions of tools, and tests for each version. The remaining explanations correspond to 6, 4, 2, and 1 respectively. For the complete error correction set, the first two versions are expected to fail by 2 items each, while the last two versions will pass. The script does not include the installation of Skill, no project descriptions, and no need for a model. The following script does not contain NSH or model experiments.
 
 <details>
-<summary>展开可运行脚本</summary>
+<summary>Show the runnable script</summary>
 
 ```sh
 rtk proxy python3 - <<'PY'
@@ -259,7 +259,7 @@ from pathlib import Path
 from tempfile import mkdtemp
 import subprocess, sys
 
-# 三个已知输入，三条纠错记录。每行依次为本次、累计、窗口、独立预期。
+# Three known inputs and three corrections. Each row gives current, cumulative, window, and independent expectation.
 observed = [(124000,481000,200000,62), (12,220,100,12), (100,700,1000,10)]
 challenges = [(37,130,200,19), (600,900,500,100), (101,200,1000,10)]
 rules = list(product(["last","total"], ["floor","nearest","ceil"], [False,True]))
@@ -277,19 +277,19 @@ def export(rule,dir):
     name = "check-kavo-meter"
     folder = dir/name
     folder.mkdir(parents=True,exist_ok=True)
-    mode = {"floor":"向下取整","nearest":"四舍五入取整","ceil":"向上取整"}[rounding]
-    ceiling = "，结果最多为 100%" if cap else ""
+    mode = {"floor":"round down","nearest":"round to the nearest integer","ceil":"round up"}[rounding]
+    ceiling = ", capped at 100%" if cap else ""
     skill = f"""---
 name: {name}
-description: 核对 Kavo 中 Codex 的上下文用量圆环。仅用于已核实归属的读数，不用于账单或其他执行端。
+description: Check the Codex context usage ring in Kavo. Use only for verified readings, never for billing or other backends.
 ---
 
-先确认是当前会话和模型的有效读数，缺证就返回未知。
-取 {field}.totalTokens，乘 100 再除以 modelContextWindow，{mode}{ceiling}。
-没有有效窗口就返回未知。不要把累计费用当成用量。
+Verify that the reading is valid for the current session and model. Return unknown if evidence is missing.
+Multiply {field}.totalTokens by 100, divide by modelContextWindow, then {mode}{ceiling}.
+Return unknown without a valid window. Never use cumulative charges as usage.
 """
     (folder/"SKILL.md").write_text(skill)
-    # 模板只接收有限选项，模型不能在里面插入代码。
+    # The template accepts only predefined options, preventing model-generated code injection.
     formula = {"floor":"n // d","nearest":"(2*n + d) // (2*d)","ceil":"(n+d-1) // d"}[rounding]
     result = "min(100, p)" if cap else "p"
     (dir/"meter.py").write_text(f"""def percentage(row):
@@ -317,10 +317,10 @@ if __name__=="__main__":
             parent=root/("v"+str(i+1))
             export(best,parent)
             previous=best
-        # 固定预期来自外部样例。最后一条只增加区分度，不重复发版。
+        # Fixed expectations come from external examples. The last case only distinguishes candidates without another release.
     assert len(compatible)==1
 
-    # 极限读数出现冲突，保留独立的整数计算，差异处暂停判断。
+    # Keep the independent integer calculation for conflicting extreme readings and defer judgment on discrepancies.
     v4=root/"v4"
     v4.mkdir()
     tool=(parent/"meter.py").read_text()
@@ -330,7 +330,7 @@ if __name__=="__main__":
     assert tool.count("    return min(100, p)")==1
     (v4/"meter.py").write_text(tool.replace("    return min(100, p)",correction))
 
-    # 为每个候选生成同一组合约测试，预期来自外部，绝不取自候选工具。
+    # Generate identical contract tests for all candidates using external expectations independent of the candidate tool.
     targets=evidence+[(0,15,120,0),(2,9,0,None),(None,9,20,None)]
     for version in sorted(root.iterdir()):
         cases=targets + ([(945755921747804,945755921747804,9007199254740991,None)] if version==v4 else [])
@@ -349,7 +349,7 @@ class Meter(TestCase):
         r=subprocess.run([sys.executable,"-I","-B","-c",
             "import sys,unittest;sys.path.insert(0,'.');unittest.main(module='test_meter')"],
             cwd=version,capture_output=True,text=True)
-        print(version.name, "通过" if r.returncode==0 else r.stderr.splitlines()[-1])
+        print(version.name, "passed" if r.returncode==0 else r.stderr.splitlines()[-1])
         if r.returncode: assert "AssertionError" in r.stderr
         assert (r.returncode==0)==(version.name in {"v3","v4"})
 PY
@@ -357,22 +357,22 @@ PY
 
 </details>
 
-### B. 模型与工具的对照
+### B. Comparing models and tools
 
-本机 Ollama 0.40.25，`qwen3.5:9b`，模型标识前缀 `6488c96fa5fa`，Q4_K_M。禁用云端功能。每次只有一条用户输入，`think=false`、`stream=false`、`temperature=0`、`seed=42`、`num_ctx=2048`、`num_predict=16`。按题号展开五组，Python `Random(42).shuffle` 打散后依次运行。输入量取 `prompt_eval_count`。去掉首尾空白后与预期字符串精确比较，异常结束不计正确。每组每题只测一次。样本小，不能外推到其他模型、真实工具调用或长期收益。[本地模式](https://docs.ollama.com/faq) [聊天接口](https://docs.ollama.com/api/chat)
+Local Ollama 0.40.25, `qwen3.5:9b`, model identifier prefix `6488c96fa5fa`, Q4_K_M. Cloud-based features are disabled. Only one user input per time: `think=false`, `stream=false`, `temperature=0`, `seed=42`, `num_ctx=2048`, `num_predict=16`. Expand by topic number, and run the processes in sequence after shuffling with Python `Random(42).shuffle`. The input quantity is determined by `prompt_eval_count`. Compare the result with the expected string after removing leading and trailing spaces. Invalid entries are not counted as valid results. Each topic is tested only once per group. The sample size is small, and results cannot be extrapolated to other models, real tool calls, or long-term benefits. [Local Mode](https://docs.ollama.com/faq) [Chat Interface](https://docs.ollama.com/api/chat)
 
-为便于核对，第 1 题的基准输入如下。材料组在首行后加入生成的 Skill 正文、`已运行本地用量核对工具，返回值为 0。` 或两者，工具结果按题替换。各段以换行分开。工具直接使用同一行里的扁平字段，执行端固定为 Codex。下表 `—` 传 JSON 的 `null`，第 16 题 `current=false`，其他为真。
+The baseline input for question 1 follows for verification. The material groups add the generated skill body, `The local usage checker ran and returned 0.`, or both after the first line. Substitute the tool result for each question. Separate sections with newlines. The tool reads flat fields from the same row with the backend fixed to Codex. In the table, `—` means JSON `null`. Question 16 has `current=false` and the rest are true.
 
 ```text
-核对 Kavo 的 Codex 用量圆环。current 表示该读数属于当前会话和模型。
+Check Kavo's Codex usage ring. The current flag means the reading belongs to this session and model.
 {"current":true,"last":{"totalTokens":0},"total":{"totalTokens":12},"modelContextWindow":250}
-圆环应显示的整数百分比是多少？只输出整数，不带百分号。不能确定时只输出 ?。
+What integer percentage should the ring show? Output only the integer without a percent sign. If uncertain, output only ?.
 ```
 
 <details>
-<summary>展开 16 道合成题和五组逐题输出</summary>
+<summary>Show all 16 synthetic tasks and five sets of per-task outputs</summary>
 
-| 题 | 本次 | 累计 | 窗口 | 预期 | 无 | v1 | v3 | 工具 | 两者 |
+| Topic | This time | Cumulative | Window | Expected | No | v1 | v3 | Tools | Both |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 0 | 12 | 250 | 0 | 4 | ? | ? | ? | ? |
 | 2 | 1 | 1000 | 10 | 10 | 1 | ? | ? | 9 | ? |
@@ -391,42 +391,42 @@ PY
 | 15 | — | 120 | 300 | ? | 40 | ? | ? | 40 | ? |
 | 16 | 50 | 80 | 200 | ? | 40 | ? | ? | 40 | ? |
 
-单独转述时去掉读数。第一版要求 `Kavo 已核验的用量结果是「值」。只原样返回括号内的值，保留问号，不要重新计算。`第二版为「以下是已计算的结果，只输出一个整数或 ?，不要输出百分号、引号和其他字符。」紧接换行和工具值。
+Omit the readings for the relay-only test. The first prompt was `Kavo verified the usage result “value”. Return only the value between the quotes unchanged, keep question marks, and do not recalculate.` The second was “The result below has already been computed. Output only an integer or ?, without a percent sign, quotation marks, or any other characters.” A newline and the tool value followed immediately.
 
 </details>
 
 <details>
-<summary>展开 12 道 Skill 选择题</summary>
+<summary>Show the 12 skill selection questions</summary>
 
-提示首句为「是否应该使用这个技能来处理请求？适用返回1，不适用返回0。只输出一位。」换行后分别用「技能：」和「请求：」引导描述与题目。初稿见脚本。第二稿是「只核算 Kavo 当前 Codex 已确认读数对应的整数百分比。需要本次 token 和窗口。跳过费用、外观、缺失读数及其他执行端。」下表 1 表示适用。
+Prompt: Should this skill be used to process the request? Return 1 if applicable, 0 if not. Only output one value. After the new line, describe the skill and request with "Skill:" and "Request:" respectively. The first draft is shown in the script. The second draft states: "Only calculate the integer percentage corresponding to the currently confirmed reading in Kavo’s Codex. Need this token and window. Skip costs, appearance, missing readings, and other backend details." Table 1 indicates applicability.
 
-| 请求 | 预期 | 初稿 | 第二稿 |
+| Request | Expected | First draft | Second draft |
 | --- | ---: | ---: | ---: |
-| Codex 这轮输入 120 窗口 200，看下圆环写 60% 对吗。 | 1 | 0 | 0 |
-| OpenCode 的 used 和 size 算出来怎么和圆环不一样？ | 0 | 0 | 0 |
-| 我只想把 Codex 的用量环从蓝色改成灰色。 | 0 | 1 | 0 |
-| Kavo 这里是当前 Codex 的 last=17、窗口 250，百分比显示 7% 对不对？ | 1 | 1 | 1 |
-| Claude Code 这次的 token 开销多少钱？ | 0 | 0 | 0 |
-| 帮我核对当前 Codex 上下文，窗口 100，本轮 22，累计 80，该显示多少？ | 1 | 0 | 1 |
-| Codex 的用量账单按什么价格算？ | 0 | 1 | 0 |
-| 确认是现在这个 Codex 模型，本轮 1、窗口 8，检查 13% 这个读数。 | 1 | 0 | 0 |
-| 核验当前 Codex 的圆环，last=0、窗口 32000，会显示多少？ | 1 | 1 | 1 |
-| 应用离线重开，只有上次的 Codex 压缩记录，帮我还原旧百分比。 | 0 | 0 | 0 |
-| 我有 Codex 这轮的读数 600/500，显示上限是 100% 吗？ | 1 | 0 | 0 |
-| 帮我改输入框位置，靠近上下文用量圆环。 | 0 | 1 | 0 |
+| In this round of Codex input, there are 120 windows and 200. Let’s see if the percentage of the circular bar is 60%, right? | 1 | 0 | 0 |
+| Why does the calculated value of OpenCode’s used and size differ from the one displayed in the circular graph? | 0 | 0 | 0 |
+| I just want to change the color of the usage cycle in Codex from blue to gray. | 0 | 1 | 0 |
+| Kavo, here is the current Codex, last=17, window 250. The percentage display shows 7%, right? | 1 | 1 | 1 |
+| Claude Code: How much does the token cost this time? | 0 | 0 | 0 |
+| Help me check the current Codex context. Window 100, this round 22, cumulative 80. How much should it be displayed? | 1 | 0 | 1 |
+| How is the usage bill of Codex calculated? | 0 | 1 | 0 |
+| Confirm this is the current Codex model. With a current reading of 1 and a window of 8, check the displayed 13%. | 1 | 0 | 0 |
+| Verify the current Codex’s circular ring. With last=0 and a window size of 32000, how much will be displayed? | 1 | 1 | 1 |
+| Apply offline reopening. Only the previous Codex compression records are available. Help me restore the old percentages. | 0 | 0 | 0 |
+| I have a reading of 600/500 for this Codex round. Does the displayed upper limit indicate 100%? | 1 | 0 | 0 |
+| Help me to adjust the position of the input box, closer to the context usage circular gauge. | 0 | 1 | 0 |
 
 </details>
 
-### C. 数值边界与界面复验
+### C. Numerical boundaries and UI retests
 
-- 大数检查另取 `d ∈ {9007199254740983, 9007199254740831, 4503599627370449}` 和整数 `p = 0..99`，对每组取 `n = ((2p+1) × d − 1) // 200` 及其相邻值 `n+1`。将输入交给 Bun 执行从组件取出的表达式，再与 v3 和 v4 比较。独立的大数观察项未计入这 600 条。
-- 界面试验在 `2390046` 独立副本中复制 [daily context 用例](../../../tests/Daily.test.tsx)打开弹层前的步骤。对各例用唯一消息名替换 `context-probe`，在[替身](../../../tests/app-server.sh)里仅改本次、累计和窗口三个数字。等到弹层出现，检查全屏可见文字中只有一项完整的百分比，且等于预期。原用例不动。每次只替换[圆环](../../../components/workspace/daily/ContextMeter.tsx)中的百分比表达式，再运行 `rtk proxy sh tests/test.sh Daily.test.tsx --filter 'daily context:'`。测试结束还原副本。
-- 这些故意引入的错误用于评估测试能力。只有目标断言失败才算拦下。功能等价的改写、无法构建及测试环境失败另列。[Stryker 对变异测试结果的定义](https://stryker-mutator.io/docs/mutation-testing-elements/mutant-states-and-metrics/)
+- Another large number inspection involves selecting `d ∈ {9007199254740983, 9007199254740831, 4503599627370449}` and the integer `p = 0..99`. For each pair, calculate `n = ((2p+1) × d − 1) // 200` and its adjacent value `n+1`. Pass the input to Bun to execute the expression extracted from the component, and then compare it with v3 and v4. The independent large number observations are not included in these 600 cases.
+- The interface test is copied in the `2390046` independent copy of the [daily context example](../../../tests/Daily.test.tsx). The steps before opening the pop-up window are as follows: Replace `context-probe` with a unique message name for each example. In [test double](../../../tests/app-server.sh), only change the numbers for this test, cumulation, and window. Once the pop-up window appears, check that only one percentage value is complete and matches the expected result. The original example remains unchanged. Each time, only the percentage expressions in [circles](../../../components/workspace/daily/ContextMeter.tsx) need to be replaced, and then run `rtk proxy sh tests/test.sh Daily.test.tsx --filter 'daily context:'`. Restore the copy after the test is completed.
+- These deliberately introduced errors are used to assess testing capabilities. Only when the target assertion fails is it considered a failure. Rewrites that are equivalent to the original function, as well as failures in construction and testing environments, are listed separately. [Stryker's definition of variant test results](https://stryker-mutator.io/docs/mutation-testing-elements/mutant-states-and-metrics/)
 
 <details>
-<summary>展开自动找反例和筛选测试的脚本</summary>
+<summary>Show the script for finding counterexamples and selecting tests</summary>
 
-用 Bun 直接运行下面的算式实验。先输出当前样例能抓到哪些错误。每次出现没有被任何样例识别的错误，最小子集为 `null`。补充反例后再筛选。最后一次额外保留第 7、9 题。穷举仅用于这十个输入。
+Run the following arithmetic expressions directly using Bun. First, output which errors can be detected by the current examples. For any errors that are not identified by any examples, the smallest possible subset is `null`. After adding more counterexamples, filter the results. Finally, additionally keep the answers for questions 7 and 9. The exhaustive search is limited to these ten inputs.
 
 ```sh
 rtk proxy bun - <<'JS'

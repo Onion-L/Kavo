@@ -1,188 +1,188 @@
-# 工作区交互需求
+# Workspace interaction requirements
 
-## 正式工作区
+## Main workspace
 
-执行中仍可阅读、起草或处理其他任务。导航、输入、审批和阅读各自保留目标，分栏调整或收起不重置工作。明确输入去向以及哪些内容已发出、仍可修改。
+Users can read, draft, and handle other tasks during execution. Navigation, input, approvals, and reading each retain their own target. Resizing or collapsing panes must preserve work. Make the input destination clear and distinguish sent content from content the user can still edit.
 
-### 新建与查找会话
+### Creating and finding sessions
 
-区分项目会话与独立对话，侧栏收起时仍可新建并核对目标。说明筛选、归档和搜索范围，筛选不改变项目统计。可按项目、标题、正文、草稿和引用查找，含待发消息的文件名和附件名。
+Distinguish project sessions from standalone conversations. Keep session creation and target verification available with the sidebar collapsed. Explain the scope of filters, archives, and search. Filtering leaves project totals unchanged. Support search by project, title, body, draft, and references, including file and attachment names in queued messages.
 
-⌘K 选中正文摘要时，直接显示并高亮摘要里的那一次匹配。⌘F 在当前会话、文件预览或已加载的差异中查找，按界面显示的文字匹配，忽略大小写。同一条消息中的多处匹配可分别定位。Enter 和 Shift+Enter 循环前后查找，Esc 退出并恢复阅读位置，不改动草稿或停止执行。
+Selecting a text excerpt in ⌘K shows and highlights that exact occurrence. ⌘F searches the current session, file preview, or loaded diff using the displayed text, ignoring case. Allow navigation to separate matches in one message. Enter and Shift+Enter cycle forward and backward. Esc exits search and restores the reading position without changing the draft or stopping execution.
 
-差异查找应说明加载范围，包含增删两侧，共同上下文只计一次。命中折叠文件时展开到该行，不触发批注或已阅。项目内代码链接保留行列号和行范围，如 `example.ts:529:12` 和 `example.ts#L529-L532`。返回会话时保留原阅读位置。
+Diff search must indicate the loaded range. Search additions and deletions, counting shared context once. Expand a collapsed file to the matching line without adding an annotation or marking the file reviewed. Preserve line numbers, columns, and line ranges in project code links such as `example.ts:529:12` and `example.ts#L529-L532`. Restore the previous reading position on return to the session.
 
-侧栏、标题栏、项目信息卡及项目选择列表统一展示项目图标。未设置自定义图标时，默认按项目名称首字符生成图标，独立对话仍使用虚线文件夹图标。通过项目菜单或「设置 → 项目」可打开项目内图片选择器，在项目范围内按文件名或路径检索并预览 PNG、JPEG、WebP、SVG 或 ICNS 图片，跳过依赖与构建产物目录以及符号链接，并标明是否因结果上限而截断；也可从选择器底部打开系统文件选择框选取外部图片，或随时恢复默认。SVG 仅允许不含脚本、实体声明或外部引用的纯矢量内容，ICNS 仅提取其中可安全解码的 PNG 图像。图片无效、超限、加载失败或保存失败时保留原有显示或回退到默认图标，并在当前操作界面内提示原因。
+Show the same project icon in the sidebar, title bar, project card, and project picker. By default, generate the icon from the first character of the project name. Standalone conversations keep the dashed folder icon. Open the project image picker from the project menu or Settings → Projects. Search by name or path and preview PNG, JPEG, WebP, SVG, or ICNS images within the project. Skip dependency and build directories and symbolic links. Indicate when the result limit cuts off the list. Let users choose an external image through the system picker at the bottom or restore the default at any time. Accept only pure vector SVGs without scripts, entity declarations, or external references. Extract only safely decodable PNGs from ICNS files. For invalid or oversized images and load or save failures, retain the previous display or fall back to the default. Explain the reason in the current view.
 
-侧栏顶部的待处理入口不显示数量。有待处理项时，图标右上角显示主题强调色圆点。侧栏收起时按 ⌘⇧I 打开。跨项目按待审批、待回答、结果待核对、失败、未读排序，每个会话只列一次。直接切换保留草稿和阅读位置。查看、标已读或置顶不代替审批、回答或核对。失败可单独移出，记录保留，再次失败时重新提示。
+The inbox at the top of the sidebar shows no count. When items need attention, show an accent-colored dot at the top right of its icon. With the sidebar collapsed, ⌘⇧I opens the inbox. Across projects, list pending approvals, unanswered questions, outcomes to verify, failures, and unread sessions in that order. List each session once. Direct switching preserves drafts and reading positions. Viewing, marking read, and pinning never count as approval, an answer, or verification. Allow dismissing failures individually while retaining their records. Alert again on a new failure.
 
-普通会话行右侧留空，不显示草稿标记、日期或时间。执行中显示旋转圆环，开启减少动态效果时圆环静止。待审批、待回答、待核对、失败和终端运行分别用静态图标表示。悬停提示和读屏说明保留状态文字。悬停、键盘聚焦或菜单打开时，右侧只显示三点按钮，标题位置和宽度保持不变。
+Leave the right side of ordinary session rows empty. Omit draft indicators, dates, and times. Show a spinning ring during execution and a stationary one with Reduce Motion. Use distinct static icons for pending approvals, unanswered questions, outcomes to verify, failures, and active terminals. Retain status text in tooltips and screen reader descriptions. On hover, keyboard focus, or menu opening, show only the ellipsis button on the right. Keep the title's position and width stable.
 
-打开会话只收起侧栏本次失败或待核对提醒。记录、筛选结果和待处理项保留，新事件再次提醒。
+Opening a session dismisses only the current failure or verification alert in the sidebar. Keep records, filter results, and inbox items. Alert again for new events.
 
-项目会话和独立对话共用项目列表上方的「置顶」区。置顶后只显示一次，悬停可核对来源。打开置顶会话不展开原项目，取消置顶后回到原分组。置顶区遵循当前筛选，没有匹配项时隐藏。
+Project sessions and standalone conversations share a Pinned section above the project list. Display a pinned session once, with its source available on hover. Opening it leaves its original project collapsed. Unpinning returns it to its original group. Apply the current filter to Pinned and hide the section when empty.
 
-拖动侧栏会话时，插入线标明落在目标行之前或之后。置顶区、独立对话和各项目内都能调整顺序，重开后保留。启用「执行中的会话优先」时仍按运行状态分组。拖动不切换当前会话，按 Esc 或松开在无效区域时取消。
+While dragging a session in the sidebar, show an insertion line before or after the target row. Allow reordering within Pinned, standalone conversations, and each project. Retain the order on reopening. When “Running sessions first” is enabled, continue grouping by running state. Dragging leaves the current session selected. Cancel on Esc or release over an invalid area.
 
-从会话菜单选「移至项目…」可按名称或路径查找其他项目。拖到另一项目的会话行时预选该项目并记住插入位置，拖到项目标题时放在组首，空项目和折叠项目也能接收。确认[跨项目移动](PROJECTS.md#跨项目移动)后展开目标项目，移入项目列表的会话取消置顶。
+“Move to project…” in the session menu lets users find other projects by name or path. Dropping on a session in another project preselects that project and remembers the insertion position. Dropping on a project heading places the session first in the group. Empty and collapsed projects can also receive sessions. After confirming a [move between projects](PROJECTS.md#moving-between-projects), expand the destination project. Unpin sessions moved into the project list.
 
-未在前台查看的会话完成或失败时标为未读。打开会话清除未读，也可手动标记。未读和置顶在重开后保留。归档会话与已移除项目不参与待处理、未读和置顶列表，全部标为已读不影响隐藏会话。
+Mark a session unread when it finishes or fails outside the foreground view. Opening it clears the unread state. Support manual marking as well. Preserve unread and pinned states on reopening. Exclude archived sessions and removed projects from the inbox, unread list, and pinned list. Marking everything read leaves hidden sessions unchanged.
 
-项目内新建、独立对话和复用空会话优先使用指定的默认提供商，否则沿用当前输入框或上次使用的提供商。仅从已启用项中选择，原选择停用时按列表顺序取首个启用项。沿用同源有效的模型和推理强度，发送前复核，失效时提示重选。权限遵循[继承与降权规则](APPROVALS.md#权限选择)。
+For new project sessions, standalone conversations, and reused empty sessions, prefer the designated default provider. Otherwise use the current composer's provider or the last one used. Choose only enabled providers. If the previous selection is disabled, use the first enabled provider in list order. Retain valid model and reasoning effort choices from the same source. Recheck before sending and prompt for a new choice if invalid. Follow the [permission inheritance and reduction rules](APPROVALS.md#permission-choices).
 
-新会话不带入原稿、附件、历史、待发消息或审批。后续调整互不影响。
+New sessions start without existing drafts, attachments, history, queued messages, or approvals. Later adjustments remain independent.
 
-### 设置与通知
+### Settings and notifications
 
-设置可查找，修改可取消或恢复。区分即时保存的偏好、应用前可取消的执行端路径和临时预览。恢复默认只影响标明的范围，不清除登录、模型选择、脚本、草稿或自定义作品。权限不足或保存失败时标明未生效项。
+Make settings searchable and allow users to cancel or revert changes. Distinguish preferences saved immediately, backend paths that can be canceled before applying, and temporary previews. Reset only the indicated scope. Preserve logins, model choices, scripts, drafts, and custom creations. Identify unapplied changes after insufficient permissions or save failure.
 
-提供商列表显示本机路径和新会话的默认选择。打开列表或重新检测只查找程序文件，找不到时仍可配置。展开一项可编辑路径、刷新和收藏模型。切换行或搜索时保留待应用的路径。刷新模型须逐项触发，区分当前会话绑定与新配置，并遵循[模型来源](APP-SERVER.md#模型来源)的核对要求。
+Show local paths and the default provider for new sessions in the provider list. Opening the list or detecting again looks only for program files. Allow configuration even when the program is missing. Expand an entry to edit its path, refresh models, or manage favorites. Preserve pending paths when changing rows or searching. Require an explicit refresh per provider. Distinguish the current session binding from the new configuration and follow the [model source checks](APP-SERVER.md#model-sources).
 
-模型加载失败时，在输入框旁提供重试和对应提供商的设置入口。缺少本机 CLI 权限时可直接查看权限，取消保留提示，确认后清除对应提示。两种操作都保留草稿，不自动发送。
+When models fail to load, offer retry and a link to the provider's settings beside the composer. When local CLI permissions are missing, let users inspect them directly. Keep the notice on cancellation and dismiss the corresponding notice after confirmation. Both actions preserve the draft without sending.
 
-提供商开关即时保存，至少保留一项启用。停用指定的默认项后恢复为「上次使用」。停用项不再作为新目标出现在选择菜单和快捷键中。已绑定的会话、原稿、待发消息和待确认交接保留原目标，避免未经确认改变接收方。
+Save provider toggles immediately and keep at least one enabled. Disabling the designated default restores “Last used.” Remove disabled providers as new targets from menus and shortcuts. Existing bindings, drafts, queued messages, and handoffs awaiting confirmation keep their original target to prevent unintended recipient changes.
 
-通知应由用户主动启用。对后台任务仅透露必要状态，不在锁屏展示问题、命令和正文。打开通知时核实原对象是否仍存在。隐私遮蔽应覆盖搜索、预览、目标、任务和输出，不仅覆盖正文。
+Notifications require opt-in. Reveal only essential status for background tasks. Keep questions, commands, and message content off the lock screen. Check that the original item still exists when opening a notification. Privacy masking must cover search, previews, goals, tasks, output, and message content.
 
-### 外观与主题
+### Appearance and themes
 
-允许用户在浅色、深色、跟随系统和自定义外观之间选择。颜色模式的缩略图附带名称，明确标出当前单选项。预览、应用、撤销和恢复默认的作用范围须清楚。修改内置样式时保留原件，导入前检查可读性、兼容性和重名冲突，失败不得破坏已选主题。
+Offer light, dark, system, and custom appearances. Label color mode thumbnails and clearly indicate the single current selection. Make the scope of preview, apply, undo, and reset clear. Preserve originals when editing built-in styles. Before importing, check readability, compatibility, and naming conflicts. An import failure must preserve the selected theme.
 
-字体失效或缺字时仍应能阅读中英文、代码和终端符号。预览与实际工作区要能对照。高对比度、减少动态效果和透明材质发生冲突时，优先确保正文、焦点和警告可辨认。
+Chinese and English text, code, and terminal symbols must remain legible if fonts fail or lack glyphs. Make previews comparable with the actual workspace. When high contrast, reduced motion, and transparency conflict, prioritize the legibility of text, focus indicators, and warnings.
 
-### 用量统计
+### Usage statistics
 
-按时间和执行端列出用量、费用估算及限制，标明范围、更新时间和缺失来源。用量不得重复计算，价格未知、记录缺失或读取失败不得显示为免费。估算不等于账单，历史额度不代表实时余额。
+Break down usage, estimated costs, and limits by time and backend. Indicate scope, last update, and missing sources. Avoid double counting. Never label unknown prices, missing records, or failed reads as free. Estimates are distinct from bills, and historical quotas cannot establish a live balance.
 
-统计周期单选，提供商可多选。切换指标时保留筛选和关闭按钮的位置。时间明细优先展示日期和合计，窗口容不下全部提供商时可以横向滚动查看其余列。
+Allow one reporting period and multiple providers. Keep the filters and close button in place when switching metrics. Prioritize dates and totals in the time breakdown. Allow horizontal scrolling when some provider columns do not fit.
 
-查看本地统计不应启动新的模型任务或读取登录秘密。切换筛选条件时，旧结果不能冒充新范围的数据。错误与部分结果应能区分。
+Viewing local statistics must never start a new model task or read login secrets. After filters change, keep previous results distinct from the new scope. Distinguish errors from partial results.
 
-### 输入与附件
+### Input and attachments
 
-工作区输入默认保留原始大小写、拼写和标点。系统自动纠正仅在用户主动开启后作用于消息输入框，插入技能后也一样。交接内容、差异批注、主题 JSON、命令、路径和搜索词不跟随此开关。
+By default, preserve capitalization, spelling, and punctuation. Apply system autocorrection to the message composer only after explicit opt-in, including after inserting a skill. This setting leaves handoff content, diff annotations, theme JSON, commands, paths, and search terms unchanged.
 
-普通消息立即发送、排队发送或补充到本轮时，保留缩进和末尾换行。保存差异批注和项目脚本命令时同样保留原文。仅含空白的正文不能单独发送，控制命令仍可带首尾空白。
+Preserve indentation and trailing newlines when sending ordinary messages immediately, queuing them, or adding them to the current turn. Also preserve the original text of saved diff annotations and project script commands. Whitespace alone cannot be sent as a message. Control commands may still have surrounding whitespace.
 
-消息进入对话后，即使未发出、执行失败或交接被拒，原文、引用、附件和批注也留在该条消息中。标明发送状态和已知错误，重开会话后仍可查看。输入框不自动回填，也不覆盖新草稿。消息进入对话前校验或保存失败，保留输入框里的原稿。
+Once a message enters the conversation, retain its original text, references, attachments, and annotations even if unsent, execution fails, or a handoff is rejected. Show delivery status and known errors, including after reopening. Never repopulate the composer automatically or overwrite a newer draft. If validation or saving fails before the message enters the conversation, keep the draft in the composer.
 
-撤销、重做、选区和输入法组字不能跨会话传递。
+Keep undo, redo, selection, and input method composition isolated by session.
 
-用户在发出前应能区分路径引用、附件正文、划词引用和差异批注，并可单独查看、替换或移除。处理粘贴时不得把普通文字自动升级为文件访问或执行授权。导入中切换会话，结果只能归回原稿。
+Before sending, let users distinguish path references, attachment content, quoted selections, and diff annotations. Each can be inspected, replaced, or removed independently. Never interpret pasted plain text as permission to access files or run commands. If the user switches sessions during import, attach the result only to the original draft.
 
-输入框中的引用卡片使用中性色，评论与原文摘要或来源分行显示。悬停或键盘聚焦时，仅当前卡片显示关闭按钮。三点菜单按编号列出原文和评论，可逐条编辑、移除或全部移除。移除引用时保留草稿正文和正在回复的消息。
+Use neutral colors for reference cards in the composer. Show comments on a separate line from the excerpt or source. On hover or keyboard focus, show a close button only on the active card. The ellipsis menu lists numbered excerpts and comments. Allow individual editing and removal, or removal of all references. Removing a reference preserves draft text and the message being replied to.
 
-终端、文件源码和 Markdown 预览的选区可分多段加入当前草稿。逐段显示来源，源码和终端标出选取时的行号，预览文字不冒用源码行号。发送前能核对原文、缩小选区、评论或移除，可与差异批注一起排队。只发送保留的片段、来源和用户补充的内容。终端滚动、文件更新、切换工作树或重开会话都不应导致重新取文。
+Allow multiple selections from terminals, source files, and Markdown previews in the current draft. Show each source. Include line numbers at selection time for source and terminal text. Never present preview text as having source line numbers. Before sending, let users review the original, narrow the selection, comment, or remove it. Allow queuing alongside diff annotations. Send only retained excerpts, sources, and user additions. Never fetch the text again because the terminal scrolled, a file changed, the worktree switched, or a session reopened.
 
-### 技能和斜杠指令
+### Skills and slash commands
 
-区分查找候选、插入模板、选择技能、管理会话和请求模型。粘贴同名文字不算选择技能。允许查看来源、移除选择和编辑展开文本。换端须重验能力和分享范围。
+Distinguish finding candidates, inserting templates, selecting skills, managing sessions, and requesting model output. Pasting a skill name does not select it. Allow source inspection, removal of selections, and editing of expanded text. Revalidate capabilities and sharing scope on backend changes.
 
-内置指令只展示当前执行端和会话能执行的动作，模型和权限入口排在内置项末尾。选择目标后可继续填写内容。分叉从最近一次完成的回复开始，保留原会话。查看限额优先展示当前读数，缺少实时读数时可查看已有的历史快照。
+Show only built-in actions available to the current backend and session. Place model and permission controls last among built-ins. Allow further input after target selection. Fork from the most recent completed reply and preserve the original session. Prefer current quota readings. If live readings are unavailable, allow viewing existing historical snapshots.
 
-主会话从首轮执行起即可开启旁支。可以直接提问，也可以先打开空白输入框。宽窗口并排展示主会话和旁支，窄窗口可从标题栏返回。只有当前会话接收输入和审批。旁支保留独立的消息、草稿和任务状态，可从主会话标题栏重新打开。主会话移出列表后，保留的旁支单独显示。
+A main session can start a side conversation as soon as its first turn begins running. Allow an immediate question or an empty composer. Show both conversations side by side in wide windows. In narrow windows, provide a way back from the title bar. Only the active session receives input and approvals. Side conversations keep separate messages, drafts, and task states. Reopen them from the main session's title bar. Show retained side conversations separately when the main session leaves the list.
 
-### 下一轮发送与立即补充
+### Queuing and adding input immediately
 
-默认按 Enter 直接发送，执行中优先补充到当前轮。当前轮无法接收补充时，可排队的内容留到下一轮。⌘Enter 加入队列，空闲时新建的队列保持暂停。Shift+Enter 换行。开启「使用 ⌘Enter 发送」后，Enter 换行，⌘Shift+Enter 加入队列。编辑待发项时，发送和排队都只保存修改。
+By default, Enter sends immediately. During execution, prefer adding input to the current turn. If the turn cannot accept it, retain eligible content for the next turn. ⌘Enter queues a message. A queue created while idle starts paused. Shift+Enter inserts a newline. With “Use ⌘Enter to send” enabled, Enter inserts a newline and ⌘Shift+Enter queues a message. While editing a queued item, both send and queue only save the edits.
 
-在输入框的模型菜单中，点击提供商或使用对应快捷键即采用该来源已勾选的有效模型和推理强度。输入框同步显示下次发送的选择，菜单保持打开。没有有效勾选项时保留原选择，等用户指定模型。切换到其他来源或关闭菜单后，迟到的列表不能改变发送目标。
+In the composer's model menu, clicking a provider or using its shortcut applies the valid checked model and reasoning effort from that source. Update the composer to show the next send's selection and keep the menu open. If no checked choice is valid, preserve the original selection until the user chooses a model. After switching sources or closing the menu, late list results must never change the destination.
 
-可连续排队，每条独立保留正文、附件、引用、批注、技能和执行选择。选模型时标明修改的是输入框还是某条待发消息。调整单条目标或强度不影响当前任务、其他待发项或输入框。换端时提供[交接预览与编辑](APP-SERVER.md#跨端交接)。
+Support queuing multiple messages. Each retains its text, attachments, references, annotations, skills, and execution choices. Show whether a model selection affects the composer or a specific queued message. Changing one item's target or effort leaves the current task, other items, and composer untouched. On backend changes, offer [handoff preview and editing](APP-SERVER.md#cross-backend-handoffs).
 
-| 用户意图 | 验收条件 |
+| Intent | Acceptance criteria |
 | --- | --- |
-| 调整顺序或移除 | 只影响所选项，剩余顺序可见。长队列中的每项都能到达 |
-| 编辑待发内容 | 保存到原位置。取消不改变原项。两种操作都恢复此前的独立草稿。编辑中上一轮结束也不能抢发 |
-| 暂停或继续 | 暂停只阻止后续派发。普通发送不能解除暂停。用户可继续追加，空闲时可单独发出指定项 |
-| 补充当前任务 | 只在[接收条件](APP-SERVER.md#在-codex-当前轮补充)成立时允许，用户能辨认它与下一轮的区别 |
-| 自动继续 | 仅在上一轮成功且结果已妥善保存后推进。停止、失败、结果不明、补充未确认、设置失效或重启后等待用户决定 |
+| Reorder or remove | Affect only the selected item. Show the remaining order and keep every item accessible in long queues. |
+| Edit a queued message | Save in place. Cancel leaves the item intact. Both actions restore the independent draft. Finishing the previous turn during editing must never trigger premature sending. |
+| Pause or resume | Pausing blocks only subsequent dispatch. Ordinary sends keep the queue paused. Users can append messages and send a chosen item individually while idle. |
+| Add input to the active task | Allow only when the [acceptance conditions](APP-SERVER.md#adding-input-to-the-current-codex-turn) hold. Make the difference from sending next turn clear. |
+| Continue automatically | Advance only after the previous turn succeeds and the result is safely stored. Wait for user direction after a stop, failure, unknown outcome, unconfirmed addition, invalid setting, or restart. |
 
-失败时保留尚未发出的材料和次序，明确哪一条需要处理。不能把一次用户操作同时解释成补充、排队和新发送。
+On failure, retain unsent material and order. Identify the item requiring attention. Interpret each user action as exactly one of adding input, queuing, or sending a new message.
 
-### 菜单、审批与进度
+### Menus, approvals, and progress
 
-切换目标后旧操作不得作用于新对象。补全、输入法、权限变更和审批的确认与取消互不替代。
+After a target change, old actions must never affect the new target. Keep confirmation and cancellation independent for completion, input methods, permission changes, and approvals.
 
-区分计划、持续目标、后台命令和待决事项。收起详情仍能看到进度、失败和待处理状态。没有终态不能计作完成。
+Distinguish plans, ongoing goals, background commands, and pending decisions. Keep progress, failure, and pending states visible with details collapsed. Count only final outcomes as complete.
 
-### 对话阅读
+### Reading conversations
 
-- 两轮及以上的会话在阅读区左侧常驻导航刻度，随滚动标出当前可见轮次。刻度默认宽 8px，悬停或用键盘选择时显示预览，选中刻度从左端向右展开至 24px，邻近刻度逐级缩短，远处刻度保持原宽。移开后收起预览，刻度回到原宽，窄窗口下不遮挡正文。
-- 生成中用户可自由上翻，返回会话后能继续阅读原位置。长会话应能预览、定位并回到最新内容。快速浏览不执行消息中的脚本，不自动请求外部图片。
-- 中间过程可以折叠，最后的有效回答、失败原因、文件变化和后台工作仍可核对。没有可靠计时证据时不补造时间。
-- 复制回复保留原文格式。引用和回复能定位来源、附加意见并单独撤销。跨轮选择不应悄悄扩大摘录范围。
-- 分享提示词前能核对实际文本。外部链接必须先预览，不得覆盖已有草稿、读取引用文件、执行指令或自动发送。
-- 仅从可核实的已完成回答分叉，保存成功后再切换。新会话从「原标题（2）」开始编号，在同一项目或独立对话列表中跳过已有名称。再次分叉时沿用同一组编号。与改写原会话的「从这里编辑」区分。
+- In sessions of at least two turns, keep navigation ticks along the left edge of the reading area. Indicate visible turns as the user scrolls. Ticks start at 8px wide. Show a preview on hover or keyboard selection. Extend the selected tick rightward from its left edge to 24px. Taper nearby ticks progressively and keep distant ones at their original width. On pointer exit, hide the preview and restore all widths. Keep text unobstructed in narrow windows.
+- Allow free upward scrolling during generation. Restore the reading position on return. Support previewing, locating, and returning to the latest content in long sessions. Quick browsing must never run scripts in messages or automatically fetch external images.
+- Intermediate steps may collapse. Keep the last valid answer, failure reason, file changes, and background work available for inspection. Never invent timings without reliable evidence.
+- Preserve formatting when copying replies. Quotes and replies must support locating the source, adding comments, and undoing each independently. Never silently expand the excerpt when a selection crosses turns.
+- Let users inspect the actual prompt text before sharing. Preview external links first. They must never overwrite a draft, read referenced files, run commands, or send automatically.
+- Fork only from a verifiable completed reply. Switch only after a successful save. Start numbering at “Original title (2)” and skip existing names in the same project or standalone list. Continue the same series on subsequent forks. Distinguish this from “Edit from here,” which changes the original session.
 
-### 工作区卡片
+### Workspace card
 
-用户能核对项目范围、选择本机打开方式、查看分支和变更。空间不足时优先保留对话。独立会话不得借用其他项目的状态，显示本机信息时避免暴露无关身份。
+Let users verify the project scope, choose a local application, and inspect branches and changes. Prioritize the conversation when space is tight. Keep standalone sessions independent of other projects' state. Avoid exposing unrelated identities in local information.
 
-主按钮和 ⌘O 用默认应用打开项目。按 Cursor、VS Code、Zed、Antigravity、Finder 顺序列出检测到的应用。无默认项或默认项失效时优先用 Zed，否则用首项。无可用应用时隐藏按钮，⌘O 提示原因。
+The main button and ⌘O open the project in the default app. List detected apps in this order — Cursor, VS Code, Zed, Antigravity, Finder. If the default is missing or invalid, prefer Zed, then the first available app. With no available app, hide the button and explain why on ⌘O.
 
-有多个应用时才显示下拉箭头。列表浮在按钮下方，不撑开卡片，默认项标出 ⌘O。Esc 或点击外部只收起列表。选中即打开，成功才记为默认，失败提示原因。
+Show a dropdown arrow only when several apps are available. Float the list below the button without expanding the card. Mark the default with ⌘O. Esc or clicking outside closes only the list. Open the app immediately on selection and save it as the default only on success. Explain failures.
 
-项目脚本须主动运行，事先标明目标终端并提示前台程序可能接收输入。优先用当前交互窗格，避开工作树环境命令占用的终端，无可用窗格时新开。保存脚本不修改项目或执行命令。
+Require explicit action to run project scripts. Identify the target terminal first and warn that the foreground program may receive input. Prefer the active interactive pane, avoiding terminals occupied by worktree setup commands. Open a new pane if none is available. Saving a script leaves the project unchanged and runs no commands.
 
-切换分支前检查仓库占用和未决结果。外部钩子失败后重新核实真实分支，不能假定切换失败并自动重试。
+Check repository use and unresolved outcomes before switching branches. If an external hook fails, check the actual branch again. Never assume the switch failed and retry automatically.
 
-### Git 工作树
+### Git worktrees
 
-从 Git 仓库根目录可以打开已有工作树，也可以从当前提交或本地分支创建同级工作树。创建前显示分支、起点提交与目标目录，说明未提交修改和草稿留在原处。已被其他工作树检出的分支应直接复用对应目录。创建后打开失败时保留已建目录，重试只打开项目。
+From a Git repository root, open existing worktrees or create a sibling worktree from the current commit or a local branch. Before creation, show the branch, starting commit, and destination. Explain that uncommitted changes and drafts stay in place. Reuse the existing directory for a branch already checked out elsewhere. If opening fails after creation, preserve the new directory. Retry only opening the project.
 
-每个工作树按自己的目录身份管理会话。切换工作树不改变原会话、终端和差异的目录。工作树共享 Git 分支和提交，不提供进程或账号隔离。
+Manage each worktree's sessions by its own directory identity. Switching worktrees preserves the directories of existing sessions, terminals, and diffs. Worktrees share Git branches and commits. They provide no process or account isolation.
 
-创建后可直接打开，也可先配置环境。已有工作树同样可以安装依赖、运行测试和启动项目。用户应能核对工作目录、分支、提交与具体命令。创建、打开、读取配置都不会自行运行命令。确认后按所选顺序在独立终端执行，每步开始前重新核对目标。失败或中止后不继续，重试只运行该步。
+After creation, users may open the worktree directly or configure its environment first. Existing worktrees also support installing dependencies, running tests, and starting the project. Let users check the working directory, branch, commit, and exact commands. Creating, opening, and reading configuration must never run setup commands automatically. After confirmation, execute steps in the selected order in a dedicated terminal. Recheck the target before each step. Stop after a failure or interruption. Retry only the affected step.
 
-用户能回到工作树内的终端，查看命令输出、退出结果及仍受该终端管理的进程正在监听的本地端口。端口查询失败应与没有监听端口区分。关闭窗口后不自动重跑环境命令。
+Users can return to a worktree terminal to inspect output, exit results, and local ports open for listening by processes still under its control. Distinguish a failed port query from no listening ports. Never automatically rerun setup commands after closing a window.
 
-移除项目或归档会话不清理工作树。移除工作树须单独确认目录、分支和提交，保留分支与会话记录。主工作树、当前目录、锁定或分离 HEAD 的工作树不提供直接移除。
+Removing a project or archiving a session leaves the worktree intact. Removing a worktree requires separate confirmation of its directory, branch, and commit. Preserve the branch and session records. Disable direct removal for the main worktree, the current directory, locked worktrees, and worktrees with a detached HEAD.
 
-目录或版本变化、工作树仍被占用、Git 操作未完成、存在未提交、未跟踪或被忽略的文件、检查未结束或结果不明时禁止移除。列明阻塞原因，区分占用会话、本地配置、依赖和构建产物，只列文件名，不读配置内容。允许定位会话、打开目录和复查。确认后再次核对，不自动清理文件。
+Block removal if the directory or revision changed, the worktree is busy, a Git operation is unfinished, there are uncommitted changes or untracked or ignored files, checks are incomplete, or outcomes are unknown. List blockers, distinguishing active sessions, local configuration, dependencies, and build artifacts. Show only filenames without reading configuration content. Allow users to locate sessions, open the directory, and recheck. Verify again after confirmation. Never clean up files automatically.
 
-## 右栏与文件
+## Right panel and files
 
-目录可逐级浏览，键盘和指针都能展开、返回和重试。预览保持只读，区分原文与排版效果。切换文件时，旧内容不得短暂显示在新路径下。关闭独立任务详情后能回到原来的审查位置。
+Support stepwise directory browsing. Both keyboard and pointer users can expand folders, go back, and retry. Keep previews read-only and distinguish source from rendered content. Never briefly show old content under a new path during a file switch. Restore the previous review position when separate task details close.
 
-### Git 审查
+### Git review
 
-标明当前变更和逐轮差异的比较基准与时间范围。允许跨文件、在差异两侧批注连续行，核对摘录和来源，编辑反馈并合入同一草稿。仅有批注也能提交或排队。
+Label the comparison base and time range for current changes and per-turn diffs. Allow annotations on contiguous lines on either side of a diff across files. Let users verify excerpts and sources, edit feedback, and combine it in one draft. Annotations alone can be sent or queued.
 
-点击卡片变更统计打开同范围总览并清除筛选。两处项目边界和行数口径一致，按需加载补丁仍保留整体统计。
+Clicking change statistics on the card opens the overview for the same scope and clears filters. Use identical project boundaries and line-count rules in both places. Preserve overall statistics when loading patches on demand.
 
-变更按项目内目录浏览，可筛选文件、连续查看差异或单独打开文件标签页。已阅状态按项目、审查范围和文件版本区分，内容更新后重新显示为未阅。超出预览上限时保留文件入口并提示统计范围。
+Browse changes by project directory. Support filtering files, reading diffs continuously, and opening separate file tabs. Track review status by project, review scope, and file version. Mark updated content unreviewed again. Beyond the preview limit, keep the file accessible and explain the scope of the counts.
 
-原文变化后不把批注默默移到相似位置。失效时保留旧摘录，更新位置需明确确认。加入草稿不自动发送，已发出的批注保留原貌。
+Never silently move an annotation to similar text after a source change. Keep stale excerpts and require explicit confirmation to update their location. Adding an annotation to a draft never sends it automatically. Preserve sent annotations exactly.
 
-### 选择提交
+### Selecting changes to commit
 
-在变更栏按文件或可独立应用的文本差异块选择本次提交。已暂存、未暂存和未跟踪内容分别选择，已阅状态不影响选择。未选部分保留在原来的暂存区和工作区。无法独立应用时说明原因，不能自动扩大选择。
+In the changes panel, select files or independently applicable text hunks for the commit. Select staged, unstaged, and untracked content separately. Review status has no effect on selection. Leave unselected changes in their original index and working tree states. If a selection cannot be applied independently, explain why without widening it automatically.
 
-确认前展示目标仓库、分支、起点、实际补丁和提交说明。确认时重新核对，目标、暂存区或所选内容变化后须重新预览。冲突、未完成的 Git 操作或重叠的写入任务会阻止提交。提交仅写入本地，遵守仓库的 Git 钩子配置，不自动推送。
+Before confirmation, show the target repository, branch, starting point, actual patch, and commit message. Recheck on confirmation and require a new preview if the target, index, or selection changed. Block commits on conflicts, unfinished Git operations, or overlapping write tasks. Commit locally, respect repository Git hook settings, and never push automatically.
 
-提交完成后显示可复制的提交号。后续更新失败时保留已知结果，提示核对暂存区。结果不明时要求核对 Git 历史，禁止自动重试。
+After committing, show a copyable commit ID. If a subsequent update fails, retain the known result and prompt users to check the index. If the outcome is unclear, require Git history verification and prohibit automatic retries.
 
-## 本机终端
+## Local terminal
 
-终端属于会话。用户能在当前组左右或上下分屏，也能新建独立组。分屏在当前窗格旁新增独立进程，按所选方向重新均分该组。达到分屏上限时说明限制，仍允许另建组。单终端不占用整行标题空间，多终端可按组定位、切换和单独结束。
+Terminals belong to sessions. Allow horizontal or vertical splits in the current group and creation of separate groups. A split starts an independent process beside the current pane and redistributes the group evenly in the chosen direction. Explain the split limit when reached and keep new groups available. A single terminal should leave the full title row available. With multiple terminals, let users locate and switch by group and end each terminal individually.
 
-输入、复制、中断和调整尺寸只作用于目标终端。焦点在终端时使用终端快捷操作，回到草稿后恢复对话操作。闭合当前窗格时优先选择相邻窗格，结束后台窗格不得让前台丢失输入。最后一个退出后回到对话。
+Input, copy, interrupt, and resize affect only the target terminal. Use terminal shortcuts while the terminal has focus. Restore conversation shortcuts upon returning to the draft. Prefer the neighboring pane when closing the current pane. Ending a background pane must preserve foreground input. Return to the conversation when the last terminal exits.
 
-收起、切换会话和关窗不能结束进程。用户主动结束前核对目标与输出丢失的影响。隐藏进程仍参与删除和退出保护。重新打开应用不得重放命令。有限回看不能冒充完整会话记录。
+Collapsing, switching sessions, and closing a window must keep processes alive. Before explicit termination, verify the target and explain the impact of losing output. Include hidden processes in deletion and quit safeguards. Never replay commands on relaunch. Limited scrollback cannot serve as a full session record.
 
-终端和其中运行的项目脚本以本机用户权限工作，不受对话只读策略保护。粘贴换行可能执行命令。不得声称停止终端就能回收脱离其控制的服务。
+Terminals and project scripts run with local user privileges, outside the conversation's read-only restrictions. Pasting a newline may execute a command. Stopping the terminal cannot guarantee cleanup of services that have detached from it.
 
-## 关闭和退出
+## Closing and quitting
 
-关窗与完全退出要能区分。存在活动任务时允许返回工作区，或明确选择停止并退出。等待结果有界，无法确认的操作保留核对状态。
+Distinguish closing a window from fully quitting. With active tasks, let users return to the workspace or explicitly choose to stop and quit. Bound the wait for results and flag unconfirmed operations for verification.
 
-关窗和退出都要等待尚未完成的保存，已保存且无新更改时不重复写入。保存失败时允许返回原稿。遇到[记录版本冲突](PROJECTS.md)时提醒用户先复制草稿，明确确认放弃本窗口未保存的更改后才可退出，不得跳过活动任务的停止确认。
+Both closing and quitting must wait for pending saves. Avoid repeat writes when saved data has no newer changes. Let users return to the draft on save failure. On a [record version conflict](PROJECTS.md#saving-and-reopening), prompt users to copy their drafts first. Require explicit confirmation to discard this window's unsaved changes before quitting. Still require confirmation to stop active tasks.
 
-## 复用组件
+## Shared components
 
-同一种交互应有一致的键盘语义、焦点反馈、禁用原因和取消方式。共享控件变更时同时验证依赖它的正常、空白、错误与受限场景。不要让预览专用交互成为正式的可用性承诺。
+Use consistent keyboard behavior, focus feedback, reasons for disabled states, and cancellation for the same interaction. When a shared control changes, verify normal, empty, error, and restricted scenarios that depend on it. Keep preview-only interactions separate from commitments about production availability.
 
-## 验证
+## Verification
 
-在有草稿和执行中的会话间反复切换，交错操作补全、队列、审批、文件审查和终端。对比操作前后的内容、焦点、后台进程与外部调用。
+Switch repeatedly between sessions with drafts and sessions running tasks. Interleave completion, queue management, approvals, file review, and terminal actions. Compare content, focus, background processes, and external calls before and after.

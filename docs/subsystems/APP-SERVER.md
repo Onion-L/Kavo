@@ -1,111 +1,111 @@
-# 执行、续聊与交接
+# Execution, resumption, and handoffs
 
-## 模型来源
+## Model sources
 
-仅从用户认可的执行端获取候选，按账号、程序和配置来源隔离。区分历史选择、当前检测和本轮确认。程序发现、模型列表、认证和可用额度分别取证，计费账号须可核对。
+Get model choices only from backends the user trusts. Separate choices by account, program, and configuration source. Distinguish previous selections, current detection results, and confirmation for this turn. Verify program discovery, the model list, authentication, and available quota independently. Users must be able to check the billing account.
 
-一起核对模型、强度和权限。选项失效时说明原因、保留原稿并提示重选，禁止静默换用费用或权限不同的选项。迟到结果不得覆盖其他来源。检测不得启动任务或携带会话内容。
+Check the model, reasoning effort, and permissions together. When a choice becomes invalid, explain why, keep the draft, and prompt the user to choose again. Never silently substitute an option with different costs or permissions. Late results must never overwrite information from another source. Detection must neither start tasks nor include conversation content.
 
-实际请求被拒绝时，按执行端明确返回的原因引导处理。区分账户余额不足、登录失效和所选模型不可用。具体的余额错误优先于笼统的认证分类。原因不明时避免断言，只展示可安全核对的提示，不透出原始错误正文。
+When a request is rejected, guide the user based on the explicit reason the backend provides. Distinguish insufficient funds, an expired login, and an unavailable model. Prefer a specific balance error over a general authentication category. When the cause is unclear, avoid claims about it. Show only safe, verifiable guidance and keep raw error bodies private.
 
-### OpenCode 模型来源
+### OpenCode model sources
 
-无其他执行端时也能完成首次选择。换模型后复核可用强度，区分采用默认值和不支持。
+First-time selection must work without any other backend. Recheck the available reasoning levels after switching models. Distinguish the default level from a lack of support.
 
-### Claude Code 模型来源
+### Claude Code model sources
 
-模型查询、发送与恢复须使用一致的身份和服务来源。区分个人配置、受管策略和用户显式选择。配置损坏或来源不明时提示修复，不能退回可能产生其他费用的账号。不得展示或记录认证秘密。
+Use the same identity and service for model queries, sending, and recovery. Distinguish personal configuration, managed policy, and explicit user choices. For corrupt configuration or uncertain sources, prompt for repair. Never fall back to an account that could incur different charges. Never display or record authentication secrets.
 
-### 其他本机助手
+### Other local assistants
 
-GLM Agent 使用社区维护的同名执行端，须区分其 Coding Plan 登录与其他智谱 API 账号。模型探测可在独立目录建立空会话，不得发送提示词。Kimi Code、Antigravity、Grok Build 和 Pi 使用各自的本机登录和模型来源，按执行端区分重名模型和原线程。Grok Build SDK 和旧 CLI 的登录、模型与线程彼此独立，切换默认入口不得重绑原会话。Kimi Code 的本轮主代理明确记录失败时，正常结束信号不能覆盖失败。Antigravity 的选择题与工具授权分别处理。Pi 的中间运行结束后还可能重试，收到最终结束通知前保留任务和写入保护。
+GLM Agent uses the community-maintained backend of the same name. Distinguish its Coding Plan login from other Zhipu API accounts. Model detection may create an empty session in an isolated directory but must never send a prompt. Kimi Code, Antigravity, Grok Build, and Pi each use their own local login and model sources. Distinguish identically named models and original threads by backend. The Grok Build SDK and legacy CLI have independent logins, models, and threads. Changing the default entry point must preserve existing session bindings. When Kimi Code's primary agent explicitly records failure for the current turn, a normal completion signal cannot override it. Handle Antigravity choice questions separately from tool authorization. Pi may retry after an intermediate run ends. Retain the task and write protection until the final completion notice arrives.
 
-Grok Build SDK 模型支持多参数变体时，上下文、推理强度和快速或思考开关分别调整。修改一项时保留其余已选项并组合为执行端支持的完整参数，默认项以执行端报告的变体为准；发送前核对实际参数组合，不用扁平列表冒充单一推理档位，也不静默换用其他组合。
+For Grok Build SDK models with multi-parameter variants, adjust context, reasoning effort, and fast or thinking modes independently. Changing one parameter must preserve other selections and produce a complete combination the backend supports. Use the variant reported by the backend for defaults. Verify the actual combination before sending. Never present a flat list of combinations as one reasoning level or silently select another combination.
 
-## 连接与轮次
+## Connections and turns
 
-发送前核对目录、执行端、模型、权限、引用与附件。材料或程序改变后旧授权失效，复用连接也须复核目标。
+Before sending, verify the directory, backend, model, permissions, references, and attachments. Changes to the material or program invalidate prior authorization. Recheck the target even on a reused connection.
 
-同一意图只发一次。区分未发出、可能已发出、执行中和已取得终态。重复通知、迟到内容或相同编号不能合并任务，无关消息不得无限延长等待。
+Send each intended request once. Distinguish unsent, possibly sent, running, and final states. Never merge tasks based on duplicate notifications, late content, or matching IDs. Unrelated messages must never extend a wait indefinitely.
 
-### 本机附件派发
+### Sending local attachments
 
-用户确认的正文和附件构成同一份请求。发送前确认内容完整、执行端能够传输整份请求。模型未声明或标明不支持图片时，直接发送和队列发送都应将图片交给所选模型，展示实际回复或错误。不能只发正文、用本机路径替代实际内容，或把已经失败的附件当作已发送。保留可恢复的原稿并说明阻塞原因。
+The confirmed message and attachments form one request. Before sending, check that the content is intact and the backend can transport the entire request. For both direct and queued sends, pass images to the selected model even when image support is undeclared or marked unsupported. Show the actual response or error. Never send only the text, substitute a local path for the content, or mark a failed attachment as sent. Keep a recoverable draft and explain what blocked the request.
 
-### 在 Codex 当前轮补充
+### Adding input to the current Codex turn
 
-只对明确支持补充、且仍可核对原轮次的任务开放。用户意图必须明确，不能丢弃随附材料来强行补充。只有取得目标任务接受这次补充的证据，才可标为成功并从待发内容中移除。发生结束竞态时不得自动改为下一轮。
+Offer this action only for tasks that explicitly support extra input and whose original turn can still be verified. Require clear user intent. Never discard attached material to force the update through. Mark it successful and remove it from pending content only after receiving evidence that the target task accepted it. If the task ends concurrently, never redirect the input to the next turn automatically.
 
-## 结果未知
+## Unknown outcomes
 
-请求可能送达后，断线、超时或退出不能证明未执行。保留任务、目录和结果证据，暂停自动操作并防止冲突写入。禁止自动重发、代批或换线程。
+Once a request may have arrived, a disconnect, timeout, or exit cannot rule out execution. Retain evidence of the task, directory, and outcome. Pause automation and block conflicting writes. Never automatically resend, approve on the user's behalf, or switch threads.
 
-用户应能回原线程核对文件和外部任务。人工解除限制只表示已核对，不代表成功，也不触发派发。新操作须由用户另行发起。
+Users must be able to return to the original thread and check files and external tasks. Manually lifting a restriction records only that the user checked. It neither establishes success nor triggers dispatch. The user must initiate any new action separately.
 
-## 续聊与回放
+## Resumption and replay
 
-打开历史不启动执行端。续聊前核对来源、目录、原线程和完整可比历史，不能只凭最新片段、标题或编号判断。遇到冲突、占用或缺失时保留可读历史并提供恢复选择，不自动换线程、接收方或发送方式。
+Opening history must leave backends stopped. Before resuming, verify the source, directory, original thread, and all comparable history. Recent fragments, titles, or IDs alone are insufficient. For conflicts, occupied resources, or missing data, preserve readable history and offer recovery options. Never automatically change the thread, recipient, or sending method.
 
-重点验证同路径替换程序、恢复后模型重置、早期历史冲突和原会话被占用。
+Focus verification on programs replaced at the same path, model resets after recovery, conflicts in early history, and original sessions already in use.
 
-分叉只带入选中回答及之前的消息，须区分原生续接和摘录续接。失败不得修改原线程。
+A fork includes the selected reply and earlier messages only. Distinguish native resumption from continuation using an excerpt. A failed fork must leave the original thread unchanged.
 
-旁支与主会话共享目录，主任务运行时只允许只读旁支。即使主会话正在执行，也优先从能核对的最近已完成轮次原生分叉。无法定位原生轮次时以已完成的对话摘录接续。正在执行的轮次只提供创建旁支时的简短、脱敏摘要，首轮还没有完成时仅用这份摘要。摘要不包含草稿、排队消息、工具原始参数和日志，不授予执行权限。旁支回复不回写主会话，旁支内不能再创建旁支。
+A side conversation shares the main session's directory and must be read-only while the main task runs. Even during execution, prefer a native fork from the most recent verifiable completed turn. If the native turn cannot be located, continue from excerpts of completed exchanges. For a turn in progress, include only a short redacted summary captured when the side conversation starts. If the first turn is still running, use only this summary. Exclude drafts, queued messages, raw tool arguments, and logs. The summary grants no execution rights. Replies stay in the side conversation. A side conversation cannot start another one.
 
-## 上下文与压缩
+## Context and compaction
 
-标明当前占用、模型容量、订阅限制及读数来源和更新时间。手动压缩仅限已确认的原线程，可能调用模型时提前说明费用。请求、摘要和完成分别取证，确认压缩完成后才能显示完成。
+Show current usage, model capacity, subscription limits, and the source and timestamp of the reading. Allow manual compaction only on a confirmed original thread. Disclose potential model charges in advance. Verify the request, summary, and completion separately. Show completion only after confirming it.
 
-开始新上下文前允许撤销。发送后保留旧消息并显示分隔线，后续请求、自动交接和新分叉只使用分隔线之后的内容。执行中提交的新上下文消息进入队列，不得补充到正在运行的任务。恢复会话和编辑重发也须保留上下文边界。
+Allow cancellation before starting a new context. After sending, preserve earlier messages and show a divider. Subsequent requests, automatic handoffs, and new forks use only material after the divider. Queue messages that start a new context during execution. Never add them to the active task. Preserve context boundaries when restoring sessions or editing and resending messages.
 
-## 目标
+## Goals
 
-区分查看、编辑、开始、暂停、恢复和清除。查看或管理目标不得夹带草稿，也不能被当作普通提示词发送。只有用户授权的持续任务才可继续推进，必须保持原目标、原线程和原权限。
+Distinguish viewing, editing, starting, pausing, resuming, and clearing a goal. Viewing or managing a goal must never include a draft or send an ordinary prompt. Only ongoing tasks authorized by the user may continue, with the original goal, thread, and permissions.
 
-目标推进期间仍应能审批和停止。暂停、退出、恢复历史或失去控制权后，不得未经确认继续工作。能力不可用时说明限制，不能改成模型自行模拟目标控制。
+Keep approval and stop controls available while a goal progresses. Require confirmation before work continues after a pause, exit, history restoration, or loss of control. Explain any missing capabilities. Never ask a model to simulate goal controls.
 
-## 工具回执
+## Tool receipts
 
-计划、批准、执行、完成和实际修改分别取证。任务整体成功不保证每项工具成功，工具报告写入也不能证明文件仍保持该状态。保留可核对的操作目标、结果与失败原因。工具结果不完整时明确指出缺失部分。
+Verify planning, approval, execution, completion, and actual changes independently. Overall task success does not establish that every tool succeeded. A reported write cannot establish that the file remains in that state. Retain verifiable targets, outcomes, and failure reasons. Identify missing parts of incomplete tool results.
 
-后台工作显示最后已知状态，分别记录停止请求与最终停止。长输出也须保留错误与终态。
+Show the last known state of background work. Record a stop request separately from the final stop. Preserve errors and final states even for long output.
 
-### 流量限制
+### Flow control
 
-限制单次输入、积压和内存占用。历史恢复和实时输出分别验证。慢速消费、长输出和异常消息不能挤掉审批、停止或最终结果。无法完整接收时明示失败范围，不能将截断内容当完整证据。
+Bound individual inputs, backlog, and memory usage. Test historical recovery separately from live output. Slow consumers, long output, and malformed messages must never crowd out approvals, stop requests, or final results. If data cannot be received in full, identify the extent of the failure. Never present truncated output as complete evidence.
 
-## 跨端交接
+## Cross-backend handoffs
 
-直接或排队交接前，用户须能核对接收方、权限和实际分享内容，删改、固定重点、清空或取消。换目标须重新确认。仅在发送时分享已确认的材料，不自动追加排队后的内容。失败不影响原端续聊。
+Before a direct or queued handoff, let users check the recipient, permissions, and exact content to be shared. Allow them to edit or remove material, pin key points, clear the preview, or cancel. Require fresh confirmation when the target changes. Share only confirmed material at send time. Never append later content automatically after queuing. A failed handoff must leave the original backend available for resumption.
 
-优先保留用户要求、已确认的补充、明确决定与必要结果。不得自动共享未发草稿、无关会话、私有推理、凭据或原始日志。路径（含正文和回复中的路径）、批注原文、附件内容和未完成回复须明确选择。
+Prioritize user requirements, confirmed additions, explicit decisions, and necessary results. Never automatically share unsent drafts, unrelated sessions, private reasoning, credentials, or raw logs. Require explicit selection for paths, including paths in messages and replies, original annotation text, attachment content, and unfinished replies.
 
-切回既有执行端时，不重复附送它自己的历史或已交接的内容。用户主动排除的材料不能因重新生成摘要而自动恢复。未确认送达的交接不得标为完成。
+When switching back to a previously used backend, avoid resending its own history or material already handed over. Regenerating a summary must never restore deliberately excluded content automatically. Never mark a handoff complete without confirmed delivery.
 
-## 技能正文
+## Skill content
 
-区分选择能力与分享文件正文。使用前让用户判断接收方会获得什么，复核来源是否仍然可信、内容是否发生变化。不得用重新读取的文件冒充过去实际发送的内容。切换执行端后不能沿用无法验证的技能选择。
+Distinguish selecting a capability from sharing the contents of a file. Before use, let the user assess what the recipient will receive. Recheck trust in the source and whether the content changed. Never present a newly read file as the actual material sent earlier. After a backend switch, discard skill selections that can no longer be verified.
 
-## OpenCode 发送
+## Sending with OpenCode
 
-首次探测先验证程序版本。发送时，已通过来源和模型核对的程序可在复核版本的同时启动，但复核成功前不得向它写入任何协议消息。版本不兼容时终止该进程并保留原稿。
+Verify the program version first during initial detection. When sending, a program whose source and model have been checked may start while the version is rechecked. Do not write any protocol messages to it until the check succeeds. Terminate the process and keep the draft if the version is incompatible.
 
-升级后，原有会话沿用原程序、数据目录和线程。恢复时核对工作目录、权限和可识别的历史回复，遇到错配停止发送。项目迁移后只核对新目录中的轮次。不得把已有对话重新发送给模型来重建历史。
+After an upgrade, existing sessions keep their original program, data directory, and thread. During recovery, verify the working directory, permissions, and recognizable historical replies. Stop sending on any mismatch. After a project move, check only turns in the new directory. Never resend an existing conversation to the model to reconstruct history.
 
-手动压缩须在原线程中核对本次新增的压缩请求和对应摘要。摘要必须有正文、正常结束且无错误。只有请求成功、已有旧摘要或仅收到空闲通知时，结果仍待核对。内部摘要不得作为普通答复展示。压缩后清除旧用量，等下一次模型返回用量再显示占比，避免把摘要输出量当成上下文占用。
+For manual compaction, verify the new request and corresponding summary in the original thread. The summary must contain text and finish normally without errors. A successful request, an older summary, or an idle notification alone leaves the outcome unverified. Keep internal summaries out of ordinary replies. Clear previous usage after compaction. Wait for the next model usage reading before displaying a percentage so summary output is never counted as context occupancy.
 
-原生分叉须核对所选答复及之前的内容，允许副本重新分配消息标识。复制的历史不重复计入用量。无法确认副本边界时停止发送，避免把后续对话或进行中的工具调用带入旁支。
+For native forks, verify the selected reply and preceding content. The copy may assign new message IDs. Exclude copied history from usage totals. If the copy boundary is uncertain, stop sending to keep later exchanges and active tool calls out of the side conversation.
 
-只有正常结束且支持恢复的连接可以短暂保留。每次发送都要核对目标会话、绑定、目录、执行端来源和权限，恢复原线程并重新确认模型配置。同一会话更换绑定或线程时不得沿用旧连接。切换到另一条已有会话时，只有执行端来源与权限一致、线程标识不同且对端确认释放旧工作目录，才可复用进程。旧会话的迟到消息不得进入新会话，旧审批不得由新会话放行。无法安全切换时按原流程启动，禁止自动重发提示内容。
+Only connections that finished normally and support recovery may be retained briefly. On every send, check the target session, binding, directory, backend source, and permissions. Restore the original thread and reconfirm model configuration. A changed binding or thread within a session invalidates its old connection. To reuse a process for another existing session, the backend source and permissions must match, the thread IDs must differ, and the backend must confirm release of the old working directory. Keep late messages out of the new session and prevent it from granting old approvals. If switching is unsafe, follow the normal startup process. Never resend prompts automatically.
 
-全局只保留最近一个空闲连接，最多保留 10 秒。跨会话复用次数受限，避免进程持续积累工作区缓存。复用后空闲占用过高或无法核实时提前回收。macOS 报告内存警告或严重压力时立即开始回收空闲连接及工作线程，恢复正常前不再保留空闲连接。回收不解除会话绑定，进行中和等待审批的任务不参与回收。停止、失败、空闲过期或断开时释放连接。
+Keep only the most recent idle connection across the app, for at most 10 seconds. Limit cross-session reuse to prevent workspace caches from growing indefinitely. Reclaim the process early if idle memory usage after reuse is excessive or cannot be verified. On a macOS memory warning or critical pressure, immediately start reclaiming idle connections and worker threads. Resume retaining idle connections only once pressure returns to normal. Preserve session bindings during cleanup. Exclude running tasks and those awaiting approval. Release connections on stop, failure, idle expiration, or disconnection.
 
-确认当前配置与可用能力一致后才发送。文件操作和命令操作分别验证授权，不从同名权限推断与其他执行端等价。取消后如收到末尾输出，须保留并等待原请求的最终结论。
+Send only after confirming that the current configuration matches available capabilities. Verify file and command authorization separately. Permissions with the same name across backends may differ. Preserve any trailing output after cancellation and wait for the original request's final outcome.
 
-## Claude Code 发送和停止
+## Sending and stopping with Claude Code
 
-批准命令前说明实际系统权限和项目外影响。禁止通过未选扩展执行额外指令。对话结束后单独核对后台命令，中断答复不代表任务已停止。
+Before command approval, explain effective system permissions and possible effects outside the project. Prevent unselected extensions from executing extra instructions. Check background commands separately after the conversation ends. An interruption response alone cannot establish that work has stopped.
 
-## 验证
+## Verification
 
-用同一合成任务验证正常发送、修改后再发、重复点击、派发中断、回放冲突和跨端切回。核对接收方、授权范围与接收次数。用原线程和交接摘录各自独有的线索验证隔离。
+Use the same synthetic task to test normal sending, editing and resending, double clicks, interrupted dispatch, replay conflicts, and switching back to a backend. Verify recipients, authorization scope, and delivery counts. Test isolation with clues unique to the original thread and to the handoff excerpt.

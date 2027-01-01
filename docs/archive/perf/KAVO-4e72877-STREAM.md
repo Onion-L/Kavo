@@ -1,16 +1,16 @@
-# 大会话列表的发送、切换与流式显示
+# Sending, switching, and streaming in large session lists
 
-2026 年 12 月 30 日 UTC。沿用[自动保存评测](KAVO-4e72877-AUTOSAVE.md)的机器、依赖、采样和统计方式。每组同机先旧后新交替三轮，每轮 23 次，舍弃开头 3 次。时间为毫秒，p50 和 p95 分别取每轮保留值中第 10 和第 19 个的三轮中位数，括号给出 p50 范围，最大值覆盖每侧全部 60 个保留值。每组先检查内容与状态。各区间有重叠，不能相加。
+December 30, 2026 UTC. The machine, dependencies, sampling, and statistics methods used in the [Automatic Save Evaluation](KAVO-4e72877-AUTOSAVE.md) are retained. Each group of participants undergoes three rounds of testing, with 23 tests per round. The first 3 tests are discarded. The time is measured in milliseconds. For p50 and p95, the median values of the 10th and 19th values in each round are used. The p50 range is indicated by parentheses, and the maximum value covers all 60 values on each side. Each group’s content and status are checked first. There is overlap between the intervals, so they cannot be added together.
 
-界面组比较 `4e72877b2` 与工作区，使用相同的 NSH 无窗口测试宿主、虚拟时钟与合成数据，计时来自测试进程单调时钟。存储和模型使用替身。SQLite 专项用两个独立 Rust Release 测试程序。无线上请求。下列三轮样本没有失败或意外启动执行端。
+The interface group compares `4e72877b2` with the working directory. Both use the same NSH; no windows are present during testing. The host, virtual clock, and synthetic data are all used in the tests. The timing is derived from the monotonic clock used in the test process. Storage and models are handled using proxies. SQLite is tested using two separate Rust Release test programs. There are no wireless requests. None of the following three samples failed or encountered any unexpected issues during execution.
 
-## 客户端发送与保存
+## Sending and saving in the client
 
-第一项保持选中，其余会话各用分页元数据表示 10 轮历史。rename 和 update 沿用自动保存评测。submit 每次发送一条短消息，从校验项目的回调到存储替身收到最终增量，包含中间一次待执行保存和固定回复，逐次核对版本、前缀、发出内容、回复和草稿。5,000 个会话时这一段从 90.341 ms 降到 0.320 ms，不含模型、SQLite、屏幕呈现和用户输入。
+The first item remains selected, and the other sessions are represented by pagination metadata for a history of 10 rounds. The “rename” and “update” operations follow the automatic save evaluation mechanism. The “submit” operation sends a short message each time, from the callback of the verification item to the storage of the test double. The final increment includes intermediate saves and fixed responses. The version, prefix, content, response, and draft are checked sequentially. When there are 5,000 sessions, this time interval decreases from 90.341 ms to 0.320 ms, excluding models, SQLite, screen rendering, and user input.
 
-初次探索使用了点击时间，包含测试框架等待。另一轮旧版 5,000 会话时，点击返回只观察到第一次保存，断言拦截。修订为以校验回调开始、以完成增量到达结束，并等发送返回再核对两次写入。两侧重采，废弃探索数据。
+The initial exploration used click time, including the wait time of the test framework. In another round, during 5,000 sessions of the old version, only the first save was observed when clicking to return, and the assertion was intercepted. The modification was made to start with the verification callback, and end with the completion of the increment. Additionally, it waited for the response to be sent before checking the two writes. The exploration data was discarded.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | rename1 | 0.053（0.052–0.055） | 0.078（0.062–0.083） | 0.068 / 0.094 | 0.100 / 0.135 | 0.68× |
 | update1 | 0.847（0.847–0.863） | 0.885（0.682–0.917） | 1.044 / 1.097 | 1.145 / 1.169 | 0.96× |
@@ -25,19 +25,19 @@
 | update5000 | 43.182（42.553–43.569） | 0.907（0.892–0.914） | 56.256 / 1.046 | 59.215 / 1.182 | 47.61× |
 | submit5000 | 90.341（90.285–90.893） | 0.320（0.311–0.327） | 92.527 / 0.477 | 161.959 / 0.542 | 282.32× |
 
-单会话改标题在这组三对均变慢，p50 多 0.025 ms。只运行单会话并反转先后顺序，三对 p50 范围重叠，未稳定复现。单会话保持完整整理流程，不据此声称有收益。
+Changing the title for a single session is slower in this set of three pairs, with a difference of 0.025 ms at p50. Only running a single session and reversing the order results in overlapping p50 values for the three pairs, which does not lead to a stable reproduction. The complete process for a single session is preserved, but this does not constitute any benefit.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | rename1 | 0.054（0.054–0.055） | 0.054（0.053–0.055） | 0.072 / 0.065 | 0.095 / 0.074 | 1.00× |
 | update1 | 0.830（0.823–0.853） | 0.838（0.830–0.883） | 1.036 / 1.128 | 1.214 / 1.172 | 0.99× |
 | submit1 | 0.297（0.279–0.322） | 0.299（0.295–0.308） | 0.383 / 0.383 | 0.454 / 0.435 | 0.99× |
 
-## 保持一条命令运行时接收回复
+## Receiving replies while a command runs
 
-1200 × 840，无窗口。每轮含用户消息、一次已完成的工具调用及回复。最后追加一轮，保持一条命令运行，依次更新短回复。dock 显示进度组件和单行回复，render 显示进度组件和应用的对话组件。每次确认新文字和运行标记可见，最后确认命令结束后标记消失。
+1200 × 840, no window. Each round includes user messages, a completed tool call, and a reply. A final round is added to keep a command running, with short replies being updated in sequence. The dock displays progress components and single-line replies, while the render component displays progress components and the applied dialog component. The new text and running markers are visible at each confirmation step, and the markers disappear after the command is completed.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | dock1 | 0.086（0.083–0.087） | 0.084（0.077–0.085） | 0.099 / 0.096 | 0.118 / 0.135 | 1.02× |
 | render1 | 0.247（0.238–0.259） | 0.246（0.234–0.258） | 0.289 / 0.327 | 0.371 / 0.362 | 1.00× |
@@ -48,21 +48,21 @@
 | dock2000 | 1.768（1.754–1.818） | 0.142（0.136–0.145） | 1.810 / 0.154 | 1.873 / 0.166 | 12.45× |
 | render2000 | 2.313（2.312–2.378） | 0.653（0.643–0.654） | 2.391 / 0.677 | 2.435 / 0.689 | 3.54× |
 
-## 切换同时保存草稿，SQLite 专项
+## SQLite draft saves during session switches
 
-对照为加入单会话后台更新后、支持切换同时保存草稿前的同一工作区。各会话有 10 轮完整记录。在第一项与末项间往返，每次修改离开会话的草稿，计时包括打开数据库、校验及提交。重开核对完整内容和选中项。400 个会话的独立读取检查中，改前一次读取 68 页中的 61 页，改后通过读取量低于三分之一的检查。归档、目标缺失和草稿版本冲突都保留原选择与草稿。
+The system now supports switching between sessions while keeping the draft intact. Each session has 10 rounds of complete records. The process involves going back and forth between the first and last item, with each modification to the draft being time-tested, including the steps of opening the database, verification, and submission. When reopening, the system checks the complete content and selected items. During the independent reading of 400 sessions, 61 pages out of 68 pages were read before the change, and after the change, the reading volume was less than one-third of the original. Conflicts with archived, missing targets, and draft versions are all preserved in the original selection and draft versions.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | switchDraft2 | 0.457（0.447–0.509） | 0.361（0.320–0.381） | 0.567 / 0.403 | 4.347 / 0.485 | 1.27× |
 | switchDraft200 | 0.765（0.757–0.786） | 0.362（0.340–0.438） | 0.892 / 0.399 | 1.195 / 0.595 | 2.11× |
 | switchDraft5000 | 9.999（9.630–12.142） | 0.391（0.390–0.411） | 10.327 / 0.502 | 15.900 / 0.697 | 25.60× |
 
-## 无窗口应用切换
+## Headless session switching
 
-1060 × 720。一个项目，2、200、1,000 或 5,000 个已命名会话，分别带独立的模型绑定、短草稿，未加载历史。首个会话为当前项。保持时钟暂停，交替点击侧栏前两项。clean 不输入，dirty 每次先输入一个字符，在防抖到期前切换。计时从触发点击到点击操作返回，逐次核对目标草稿、当前 ID 和离开项的增量。存储使用替身。
+1060 × 720. One project, with 2, 200, 1,000, or 5,000 named sessions. Each session has its own model binding, short draft, and no loaded history. The first session is the current item. Keep the clock paused, and alternately click on the first two items in the sidebar. “clean” means no input; “dirty” means inputting one character at a time, and switching before the anti-drag interval expires. The timer starts from the moment the click is triggered until the click operation returns. Verify the increment of the target draft, current ID, and the item leaving. Use a test double for storage.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | clean2 | 1.090（1.089–1.118） | 1.094（1.083–1.127） | 1.200 / 1.273 | 1.288 / 1.310 | 1.00× |
 | dirty2 | 1.122（1.090–1.135） | 1.094（1.087–1.104） | 1.245 / 1.195 | 1.420 / 1.270 | 1.03× |
@@ -73,10 +73,10 @@
 | clean5000 | 6.444（6.272–6.834） | 3.449（3.290–3.459） | 6.899 / 3.592 | 7.655 / 4.127 | 1.87× |
 | dirty5000 | 53.635（53.311–54.195） | 3.522（3.421–3.617） | 54.071 / 3.754 | 58.103 / 4.185 | 15.23× |
 
-## 复测与边界
+## Retest and limitations
 
-- `bun run check` 主测试集通过 855 项，跳过 13 项，失败和意外启动均为零。独立 Rust 检查通过 248 项，忽略 13 项，与主测试集有重叠。`bun run perf:storage` 完成 12 组。上述计时表共保留 4,080 个有效样本。
-- 增加进度演示操作时，同一测试窗口的其他控件超出可点击区域，导致四项功能测试失败。将新增按钮限制在进度演示中后，四项和进度测试分别复测通过，再次完成全量检查。
-- 使用 `RUSTUP_TOOLCHAIN=1.100.1`。`bun run perf --autosave` 测客户端准备和隔离 SQLite 保存。`bun run perf --live` 测进度和对话更新。比较旧版需使用相同的测试代码。
-- `cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml draft_switch_scale -- --ignored --nocapture --test-threads=1` 测 SQLite 草稿与选中项一并提交。应用切换复测按上节的条件，使用 `sh tests/test.sh` 的 Release 宿主。
-- 锁屏时无法核对打包应用的输入框与末条历史回复。没有完整总分。未测用户实际任务、真实模型延迟、其他平台和长期泄漏。无窗口结果不能推断物理显示耗时，局部超过 100 倍不等于全项目达到该目标。
+- `bun run check`: The main test set passed 855 items, with 13 items skipped. There were no failures or unexpected starts. The independent Rust check passed 248 items, with 13 items ignored. This result overlaps with the main test set. `bun run perf:storage` completed 12 groups. A total of 4,080 valid samples are retained in the above timing chart.
+- When adding the progress demonstration operation, other controls in the same test window were out of the clickable area, resulting in the failure of the four function tests. After restricting the new button within the progress demonstration, the four function tests and progress tests were successfully re-verified, and a full check was completed again.
+- Use `RUSTUP_TOOLCHAIN=1.100.1`. Run `bun run perf --autosave` to test the client preparation and SQLite storage. Run `bun run perf --live` to test the progress and dialogue updates. The same test code should be used for older versions.
+- `cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml draft_switch_scale -- --ignored --nocapture --test-threads=1` This command submits the SQLite draft along with the selected items. The re-testing of the application is performed according to the conditions mentioned in the previous section, using the `sh tests/test.sh` script for the Release phase.
+- When the screen is locked, it is not possible to verify the input fields of the packaged application and the last historical reply. There is no complete total score. Actual tasks of users, real model delays, other platforms, and long-term leakage have not been tested. Without window results, it is impossible to infer the physical display time. A local value exceeding 100 times does not mean that all items have achieved this goal.

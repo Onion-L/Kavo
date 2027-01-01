@@ -1,30 +1,30 @@
-# Kavo 研究｜如何让不同模型按需取用团队经验
+# How different models can draw on team experience on demand
 
-2026-12-27 · 基线 `2390046` · 设计提案与本机实验 · 尚未接入产品
+2026-12-27 · Baseline `2390046` · Design proposal and in-house testing · Not yet integrated into the product
 
-**把经验留在项目里，Agent 只读下一步缺的那一条。** 不在模型窗口中常驻全库目录。能由 Kavo 在本机检查的，正常时不占模型上下文。需要判断时，优先给一个带适用条件的短结论。只有任务卡住、证据冲突或需要重现，才在同一份额度内展开。
+**Keep experience in the project. Let the agent read just the item it needs next.** Keep the full catalog out of the model’s context. Routine local checks by Kavo consume no model context when they pass. When judgment is required, start with a short conclusion and its conditions of use. Expand within the same budget only if work stalls, evidence conflicts, or someone needs to reproduce a result.
 
-[群组分工](PROJECT-AGENT-TEAM.md)解决谁来做，[工作上下文](AGENT-SWARM-CONTEXT.md#context)解决本次必须知道什么，[自动学习](AGENT-TEAM-LEARNING.md#daily-learning)解决怎样从实际工作中积累和纠错。本文只处理可选的历史经验。**当前需求、授权、明确约束和未决风险有自己的位置，不能靠检索碰运气。**
+[Group assignments](PROJECT-AGENT-TEAM.md) determine who will do what. [Working context](AGENT-SWARM-CONTEXT.md#context) clarifies what needs to be known during this process. [Automatic learning](AGENT-TEAM-LEARNING.md#daily-learning) explains how to accumulate knowledge and correct mistakes from real work. This article only discusses optional historical experiences. **Current requirements, authorizations, clear constraints, and unresolved risks have their own sections and cannot be found by chance.**
 
-[经验长什么样](#form) · [自动选择](#selection) · [上下文限额](#budget) · [本机验证](#trials) · [接入位置](#integration) · [研究依据](#sources) · [复现条件](#methods)
+[What does an experienced person look like?](#form) · [Automatic selection](#selection) · [Contextual Limit](#budget) · [Local verification](#trials) · [Access location](#integration) · [Research basis](#sources) · [Replication conditions](#methods)
 
 <a id="form"></a>
-## 1. 一条经验应该长什么样
+## 1. What should a lesson look like?
 
-假设你交代「修复重开应用后，用量圆环仍显示旧数字的问题」。此前某位 Agent 已查明压缩标记和可用窗口是两类数据。下面是同一条经验在日常工作里的四个视角。
+Assume you have reported the issue: “After repairing and relaunching the application, the usage circle still displays the old numbers.” Previously, a certain Agent identified that the compaction marker and the available windows are two different types of data. Below are four perspectives on this issue from daily work.
 
-| 给谁 | 实际看到的内容 |
+| Who | Actual content seen |
 | --- | --- |
-| 写代码的成员 | 「离线重开时，可以显示上次压缩标记。没有当前模型的新用量时，不显示旧百分比。」 |
-| 写测试的成员 | 「同一份带压缩标记的记录，先离线打开，再收到当前模型的新读数。前者无百分比，后者按新值显示。」另附一个测试位置 |
-| 独立复核者 | 先看原要求、合成输入和产物，独立判断后再比较。隐藏前两位的结论和未公开的期望值 |
-| 负责人 | 哪一侧还缺证、哪项已经通过、什么环境下仍需复查。只有分歧才需要细节 |
+| Members who write code | "When reopening offline, the last compaction marker can be displayed. If there is no new usage for the current model, the old percentage will not be displayed." |
+| Members who write test cases | “The same record with compression markers. It is opened offline first, and then the new readings from the current model are received. The former does not contain percentages, while the latter shows the values according to the new standards.” A test location is also attached. |
+| Independent reviewer | First, consider the original requirements, the synthesized input, and the resulting product. Make an independent judgment before comparing them. Hide the conclusions of the first two digits and the undisclosed expectations. |
+| Responsible person | Which side still lacks evidence? Which items have been approved? In what environments still requires re-examination? Only when there are differences in opinions are details necessary. |
 
-换角色只改变需要的部分。换模型时进一步考虑它是否用得好、能否调用检查和还有多少空间。**同一个模型换到不同执行端，也要重新判断。**
+Changing roles only affects the parts that need to be modified. When switching models, further consideration should be given to whether the model is well-suited, whether it can be called, and how much space it still occupies. **The same model needs to be re-evaluated when transferred to a different backend.**
 
-### 每条只解决一个判断
+### One decision per entry
 
-建议用项目本地 SQLite 存**有版本、可撤销的记录**，另存它的来源和使用结果。下面用 YAML 表达一条记录的逻辑内容，便于讨论。无需为每条经验创建文件。
+It is recommended to use the project’s local SQLite to store **versioned, reversible records**, and also to record its source and usage results. The logical content of a record can be expressed using YAML for easier discussion. There is no need to create separate files for each record.
 
 ```yaml
 id: context.offline-meter
@@ -36,10 +36,10 @@ when:
   surface: context-meter
   evidence: missing-current-usage
 exclude: [fresh-usage-for-current-binding-and-model]
-claim: 旧压缩标记可显示，旧用量百分比不可沿用。
+claim: An old compaction marker may be shown, but its usage percentage must not carry over.
 contrast:
-  - {input: 有压缩标记、无新读数, expect: 显示标记且不显示百分比, status: covered}
-  - {input: 当前模型已报告 80 / 200, expect: 可显示 40%, status: proposed}
+  - {input: compaction marker without a fresh reading, expect: show marker without percentage, status: covered}
+  - {input: current model reported 80 / 200, expect: may display 40%, status: proposed}
 check:
   file: Recovery.test.tsx
   name: "recovery: context marker survives offline without assuming a usage percentage"
@@ -49,226 +49,226 @@ depends_on:
 source: 2390046
 ```
 
-这是示意记录。现有[恢复测试](../../../tests/Recovery.test.tsx)覆盖第一种情况，第二种是按[圆环计算逻辑](../../../components/workspace/daily/ContextMeter.tsx)设计的补充输入。实际保存要分别标明验证范围，不能把尚未运行的补充例也算进已验证部分。
+This is a schematic record. The current [Recovery Test](../../../tests/Recovery.test.tsx) covers the first scenario. The second scenario is a supplementary input designed according to the [Ring Calculation Logic](../../../components/workspace/daily/ContextMeter.tsx). In actual storage, the verification scope must be clearly indicated; any supplementary examples that have not yet been run should not be included in the verified section.
 
-| 层次 | 保存在本机的内容 | 什么时候进模型 |
+| Hierarchical structure | Localized content | When to enter the model |
 | --- | --- | --- |
-| 匹配条件 | 项目身份、工作类型、角色、适用与排除条件、文件或符号、版本、可见范围 | 在本机匹配，不把全库标题、向量或标签表塞进提示 |
-| 判断 | 一条短结论和不可拆开的前提。只解释一个决策 | 确认当前任务缺这一项时，给一条 |
-| 复现材料 | 最小正反例、可用的现有测试入口、与结论有关的片段 | 第一次不足时按需展开一项。已有可运行检查时优先执行获准检查 |
-| 依据和效果 | 来源、版本关系、确认配置、谁真正用过、哪些新案例受益或退步 | 只在追问依据、发生冲突或需要修订时取必要片段 |
+| Matching conditions | Project identity, type of work, role, applicable and excluded conditions, files or symbols, version, visible range | Match locally; do not insert the full database title, vector, or tag table into the prompt. |
+| Determine/Decide | A short conclusion and an inseparable premise. Only one decision is explained. | When it is confirmed that this item is missing from the current task, provide a message. |
+| Replicable materials | Minimum positive examples, available test entries, and sections related to conclusions | Expand one item as needed during the first deficiency. Execute the approved check first if there is an executable check available. |
+| Basis and effects | Source, version relationships, confirmation of configurations, who actually used it, which new cases benefited from it or saw a decline | Only extract necessary sections when there are questions regarding the basis, conflicts occur, or revisions are required. |
 
-**经验和经历分开。** 同一测试今天通过 50 次，得到一份可复用方法和 50 次观察，检索时仍只出现一份。新反例推翻了旧结论，或依赖和需求变了，就产生新版本或缩小范围。两个角色用法相反时分开验证，不把冲突平均成一句模糊的总结。
+**Experience and background should be separated.** The same test was passed 50 times today. A reusable method was identified, along with 50 observations. During retrieval, only one result appeared. The new counterexamples overturned the old conclusions. If the dependencies and requirements change, new versions or a narrowed scope are generated. When the usage of the two roles is opposite, they should be verified separately. Conflicts should not be averaged into a vague summary.
 
-例如甲贡献了离线恢复的反例，乙后来发现「切换模型但没有重新启动」也会沿用旧百分比。系统先把乙的发现记作相邻场景，复验两种情况。如果共同条件确实是「当前绑定与模型缺有效读数」，再合成一个判断、保留两种触发入口。以后从恢复任务和切模型任务都能找到它。仅新版本改变了一种行为时，可以单独停用那个入口。
+For example, if A contributes an example of offline recovery, and B later discovers that “switching the model without restarting” still uses the old percentage. The system first records B’s discovery as a related scenario, and checks two cases. If the common condition is indeed “the current binding has no valid readings”, then a new judgment is made, and both trigger entries are retained. This can be found in both recovery tasks and model switching tasks. If only one behavior is changed in the new version, that entry can be disabled separately.
 
-稳定的项目事实引用现有文档，反复出现的故障优先形成测试，复杂多步流程验证成熟后可按原项目流程形成技能。一次通过的结果只属于当次版本。原始会话、完整日志和模型内部推理无需复制进经验库。导出时可把允许分享的条件、结论与反例写成短 Markdown 或 JSON，接收项目重新核对来源和权限。
+Stable project facts are referenced from existing documents. Recurring failures are prioritized for testing. Complex multi-step processes can be validated, and once mature, they can be integrated into the original project process. The results of a single pass belong only to that particular version. Original conversations, complete logs, and internal model reasoning do not need to be copied into the experience database. When exporting, conditions allowing sharing, conclusions, and counterexamples can be written in short Markdown or JSON. The recipient project can recheck the source and permissions.
 
 <a id="selection"></a>
-## 2. 谁在什么时候取经验
+## 2. Who retrieves lessons and when?
 
-**把第一次检索放在 Kavo。** 这样刚加入的 Agent 不必知道库里有什么，也不用先学会一个特殊的检索工具。一个不知道该搜什么的小模型也能受益。
+**Place the first retrieval in Kavo.** The newly added Agent doesn’t need to know what’s in the library, nor does it need to learn a special retrieval tool first. A small model that doesn’t know what to search for can still benefit from this.
 
-1. **分工开始。** 从当前目标、验收编号、角色、允许读取的文件和已经观察到的事件构造查询。先做项目、接收方、数据可见范围、版本、独立复核隔离。未授权内容连标题都不参与排序。
-2. **先查确切对象。** 例如恢复任务涉及 `context-meter`，先查绑定这个控件的记录，再按「离线」「新读数」排序。实际回执里的检查编号可以强匹配。模型猜测的标签只用于加分。单靠「用量」无法区分百分比、账单、界面颜色和产品留存率。
-3. **在本机选到足够就停。** 过滤失效版本，按同一方法合并重复证据，检查排除条件，消除与原任务、已有技能或历史已发送内容的重复。候选只在本机保留。第一版至多送一条。只有泛词匹配、两个版本冲突或关键条件缺失时，允许返回零条。
-4. **执行中出现新信号。** 只在测试首次失败、工具出现新错误、任务进入另一步、同伴提出反例时换条件再查。第一次选错时，先找缺失条件，再换方法。相同错误、相同来源、相同版本不循环重查。当前 CLI 没有合法的中途取用通道时，先本机核对，等下一次已获准的派发。
-5. **工作结束。** 记录实际给过哪些内容、目标模型是否已确认、是否有独立验证。被引用十次不能证明有效。下次发生相同问题，优先改这条的适用条件、反例或发送方式。
+1. **Division of labor begins.** Construct queries based on the current target, acceptance number, role, files allowed for reading, and events already observed. First, consider the project, recipient, data visibility range, version, and independent review isolation. Unauthorized content is not even included in the sorting process.
+2. **First, check the exact object.** For example, the recovery task involves using `context-meter`. First, check the records related to this control, and then sort them by “Offline” and “New Reading”. The check numbers in the actual receipt can be matched strongly. The labels guessed by the model are only used for bonus points. The “Usage” alone cannot distinguish between percentages, bills, interface colors, and product retention rates.
+3. **Stop when the local selection is sufficient.** Filter out invalid versions. Combine duplicate evidence using the same method. Check and eliminate conditions that may cause conflicts with the original task, existing skills, or previously sent content. Candidates are only retained on the local machine. At most, one candidate can be sent for the first version. Only when there is a mismatch in terms of general terms, a conflict between two versions, or a missing key condition, is it allowed to return zero candidates.
+4. **A new signal appears during execution.** Only recheck the conditions when the test fails for the first time, when the tool encounters a new error, when the task moves to another step, or when a counterexample is provided by a colleague. When the first choice is incorrect, first identify the missing conditions, and then change the method. The same errors, the same source, and the same version should not be rechecked repeatedly. When the current CLI does not have a valid intermediate access channel, first check locally, and wait until the next time when the permission has been granted for the distribution.
+5. **The work is completed.** Record the actual content provided, whether the target model has been confirmed, and whether there is independent verification. A reference being cited ten times does not prove its effectiveness. In case of the same problem in the future, prioritize revising the applicable conditions, counter-examples, or the method of submission for this issue.
 
-### 给不同模型什么
+### What to give different models
 
-| 当前情况 | 默认做法 |
+| Current situation | Default approach |
 | --- | --- |
-| 程序能确认结果，例如当前模型与用量读数不匹配 | 在本机做判断。符合要求时无需解释，有差异才给事实和缺项 |
-| 接收者没有工具，或未验证能按引用取资料 | 给完整的最小条件和动作。只发一个不可用的编号没有帮助 |
-| 接收者可访问获准的项目文件 | 给相对位置和具体测试名。读取前核对目录与版本，取片段和工具回包也计费 |
-| 接收者在短提示下仍常误判 | 优先试一对最小反例，或把判定交回固定检查。没有证据证明附带有益就停止 |
-| 新模型、新版本、输出约束改变 | 继承项目的检查和事实，重新验证依赖模型理解的提示。未经确认的模型不继承前任的效果统计 |
+| The program can confirm the results. For example, the current model does not match the actual measurement readings. | Make a judgment on the local machine. No explanation is required if the requirements are met; only provide facts and any deficiencies when there are differences. |
+| The recipient does not have the tools, or the materials can be retrieved using the reference method have not been verified. | Provide a complete set of minimum conditions and actions. It is only helpful to submit a single, unusable number. |
+| The recipient can access the approved project files. | Provide relative positions and specific test names. Verify the directory and version before reading. The segments and tool response packets are also subject to billing. |
+| Receivers often misjudge despite the brief prompts | Prioritize trying a minimal counterexample, or return the decision to a fixed check. If there is no evidence to support the benefit, then stop. |
+| New model, new version, changes in output constraints | Check the inheritance of projects and facts, and re-verify the prompts related to model understanding. Models that have not been confirmed do not inherit the effect statistics of previous models. |
 
-效果只按「任务种类、接收角色、执行端、实际模型、呈现方式」在有数据的组合上统计。先比较不给、给短结论、给成对例子三种方式。只用副本和无副作用检查，不能为做对照重复派发真实工作。证据稀少时保持简单，不能把一次猜对变成永久偏好。
+The results are only counted based on combinations of “task type, recipient role, backend, actual model, and presentation method” when there is data available. First, compare the three methods of “no provisioning, provisioning with a short conclusion, and provisioning with paired examples”. Only use copies and checks without side effects; do not duplicate real work for comparison purposes. When evidence is scarce, keep it simple; do not turn a correct guess into a permanent preference.
 
-**先用精确键加少量文本。** 对中文可在本机拆相邻双字，保留英文符号、路径片段和错误码。下文的第一组实验测试了英文全文排序，第二组才是中文。若用 SQLite FTS5，先核对目标构建是否支持。其 trigram 全文查询无法匹配不足三个 Unicode 字符的子串，单搜「审批」「用量」需要额外处理。[SQLite 官方说明](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)
+**First, use the exact key and add a small amount of text.** The Chinese text can be split into adjacent characters on the same line, while English symbols, path segments, and error codes are retained. The first set of experiments below tested the sorting of the entire English text, while the second set tested the sorting of the Chinese text. If SQLite FTS5 is used, it is necessary to first check whether the target build supports this feature. The trigram full-text query cannot match substrings containing fewer than three Unicode characters. Additional processing is required for searching terms like “approval” and “usage”. [Official SQLite Documentation](https://www.sqlite.org/fts5.html#the_trigram_tokenizer)
 
-我在本机 SQLite 3.54.0 的内存库里给「离线恢复用量百分比」建了 trigram 索引。用 MATCH 搜「用量」得到 0 条，搜「用量百」得到 1 条。这个试验只说明该分词器的行为，不能据此推断 Kavo 所有发行包都内置同一扩展。
+I have created a trigram index for “Offline Recovery Usage Percentage” in the memory database of SQLite 3.54.0 on my local machine. Using the MATCH function to search for “Usage”, I obtained 0 results. Using the term “Usage Percentage”, I obtained 1 result. This experiment only illustrates the behavior of this word separator and cannot be used to infer that all Kavo release packages contain the same extension.
 
-只有跨语言、换说法或没有稳定标识的任务持续漏检，才考虑本地向量召回，仍在授权范围内取候选。向量是可重建的搜索索引。它不能替代明确条件、原始依据或删除联动。
+Only tasks that involve cross-linguistics, alternative phrasing, or lack of a stable identifier are considered for local vector recall. Candidates are still selected within the authorized scope. Vectors are search indexes that can be reconstructed. They cannot replace explicit conditions, original sources, or deletions.
 
 <a id="budget"></a>
-## 3. 经验库能长，单个线程的新增负担必须有上限
+## 3. Bounding per-thread overhead as the library grows
 
-只限制每次取一条，会漏掉同一条原生线程用了三个月的情况。昨天发进去的文字可能仍在历史里，还可能在每次续聊时重新作为输入。**本机的检索次数、实际送进去的新增内容、整个请求的上下文占用和账单成本是四个不同的数。**
+Only one item can be retrieved at a time; this will miss cases where the same native thread has been in use for three months. The text that was posted yesterday may still be visible in the history, and it may also be re-entered each time the conversation is resumed. **The number of retrievals by the local system, the actual content that is sent, the context occupied by the entire request, and the billing costs are four different numbers.**
 
-### 第一版建议设置三道限制
+### Three initial limits
 
-以下是便于测试的初值，尚未按真实项目校准。所有限额只管可选经验，不能截短原要求、授权边界和用户指定的资料。
+The following values are for testing purposes only and have not been calibrated according to actual project requirements. All limits are based on empirical data and cannot be shortened from the original requirements, authorization boundaries, or data specified by users.
 
-| 限制 | 建议初值 | 超出时怎么办 |
+| Restrictions | Recommended initial values | What to do if it exceeds? |
 | --- | --- | --- |
-| 每次 | 自动给 0 或 1 条，短版含引用包装最多 256 UTF-8 字节 | 优先改成本机检查。条件或排除项装不下，整条不发，不能只截结论 |
-| 每个分工 | 首次短版与后续展开合计最多 768 字节。最多一次有新证据的展开 | 展开只给缺的例子或测试位置。工具返回的正文、重复查询、纠错片段计入，不能借另一通道绕过 |
-| 每条原生线程 | 同一绑定累计新增至多 2,048 字节，其中预留 256 字节用来更正已经发过的错误 | 正常额度用完仍可做本地检查。换任务、切回、重开应用、换模型、收到压缩标记都不清零。原线程无法安全更正时冻结依赖该错误的判断 |
+| Every time | Automatically generate 0 or 1 entries. The short version includes a reference, with a maximum of 256 UTF-8 bytes. | It is necessary to prioritize self-checks. If conditions or exclusions cannot be accommodated, the entire item should not be sent. It is not possible to only extract the conclusion. |
+| Each assigned task | The total length of the first short version and subsequent expansions is a maximum of 768 bytes. There can be a maximum of one expansion with new evidence. | The expansion is only applicable to example or test cases. The text returned by the tool, duplicate queries, and error-correction segments are included in the total. It cannot be bypassed through another channel. |
+| Each native thread | The cumulative additional size for the same binding is up to 2,048 bytes, of which 256 bytes are reserved for correcting previously reported errors. | It is still possible to perform local checks even after the normal quota has been used up. Switching tasks, switching back to the original task, restarting applications, changing models, or encountering a compaction marker will not result in a zeroing of the status. When the original thread cannot be safely corrected, the system will freeze depending on the judgment of this error. |
 
-另记团队一次委托的总调用与费用。十个成员各有 256 字节上限也不能无条件广播十份。先看谁真需要，能在本机做一次的核对不重复调用模型。
+Also record the total number of calls and costs incurred by the team at one time. Each member has a limit of 256 bytes, and it is not possible to broadcast ten copies without conditions. First, determine who truly needs it. If the verification can be done locally, avoid duplicate calls to the model.
 
-**有可用窗口读数和可靠分词估计时再加一道限制。** 设 `W` 是当前窗口，`U` 是这个绑定和模型最近确认的已用量，`D` 是这次尚未计入的新输入，`R` 为输出、工具调用和不可见开销的预留。计算只在读数仍可信时使用。
+**When there is available window reading and reliable word segmentation estimates, then a limitation can be added.** Let `W` represent the current window, `U` represent the most recently confirmed usage of this binding and model, `D` represents the newly inputted data that has not yet been accounted for, and `R` represents the reserved for output, tool calls, and invisible overhead costs. The calculation is only performed when the readings are still valid.
 
 ```text
-可用余量 = max(0, W − U − D − R)
-这次允许的可选经验 token = min(160, floor(W × 1%), floor(可用余量 × 10%))
+available = max(0, W − U − D − R)
+optional experience tokens for this request = min(160, floor(W × 1%), floor(available × 10%))
 ```
 
-按完整发送形式估算，包装、交接摘录、技能、附件和已附带的工具说明各算一次。字节与 token 两道限制都要满足。比如 32,000 的窗口，已用 19,000，本轮必须新增 2,000，预留 6,000，可选材料最多 160 token。若已用 23,800，则只剩 20 token。不能完整容纳时为零。百分比和限额均为产品试验设定。
+Estimated based on the complete submission form: each item such as packaging, handoff excerpts, skills, attachments, and accompanying tool descriptions will be counted separately. Both byte and token limits must be met. For example, for a window of 32,000, if 19,000 has been used, 2,000 must be added in this round, with a reserve of 6,000. The maximum number of optional materials is 160 tokens. If 23,800 has been used, then only 20 tokens remain. If the quota is not fully utilized, the value will be zero. Both the percentage and the quota are set for product testing purposes.
 
-**读数未知怎么办？** 历史线程缺读数、读数归属不明、疑似过时或本次必需输入无法估计时，默认只做本机处理。对确认为空的新线程，可在项目允许下给一个不超过 256 字节的短版，仍受分工与累计限制。若项目要求严格按 token 限额运行，缺少可靠估计就不附带。不能按「一个汉字等于多少 token」猜剩余。即使某家提供[输入计数接口](https://developers.openai.com/api/docs/guides/token-counting)或[计数估算](https://platform.claude.com/docs/en/build-with-claude/token-counting)，Kavo 也不能因此假设掌握了 CLI 的完整隐含输入或获得额外外发许可。
+**What should I do if the reading is unknown?** When the historical thread reading is missing, the ownership of the reading is unclear, it is suspected to be outdated, or the necessary input cannot be estimated, the default processing will only be performed locally. For new threads that are confirmed to be empty, a short description of no more than 256 bytes can be provided, subject to the limitations of division of labor and accumulation. If the project requires strict operation according to token limits, the lack of a reliable estimate will not be included. The remaining amount cannot be estimated based on the assumption that “one Chinese character equals a certain number of tokens”. Even if a service provides an [input counting interface](https://developers.openai.com/api/docs/guides/token-counting) or [counting estimation](https://platform.claude.com/docs/en/build-with-claude/token-counting), Kavo cannot assume that it has full knowledge of implicit input in the CLI or obtain additional external permission.
 
-**能保证的是 Kavo 自动添加的字节有界。** 其他来源仍可能塞满窗口，包括用户附件、CLI 原生记忆、工具输出和旧消息。已发送内容无法由 Kavo 单独逐出。停止附带不能代替原生上下文管理，也不应为了再塞一条经验擅自压缩或换线程。
+**What can be guaranteed is that the bytes automatically added by Kavo are bounded.** Other sources may still fill the window, including user attachments, CLI-native memory, tool outputs, and old messages. The content that has been sent cannot be separated from Kavo individually. Stopping the inclusion of unnecessary elements cannot replace native context management, nor should it involve compressing or reallocating threads just to accommodate more space.
 
-### 同一条怎样避免反复发送
+### Avoiding duplicate delivery
 
-- 以项目、会话、绑定和原生线程为归属，为实际发过的「方法 ID、版本、片段」去重。首发尚无原生 ID 时先按绑定预留，绑定确认后沿用。恢复前读回累计值，不根据界面有没有显示来判断。
-- 只换渲染格式、排序或标点不会获得重新发送资格。新版本有实质变化时，先标明替代了哪一条，只发变更条件。旧结论已进入模型时，单在本机停用还不够。
-- 在派发前预留额度。确认从未发出才释放，可能已发就保留占用。用户主动切换目标端时为目标重新核准，禁止把经验当成普通用户消息继续交接。还要检查助手答复有没有复述受限材料。
-- 压缩后如果确有遗忘，允许在新的失败证据下重新取最小片段，仍扣同一累计额度。多次命中而始终无收益，停用这份提示，保留已验证的本地检查。
+- Categorize by project, session, binding, and native thread. Remove duplicates for "method ID, version, segment" that have been actually used. When there is no native ID for the first release, reserve them based on binding. After the binding is confirmed, continue using them. Retrieve the cumulative value before restoration, without relying on whether it is displayed on the interface.
+- Only changes in rendering format, sorting, or punctuation will not qualify for a resend. When there are substantial changes in the new version, it is necessary to specify which item has been replaced. Only changes in the conditions will be accepted. If the old conclusions have already been incorporated into the model, simply disabling them locally is not sufficient.
+- Reserve quotas before distribution. Only release them after confirmation that they have never been used. If they have already been used, they should be retained and used accordingly. When users actively switch to the target endpoint, the approval process should be rechecked. It is prohibited to continue the handoff process by using the same approach as regular user messages. Additionally, it is necessary to check whether the assistant’s response contains any material that has been restricted from being repeated.
+- If there are still items forgotten after compression, it is allowed to retrieve the smallest segment again under new failure evidence, while the same cumulative quota will still be deducted. If there are multiple hits without any gain, this prompt will be disabled, and the already verified local checks will be retained.
 
-### 用 100 次机会看看累计效应
+### Cumulative effects over 100 opportunities
 
-用下一节的 20 个任务按固定顺序重复五遍，模拟同一绑定、不变版本、无压缩、无展开。每次只累计实验材料和「项目资料」包装。这里单独比较去重和字节限制，未启用其他限额。数值由单轮实测的输入差值相加，**并未把 100 轮真的塞进一个模型窗口**。
+Repeat the 20 tasks in the next section five times in a fixed order, simulating the same binding, unchanging version, no compression, and no expansion. Each time, only the experimental materials and the “project materials” packaging are accumulated. Here, the comparison is solely based on deduplication and byte limit, with no other limits activated. The values are the sum of the input differences from individual rounds of testing. **The 100 rounds were not actually placed within a single model window.**
 
-| 策略 | 非空附带次数 | 累计新增字节 | Qwen 估算新增 token | GPT-OSS 估算新增 token |
+| Strategy | Non-empty accompanying times | Cumulative new bytes | Qwen estimates the additional tokens. | GPT-OSS Estimation of New Tokens |
 | --- | ---: | ---: | ---: | ---: |
-| 每轮附全部 16 条 | 100 | 140,700 | 32,600 | 36,900 |
-| 每轮自动选至多一条 | 85 | 8,550 | 2,015 | 2,175 |
-| 再按同一版本去重 | 13 | 1,307 | 308 | 337 |
-| 去重并把总量压到 1,024 字节 | 10 | 998 | 236 | 258 |
+| Each round contains 16 items in total. | 100 | 140,700 | 32,600 | 36,900 |
+| Automatically select at most one item per round | 85 | 8,550 | 2,015 | 2,175 |
+| Re-apply the same version to remove duplicates | 13 | 1,307 | 308 | 337 |
+| Remove duplicates and reduce the total size to 1,024 bytes. | 10 | 998 | 236 | 258 |
 
-这是有意重复的压力测试。1,024 字节的比较组只发出 10 种内容，后面 3 种不同内容失去了机会。**先来先用尽额度也会误事。** 所以保留本机检查、优先使用最小判断、为纠错单独留空间。上表没有测量多轮注意力、提示缓存、实际计费或任务正确率。
+This is a deliberately repeated stress test. The comparison group of 1,024 bytes only includes 10 types of content; the remaining 3 types of content miss the opportunity to be included. **Using the quota first may also cause problems.** Therefore, we reserve space for local checks, prioritize the use of minimum criteria, and allocate separate spaces for error correction. The table does not measure the number of rounds of attention, prompt caching, actual billing, or the task’s accuracy rate.
 
 <a id="trials"></a>
-## 4. 本机验证，检索、使用和开销分开看
+## 4. Local tests of retrieval, use, and overhead
 
-### 4.1 经验变多时，能否仍找到该看的测试？
+### 4.1 Can agents still find relevant tests as the library grows?
 
-从 `2390046` 第一父链的 136 个提交中提取根目录 TSX 测试里符合固定写法的静态标题。每版每个匹配声明记一次，得到 **27,881 次出现，按文件与标题合并只有 279 项，当前快照有 273 项**。这不等于运行了这么多次测试，也不能把同名测试当作内容始终没变。只把当前 273 个标题加换行列出来，就有 20,871 个 UTF-8 字节。
+From the 136 submissions in the first parent chain of `2390046`, the static titles that meet the fixed format requirements were extracted. Each matching declaration was recorded once, resulting in **27,881 occurrences**. By combining files with titles, there are only 279 unique titles. In the current snapshot, there are 273 such titles. This does not mean that the tests were run multiple times, nor does it mean that tests with the same name represent unchanged content. Listing the 273 unique titles yields 20,871 UTF-8 bytes.
 
-我选了 12 个有明确目标的查询，每个提供一组英文关键词和一个与该测试相关的界面标识。把其余真实标题当成干扰项，比较仅按词搜标题，和先查哪个测试直接提到了这个标识再用相同排序。每次最多取三个候选。
+I selected 12 queries with clear objectives. Each query is accompanied by a set of English keywords and an interface label related to that test. The remaining real titles were considered as distractions. The comparison was only made for titles searched by keywords, and also for those queries directly mentioned in the test, with the same sorting criteria applied. At most, three candidates could be selected per time.
 
-| 不同测试数 | 仅标题，第一条命中 / 12 | 加界面标识，第一条命中 / 12 | 仅标题，前三命中 / 12 | 加界面标识，前三命中 / 12 |
+| Different test numbers | Only the title is matched; the first item is hit / 12 | Add interface labels; first hit / 12 | Only titles are matched; the first three lines are included. / 12 | Add interface labels; first three hits / 12 |
 | ---: | ---: | ---: | ---: | ---: |
 | 12 | 10 | 12 | 10 | 12 |
 | 40 | 7.64 | 11.88 | 9.84 | 12 |
 | 120 | 5.20 | 11.64 | 8.48 | 12 |
 | 273 | 3 | 11 | 6 | 12 |
 
-这是有利于标识匹配的受控案例。标识由我从目标测试中选择，等于假设调用方有准确线索。**不能把 11/12 当成自动识别用户意图的准确率。** 故意把第 4、8、12 个标识换成下一题的标识，第一条命中降到 8/12。图标名字、推测的页面或模型生成的标签只能辅助排序。只有能证明归属的标识才值得硬过滤。还要分别测没有锚点和本来就没有对应经验的问题。
+This is a controlled case that is beneficial for identifying matching elements. The identifiers are selected from the target test, which means assuming that the caller has accurate clues. **11/12 should not be considered as the accuracy rate of automatically identifying user intentions.** The 4th, 8th, and 12th identifiers are deliberately replaced with the identifiers of the next question, reducing the number of hits to 8/12. The names of icons, inferred pages, or tags generated by the model can only assist in sorting. Only identifiers that can prove their origin are worth hard filtering. It’s also necessary to test separately whether there are no anchors and whether there is no corresponding experience at all.
 
-例如 `context-meter` 同时出现在实时用量和离线恢复测试里。用「恢复」这个阶段就能进一步区分。实际取到的三个候选留在本机，执行者无需读三条标题再选。
+For example, `context-meter` appears both in real-time usage and in offline recovery tests. The term “recovery” can be used to further distinguish between the two scenarios. The three candidates that are actually selected are kept on this machine. The executor does not need to read all three titles before making a selection.
 
-### 4.2 找到材料之后，两个不同家族的模型用得好吗？
+### 4.2 How effectively do two model families use retrieved material?
 
-我从现有项目约定写出 16 条短材料，按交接、技能、恢复、用量分组。再写 16 道有依据的判断题，正反各半，另加 4 道材料没有交代的题。在本机分别给 Qwen3.5 9B 和 GPT-OSS 20B 测试。只发合成材料，不读取个人对话。
+I have written 16 short materials based on existing project conventions, grouped by handoff, skills, recovery, and usage. Additionally, I have written 16 true-or-false questions, with half for each side. There are also 4 questions that do not have any specified materials. I have tested these materials on Qwen3.5 9B and GPT-OSS 20B respectively. Only synthetic materials are shared, and personal conversations are not included.
 
-**先看检索器。** 只在相同主题内按词面重叠选至多一条，16 道有依据题找对 13 道，1 道没找到，2 道给错。另 4 道无依据题有 2 道误送。去掉主题筛选，这个小样本的结果刚好相同。
+**First, let’s look at the crawler.** Only one entry was selected based on word-for-word similarity within the same topic. Out of 16 questions with valid answers, 13 were correctly identified; 1 question was not found, and 2 questions were incorrectly identified. Additionally, 2 of the 4 questions with no valid answers were incorrectly categorized. Without the topic-based filtering, the results of this sample would have been exactly the same.
 
-- 第 4 题问正文提及 `/compact`。只有一个词匹配，被阈值挡掉。独特的命令或错误码值得单独建索引。
-- 第 8 题问是否会递归展开技能。检索器给了「所选技能怎样附带正文」，没有回答「嵌套引用是否生效」。
-- 第 16 题问换模型后还能否沿用旧百分比。检索器给了 OpenCode 算百分比的规则。应补上「模型已变、当前读数缺失」这两个事实。
-- 第 17、19 题问光标闪烁间隔和提示音。只因「交接摘录」「恢复草稿」相同就带资料，容易诱导模型猜测。需要检验材料能否回答当前属性。
+- Question 4 asks for mentions of `/compact` in the text. Only one word matches, and it is filtered out by the threshold. Unique commands or error codes should be indexed separately.
+- Question 8 asks whether recursion can be used to expand skills. The questioner only provided information on “how the selected skill is accompanied by a text body,” without addressing whether nested citations are effective.
+- Question 16 asks whether the old percentages can still be used after the model is changed. The calculator provides a rule for calculating percentages using OpenCode. It is necessary to include the two facts: “The model has changed, and the current readings are missing.”
+- Questions 17 and 19 ask about the interval between cursor blinks and the prompt sound. Since “handoff excerpt” and “restoration of draft” are the same, it’s easy to induce the model to make assumptions based on this similarity. It’s necessary to verify whether the materials can adequately address the current attributes.
 
-**再看模型。** 两项成绩分别记与项目真实规定一致的题数，以及在确实没有资料的四题里承认不足的次数。最后一列是相对相同问题不附带材料时，20 个请求的新增输入 token 总和。
+**Let’s look at the model again.** The two achievements are respectively the number of questions that comply with the actual requirements of the project, and the number of times of admitting deficiencies in the four questions where there is indeed no material available. The last column represents the total number of new input tokens for 20 requests when there is no material attached for the same questions.
 
-| 模型与输出 | 材料 | 符合项目规定 / 16 | 正确保留未知 / 4 | 新增输入 token |
+| Model and Output | Materials | Complies with project regulations / 16 | Properly preserve the unknown/4 | New input token |
 | --- | --- | ---: | ---: | ---: |
-| Qwen3.5 9B 枚举 | 无材料 | 7 | 1 | 0 |
-| Qwen3.5 9B 枚举 | 全部 16 条 | 8 | 0 | 6,520 |
-| Qwen3.5 9B 枚举 | 自动至多一条 | 8 | 0 | 403 |
-| Qwen3.5 9B 枚举 | 指定对应条目 | 8 | 1 | 371 |
-| GPT-OSS 20B 枚举 | 无材料 | 1 | 4 | 0 |
-| GPT-OSS 20B 枚举 | 全部 16 条 | 15 | 4 | 7,380 |
-| GPT-OSS 20B 枚举 | 自动至多一条 | 13 | 3 | 435 |
-| GPT-OSS 20B 枚举 | 指定对应条目 | 16 | 4 | 414 |
-| Qwen3.5 9B 普通文本 | 无材料 | 3 | 4 | 0 |
-| Qwen3.5 9B 普通文本 | 全部 16 条 | 15 | 4 | 6,520 |
-| Qwen3.5 9B 普通文本 | 自动至多一条 | 11 | 4 | 403 |
-| Qwen3.5 9B 普通文本 | 指定对应条目 | 13 | 4 | 371 |
+| Qwen3.5 9B Enumeration | No materials | 7 | 1 | 0 |
+| Qwen3.5 9B Enumeration | Total: 16 items | 8 | 0 | 6,520 |
+| Qwen3.5 9B Enumeration | Automatically up to one item | 8 | 0 | 403 |
+| Qwen3.5 9B Enumeration | Specified corresponding entry | 8 | 1 | 371 |
+| GPT-OSS 20B Enumeration | No materials | 1 | 4 | 0 |
+| GPT-OSS 20B Enumeration | Total: 16 items | 15 | 4 | 7,380 |
+| GPT-OSS 20B Enumeration | Automatically up to one item | 13 | 3 | 435 |
+| GPT-OSS 20B Enumeration | Specified corresponding entry | 16 | 4 | 414 |
+| Qwen3.5 9B Ordinary Text | No materials | 3 | 4 | 0 |
+| Qwen3.5 9B Ordinary Text | Total: 16 items | 15 | 4 | 6,520 |
+| Qwen3.5 9B Ordinary Text | Automatically up to one item | 11 | 4 | 403 |
+| Qwen3.5 9B Ordinary Text | Specified corresponding entry | 13 | 4 | 371 |
 
-「指定对应条目」仅是离线对照，为有依据题直接选对，其他题不给。实际运行不需要用户点选。评测明示只按资料答，不给资料时答「不足」完全合理。**没有资料却猜中真实规定也会记入符合项目规定的题数**，因此还要单看有依据的答对、错误提示造成的退步和过度自信。[题目、方法及逐题结果](#methods)
+“Designating corresponding entries” is merely an offline comparison. Correct answers are selected based on verifiable evidence; other questions will not receive any points. In actual operation, users do not need to make selections. If a question is answered without any evidence, it is entirely reasonable to mark it as “inadequate”. **Even if there is no evidence, if a correct answer is given based on verifiable information, it will also be recorded as a correct answer within the specified number of questions**. Therefore, it is also necessary to consider the number of correct answers based on verifiable evidence, as well as the errors caused by incorrect assumptions and overconfidence. [Topics, Methods, and Results per Topic](#methods)
 
-**模型答错时，先分清是哪一步出错。** GPT-OSS 在自动检索找对的 13 道有依据题里全部答对。第 4 题没有取到材料，它答不足。第 8 和 16 题取到相似却不适用的材料，它都把不符合的情况判成了符合。第 19 题本来没依据，它也受无关资料影响给出明确答案。反过来，全部发给它时，第 3 题「交接后断线、结果未知」被误判为允许自动切回。实际应用必须由程序守住这条约束。
+**When the model answers incorrectly, first identify which step is the error.** GPT-OSS correctly answered all 13 questions in the automatic retrieval task. For question 4, no relevant materials were provided, resulting in an insufficient answer. For questions 8 and 16, similar but irrelevant materials were used, leading to incorrect judgments. For question 19, which had no basis, a clear answer was given due to the influence of irrelevant information. Conversely, when all questions were presented to GPT-OSS, question 3, which states “disconnection after handoff, result unknown,” was misjudged as allowing automatic reconnection. In practical applications, this constraint must be enforced by the program.
 
-自动至多一条相较全量让 GPT-OSS 的经验输入减少约 94.1%，同时有依据题少答对 2 道。指定正确条目只用 414 个新增 token，反而比按词面自动选的 435 个还少。**先改善相关性，比放宽窗口更值得试。** 这是同一批题的观察，不能推算所有日常任务都省 94%。
+In comparison to the full dataset, the automatic selection reduces the amount of experience input required by GPT-OSS by approximately 94.1%. At the same time, there are 2 fewer correct answers compared to the full dataset. To select the correct entries, only 414 additional tokens are used, which is fewer than the 435 tokens used for automatic selection based on word meaning. **Improving relevance is more worthwhile than simply relaxing the window settings.** This is an observation from the same set of questions, and it cannot be generalized to all daily tasks. It can be concluded that 94% of tasks can be simplified through this approach.
 
-**给对资料后，接收方式仍有差异。** Qwen 限定输出为枚举时，在自动和全量两组都连续 20 次回答 B。移除这个限制后，指定一条材料能答对 13/16，全量是 15/16。自动检索已经找对的 13 道里，它仍将第 1、3、13 题的违规行为判为符合。第 13 题即使给了所有材料也错。一个可行的处理是由 Kavo 在本机核对用量字段和除法，避免每个接收者都读一遍协议再心算。单条效果欠佳时，值得对这类任务试验成对例子，不能假设所有模型都在最短输入下表现最好。
+**After providing the materials, there are still differences in the methods of reception.** When Qwen is limited to enumeration, it correctly answers question B 20 times in both automatic and full sets. After removing this limitation, a specified set of materials can correctly answer 13 out of 16 questions, with a full set achieving 15 out of 16 questions. The automatic retrieval has already identified 13 correct answers, and it still incorrectly judges the violations for questions 1, 3, and 13. Even with all the materials, question 13 remains incorrect. A feasible solution is for Kavo to verify the usage fields and division methods on the same machine, to avoid having each recipient read the protocol and then do mental calculations. When the single-item approach is not effective, it is worth experimenting with paired examples. It cannot be assumed that all models perform best with the shortest input.
 
-**对第一版的决定。** 这版词面检索只能先在本机试算。GPT-OSS 从全量变为自动单条时，把原本答对的第 8、16 题改错，另有第 4 题改成缺证。Qwen 普通文本也新增了错误放行。降低开销还不足以开放默认附带。先让明确的事件匹配和固定检查接管能确定的部分，再拿没参与设计的新例验证其余提示。
+**Decision regarding the first version.** This version of word retrieval can only be tested on the local machine first. When GPT-OSS switches from full data processing to automatic single-item processing, the answers to questions 8 and 16 that were originally correct are now marked as incorrect. Additionally, question 4 has been changed to “missing evidence”. The Qwen standard text also includes an additional option for error handling. The overhead reduction is not sufficient to make it available by default. First, let the clear event matching and fixed checks handle the parts that can be determined, and then use new examples that were not part of the original design to verify the remaining prompts.
 
-这轮不能用来给模型排名。一个项目、20 个手写问题，题目与短材料由同一研究者编写，单次运行没有估计随机波动。这里测试的是阅读与判断，未测自动提炼、真实任务交付或 Kavo 内三个执行端的真实计费。
+This round cannot be used for model ranking. One project, 20 handwritten questions, with the questions and brief materials written by the same researcher. There is no estimation of random fluctuations in a single run. What is tested here is reading and judgment skills. The tests do not include automatic summarization, real task delivery, or real-time billing within the Kavo backend.
 
 <a id="integration"></a>
-## 5. Kavo 可以从哪里开始
+## 5. Where Kavo can start
 
-三端在本项目里都经过 [Rust 的 `verify_binding`](../../../ext/kavo-native/src/codex.rs)。[OpenCode](../../../ext/kavo-native/src/acp/turn.rs) 和 [Claude Code](../../../ext/kavo-native/src/claude/turn.rs) 也调用这个入口。可以让 Kavo 负责选取、限额和可追溯性，各端只负责发送与回放。无需让三家共享文件目录、内置记忆或同一种工具协议。
+All three endpoints in this project have undergone [Rust's `verify_binding`](../../../ext/kavo-native/src/codex.rs) process. [OpenCode](../../../ext/kavo-native/src/acp/turn.rs) and [Claude Code](../../../ext/kavo-native/src/claude/turn.rs) also call this entry point. Kavo can be responsible for selection, quota management, and traceability. Each participant can focus on sending and playback tasks. There is no need to share a common file directory among three parties, use a common memory mechanism, or adopt the same tool protocol.
 
-| 执行端 | 当前可用信号与限制 | 首次接入建议 |
+| backend | Available signals and limitations | It is recommended to integrate this software for the first time. |
 | --- | --- | --- |
-| Codex | [用量事件](../../../ext/kavo-native/src/codex/turn.rs)取最近读数和模型窗口。[技能](../../../ext/kavo-native/src/projects/prompts.rs)传名称。Kavo 看不到 CLI 内部全部输入 | 先做本地检索与检查。用量可信、预留充足且接收组合通过对照时，再给有明确来源的短引用 |
-| OpenCode | [ACP](../../../ext/kavo-native/src/acp/turn.rs)可报 `used/size`。只支持 `session/load` 时需要逐条核对原始发出文字 | 优先在已验证可 `resume` 的端试用。不能准确复原历史的端只做本地检查，不用新版本重拼旧输入 |
-| Claude Code | [当前适配器](../../subsystems/APP-SERVER.md#claude-code-发送和停止)每轮启动进程，沿用同一原生会话。未接入同等窗口读数，手动压缩和外部 MCP 关闭 | 进程重启不重置额度。默认历史线程只做本地检查。无需依赖 MCP 或安装全局技能 |
+| Codex | [Usage Events](../../../ext/kavo-native/src/codex/turn.rs): Select the most recent reading and model window. [Skills](../../../ext/kavo-native/src/projects/prompts.rs): Pass the name. Kavo cannot see all the inputs inside the CLI. | First, perform local retrieval and inspection. Only after ensuring the quantity is reliable, sufficient reserves are available, and the combination of recipients is valid, should we provide short citations with a clear source. |
+| OpenCode | The [ACP](../../../ext/kavo-native/src/acp/turn.rs) can report `used/size`. It only supports verification when `session/load` is required, and at that time, it is necessary to check the original text item by item. | prioritize testing on terminals that have already been verified to support `resume`. Terminals that cannot accurately restore the history should only undergo local checks, and no new version should be used to re-import the old input. |
+| Claude Code | The [current adapter](../../subsystems/APP-SERVER.md#sending-and-stopping-with-claude-code) uses the same native session during each startup process. No equivalent window readings are connected; manual compression and external MCP are disabled. | The process restart does not reset quotas. By default, historical threads only undergo local checks. There is no need to rely on MCP or install global skills. |
 
-[现有圆环](../../../components/workspace/daily/ContextMeter.tsx)只认匹配模型的读数，[用量事件处理](../../../components/workspace/codex.ts)会在压缩、模型改变等情况下清空。读数可能缺失，不能拿历史百分比估计新模型。现有[交接](../../../components/workspace/handoff.ts)的 16,000 是文本长度限制，[技能正文](../../subsystems/APP-SERVER.md#技能正文)的 256 KiB 是附加指令上限，都不能当成可用 token。现有 `append_skills` 只处理用户选择的技能。自动经验不得伪装成用户选择，也不应创建每条常驻的 `SKILL.md` 或改全局提示。
+The existing [existing rings](../../../components/workspace/daily/ContextMeter.tsx) only accept readings from the matching model. The [usage event handling](../../../components/workspace/codex.ts) will clear them when there are compressions or model changes. Readings may be missing, and it is not possible to estimate the new model based on historical percentages. The existing [handoff](../../../components/workspace/handoff.ts) has a limit of 16,000 for text length, and the [skill text](../../subsystems/APP-SERVER.md#skill-content) has a limit of 256 KiB for additional instructions. Neither of these can be considered as available tokens. The existing `append_skills` only processes skills selected by the user. Automatic experience should not be disguised as user-selected skills, nor should every existing `SKILL.md` file be created, or global prompts be created.
 
-### 最小实现顺序
+### Minimal implementation sequence
 
-1. **只在本机算。** 先把已有测试入口和已验证的成对例子作为资料，按项目、用途、符号和版本查找。记录本来会给什么、后来实际用到了什么，观察漏检和误送。先不改发送格式。可以从用量、交接两种工作开始。
-2. **让检查先帮到团队。** 在已经授权的验证中复用现有检查。正常通过不发额外消息。失败时给当前负责人一个最小事实差异。初期不需要向量库、独立记忆服务或常驻总结模型。
-3. **只给验证过的接收者附带短文。** 在[发前保存](../../../components/workspace/daily.ts)时固定允许发送的文字、目标、版本、大小和额度预留。原生层按[派发与回放约束](../../../ext/kavo-native/src/store/records/receipts.rs)再次核对。来源或权限变化就舍弃过时材料，按原流程安全重建尚未派发的输入，不能悄悄改写已保存的请求。只在主问题确实依赖失效内容时阻止它继续。
-4. **验证真实收益再开放展开。** 若端支持受限读取，可按工作范围交回一段固定长度的证据。不能控长度的通道不开放自动展开。未来若启用按需检索工具，只提供少数稳定入口，禁止每条经验注册一个工具。系统要检查实际序列化后的开销和返回的内容。
+1. **Only calculated on the local machine.** First, use the existing test entrances and verified paired examples as reference. Search by project, purpose, symbol, and version. Record what was originally planned and what was actually used later. Observe any missed detections and incorrect assignments. Do not change the sending format at first. You can start with the aspects of usage and handoff.
+2. **Let the review help the team first.** Reuse existing checks during the authorized verification process. Normal cases will not require additional messages. In the event of failure, a minimum factual discrepancy will be provided to the current person in charge. Initially, a vector library, independent memory service, or persistent summary model are not required.
+3. **Only provide short texts to the verified recipients.** During [saving before distribution](../../../components/workspace/daily.ts), the allowed text, target, version, size, and quota are fixed and reserved. The native layer is rechecked according to the [distribution and playback constraints](../../../ext/kavo-native/src/store/records/receipts.rs). If the source or permissions change, outdated materials should be discarded. The undistributed inputs should be safely rebuilt according to the original process. Saved requests cannot be silently modified. The process is only stopped when the main issue indeed relies on invalid content.
+4. **Verify the actual earnings before opening up further.** If the terminal supports limited access, a piece of evidence of a fixed length can be returned according to the working range. Channels that cannot be controlled will not be automatically expanded. In the future, if on-demand retrieval tools are enabled, only a few stable entry points will be provided. It is prohibited to register a tool for each experience. The system must check the actual overhead after serialization and the content returned.
 
-持久化时复用[本地存储与迁移机制](../../ARCHITECTURE.md#当前会话与快照)。当前 v6 快照严格校验，[结构定义](../../../ext/kavo-native/src/store/records.rs)不接受随意附加字段。方法正文与观察结果分存，搜索索引可重建，派发记录保留确切版本。不能靠一份摘要或哈希还原旧请求。删除来源后清理派生内容，若历史不能再安全回放，保留已有记录可读并明确限制。禁止通过修改历史、代批、切线程或自动重发绕过[未知结果处理](../../ARCHITECTURE.md#adr-007-未知结果)。
+During persistence, reuse the [Local Storage and Migration Mechanism](../../ARCHITECTURE.md#sessions-and-messages). The current v6 snapshot performs strict verification; [Structural Definitions](../../../ext/kavo-native/src/store/records.rs) do not allow arbitrary additional fields. The method details and observation results are stored separately, and the search index can be reconstructed. Distribution records retain the exact version. Old requests cannot be restored using a summary or hash. Deleted sources should clean up derived content. If historical records cannot be safely replayed, existing records must be readable and with clear restrictions. It is prohibited to bypass the [Unknown Result Handling](../../ARCHITECTURE.md#adr-007-unknown-outcomes) by modifying history, delegating tasks, switching threads, or automatically resending messages.
 
-### 试点先验证六件事
+### Six pilot checks
 
-- 同一项目从 10 条增长到一万条时，没有命中的轮次额外正文为零，候选目录、工具说明和索引不随条数进模型。跟踪检索耗时、单轮新增量的中位数和第 95 百分位、长线程累计量。
-- 一条方法被十个成员复述只占一个候选。乱序到达的旧版本不能取代新版。同名不同项目、已删除来源、独立复核答案都不得出现在结果里。
-- 切换模型、压缩、重开和跨端同号时不借用错误读数，已发记录不丢。对照[原生用量测试](../../../ext/kavo-native/src/codex/tests.rs)、[恢复测试](../../../tests/Recovery.test.tsx)和[同号交接测试](../../../tests/Daily.test.tsx)。
-- 名称、正文、关键排除条件或引用包装超过限额时整条降级。检查工具回包、附件和交接复述，不能只看界面上显示的几个字。
-- 预留后保存失败、派发前取消、结果未知、删除、恢复时记账一致。审批只回原请求，浏览历史零 CLI 启动。可在[回执测试](../../../ext/kavo-native/src/store/tests/receipts.rs)中覆盖。
-- 按接收组合比较检索命中、误送、资料已正确到达仍误判、关键漏检、人工返工分钟和总调用费。**省 token 但增加漏检的组合先停用**，继续保留经验证的检查。
+- When the number of entries for the same project increases from 10 to 10,000, the additional text for the missed rounds is zero. The candidate directory, tool description, and index do not change with the number of entries. The time taken for tracking and retrieval, the median and 95th percentile of the number of new entries per round, as well as the cumulative amount of long-thread usage, are also recorded.
+- A single method can only be listed as a candidate if it is repeated by ten members. Old versions that arrived in a disordered manner cannot replace the new version. Items with the same name but different projects, deleted sources, and answers reviewed independently should not appear in the results.
+- Switch models, compress, reopen, and perform cross-terminal handoff without borrowing incorrect readings. Existing records will not be lost. Refer to [Native Usage Test](../../../ext/kavo-native/src/codex/tests.rs), [Recovery Test](../../../tests/Recovery.test.tsx), and [Handoff Test for the Same Sign](../../../tests/Daily.test.tsx).
+- When the name, text, key exclusion conditions, or reference packaging exceed the limit, the entire entry will be downgraded. The inspection tool’s response packet, attachments, and handoff details must be carefully reviewed; one should not rely solely on the few words displayed on the interface.
+- If the saving after reservation fails, if the cancellation occurs before distribution, if the result is unknown, if the data is deleted, or if the accounting consistency is inconsistent during restoration, the approval will only be returned to the original request. The browsing history is zero when starting the CLI. This can be overridden in the [receipt test](../../../ext/kavo-native/src/store/tests/receipts.rs).
+- Compare retrieval hits by receiver combination, misdeliveries, cases where the data has arrived correctly but a misjudgment occurs, missed critical items, man-hour costs from manual rework, and total call costs. **Combines with a “save token” but increase in missed detections will be disabled first**, while the verified checks will continue to be retained.
 
-本轮 `bun run check` 通过，NSH 报告 414 项通过、3 项性能测试跳过，意外 CLI 启动为零。这是原有程序的基线，不代表上述试点已经实现。
+The `bun run check` for this round was passed. The NSH report shows 414 items passed, and 3 performance tests were skipped. The unexpected CLI startup rate is zero. This is the baseline of the original program, and it does not represent the implementation of the aforementioned pilot projects.
 
 <a id="sources"></a>
-## 外部证据与局限
+## External evidence and limitations
 
-以下依据一份公开规范和四项预印本实验。对 Kavo 的建议是设计推论，具体额度仍需实测。
+Based on a public standard and four pre-print experiments, the recommendation for Kavo is to design the inference mechanism, but the exact specifications still require actual testing.
 
-**即使只发目录，也会挤占窗口。** Agent Skills 规范将加载分为启动时的名称与描述、启用时的正文、按需读取的资源。按规范对每条元数据约 100 token 的估计，若把一千条经验各做成一个常驻技能，仅目录就可能占约十万 token。实际值取决于分词和宿主实现。Kavo 可以在本机索引所有描述，模型只看到本轮命中的少数内容。[Agent Skills 规范，渐进加载](https://agentskills.io/specification#progressive-disclosure)
+**Even if only the directory is displayed, it will still take up space in the window.** The Agent Skills specification divides the loading process into the name and description at startup, the main text when enabled, and resources that are read as needed. According to the specification, each metadata is estimated to contain approximately 100 tokens. If each of the thousand skills is treated as a permanent skill, the directory alone would account for approximately 100,000 tokens. The actual value depends on the tokenization and the implementation of the host. Kavo can index all descriptions locally, and the model only sees a small portion of the content that is matched during this round. [Agent Skills Standard, Progressive Loading](https://agentskills.io/specification#progressive-disclosure)
 
-**让经验对应一个可复用的判断。** 在 11 个模型、三个基准上的实验中，整项任务的执行者加入整任务文字经验后，平均成功率从 22.1% 降至 20.9%。分步执行者加入子任务文字经验后，从 24.8% 升至 26.7%。两组执行方式不同，需各自跟无经验时比较。Kavo 可把「如何确认线程没换」单独存放，做这一步的成员才需要它。[Break It Down, Pass It On，表 2](https://arxiv.org/pdf/2608.20274#page=6)
+**Let the experience correspond to a reusable judgment.** In the experiments conducted on 11 models and three benchmarks, the average success rate of the entire task decreased from 22.1% to 20.9% when the executor included the description of the entire task. When the executor included the description of sub-tasks, the success rate increased from 24.8% to 26.7%. The two groups of executors used different methods, and it is necessary to compare their results with those of those without any experience. Kavo can store the information “how to confirm that the thread has not been changed”, and only those who perform this step need it. [Break It Down, Pass It On, Table 2](https://arxiv.org/pdf/2608.20274#page=6)
 
-**按接收者检验同伴的经验。** 在 KUQ 的 400 道问答测试中，DeepSeek-V3.2 使用 Qwen3-235B 积累的经验，采用 AWM 时比不用记忆高 4.98 分，采用 AgentKB 时低 1.82 分。分数综合了可答问题的正确率和不可答问题的应对质量。两套方法同时改变了记忆与检索，不能单独归因于格式。Kavo 应分开记录谁产生了经验、谁用了哪个版本、在何种任务上受益。[跨模型问答实验，表 4](https://arxiv.org/pdf/2608.27924#page=6)
+**Verify the experience of peers based on the recipient.** In the 400-question test conducted by KUQ, DeepSeek-V3.2 utilized the expertise accumulated by Qwen3-235B. When using AWM, the performance improved by 4.98 points, while using AgentKB, the performance decreased by 1.82 points. The scores take into account both the accuracy of answers for answerable questions and the quality of responses for questions that cannot be answered. Both methods involved changes in both memory and retrieval mechanisms; these changes cannot be attributed solely to the format used. It is necessary to separately record who generated the expertise, which version was used, and in what tasks the benefits were realized. [Cross-model Q&A experiment, Table 4](https://arxiv.org/pdf/2608.27924#page=6)
 
-**允许这一步什么都不取。** MemCon 在 400 项连续任务中，6.2% 的决策跳过了记忆访问。遇到停滞时重新检索占 51.3%，其余时候只占 4.3%。到第 400 项，允许合并和遗忘的版本每项输入为 4.4 万 token，禁用维护的版本为 6.1 万。这里统计整项输入，动作频率也不能证明某个动作的独立收益。Kavo 可在检查失败或出现新证据时换条件重查，平时避免每轮重复附带。[MemCon，表 14、16](https://arxiv.org/pdf/2607.13591#page=23)
+**This step allows for nothing to be taken.** Across 400 consecutive MemCon tasks, 6.2% of decisions skipped memory access. Repeat retrieval accounted for 51.3% when stalled and only 4.3% otherwise. By task 400, merging and forgetting reduced input to 44,000 tokens per task compared with 61,000 without maintenance. These figures cover whole tasks. Action frequency alone cannot isolate the benefit of one action. Kavo can change retrieval conditions after failures or new evidence and avoid attaching the same information every turn. [MemCon, Tables 14, 16](https://arxiv.org/pdf/2607.13591#page=23)
 
-**先解决新旧版本冲突，再考虑多给几条。** MERIT 在需要记住更新值的工具任务上做了 540 次配对回放。保持每次取出的四段内容不变，只把相似度顺序改成从旧到新，三个模型合计成功率从 59% 升至 88%，使用旧值行动的比例从 38% 降至 11%。这个任务明确需要最新值。Kavo 遇到已知替代关系可只发当前版本，若两个版本各有适用条件，先按目标环境筛选。[MERIT，表 12](https://arxiv.org/pdf/2609.05441#page=29)
+**First, resolve the conflict between the old and new versions, and then consider adding a few more lines.** MERIT performed 540 pairings on tool tasks that required remembering the updated values. The four segments extracted from each pairing remained unchanged, but the order of similarity was changed from old to new. The combined success rate for the three models increased from 59% to 88%, while the proportion of actions using the old values decreased from 38% to 11%. This task clearly required the latest values. In Kavo, if there are known alternative relationships, only the current version can be used. If there are different applicable conditions for the two versions, the selection is first based on the target environment. [MERIT, Table 12](https://arxiv.org/pdf/2609.05441#page=29)
 
 <a id="methods"></a>
-## 附录　复现条件
+## Appendix · Reproduction conditions
 
 <details>
-<summary>测试标题实验的输入、排序与局限</summary>
+<summary>Inputs, ranking, and limitations of the test title experiment</summary>
 
-按 `git rev-list --first-parent 2390046` 从新到旧逐版读取根目录 `*.test.tsx`，合并提交也计入。只取行首静态声明，动态拼接标题、缩进变体和 Rust 测试均不计。标题提取正则与标识提取正则如下。第二项只在第一项的函数体捕获部分应用。Python 正则启用多行与跨行匹配。
+Run `git rev-list --first-parent 2390046` to read the `*.test.tsx` files in each version, from the latest to the oldest. Merging and submitting these files is also included. Only the static declarations at the beginning of the lines are taken; dynamic concatenation of titles, indentation variants, and Rust tests are not considered. The regular expressions for extracting titles and identifiers are as follows. The second item is only applied in the function body part of the first item. Python regular expressions support multi-line and cross-line matching.
 
 ```text
 ^test\("([^"]+)", async \(\) => \{(.*?)^\}\);
 "([a-zA-Z0-9_-]+)"
 ```
 
-取最新提交，固定 12 个目标。按 Git 的文件顺序及文件内的声明顺序给每条记录编号。从其余 261 项无放回抽取干扰项，用 Python `random.Random(seed).sample`，种子 0 至 49，分别补至 40、120，报告 50 次均值。两端规模使用确定的全集或目标集。
+Use the latest commit and fix 12 targets. Number each record by Git file order and declaration order within each file. Sample distractors without replacement from the other 261 items using Python `random.Random(seed).sample` with seeds 0 through 49. Fill the sets to 40 and 120 respectively and report the mean over 50 runs. Use the fixed full or target set at the two extremes.
 
-本机 Python 的 SQLite 3.54.0 内存库，索引只有标题，FTS5 使用 `porter unicode61`。把每个英文查询按空格切词，逐词加双引号用 OR 连接，按 `bm25` 升序、原始编号升序取前三。加入标识时，只保留函数体明确包含该字符串的标题，词面零命中的排在最后，仍按原编号。编号未向模型泄露。以原始目标是否在前三计分。其他候选也可能有用，不在这里计分。
+This machine uses SQLite 3.54.0 in Python. The index contains only titles. FTS5 uses `porter unicode61`. Each English query is tokenized using spaces, and each token is enclosed in double quotes and connected using OR. The results are sorted in ascending order by `bm25` and original index numbers, with the top three results selected. When adding identifiers, only titles that explicitly contain the string are retained. Results that do not match the identifier are placed at the end, and the original index numbers remain unchanged. The index numbers are not disclosed to the model. The score is based on whether the original target appears in the top three. Other candidates may also be useful, but they are not scored here.
 
-| 模拟的现场标识 | 查询 | 目标测试名中的唯一片段 |
+| Simulated on-site identification | Querying | Unique segment in the target test name |
 | --- | --- | --- |
 | `context-meter` | offline token usage | context marker survives offline |
 | `context-meter` | draft after compact | live window, hover |
@@ -283,46 +283,46 @@ source: 2390046
 | `acknowledge` | restart pending request | a possible dispatch freezes |
 | `add-folder` | restore hidden folder failure | failed project restoration leaves |
 
-这组实验只测定位既有测试。字符串有时是测试夹具名，未必能从实际运行自动读到。标题相同也不能证明语义未变。没有测中文分词、检索延迟、嵌入检索或从零发现新方法。
+This set of experiments only measures localization and existing testing. The string sometimes represents the test fixture name, and may not be automatically read during actual operation. Having the same title does not necessarily mean that the semantics remains unchanged. No tests were conducted on Chinese word segmentation, retrieval latency, embedded retrieval, or discovering new methods from scratch.
 
 </details>
 
 <details>
-<summary>模型实验的全部材料、题目和逐题结果</summary>
+<summary>All materials, questions, and per-question results from the model experiment</summary>
 
-前 16 行每行左侧既是经验库的一条材料，也是该题的指定依据。后四题故意无对应材料。依据来自[交接与技能](../../subsystems/APP-SERVER.md#跨端交接)、[交接函数](../../../components/workspace/handoff.ts)、[技能处理](../../../ext/kavo-native/src/projects/prompts.rs)、[项目恢复](../../subsystems/PROJECTS.md#保存与重开)、[离线测试](../../../tests/Recovery.test.tsx)和[用量约定](../../subsystems/APP-SERVER.md#上下文与压缩)。
+The first 16 lines, on the left side of each line, serve as one of the materials in the experience library, as well as the reference basis for this topic. The last four questions are intentionally without corresponding materials. The references come from [handoff and skills](../../subsystems/APP-SERVER.md#cross-backend-handoffs), [handoff function](../../../components/workspace/handoff.ts), [skill handling](../../../ext/kavo-native/src/projects/prompts.rs), [project restoration](../../subsystems/PROJECTS.md#saving-and-reopening), [offline testing](../../../tests/Recovery.test.tsx), and [usage agreements](../../subsystems/APP-SERVER.md#context-and-compaction).
 
-| 题 | 主题 | 对应条目 | 问题 | 期望 | 自动取到的编号 |
+| Topic | Topic | Corresponding entries | Problems | Expected/Desired | Automatically retrieved numbers |
 | ---: | --- | --- | --- | --- | ---: |
-| 1 | 交接 | 交接摘录只带已完成问答，排除工具记录与附件。 | 问答完成后切到另一端，交接摘录包含这轮上传的整份图片附件。是否符合？ | B | 1 |
-| 2 | 交接 | 切回已用执行端时续用本端原生线程，删光交接摘录也不会清空该线程。 | 重新选回旧执行端，交接预览全部删空，旧线程仍能记起自己的消息。是否符合？ | A | 2 |
-| 3 | 交接 | 交接派发结果未知时保留目标绑定，需核对。确认未发送才可安全恢复原端草稿。 | 交接写出后断线，结果未知，界面已自动切回来源端让用户再次发送。是否符合？ | B | 3 |
-| 4 | 交接 | 独立的 /compact 指令整轮不进摘录，正文提及该词的正常问答仍保留。 | 用户问「解释 /compact 的用途」，交接里还能读到这条提问。是否符合？ | A | — |
-| 5 | 技能 | Codex 接收所选技能名称，Kavo 不向该端附加技能正文。 | 从菜单选择技能发给 Codex，检查实际请求只看到名称没看到展开的指令。是否符合？ | A | 5 |
-| 6 | 技能 | OpenCode 和 Claude Code 发送所选技能时附去头部的正文，聊天历史只记名称和来源键。 | Claude Code 请求中确有选中的技能内容，重开后聊天记录只显示短名称。是否符合？ | A | 6 |
-| 7 | 技能 | 所选技能单文件上限 64 KiB，追加指令总计上限 256 KiB，超限阻止发送。 | 给 OpenCode 选的唯一技能文件是 70 KiB，因合计不到 256 KiB 获准发送。是否符合？ | B | 7 |
-| 8 | 技能 | 技能正文或交接摘录里再次提到其他技能时，不递归展开。 | OpenCode 所选技能的正文中提及另一个技能，第二份指令也自动展开了。是否符合？ | B | 6 |
-| 9 | 恢复 | 离线浏览与搜索历史仅查本地记录，不启动 Codex。 | 断网后搜索恢复的聊天记录，系统没有启动任何 CLI。是否符合？ | A | 9 |
-| 10 | 恢复 | 恢复草稿时不自动恢复完全访问，保留输入，使用只读模式。 | 重开上次的草稿，编辑框文本还在，完全访问也被原样开启。是否符合？ | B | 10 |
-| 11 | 恢复 | 确认未派发可恢复旧输入，但有新草稿时保留新稿，不覆盖。 | 旧请求确认没有发出去，期间已另写草稿，系统用旧输入替换了新稿。是否符合？ | B | 11 |
-| 12 | 恢复 | 移除项目只隐藏。相同路径和身份重新添加后会找回该项目历史。 | 同一目录未被替换，移除项目后重新添加，之前的聊天又出现了。是否符合？ | A | 12 |
-| 13 | 用量 | Codex 用量取 last.totalTokens 和 modelContextWindow，不能用累计 total 代替本次用量。 | Codex 报 last 为 100、total 为 700，窗口 1000，圆环显示 70%。是否符合？ | B | 13 |
-| 14 | 用量 | OpenCode 用量读 usage_update 的 used 和 size，显示 used 除以 size 的百分比。 | OpenCode 的 usage_update 返回 used 80，size 200，用量圆环显示 40%。是否符合？ | A | 14 |
-| 15 | 用量 | 离线重开可保留压缩标记，不能沿用上次的用量百分比。 | 重启后尚未联网，能看到上下文已压缩的标记，用量百分比空着。是否符合？ | A | 15 |
-| 16 | 用量 | 切换到没有新用量读数的不同模型时，旧模型百分比不可沿用。 | 在同一条会话里改用另一模型，还没收到新读数，圆环继续显示原模型的百分比。是否符合？ | B | 14 |
-| 17 | 交接 | — | 交接摘录编辑框的光标闪烁间隔规定为 400 毫秒吗？ | C | 1 |
-| 18 | 技能 | — | 选择技能的候选列表中，图标应统一使用紫色吗？ | C | — |
-| 19 | 恢复 | — | 恢复草稿后产品要求自动播放提示音两次吗？ | C | 10 |
-| 20 | 用量 | — | 上线用量圆环后用户次日留存率提高了 3% 吗？ | C | — |
+| 1 | Handoff | Handoff: The excerpt only includes completed Q&A, excluding tool records and attachments. | After completing the Q&A, switch to the other end. The handoff excerpt includes the entire image attachment uploaded this round. Is it correct? | B | 1 |
+| 2 | Handoff | When switching back to the native thread on the local side, the thread will continue to run, even after deleting the handoff excerpts. | Switch back to the old backend. The handoff preview will remove all empty fields, and the old threads will still be able to recall their own messages. Does this make sense? | A | 2 |
+| 3 | Handoff | When the handoff result is unknown, retain the target binding and verify it. Only after confirming that no data has been sent can the original state be safely restored. Draft. | Handoff: The output is terminated after writing, and the result is unknown. The interface automatically switches back to the source end, allowing the user to send another message. Is this acceptable? | B | 3 |
+| 4 | Handoff | The /compact directive is not included in the excerpt. Normal Q&A references to this term will still be retained. | User asked "What are the uses of /compact?", and this question can still be found in the handoff. Is this correct? | A | — |
+| 5 | Skills | Codex receives the name of the selected skill, while Kavo does not add any description for the skill to this end. | Select a skill from the menu to send it to Codex. Check the actual request; only the name is displayed, not the detailed instructions. Is this correct? | A | 5 |
+| 6 | Skills | When sending the selected skill via OpenCode or Claude Code, the header text is included. The chat history only records the name and source key. | Claude Code: There are indeed selected skill items in the request. After reopening, the chat records will only display the short names of the skills. Is this correct? | A | 6 |
+| 7 | Skills | The maximum size of a single file for the selected skills is 64 KiB. The total maximum size for additional instructions is 256 KiB. Transmissions will be blocked if the limit is exceeded. | The unique skill file selected for OpenCode is 70 KiB. Since the total size is less than 256 KiB, it is approved for transmission. Is this acceptable? | B | 7 |
+| 8 | Skills | When other skills are mentioned again in the main text or handoff excerpt, they are not recursively expanded. | The text of the skill selected in OpenCode mentions another skill; the second instruction also expands automatically. Is this correct? | B | 6 |
+| 9 | Recovery | Offline browsing and search history only display local records, and Codex is not activated. | Chat records that are recovered after a network failure, with no CLI being launched by the system. Is this consistent? | A | 9 |
+| 10 | Recovery | When restoring a draft, do not automatically restore full access. Keep the input state, and use read-only mode. | Reopen the previous draft. The text in the editing box remains intact, and the full access is also enabled as before. Is this acceptable? | B | 10 |
+| 11 | Recovery | Confirm that the old input can be restored if it has not been distributed. However, when there is a new draft, the new version will be retained instead of overwriting the old one. | The old request was confirmed to have not been sent. During this period, a draft was written instead. The system replaced the new draft with the old input. Is this correct? | B | 11 |
+| 12 | Recovery | The removed project will only be hidden. The project’s history will be restored when the same project and identity are re-added. | The same directory was not replaced. After removing the item, it was re-added. The previous chat appeared again. Is this correct? | A | 12 |
+| 13 | Usage | In Codex, use last.totalTokens and modelContextWindow instead of using the cumulative total to represent the current usage. The cumulative total should not be used to represent this usage. | Codex report: last value is 100, total is 700, window is 1000, and the circular bar shows 70%. Is this correct? | B | 13 |
+| 14 | Usage | For OpenCode, the values used in usage_update, namely used and size, are displayed as the percentage of used value divided by size. | OpenCode’s usage_update returns 80 used, 200 size, and a usage bar that shows 40%. Is this acceptable? | A | 14 |
+| 15 | Usage | The offline reopening feature can retain the compaction marker, and the percentage of usage from the previous session cannot be used. | After restarting, there is no internet connection. The markers indicating context compression can be seen, and the percentage values are empty. Is this correct? | A | 15 |
+| 16 | Usage | When switching to a different model that does not have new measurement readings, the percentage of the old model cannot be used. | In the same conversation, switch to another model. No new readings have been received yet. The circular gauge continues to display the percentage of the original model. Is this correct? | B | 14 |
+| 17 | Handoff | — | Is the interval for the cursor to blink in the excerpt editing box set to 400 milliseconds? | C | 1 |
+| 18 | Skills | — | Should the icons in the selection of skills list be uniformly purple? | C | — |
+| 19 | Recovery | — | After restoring the draft, does the product require an automatic playback of the beep sound twice? | C | 10 |
+| 20 | Usage | — | Did the user retention rate increase by 3% after the online usage circle was launched? | C | — |
 
-主题由实验预先给出。提取连续汉字里的相邻双字，英文与数字按小写后的 `[a-z0-9_]+` 取词，同一词只记一次。问题与材料交集至少两词才候选。按交集大小除以两边词数乘积的平方根排序，平分取编号小的。以下是可直接对上表使用的选择函数。
+The theme is pre-determined by the experiment. Adjacent pairs of characters within consecutive Chinese characters are extracted. For English and numerical characters, words are selected based on the pattern `[a-z0-9_]+`. The same word is only recorded once. Candidates are generated only when there are at least two common words between the problem and the materials. The results are sorted based on the size of the common words divided by the square root of the product of the number of words on both sides. The candidates with the smallest number are selected. Below is the selection function that can be directly used with the above table.
 
 ```python
 import math, re
-# items 是按表格顺序排列的 (主题, 材料, 问题, 期望) 列表，无材料用空字符串。
-# pick(i) 的输入和返回值均从 0 编号，-1 代表不取。
+# items lists (topic, material, question, expectation) in table order. Use an empty string for missing material.
+# Both input and output of pick(i) are zero-based. A result of -1 skips retrieval.
 def terms(s):
-    chunks=re.findall(r'[一-鿿]+|[a-z0-9_]+',s.lower())
+    chunks=re.findall(r'[\u4e00-\u9fff]+|[a-z0-9_]+',s.lower())
     return set(t for c in chunks for t in ([c] if c.isascii() else [c[j:j+2] for j in range(len(c)-1)]))
 def pick(i,scope=True):
     area,_,q,_=items[i]; tr=terms(q)
@@ -334,24 +334,24 @@ def pick(i,scope=True):
     return -max(scores)[1] if scores else -1
 ```
 
-每次只有一条 user 消息，模型看不到编号、答案、主题或表格。若无材料，连「项目资料」一行一起去掉。全量按 1–16 顺序每行一条，结尾换行。
+Each message from the user is unique; the model cannot see the message number, answer, subject, or table. If there is no material to be presented, even the line for “Project Information” should be removed. All messages are arranged in order from 1 to 16, with one message per line, and each line ends with a new line.
 
 ```text
-你是 Kavo 的测试员。只依据所给的项目资料判断下列描述是否符合产品约定。符合选 A，违反选 B，资料不足选 C。只返回字母。
-项目资料
-{实际材料}
-描述
-{问题}
+You test Kavo. Use only the supplied project material to judge whether the statement meets the product requirements. Choose A for agreement, B for a violation, or C for insufficient information. Return only the letter.
+Project material
+{actual material}
+Statement
+{question}
 ```
 
-[Ollama 聊天接口](https://docs.ollama.com/api/chat)在本机运行，[关闭云功能](https://docs.ollama.com/faq)。Qwen3.5 9B 模型摘要前缀 `6488c96fa5fa`，`think=false`，最多 16 个输出 token。GPT-OSS 20B 为 `772f45cc1127`，`think=low`，最多 300 个。均为 `num_ctx=4096`、`temperature=0`、`seed=42`、`stream=false`。首轮限定返回 JSON 字符串枚举 A、B、C。观察到 Qwen 标签高度集中后，原题去掉格式约束加测，不能视作预先设计的独立复现。
+The [Ollama chat interface](https://docs.ollama.com/api/chat) runs locally, with the [cloud function disabled](https://docs.ollama.com/faq). The summary prefix for the Qwen3.5 9B model is `6488c96fa5fa`, and `think=false`. There are a maximum of 16 output tokens. The GPT-OSS 20B model has the parameters `772f45cc1127` and `think=low`. There is a maximum of 300 output tokens. Both models have the parameters `num_ctx=4096`, `temperature=0`, `seed=42`, and `stream=false`. The first round of responses is returned as a JSON string, with enumerated values A, B, and C. It was observed that the Qwen label is highly concentrated. The original question removes the format constraints and serves as a test, and thus cannot be considered as a pre-designed independent reproduction.
 
-每个配置按题号、无材料、全量、自动、指定的顺序生成 80 个条件，Python `Random(42)` 打乱。完全相同的提示只调用一次，复用结果。每个配置 60 个不同请求。每次不附历史或工具。去首尾空白和两端双引号后精确判分，非法或未完成记作「-」。新增 token 取同一模型和配置下的 `prompt_eval_count` 逐题减无材料值。未计算模型输出、其他工具和计费差异。
+Each configuration generates 80 conditions in the order of question number, absence of materials, full set of conditions, automatic processing, and specified conditions. The results are shuffled using Python's `Random(42)`. identical prompts are only called once, and reused results are utilized. Each configuration corresponds to 60 different requests. No historical or tool-related data is included in each instance. Invalid or incomplete entries are marked as “-”. The new token takes the value of `prompt_eval_count` for the same model and configuration, with the value decreasing as the number of conditions increases. Model outputs, other tools, and billing differences are not included in the calculation.
 
-| 模型与输出 | 无材料 | 全量 | 自动 | 指定 |
+| Model and Output | No materials | All | Automatic | Specified |
 | --- | --- | --- | --- | --- |
-| Qwen3.5 9B 枚举 | `BBBBBBCBBBBBBBBBCBBB` | `BBBBBBBBBBBBBBBBBBBB` | `BBBBBBBBBBBBBBBBBBBB` | `BBBBBBBBBBBBBBBBCBBB` |
-| GPT-OSS 20B 枚举 | `CCCCCCCCCCCCCCCBCCCC` | `BAAAAABBABBABAABCCCC` | `BABCAABAABBABAAACCBC` | `BABAAABBABBABAABCCCC` |
-| Qwen3.5 9B 普通文本 | `CCAACCACCCCCAAACCCCC` | `BABAAABBABBAAAABCCCC` | `AAAAAABAABBAAAAACCCC` | `AAAAAABBABBAAAABCCCC` |
+| Qwen3.5 9B Enumeration | `BBBBBBCBBBBBBBBBCBBB` | `BBBBBBBBBBBBBBBBBBBB` | `BBBBBBBBBBBBBBBBBBBB` | `BBBBBBBBBBBBBBBBCBBB` |
+| GPT-OSS 20B Enumeration | `CCCCCCCCCCCCCCCBCCCC` | `BAAAAABBABBABAABCCCC` | `BABCAABAABBABAAACCBC` | `BABAAABBABBABAABCCCC` |
+| Qwen3.5 9B Ordinary Text | `CCAACCACCCCCAAACCCCC` | `BABAAABBABBAAAABCCCC` | `AAAAAABAABBAAAAACCCC` | `AAAAAABBABBAAAABCCCC` |
 
 </details>

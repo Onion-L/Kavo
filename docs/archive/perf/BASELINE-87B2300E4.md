@@ -1,232 +1,232 @@
-# Kavo 性能基线 · 87b2300e4
+# Kavo Performance Baseline · 87b2300e4
 
-2026-12-26 在 `87b2300e4fa65a525d78fa9d92f7d75f03d048a8` 的源码副本上实测，仅加入本次测量代码。记录方式参考 [Alma 性能基线](https://github.com/yetone/alma/blob/main/docs/perf/baseline-639fe6a95.md)。
+Measured on 2026-12-26 in a source copy of `87b2300e4fa65a525d78fa9d92f7d75f03d048a8` with only the measurement code added. The report format follows the [Alma performance baseline](https://github.com/yetone/alma/blob/main/docs/perf/baseline-639fe6a95.md).
 
-## 如何对比
+## How to compare
 
-使用官方 NSH 0.11.1 时，运行 `bun run perf docs/archive/perf/NSH-0.11.1.md`。见[同一版 Kavo 升级前后的切换耗时和内存曲线](NSH-0.11.1.md)。本页保留 0.8.1 的原始基线和历次优化结果。
+When using the official NSH 0.11.1, run `bun run perf docs/archive/perf/NSH-0.11.1.md`. See [Comparison of switching time and memory curves before and after upgrading Kavo in the same version](NSH-0.11.1.md). This page retains the original baseline of 0.8.1 and all optimization results.
 
-在仓库根目录运行。日常开发优先在同一台机器、相同工具版本和相近后台负载下做前后两次测量。首次构建 Release 可能需要几分钟。
+Run this command in the root directory of the repository. For regular development, it is recommended to perform measurements before and after on the same machine, with the same tool version, and under similar backend loads. The first build for Release may take a few minutes.
 
 ```sh
-# 改动前
+# Before the change
 bun run perf > /tmp/kavo-before.md
 
-# 改动后，显示相对改动前的 p50 和 p95 变化
+# After the change, showing p50 and p95 relative to the previous run
 bun run perf /tmp/kavo-before.md
 
-# 也可直接和本页对比
+# Or compare directly with this page
 bun run perf docs/archive/perf/BASELINE-87B2300E4.md
 ```
 
-正值表示变慢。先看绝对耗时和重复测量的波动，再看百分比。遇到明显变化，停下其他构建，交替复测两个版本。更换设备、样本规模或计时边界后，重新测改动前的版本。`bun run check` 会验证[统计和对比逻辑](../../../tests/perf/report.test.mjs)，不跑完整性能测量，也不按耗时判定成败。
+The positive value indicates slower performance. First, look at the absolute time consumption and the fluctuations caused by repeated measurements, then consider the percentage. If there is a significant change, pause other builds and retest the two versions alternately. After changing the device, sample size, or timing boundaries, re-test the version before the changes. `bun run check` will validate the [statistics and comparison logic](../../../tests/perf/report.test.mjs). It does not run the full performance measurement, nor does it determine success or failure based on time consumption.
 
-macOS 上可单独复测[发送、滚动和内存](#原生补测)。会打开临时窗口。保持屏幕唤醒，避免遮挡、拖动窗口或并行构建。结果按下方表格逐项对比，原来的 12 项自动对比只覆盖工作区和 SQLite。
+On macOS, it is possible to perform individual tests for [sending, scrolling, and memory](#additional-native-tests). A temporary window will open. Keep the screen awake to avoid blocking or dragging the window, as well as parallel construction. The results will be compared item by item in the table below. The original 12 items are automatically compared, covering only the workspace and SQLite.
 
 ```sh
-bun run perf:native send     # 两个本地执行端替身
-bun run perf:native desktop  # 同一进程内切会话和滚动，约 7 分钟
-bun run perf:native          # 依次跑上述两组
-bun run perf:native editor   # 单独验证 macOS 编辑状态隔离，不计时
-bun run perf:memory          # 直接测打包客户端，切换 600 次
+bun run perf:native send     # Two local backend test doubles
+bun run perf:native desktop  # Switch sessions and scroll in one process, about 7 minutes
+bun run perf:native          # Run both groups in sequence
+bun run perf:native editor   # Verify macOS editing state isolation separately, without timing
+bun run perf:memory          # Measure the packaged client directly over 600 switches
 ```
 
-## 实测结果
+## Measurements
 
-- Apple M5，10 核，32 GiB，macOS 27.0（26A5416b）arm64。
-- NSH 0.8.1（98b97b1），rustc 1.97.1，SQLite 3.54.0，Bun 1.3.11。
-- [测量脚本](../../../tests/perf/run.mjs)串行运行 Rust Release 测试和 NSH 无界面测试。后者传入 `--release`，本机 NSH 0.8.1 的 `-v` 日志显示无界面宿主仍为 Cargo dev 构建。每轮每项预热 3 次，记录 20 次，按耗时升序取第 10、19 个值作为 p50、p95。
-- 本表单位为 **ms**。连续跑 3 轮，p50 和 p95 分别取三轮中位数，最大值取全部 60 次中的最大值。单次命令输出一轮。
+- Apple M5, 10 cores, 32 GiB, macOS 27.0 (26A5416b), arm64.
+- NSH 0.8.1 (98b97b1), rustc 1.97.1, SQLite 3.54.0, Bun 1.3.11.
+- [Measurement Script](../../../tests/perf/run.mjs) Runs Rust Release tests and NSH interface-less tests. The latter is executed with the `--release` flag. The `-v` log output of the local NSH 0.8.1 shows that the interface-less host still uses Cargo dev for building. Each item is warmed up 3 times per round, with 20 records. The 10th and 19th values are taken in ascending order of time to serve as p50 and p95.
+- The unit of this table is **ms**. For 3 consecutive runs, the p50 and p95 values are taken as the medians of three runs respectively, and the maximum value is taken as the maximum value among all 60 runs. The output of a single command represents one run.
 
-| ID | 操作 | p50 | p95 | 最大值 | 三轮 p50 范围 |
+| ID | Operation | p50 | p95 | Maximum value | p50 range across three runs |
 | --- | --- | ---: | ---: | ---: | ---: |
-| load1 | 读取 1 条会话 | 0.162 | 0.233 | 0.394 | 0.150–0.185 |
-| save1 | 修改草稿并保存 1 条会话 | 0.372 | 0.519 | 1.097 | 0.350–0.420 |
-| load200 | 读取 200 条会话 | 11.669 | 13.501 | 15.610 | 11.481–11.748 |
-| save200 | 修改一份草稿并保存 200 条会话 | 14.096 | 15.205 | 17.009 | 14.015–14.332 |
-| empty | 打开空工作区 | 4.043 | 5.244 | 7.179 | 4.034–4.056 |
-| restore | 打开 101 条会话的工作区 | 18.445 | 24.350 | 31.598 | 18.359–18.611 |
-| search | ⌘K 打开搜索 | 8.566 | 11.891 | 13.068 | 8.501–8.698 |
-| filter | 粘贴关键词，筛到 1 条会话 | 3.865 | 4.348 | 5.523 | 3.807–3.950 |
-| switch | 回车切换到 200 条消息的会话 | 20.546 | 25.608 | 33.124 | 20.442–20.628 |
-| scroll | 长会话上滚 480 点 | 1.437 | 2.448 | 3.640 | 1.410–1.450 |
-| input | 长会话输入一个字符 | 0.694 | 1.162 | 6.841 | 0.682–0.712 |
-| flush | 草稿定时器触发后提交快照 | 6.401 | 8.851 | 11.980 | 6.362–6.449 |
+| load1 | Load 1 session | 0.162 | 0.233 | 0.394 | 0.150–0.185 |
+| save1 | Edit a draft and save 1 session | 0.372 | 0.519 | 1.097 | 0.350–0.420 |
+| load200 | Load 200 sessions | 11.669 | 13.501 | 15.610 | 11.481–11.748 |
+| save200 | Edit one draft and save 200 sessions | 14.096 | 15.205 | 17.009 | 14.015–14.332 |
+| empty | Open an empty workspace | 4.043 | 5.244 | 7.179 | 4.034–4.056 |
+| restore | Open a workspace with 101 sessions | 18.445 | 24.350 | 31.598 | 18.359–18.611 |
+| search | Open search with ⌘K | 8.566 | 11.891 | 13.068 | 8.501–8.698 |
+| filter | Paste a keyword to filter down to 1 session | 3.865 | 4.348 | 5.523 | 3.807–3.950 |
+| switch | Press Enter to switch to a session with 200 messages | 20.546 | 25.608 | 33.124 | 20.442–20.628 |
+| scroll | Scroll up 480 points in a long session | 1.437 | 2.448 | 3.640 | 1.410–1.450 |
+| input | Type one character in a long session | 0.694 | 1.162 | 6.841 | 0.682–0.712 |
+| flush | Commit a snapshot when the draft timer fires | 6.401 | 8.851 | 11.980 | 6.362–6.449 |
 
-## 测了什么
+## What we measured
 
-**[SQLite](../../../ext/kavo-native/src/store/tests/perf.rs)**　临时文件库，每条会话 10 轮，每轮包含提问、工具结果和回复。1 条和 200 条会话的初始 JSON 分别为 12,731 和 2,493,203 字节。每次改一份草稿，先写后读，各自重新打开连接，计入[快照校验、序列化和事务](../../../ext/kavo-native/src/store.rs)。构造输入和回读比对放在计时外。保留系统文件缓存，不含 JS 桥接或排队。
+**[SQLite](../../../ext/kavo-native/src/store/tests/perf.rs)** Temporary file library. Each session has 10 rounds, with each round consisting of questions, tool results, and responses. The initial JSON sizes for 1 and 200 sessions are 12,731 and 2,493,203 bytes, respectively. Each time, a draft is created, written, and then read. Each connection is reopened, and this is recorded in [Snapshot verification, serialization, and transactions](../../../ext/kavo-native/src/store.rs). The construction of input and read comparisons is recorded separately. System file caching is retained, without any JS bridging or queuing.
 
-**[工作区](../../../tests/perf/workspace.ts)**　用 NSH 无界面测试打开[正式入口](../../../App.tsx)，固定 macOS、1512 × 949 点、中文、深色。每次使用新引擎和预生成的内存数据。历史样本含 100 条各 10 轮的会话和 1 条 100 轮的会话，共 2,200 条消息。先显示短会话，粘贴仅在长会话最后一条回复出现的词，回车切换、上滚、输入，再触发保存。使用[隔离环境](../../../tests/test.sh)，不访问日常数据库，不启动执行端。
+**[Workspace](../../../tests/perf/workspace.ts)** Use the NSH interface without a GUI to open the [official entry point](../../../App.tsx). The configuration is fixed for macOS, with a resolution of 1512 × 949, Chinese language, and dark colors. Each time, a new engine and pre-generated memory data are used. The historical samples include 100 sessions, each with 10 rounds of conversations, and 1 session with 100 rounds of conversations, totaling 2,200 messages. First, display the short sessions. The text to be pasted is the word that appears in the last reply of the long sessions. Use the Enter key to switch between modes, scroll up, and input text. Then trigger the save operation. Use the [isolated environment](../../../tests/test.sh), without accessing the regular database or starting the backend.
 
-- `empty`、`restore` 从 `open` 到工作区就绪。交互计时包含测试驱动和界面更新。无界面环境不测桌面进程冷启动、屏幕绘制或帧率。
-- `switch` 包含[切换触发的快照提交](../../../components/workspace/daily.ts)。`input` 只测输入。测 `flush` 时将应用时钟快进 120 ms，用驱动的真实时钟计到替身收到快照，排除等待和实际落盘。两组数据规模不同，不能相加估算端到端耗时。
+- `empty`, `restore` – from `open` to workspace readiness. Interaction timing includes the test driver and interface updates. In a no-interface environment, there is no testing of desktop process cold starts, screen rendering, or frame rate.
+- The `switch` function includes [snapshot submission triggered by switching](../../../components/workspace/daily.ts). The `input` function is only used for testing inputs. When testing `flush`, a 120 ms fast forward is applied to the timer. The actual time taken for the test double to receive the snapshot is calculated using the driver’s real clock. This eliminates the impact of waiting time and actual disk writing time. Since the scale of the two sets of data is different, they cannot be added together to estimate the end-to-end time.
 
-## 后续优先复测
+## Priorities for retesting
 
-- [保存](../../../ext/kavo-native/src/store.rs)会解析新旧快照并写入整个工作区。只改一份草稿时，从 1 条会话到 200 条会话，保存 p50 从 0.372 ms 增至 14.096 ms。调整存储或自动保存时同时复测两种规模。
-- [搜索](../../../components/workspace/daily/Navigation.tsx)打开列表、按正文筛选、切换长会话分别测量。切换的 p50 为 20.546 ms，包含[对话内容](../../../components/workspace/Conversation.tsx)更新和快照提交，单凭此数值无法区分两者各自的开销。
+- The [save](../../../ext/kavo-native/src/store.rs) operation will parse the old and new snapshots and write them to the entire workspace. When only one draft is modified, from session 1 to session 200, the save time increased from 0.372 ms to 14.096 ms at session p50. Both storage adjustments and automatic saves involve retesting on both scales.
+- [Search](../../../components/workspace/daily/Navigation.tsx) opens the list, filters by main text, and switches between long conversations. The p50 for the switch is 20.546 ms, including updates to [conversation content](../../../components/workspace/Conversation.tsx) and snapshot submissions. This single value does not allow for a distinction between their respective costs.
 
-## 首次对照 · c4e67b293
+## First comparison · c4e67b293
 
-同日用相同脚本对新侧栏与工具栏版本再测 3 轮。下面列出工作区入口和一项未改动的存储操作，单位为 ms。
+On the same day we ran the same script for 3 more rounds on the new sidebar and toolbar. The workspace entry points and one unchanged storage operation are shown below in ms.
 
-| 操作 | 基线 p50 | 新版 p50 | 差值 | 变化 | 新版三轮 p50 范围 |
+| Operation | Baseline p50 | New version p50 | Difference | Change | New version of three-run p50 range |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 打开空工作区 | 4.043 | 4.512 | +0.469 | +11.6% | 4.470–5.187 |
-| 打开 101 条会话的工作区 | 18.445 | 18.813 | +0.368 | +2.0% | 18.787–20.775 |
-| ⌘K 打开搜索 | 8.566 | 8.679 | +0.113 | +1.3% | 8.616–9.821 |
-| 回车切换到 200 条消息的会话 | 20.546 | 20.199 | -0.347 | -1.7% | 20.078–22.126 |
-| 修改一份草稿并保存 200 条会话 | 14.096 | 14.980 | +0.884 | +6.3% | 14.229–15.197 |
+| Open an empty workspace | 4.043 | 4.512 | +0.469 | +11.6% | 4.470–5.187 |
+| Open a workspace with 101 sessions | 18.445 | 18.813 | +0.368 | +2.0% | 18.787–20.775 |
+| Open search with ⌘K | 8.566 | 8.679 | +0.113 | +1.3% | 8.616–9.821 |
+| Press Enter to switch to a session with 200 messages | 20.546 | 20.199 | -0.347 | -1.7% | 20.078–22.126 |
+| Edit one draft and save 200 sessions | 14.096 | 14.980 | +0.884 | +6.3% | 14.229–15.197 |
 
-空工作区的 p50 增加了 0.469 ms。两次测量之间存储代码没有变化，保存 p50 仍相差 0.884 ms。这两组按版本先后运行，后台负载可能不同，无法把差异全部归因于界面改动。
+The p50 time for an empty workspace has decreased by 0.469 milliseconds. There was no change in the code stored between the two measurements, and the difference in p50 time after saving is still 0.884 milliseconds. These two sets of runs were executed in the order of their versions, and the background load may have differed. Therefore, it is not possible to attribute the entire difference to changes in the interface design.
 
-## 原生补测
+## Additional native tests
 
-2026-12-27（UTC+8），同一台 M5，应用代码为 `c12c0fea0b1ff32401545814f0c17ae4c653d63b`。使用 [NSH macOS Release 宿主](../../../tests/perf/native.mjs)，关闭构建时的符号剥离，保留优化。每次启动用独立临时目录和真实 SQLite。只用合成数据，没有访问日常会话、真实 CLI 或模型服务。以下结果独立于上面的无界面测试。
+2026-12-27 (UTC+8), the same M5 device. The application code is `c12c0fea0b1ff32401545814f0c17ae4c653d63b`. The [NSH macOS Release Host](../../../tests/perf/native.mjs) was used; symbol stripping during compilation was disabled, and optimization was retained. Each startup uses a separate temporary directory and a real SQLite instance. Only synthetic data was used; no access to daily sessions, real CLI, or model services was performed. The following results are independent of the previous non-interface tests.
 
-下表以 `bun run perf:native` 串行复测为准。另记首次分项测量作对照，首次内存采样期间有独立进程验证发送脚本。两次使用相同的应用代码和负载。
+The following table is based on the serial test with `bun run perf:native`. Note that the first item measurement is for comparison purposes. During the first memory sampling, there was an independent process to verify the sending script. Both tests used the same application code and load.
 
-### 发送链路
+### Send path
 
-**续轮发送至首段正文进入界面状态的 p50，Codex 为 1.452 ms，OpenCode 为 52.076 ms。** 两端均使用已选好的 `local/basic` 模型。每端在空库新建独立对话，首轮单列，连续发送 23 轮丢弃前 3 轮，再交替延迟正文和终态各 3 轮。两端各 30 轮都收到预期正文并完成保存。数字均为 ms。
+**The time taken for the next round to enter the interface state for p50 is 1.452 ms for Codex, and 52.076 ms for OpenCode.** Both ends use the selected `local/basic` model. A separate conversation is created for each end in an empty library. The first round is listed separately, followed by 23 consecutive rounds. The first 3 rounds are discarded, and then 3 rounds each for delaying the main text and the final state. Both ends receive the expected main text after 30 rounds each. All numbers are in milliseconds.
 
-| 执行端 | 样本 | Kavo 准备 | Kavo 收尾 | 本地两段合计 | 替身处理 | 混合耗时 | 发送至首段 | 发送至保存完成 |
+| Backend | Sample | Kavo Preparation | Kavo Ending | Local two paragraphs combined | Test double processing | Mixed Time Consumption | Send to first chunk | Send to completed save |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Codex | 首轮 × 1 | 0.582 | 0.566 | 1.148 | 0.029 | 117.408 | 117.999 | 118.585 |
-| Codex | 续轮 p50 | 0.563 | 0.466 | 0.999 | 0.014 | 0.889 | 1.452 | 1.935 |
-| Codex | 续轮 p95 | 0.657 | 0.581 | 1.304 | 0.022 | 1.018 | 1.638 | 2.339 |
-| OpenCode | 首轮 × 1 | 0.597 | 0.543 | 1.140 | 0.790 | 51.974 | 51.691 | 53.904 |
-| OpenCode | 续轮 p50 | 0.755 | 0.671 | 1.481 | 0.708 | 52.418 | 52.076 | 54.548 |
-| OpenCode | 续轮 p95 | 0.949 | 0.871 | 1.623 | 1.039 | 54.190 | 54.286 | 57.552 |
+| Codex | First turn × 1 | 0.582 | 0.566 | 1.148 | 0.029 | 117.408 | 117.999 | 118.585 |
+| Codex | Follow-up p50 | 0.563 | 0.466 | 0.999 | 0.014 | 0.889 | 1.452 | 1.935 |
+| Codex | Follow-up p95 | 0.657 | 0.581 | 1.304 | 0.022 | 1.018 | 1.638 | 2.339 |
+| OpenCode | First turn × 1 | 0.597 | 0.543 | 1.140 | 0.790 | 51.974 | 51.691 | 53.904 |
+| OpenCode | Follow-up p50 | 0.755 | 0.671 | 1.481 | 0.708 | 52.418 | 52.076 | 54.548 |
+| OpenCode | Follow-up p95 | 0.949 | 0.871 | 1.623 | 1.039 | 54.190 | 54.286 | 57.552 |
 
-- **本地两段**　[从调用发送到进入适配器](../../../tests/perf/Send.tsx)，包括项目校验、程序路径解析、提交待发送记录。适配器返回后到 [`app.send` 完成](../../../components/workspace/daily.ts)，包括更新消息和最终提交。这两段可以明确归到客户端，适配器内部也有客户端工作。
-- **替身处理**　[对端](../../../tests/perf/peer.py)用单调时钟从读完正文请求计到准备返回终态，含生成及输出正文、主动等待。进程启动、握手、终态写出都在此区间之外。
-- **混合耗时**　每轮从适配器进入到返回，扣除同轮替身处理时间。包括 Rust 校验与回执、进程和管道、协议处理、事件桥接及调度。三类时间逐轮相加等于总计，各列分位数独立计算，不能横向相加。首段是重叠的观察点，未测到屏幕呈现。
+- **Two local sections** [From the call sent to the entry adapter](../../../tests/perf/Send.tsx): This includes project validation, program path resolution, and the submission of the records to be sent. After the adapter returns, it will reach the point where [`app.send` is completed](../../../components/workspace/daily.ts). This includes the update messages and the final submission. These two sections can be clearly categorized as client-related. There is also client-side functionality within the adapter.
+- **Test Double Processing** The [partner side](../../../tests/perf/peer.py) uses a monotonic clock to count the requests from the time the text is read until the time of returning to the final state. This includes generating and outputting the text, as well as the active waiting phase. The process of starting, handshaking, and writing the final state all occur outside this interval.
+- **Mixed Time Consumption** For each round, deduct the processing time for test doubles from the time spent by the adapter during entry and return. This includes Rust verification and receipt, processes and pipelines, protocol processing, event bridging, and scheduling. The total time for these three categories is added together to obtain the total time. Each category is calculated independently and cannot be added horizontally. The first section describes overlapping observation points, which have not been measured and are not shown on the screen.
 
-单独试跑时，两端的续轮首段 p50 分别为 1.493 和 50.970 ms。两次结果接近。串行复测的续轮差距主要出现在适配器进入到界面收到 `started`，p50 分别为 0.854 和 50.595 ms。[Codex](../../../ext/kavo-native/src/codex.rs) 可复用进程，取得轮次编号后通知。[OpenCode](../../../ext/kavo-native/src/acp/turn.rs) 每轮启动连接、恢复会话、写出请求后通知。两端的启动策略和事件含义不同。此处值得单独排查进程与握手，不能据此推算真实模型速度。
+Separate trials gave first-text p50 values of 1.493 and 50.970 ms on resumed turns, close to the other run. In serial retests most of the gap occurred between adapter entry and UI receipt of `started`, with p50 values of 0.854 and 50.595 ms. [Codex](../../../ext/kavo-native/src/codex.rs) can reuse a process and signals after obtaining a turn ID. [OpenCode](../../../ext/kavo-native/src/acp/turn.rs) connects, restores the session, and writes the request before signaling on every turn. Startup strategies and event semantics differ. Investigate processes and handshakes separately. These timings cannot establish live model speed.
 
-| 替身额外等待 1.5 s，取 3 次中位数 | 替身收到请求至准备输出正文 | 替身处理全程 | 发送至首段 | 首段至适配器返回 | 发送至保存完成 |
+| Test double: additional wait time of 1.5 seconds, take the median of 3 times. | Test Double: Received request for outputting the main text. | Test Double Processing Process | Send to first chunk | First paragraph to adapter return | Send to completed save |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Codex 推迟正文 | 1504.632 | 1504.821 | 1511.138 | 0.516 | 1514.057 |
-| Codex 推迟终态 | 0.084 | 1504.274 | 5.993 | 1504.906 | 1514.725 |
-| OpenCode 推迟正文 | 1505.715 | 1505.845 | 1568.965 | 4.155 | 1574.345 |
-| OpenCode 推迟终态 | 0.681 | 1505.729 | 68.328 | 1507.890 | 1583.132 |
+| Codex has delayed the main text. | 1504.632 | 1504.821 | 1511.138 | 0.516 | 1514.057 |
+| Codex Postponed State | 0.084 | 1504.274 | 5.993 | 1504.906 | 1514.725 |
+| OpenCode: Postpone the main text | 1505.715 | 1505.845 | 1568.965 | 4.155 | 1574.345 |
+| OpenCode Postponed State | 0.681 | 1505.729 | 68.328 | 1507.890 | 1583.132 |
 
-只推迟终态时，两端的首段都先进入界面状态，最终保存等到终态后才完成。首段按本轮第一条非空助手正文计，排除连接、轮次编号和用户原文。测量使用精简窗口，不含模型列表加载、输入框操作、正文排版和绘制。
+Only the final state is postponed. The first paragraphs at both ends enter the interface state first, and the final saving is only completed after reaching the final state. The first paragraph is calculated based on the first non-empty assistant text in this round, excluding connections, round numbers, and the user's original text. The measurement uses a simplified window, without model list loading, input box operations, text layout, and rendering.
 
-### 原生窗口滚动
+### Native window scrolling
 
-用[正式入口](../../../App.tsx)加载[临时历史库](../../../ext/kavo-native/src/store/tests/perf.rs)，窗口默认尺寸 1420 × 890 点，NSH 报告 120 Hz。先做下方内存测试，再在同一窗口滚动。长会话含 100 轮共 200 条消息，回复带 Markdown。[驱动](../../../tests/perf/desktop.ts)从底部开始，每次滚动 480 点，每 8 次反向，连续执行 30 秒，重复 3 轮。
+Load the [temporary history library](../../../App.tsx) via the [official entry point](../../../ext/kavo-native/src/store/tests/perf.rs)". The default window size is 1420 × 890 pixels, with an NSH report rate of 120 Hz. First, perform a memory test in the same window, followed by scrolling within the window. The long session consists of 100 rounds, totaling 200 messages. The responses include Markdown formatting. The [driver](../../../tests/perf/desktop.ts) starts from the bottom, with each scroll being 480 pixels. The reverse direction occurs every 8 scrolls. This sequence is repeated for 30 seconds, with 3 rounds of repetition.
 
-| 轮次 | 秒 | 滚动次数 | 有效读数 | 更新 FPS 中位数 | 帧 p95 中位数 ms | 最高 p95 ms | 最长帧 ms | 最高超预算比例 |
+| Run | Seconds | Number of scrollings | Valid readings | Update FPS median value | Frame p95 Median ms | Highest p95 ms | Longest frame in milliseconds | Highest budget overage ratio |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | 30.251 | 66 | 27 | 86 | 1.13 | 1.18 | 5.94 | 0% |
 | 2 | 30.095 | 65 | 26 | 84 | 1.12 | 1.21 | 6.00 | 0% |
 | 3 | 30.526 | 66 | 27 | 86 | 1.10 | 1.19 | 6.55 | 0% |
 
-NSH `--fps -v` 约每秒输出一次，帧耗时为最近 120 个更新帧占用主线程的时间。每轮舍弃最初 3 个读数，避免混入此前静置或回到底部的帧。表中 p95 是各采样窗口的 p95，再取中位数或最大值。串行复测的最长帧为 6.55 ms。首次分项测量的 p95 中位数为 1.03–1.10 ms，最长帧 9.33 ms，曾超过单次刷新预算 8.33 ms。
+NSH `--fps -v` reports about once a second. Frame times measure main-thread occupancy over the last 120 updated frames. Discard the first 3 readings in each run to exclude preceding idle frames or the return to the bottom. The table gives the median or maximum of the p95 values from individual sampling windows. The longest frame in the serial retest took 6.55 ms. Initial separate measurements had median p95 of 1.03–1.10 ms and a longest frame of 9.33 ms, exceeding the 8.33 ms refresh budget.
 
-更新 FPS 只数内容有变化的刷新，受自动滚动步间停顿影响。不能用 120 减去它推断丢帧。这里没有屏幕逐帧呈现时间，[Apple 卡顿率目标](../../perf/EVALUATION.md#2-真实窗口与资源)仍未验证。
+The update of FPS involves only those changes that affect the number of frames. This is affected by the pause between automatic scrolling. It’s not possible to calculate the number of lost frames by subtracting 120 from it. There is no time information for each frame on the screen, and the [Apple stuttering rate target](../../perf/EVALUATION.md#2-real-windows-and-resources) has not yet been verified.
 
-### 长时间运行与内存
+### Long runs and memory
 
-原生宿主连续运行约 6 分半，其中前约 5 分钟测内存。先静置 60 秒，再在 20 条和 200 条消息的会话之间切换 50 次（25 个往返），回到长会话后静置 60 秒。连续 3 轮，核对每次切换后的消息节点。窗口组两个执行端的启动数均为 0。
+The native host continued to run for about 6 and a half minutes. During the first 5 minutes, memory was measured. First, let it sit for 60 seconds. Then, switch between 20 and 200 messages 50 times (25 round-trips). After that, let it sit for another 60 seconds before returning to the long session. Over 3 rounds, verify the message nodes after each switch. The number of instances for both execution ends in the window group is 0.
 
-| 累计切换 | 本轮峰值 MB | 静置末尾 MB | 峰值 CPU | 静置 CPU | 切换期间最高帧 p95 ms |
+| Total switches | This round’s peak value in MB | Reserve the last MB | Peak CPU | Standby CPU | Maximum frame during the transition period: p95 ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0 | 84.3 | 65.1 | 22% | 3% | — |
 | 50 | 162.9 | 162.0 | 28% | 2% | 29.65 |
 | 100 | 193.7 | 162.8 | 38% | 3% | 33.46 |
 | 150 | 240.0 | 164.4 | 33% | 3% | 32.56 |
 
-内存为宿主进程的 physical footprint，1 MB = 1,000,000 字节。CPU 以一个核心为 100%，包含性能监视器开销。峰值取本轮切换及随后静置的最高采样值，可能漏掉短峰。静置值为最后 5 个读数的中位数。初始一行包含窗口刚就绪时的采样。
+The memory represents the physical footprint of the host process; 1 MB equals 1,000,000 bytes. The CPU usage is calculated based on 100% of a single core, and this includes the overhead of the performance monitor. The peak value is taken as the highest sampling value during the current round of switching and subsequent idle time periods; short peaks may be missed. The idle time value is the median of the last 5 readings. The initial row contains the samples when the window becomes ready.
 
-两次运行共 6 轮，切换期间最高帧 p95 均超过 29 ms，明显高于滚动。后续排查见[会话切换复测](#会话切换复测)。
+There were 6 rounds of execution. During the switching period, the highest p95 of the frame exceeded 29 ms, which is significantly higher than that of scrolling. For further investigation, refer to [Session Switching Re-test](#session-switching-retest).
 
-串行复测末轮静置内存比初始高 99.3 MB，其中 96.9 MB 出现在前 50 次切换，随后 100 次仅再增 2.4 MB。首次分项测量的四个静置值依次为 64.8、151.3、154.7、143.9 MB，峰值为 222.8 MB。两次都观察到首轮切换后占用明显抬高、各轮峰值递增，静置值的后续增长没有稳定复现。当前数据不足以判定泄漏。
+The memory usage in the last round of serial re-tests is 99.3 MB higher than the initial value. Of this total, 96.9 MB was used in the first 50 switching cycles, and only an additional 2.4 MB was added in the following 100 switching cycles. The four individual values measured in the first test were 64.8, 151.3, 154.7, and 143.9 MB, with the peak value reaching 222.8 MB. It was observed that the memory usage increased significantly after the first switching cycle, and the peak values increased with each subsequent cycle. However, the subsequent increase in memory usage did not follow a consistent pattern. The current data is insufficient to determine the nature of the issue.
 
-## 会话切换复测
+## Session switching retest
 
-2026-12-27（UTC+8），同一台 M5、NSH 0.8.1、120 Hz。复用 `bun run perf:native desktop` 的[切换与滚动脚本](../../../tests/perf/desktop.ts)、临时库和[统计方法](../../../tests/perf/native.mjs)。每个版本用一个新的 macOS Release 宿主。沿用上文的 3 轮各 50 次切换和 60 秒静置。全程使用本地合成记录，右栏关闭。
+2026-12-27 (UTC+8), same device, M5, NSH 0.8.1, 120 Hz. Reuse the [switching and scrolling script](../../../tests/perf/desktop.ts), temporary libraries, and [statistical methods](../../../tests/perf/native.mjs) associated with `bun run perf:native desktop`. Each version uses a new macOS release host. Continue with the 3 rounds of 50 transitions each, followed by a 60-second pause. Use local synthetic records throughout the process; the right column is disabled.
 
-**比较版本时分两步看。** 原生基线用的是 `c12c0fea0`。到本次改前的 `43ddae960`，已有的 `f0b970bd1` 把长会话改成了只挂载可见及邻近轮次的列表。改后指在 `43ddae960` 上保留[工作区外框和标题栏](../../../App.tsx)，[减少每条回复的视图层级，按需创建复制和引用图标](../../../components/workspace/Conversation.tsx)。输入框、审批和右栏继续按会话创建，以隔离输入、授权和文件预览。
+**The comparison of versions should be done in two steps.** The native baseline used `c12c0fea0`. After the modification, it became `43ddae960`. The existing `f0b970bd1` changed long conversations into a list of visible and adjacent rounds. After the modification, the [workarea border and title bar](../../../App.tsx) was retained in `43ddae960`. The [view level of each reply was reduced, and copy and reference icons were created as needed](../../../components/workspace/Conversation.tsx). The input box, approval section, and right column continued to be organized by conversation, separating input, authorization, and file preview.
 
-### 同一负载下的结果
+### Results under the same load
 
-**本次改动把三轮中最高的帧 p95 从 17.66 降至 12.26 ms（−30.6%）。** 这仍高于 120 Hz 的 8.33 ms 刷新预算。这里取切换期间所有滚动窗口中最高的主线程帧 p95。一次切换可能跨多帧，不能把这个数当作点击响应时间。
+**This change reduces the highest frame, p95, in the three-run vehicle from 17.66 ms to 12.26 ms (a decrease of −30.6%).** This still exceeds the 8.33 ms refresh budget of 120 Hz. Here, we take the highest frame of the main thread among all scrolling windows during the transition period, denoted as p95. A single transition may span multiple frames, so this number should not be considered as the click response time.
 
-| 版本 | 累计切换 | 最高帧 p95 ms | 峰值 MB | 静置 MB | 峰值 / 静置 CPU | 切换 items 中位 | 静置 JS 堆 MB | 静置节点 |
+| Version | Total switches | Highest frame p95 (ms) | Peak (MB) | Idle (MB) | Peak value / Standstill CPU | Median items per switch | Idle JS heap (MB) | Standing node |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 改前 | 0 | — | 55.0 | 48.8 | 18% / 4% | — | 2.3 | 345 |
-| 改前 | 50 | 17.66 | 105.9 | 73.3 | 21% / 4% | 153 | 2.3 | 345 |
-| 改前 | 100 | 17.02 | 111.7 | 66.5 | 22% / 3% | 152 | 2.3 | 345 |
-| 改前 | 150 | 14.55 | 106.8 | 72.1 | 22% / 3% | 150 | 2.3 | 345 |
-| 改后 | 0 | — | 54.6 | 47.4 | 22% / 3% | — | 2.2 | 305 |
-| 改后 | 50 | 11.94 | 105.2 | 66.0 | 18% / 3% | 112 | 2.2 | 305 |
-| 改后 | 100 | 11.97 | 98.4 | 68.6 | 20% / 4% | 111 | 2.2 | 305 |
-| 改后 | 150 | 12.26 | 104.0 | 70.9 | 19% / 4% | 113 | 2.2 | 305 |
+| Before | 0 | — | 55.0 | 48.8 | 18% / 4% | — | 2.3 | 345 |
+| Before | 50 | 17.66 | 105.9 | 73.3 | 21% / 4% | 153 | 2.3 | 345 |
+| Before | 100 | 17.02 | 111.7 | 66.5 | 22% / 3% | 152 | 2.3 | 345 |
+| Before | 150 | 14.55 | 106.8 | 72.1 | 22% / 3% | 150 | 2.3 | 345 |
+| After | 0 | — | 54.6 | 47.4 | 22% / 3% | — | 2.2 | 305 |
+| After | 50 | 11.94 | 105.2 | 66.0 | 18% / 3% | 112 | 2.2 | 305 |
+| After | 100 | 11.97 | 98.4 | 68.6 | 20% / 4% | 111 | 2.2 | 305 |
+| After | 150 | 12.26 | 104.0 | 70.9 | 19% / 4% | 113 | 2.2 | 305 |
 
-`items` 是 NSH 最近 5 秒每次界面提交平均产生的挂载操作数，表中取切换期间各读数的中位数。静置列取最后 5 个读数的中位数。改前部分静置和滚动时段还运行了独立诊断进程。两版都在静置中段采集原生堆摘要。小幅差值可能受负载和采样时机影响。
+`items` represents the average number of mount operations generated per interface submission in the last 5 seconds by NSH. The median of each reading during the switching period is taken from the table. The median of the last 5 readings in the “Standby” column is also calculated. Before this change, independent diagnostic processes were also running during the “Standby” and “Scrolling” periods. Both versions collected native heap summaries during the “Standby” period. Small differences may be due to factors such as load and sampling timing.
 
-**大部分内存改善发生在本次改动之前。** 从原生基线到改前再到改后，三轮最高采样值依次为 240.0、111.7、105.2 MB，末轮静置为 164.4、72.1、70.9 MB。扣除各自初始静置值，150 次后的增量依次为 +99.3、+23.3、+23.5 MB。此次减少了挂载操作和峰值，未观察到静置增量改善。
+**Most of the memory improvements occurred before this change.** From the native baseline to the state before the modification, and then to the state after the modification, the maximum values for the three rounds were 240.0, 111.7, and 105.2 MB, respectively. After the final round, the values were 164.4, 72.1, and 70.9 MB. After deducting the initial resting values, the increments after 150 rounds were +99.3, +23.3, and +23.5 MB, respectively. This time, there was a reduction in the mounting operations and peak values; no improvement was observed in the resting increments.
 
-切换后各滚动 3 轮，三轮帧 p95 中位数由 0.37、0.33、0.40 ms 升至 0.48、0.43、0.52 ms，最高 p95 由 0.98 变为 0.99 ms。最长帧由 8.65 变为 5.54 ms。两次完整测试中 Codex 和 OpenCode 的启动次数均为 0。
+After switching, both versions scrolled for 3 rounds. Median frame p95 rose from 0.37, 0.33, and 0.40 ms to 0.48, 0.43, and 0.52 ms. The highest p95 went from 0.98 to 0.99 ms. The longest frame went from 8.65 to 5.54 ms. Both complete tests recorded 0 Codex and OpenCode launches.
 
-### 为什么会卡，内存留在哪里
+### What causes stalls and where does memory remain allocated?
 
-为单独验证长列表的影响，固定 `43ddae960` 的其他代码，只替换 `Conversation.tsx`，分别取引入虚拟列表的提交前后两个版本。每次新开宿主，等待 4.2 秒，执行 50 次切换，再静置 11.5 秒。各跑一次，末尾内存仍取最后 5 个读数的中位数。这组短测只做组内比较。
+To individually verify the impact of long lists, fix other code that uses `43ddae960`. Only replace the `Conversation.tsx` file. Take two versions before and after introducing the virtual list. Each time a new host is started, wait for 4.2 seconds, perform 50 switching operations, and then let it sit for 11.5 seconds. Run this process once, and the median of the last 5 readings will be taken as the result. This set of short tests is only used for intra-group comparisons.
 
-| 正文实现 | 最高帧 p95 ms | 切换 items 中位 | 峰值 MB | 末尾 MB | 末尾节点 |
+| Text Implementation | Highest frame p95 (ms) | Median items per switch | Peak (MB) | Final MB | End Node |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `4e62f595d` 全部轮次 | 35.76 | 993 | 152.0 | 115.8 | 1,654 |
-| `f0b970bd1` 可见及邻近轮次 | 13.47 | 125 | 111.0 | 62.2 | 315 |
+| `4e62f595d` All Rounds | 35.76 | 993 | 152.0 | 115.8 | 1,654 |
+| `f0b970bd1` visible and adjacent rounds | 13.47 | 125 | 111.0 | 62.2 | 315 |
 
-同样的短测再跑本次改前和改后，最高帧 p95 从 13.78 降至 11.73 ms，挂载操作中位数从 149 降至 108，峰值从 114.9 降至 103.1 MB，末尾从 71.9 降至 69.0 MB。变化方向和完整测试一致，幅度有波动。
+The same short test was run again before and after the changes. The highest frame p95 decreased from 13.78 ms to 11.73 ms. The median time during the mounting operation decreased from 149 to 108. The peak value decreased from 114.9 to 103.1 MB. The final size decreased from 71.9 MB to 69.0 MB. The direction of the change is consistent with the overall test results, with some fluctuations in the magnitude.
 
-- **主线程反复拆装视图。** 改前用 macOS `sample` 采样，切换时可见 NSH 的 `Surface::drain`、`Mounter::detach` 和 `apply`，以及 AppKit 移除子视图和 Core Animation 提交。单独把 SQLite 保存换成空实现，保留快照序列化，50 次切换仍测到 12.79 ms 的最高帧 p95。仅减少写库无法解决这部分卡顿。
-- **旧节点会延迟回收。** NSH 0.8.1 的 `nsh-engine/src/lib.rs` 说明，带循环引用的已移除子树可能保留原生视图，等空闲时回收。改前首轮连续切换时采到过 2,644 个节点，静置后回到 345。节点数会回落，进程占用仍可能高于启动时。
-- **原生表扩容占了一部分。** 另开隔离宿主，在改前启用 `MallocStackLogging=lite`，用 `malloc_history -callTree -noContent` 对比启动和 80 次切换后静置 7 秒的存活分配。后者有 NSH 布局树、响应式状态、节点表扩容产生的约 3.27、3.14、2.36 MiB 的内存块，另有测试驱动 `nsh_testing::Screen` 的约 2.86 MiB 视图表。它们是单次分配的大小，不能相加当作进程净增量。此轮仅用于定位，未计入性能结果。
+- **The main thread repeatedly disassembles and assembles the view.** Previously, the macOS `sample` was used for sampling. During the switch, the NSH’s `Surface::drain`, `Mounter::detach`, and `apply` functions were observed. Additionally, AppKit’s subviews were removed, and Core Animation was disabled. The SQLite implementation was replaced with an empty implementation. Snapshot serialization was retained. Despite 50 switches, the highest frame p95 still measured 12.79 milliseconds. Simply reducing the write operations to the database did not resolve this lag.
+- **Old nodes will be recycled with a delay.** Description of `nsh-engine/src/lib.rs` in NSH 0.8.1: Subtrees with circular references may retain their original state, and will be reclaimed when idle. Previously, 2,644 nodes were processed during the first round of switching, and the number of nodes decreased to 345 after a period of inactivity. The number of nodes may decrease, and the process’s memory usage may still be higher than at the start.
+- **Native table expansion accounted for a portion of the total.** Another isolation host, with `MallocStackLogging=lite` enabled before the change. Use `malloc_history -callTree -noContent` to compare the startup state and the memory allocation after 80 switches and a 7-second pause. The latter includes the NSH layout tree, responsive states, and memory blocks generated by node table expansion, totaling approximately 3.27, 3.14, and 2.36 MiB. Additionally, there is about 2.86 MiB for the view table of the test-driven `nsh_testing::Screen`. These are the sizes of individual allocations and cannot be added together to represent the net increase in memory for the process. This measurement is only for identification purposes and is not included in the performance results.
 
-用 `heap -s --noContent` 核对每轮静置时的宿主。改前三轮各有 265 个 `NshView`，改后各有 225 个，两版各轮均只有 1 个 `NshTextView`。改后 JS 堆稳定，但原生堆中 `non-object` 分配从启动时的 14.7 MB 增至 24.5、25.7、26.1 MB。AppKit 的 `NSKeyValueDependency` 对象也从 1,302 个增至 3,422 个，合计约 0.11 MB，部分分配栈经过原生输入框布局。去掉测试驱动后的结果见[打包客户端内存](#打包客户端内存)。
+Check the idle host each round with `heap -s --noContent`. All three rounds had 265 `NshView` objects before and 225 after. Both versions had only 1 `NshTextView` every round. The JS heap stabilized after the change, but native `non-object` allocations rose from 14.7 MB at startup to 24.5, 25.7, and 26.1 MB. AppKit `NSKeyValueDependency` objects grew from 1,302 to 3,422, totaling about 0.11 MB. Some allocation stacks included native editor layout. See [packaged client memory](#packaged-client-memory) for results without the test driver.
 
-### 无界面对照
+### Headless comparison
 
-首次分别运行 `bun run perf`，搜索后回车切到长会话的 p50 从 11.422 降至 10.454 ms，空工作区却从 4.313 升至 4.984 ms。按[评测标准](../../perf/EVALUATION.md)再用两版源码副本交替运行[工作区样本](../../../tests/perf/workspace.ts)各 3 轮。下表取各轮 p50、p95 的中位数，单位为 ms，包含测试驱动耗时。
+Initial separate runs of `bun run perf` showed p50 for switching to a long session with Enter after search falling from 11.422 to 10.454 ms, while empty workspace p50 rose from 4.313 to 4.984 ms. Following the [evaluation rules](../../perf/EVALUATION.md), we alternated 3 runs of the [workspace samples](../../../tests/perf/workspace.ts) for each source copy. The table shows median p50 and p95 across runs in ms, including test driver overhead.
 
-| 操作 | 改前 p50 | 改后 p50 | 改前 p95 | 改后 p95 |
+| Operation | Before p50 | After p50 | Before p95 | After p95 |
 | --- | ---: | ---: | ---: | ---: |
-| 打开空工作区 | 5.222 | 5.208 | 5.513 | 5.711 |
-| 恢复 101 条会话 | 21.765 | 21.147 | 22.586 | 22.074 |
-| 回车切到长会话 | 11.585 | 11.065 | 13.032 | 11.876 |
-| 上滚 480 点 | 1.427 | 1.468 | 1.638 | 1.914 |
-| 输入一个字符 | 0.550 | 0.569 | 0.838 | 0.752 |
+| Open an empty workspace | 5.222 | 5.208 | 5.513 | 5.711 |
+| Restore 101 conversations | 21.765 | 21.147 | 22.586 | 22.074 |
+| Press Enter to switch to a long conversation. | 11.585 | 11.065 | 13.032 | 11.876 |
+| Scroll up 480 points | 1.427 | 1.468 | 1.638 | 1.914 |
+| Type one character | 0.550 | 0.569 | 0.838 | 0.752 |
 
-切换在三对测试中都更快，p50 降低 4.5%，p95 降低 8.9%。空工作区的 p50 增幅没有复现。上滚 p95 增加了 0.276 ms，后续调整列表时同时复测滚动与切换。
+The switch between the three pairs of tests is faster, with the p50 decreasing by 4.5% and the p95 decreasing by 8.9%. The increase in p50 for the empty workspace was not replicated. The p95 increased by 0.276 milliseconds when scrolling. These adjustments were also tested during subsequent list adjustments, including both scrolling and switching.
 
-## 打包客户端内存
+## Packaged client memory
 
-**去掉 NSH 测试驱动后，150 次切换的静置增量仍有 22.07 MB。** 2026-12-27（UTC+8），同机 macOS 27.0，NSH 0.8.1。本节改前为上一节优化后的工作区，改后只调整按钮的按下和选中样式。两版均基于 `43ddae960`。
+**After removing the NSH test driver, the incremental storage usage for 150 switch operations remains at 22.07 MB.** 2026-12-27 (UTC+8), macOS 27.0, NSH 0.8.1. Before this section was modified, it was an optimized version of the previous section. After the modification, only the style of button pressing and selection was adjusted. Both versions are based on `43ddae960`.
 
-### 如何复测
+### How to retest
 
 ```sh
-bun run perf:memory short   # 50 次，先检查辅助功能和采样
-bun run perf:memory         # 600 次，约 9 分钟，另计首次打包
-bun run perf:memory idle    # 同样的等待节奏，全程不切换
-bun run perf:memory long    # 6,000 次，末次静置 30 秒后再等 60 秒
-bun run perf:memory long-idle  # 长测的空闲对照
-bun run perf:memory pages      # 6,000 次，最短间隔 50 ms，分解默认分配区的碎片
-bun run perf:memory pages-idle # 同样的采样步骤，不点击
+bun run perf:memory short   # 50 switches to check accessibility and sampling first
+bun run perf:memory         # 600 switches, about 9 minutes plus initial packaging
+bun run perf:memory idle    # Same waiting schedule without switches
+bun run perf:memory long    # 6,000 switches, then a 30-second idle period and another 60 seconds
+bun run perf:memory long-idle  # Idle control for the long run
+bun run perf:memory pages      # 6,000 switches, 50 ms minimum interval, analyze default zone fragmentation
+bun run perf:memory pages-idle # Same sampling steps without clicks
 ```
 
-[脚本](../../../tests/perf/memory.sh)用 Rust 夹具生成临时 SQLite 库，给两条会话设置不同标题。直接启动 `nsh package --target macos` 构建的应用，使用独立目录。[外部观察进程](../../../tests/perf/memory.m)需要运行终端具有 macOS 辅助功能权限，仅在该应用窗口内点击两条会话，逐次核对 SQLite 的 `current`。应用内没有 `nsh test`、帧监视器或自动切换逻辑。实测的二进制中未找到 `nsh_testing` 符号。
+The [script](../../../tests/perf/memory.sh) uses a Rust framework to generate a temporary SQLite library, and sets different titles for two sessions. The application built using `nsh package --target macos` requires a separate directory for execution. The [external observation process](../../../tests/perf/memory.m) requires a terminal with macOS accessibility permissions. Two sessions are selected within the application window, and the value of `current` in SQLite is checked sequentially. There are no `nsh test`, frame monitors, or automatic switching logic within the application. The `nsh_testing` symbol was not found in the compiled binary.
 
-沿用 20 条与 200 条消息，右栏关闭，每 300 ms 切换一次。启动及第 50、100、150、600 次后静置 60 秒，第 300、450 次后静置 15 秒，均停在长会话。进程列为 `ri_phys_footprint` 最后 5 秒中位数，堆列为 `heap -s --noContent` 的已分配字节，碎片列为 `vmmap -summary` 的 `DIRTY+SWAP FRAG SIZE`。均换算为十进制 MB。各版本各跑一次，期间有独立对照进程和构建，系统回收时机会影响读数。
+Continue using the 20-item and 200-item options. The right column is turned off, and the items are switched every 300 milliseconds. After the start, and after the 50th, 100th, 150th, and 600th executions, it will be left idle for 60 seconds. After the 300th and 450th executions, it will be left idle for 15 seconds. In all cases, it will remain in a state of long-term inactivity. For the process listed as `ri_phys_footprint`, the median value of the last 5 seconds is used. For the heap column, which is represented as `heap -s --noContent`, the allocated bytes are used. For the fragmentation column, which is represented as `vmmap -summary`, the `DIRTY+SWAP FRAG SIZE` value is used. Convert all values to decimal MB format. Each version is run separately. During this process, there are independent verification steps and construction activities. The timing of system recycling affects the accuracy of the readings.
 
-### 22.07 MB 的来源
+### Where the 22.07 MB came from
 
-| 累计切换 | 空闲对照进程 | 改前进程 | 改后进程 | 改前已分配堆 | 改后已分配堆 | 改前碎片 | 改后碎片 |
+| Total switches | Idle Process Comparison | Process before | Process after | Allocated heap before | Allocated heap after | Former fragments | Revised fragments |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 36.21 | 36.36 | 36.37 | 15.99 | 15.92 | 6.14 | 6.55 |
 | 50 | 36.21 | 58.54 | 58.49 | 25.69 | 23.10 | 19.82 | 22.12 |
@@ -236,34 +236,34 @@ bun run perf:memory pages-idle # 同样的采样步骤，不点击
 | 450 | 35.82 | 59.72 | 52.38 | 31.83 | 25.82 | 18.77 | 16.88 |
 | 600 | 35.87 | 65.14 | 55.18 | 34.11 | 26.01 | 17.72 | 15.94 |
 
-**600 次后静置占用少了 9.96 MB，其中已分配堆少了 8.10 MB。** 从启动算起，静置增量从 28.79 降至 18.81 MB。内核记录的生命周期峰值从 103.52 降至 97.52 MB。对照组只等待，全程没有切换。三组所有采样点均有 223 个 `NshView` 和 1 个 `NshTextView`。
+**After 600 runs, the memory usage has decreased by 9.96 MB. Additionally, the allocated heap has reduced by 8.10 MB.** Since the start, the quiescent increment has decreased from 28.79 MB to 18.81 MB. The peak size of the kernel’s lifecycle has decreased from 103.52 MB to 97.52 MB. The control group only waited, with no switching occurring throughout the process. All three groups had 223 `NshView` instances and 1 `NshTextView` instance at all sampling points.
 
-优化前切换 150 次，已分配堆增加约 11.14 MB，分配器已占用的内存页中未被活跃分配使用的空间增加约 12.42 MB，余项约 −1.49 MB。三类数据分别采样，碎片列有舍入，差额只用于解释量级。首轮就出现了约 3,200、2,400、1,664 KiB 的大块，分别对应 NSH 响应式图、节点表和布局树的容量增长。它们包含在已分配堆内。
+The optimization process involved 150 switches. The allocated heap increased by approximately 11.14 MB. The memory pages occupied by the allocator also saw an increase of approximately 12.42 MB. The remaining amount was approximately -1.49 MB. The three types of data were sampled separately, and the discrepancies were rounded. The differences were used only for explaining the magnitude of the changes. In the first round, there were large chunks of data measuring 3,200 KiB, 2,400 KiB, and 1,664 KiB, respectively. These correspond to the capacity increases in the NSH responsive graph, node table, and layout tree. These are all included within the allocated heap.
 
-**Kavo 可以减少样式缓存。** NSH 0.8.1 的 `nsh-core/src/core/classes.rs` 每次应用状态样式对象都会构造规则列表，`core/components.rs` 的 `merge_user` 按列表地址缓存合并结果，达到 4,096 项才清空。频繁重建的附件、发送和模型按钮会反复插入等价规则。改用 [`motion-safe:active:scale-97`](../../../components/workspace/motion.ts) 和 [`selected:bg`](../../../components/workspace/daily/ModelPicker.tsx) 后可复用同一组规则。
+**Kavo can reduce the cache of styles.** In `nsh-core/src/core/classes.rs` of NSH 0.8.1, a rule list is generated each time a state style object is applied. The `merge_user` function in `core/components.rs` caches the merged results based on the list addresses. The cache is cleared only after 4,096 items have been processed. Attachments, send operations, and model buttons that are recreated frequently will insert equivalent rules repeatedly. After switching to [`motion-safe:active:scale-97`](../../../components/workspace/motion.ts) and [`selected:bg`](../../../components/workspace/daily/ModelPicker.tsx), the same set of rules can be reused.
 
-另开打包进程，启用 `MallocStackLogging=lite`，每 120 ms 切换一次。用 `malloc_history -callTree -noContent` 追踪存活分配。下表只看 `RawVec<nsh_core::tailwind::Rule>::grow_one` 的分配栈，单位为 KiB。跟踪器有额外开销，这组进程的占用单独处理。
+Start a separate packaging process, enable `MallocStackLogging=lite`, and switch between processes every 120 milliseconds. Use `malloc_history -callTree -noContent` to track memory allocations. The following table shows the allocation stack for `RawVec<nsh_core::tailwind::Rule>::grow_one`, in KiB units. The tracker has additional overhead; the memory usage of this process is handled separately.
 
-| 样式规则数组 | 启动 | 150 次 | 600 次 |
+| Style Rules Array | Launching | 150 times | 600 times |
 | --- | ---: | ---: | ---: |
-| 改前 | 99 | 1,579 | 6,027 |
-| 改后 | 97 | 97 | 97 |
+| Before | 99 | 1,579 | 6,027 |
+| After | 97 | 97 | 97 |
 
-单独打包不含 Kavo 的最小 NSH 应用，每 75 ms 重建一个按钮，600 次后静置 10 秒。用 `activeStyle` 时已分配堆从 8.25 增至 10.70 MB，同样的缩放改用样式类后从 8.23 增至 8.46 MB。两组都用窗口计数确认实际重建 600 次。
+The NSH application that is packaged separately and does not include Kavo has a button recreated every 75 milliseconds. After 600 such operations, it is paused for 10 seconds. Using `activeStyle`, the heap size has increased from 8.25 MB to 10.70 MB. Similarly, the size after scaling has increased from 8.23 MB to 8.46 MB using the style class. Both groups have window counts to confirm that 600 such operations were actually performed.
 
-**系统输入框也有持续增长。** 在没有 Kavo 业务代码的最小 NSH 应用中，分别重建控件 600 次。普通视图的 `NSKeyValueDependency` 数量从 892 变为 872，多行输入框从 1,049 增至 8,253，关掉自动聚焦后仍从 1,050 增至 8,251。再去掉 NSH，直接用 AppKit 创建、布局和移除 `NSScrollView + NSTextView`，同类对象从 221 增至 7,421，存活的滚动视图和文本框仍各 1 个。系统控件就能复现这一部分增长。Kavo 继续按会话重建编辑器，避免输入法组合、撤销和选区跨会话。
+**The system input box has also seen continuous growth.** A minimal NSH app without Kavo business logic recreated each control 600 times. The `NSKeyValueDependency` count changed from 892 to 872 for an ordinary view, from 1,049 to 8,253 for a multiline editor, and from 1,050 to 8,251 even with autofocus disabled. Removing NSH and using AppKit directly to create, lay out, and remove `NSScrollView + NSTextView` increased the count from 221 to 7,421 while just 1 scroll view and 1 text view remained live. System controls alone reproduce this growth. Kavo still recreates editors per session to isolate composition, undo, and selection.
 
-### 泄漏检查
+### Leak checks
 
-600 次主测试结束后，空闲对照、改前、改后分别报 19,856、19,936、19,856 字节，均来自 3 个系统连接引用环。改后 `NSKeyValueDependency` 从 1,272 个增至 9,711 个，等时空闲组起止均为 1,276 个。系统对象的增长需要持续观察。
+After 600 main tests, the idle comparison results showed 19,856, 19,936, and 19,856 bytes respectively for the pre-revision and post-revision stages. These values all came from 3 system connection reference rings. The number of `NSKeyValueDependency` values increased from 1,272 to 9,711 after the modification. The average number of idle objects remained stable at 1,276 throughout the process. The increase in the number of system objects requires continued monitoring.
 
-在跟踪分配栈的两组里，启动、150 次、600 次静置后各跑一次 `leaks --noContent --nostacks`。改前三次均为 26,496 字节，改后三次均为 26,400 字节。报告的根都是 3 个 `NSXPCConnection` 引用环。没有观察到随切换递增的失联分配。仍被缓存或系统持有的对象可以一直增长，不能只依据 `leaks` 排除这类问题。
+In the two groups of the trace allocation stack, after starting, 150 times, and 600 times of idle time, the command `leaks --noContent --nostacks` was executed once each time. The size of the files in the three instances before the change was 26,496 bytes, while after the change, it remained at 26,400 bytes. The root of the report consists of 3 reference cycles of `NSXPCConnection`. No detached allocations were observed as a result of the switch. Objects that are still cached or held by the system can continue to grow in size. This issue cannot be solely resolved by using `leaks`.
 
-### 延长到 1,800 次
+### Extending the run to 1,800 switches
 
-为检查增长趋势，两版各用新进程并行做一次压力测试。每 90 ms 切换，启动静置 7 秒，中间各静置 10 秒，末次静置 30 秒。每次都验证保存的会话编号。节奏比 600 次主测试快，只在下表内横向比较，单位为 MB。
+To check the growth trend, each version undergoes a stress test using a new process simultaneously. Switch every 90 milliseconds. Start with a 7-second pause, followed by 10-second pauses between each interval. The last pause should last 30 seconds. Always verify the session ID that is saved during each operation. The rhythm is faster than 600 main tests. Comparisons are only made horizontally within the following table, with units in MB.
 
-| 累计切换 | 改前进程 | 改后进程 | 改前已分配堆 | 改后已分配堆 |
+| Total switches | Process before | Process after | Allocated heap before | Allocated heap after |
 | ---: | ---: | ---: | ---: | ---: |
 | 0 | 37.05 | 36.32 | 16.10 | 16.10 |
 | 600 | 64.32 | 53.45 | 34.26 | 26.08 |
@@ -272,17 +272,17 @@ bun run perf:memory pages-idle # 同样的采样步骤，不点击
 | 1450 | 76.20 | 57.67 | 38.56 | 27.86 |
 | 1800 | 80.50 | 63.19 | 43.93 | 28.22 |
 
-改前从 1,200 到 1,450 次已分配堆回落 4.44 MB，符合有上限的缓存清理行为。改后从 600 到 1,800 次仍增长 2.14 MB。两版各采样点都保持 223 个 `NshView` 和 1 个 `NshTextView`，末次 `leaks` 均报 19,856 字节。末轮静置进程占用减少 17.30 MB，已分配堆减少 15.71 MB，生命周期峰值从 125.75 降至 108.28 MB。
+Before the change, allocated heap fell by 4.44 MB between switches 1,200 and 1,450, consistent with bounded cache eviction. After the change it still grew by 2.14 MB between 600 and 1,800 switches. Both versions retained 223 `NshView` and 1 `NshTextView` at each sample. Both final `leaks` reports showed 19,856 bytes. In the last idle period the process footprint fell by 17.30 MB and the allocated heap by 15.71 MB. Lifetime peak fell from 125.75 to 108.28 MB.
 
-### 切换 6000 次
+### 6,000 switches
 
-**增长集中在 AppKit 为多行输入框登记的依赖和回调。** 上一轮的 2.14 MB 是第 600 到第 1,800 次的已分配堆差值。本轮同一区间增长 2.47 MB，其中下表五类对象增加 1.40 MB，`CFSet (Value Storage)` 增加 0.54 MB。集合的容量会分段扩张。两轮是独立进程，不能把这次的字节数逐项套回上次。
+**The increase is mainly due to the dependencies and callbacks related to the multi-line input fields in AppKit.** The previous round’s 2.14 MB represents the difference between the allocated heap values from the 600th to the 1,800th position. In this round, the same range has increased by 2.47 MB. Among them, the five types of objects in the table have increased by 1.40 MB, and `CFSet (Value Storage)` has increased by 0.54 MB. The capacity of the collection will expand in segments. These two rounds are independent processes, and the byte count from this round cannot be directly applied to the previous round.
 
-2026-12-27（UTC+8），沿用优化后的打包客户端和两条空草稿会话。外部进程每次点击后核对 SQLite，最短间隔 90 ms。启动静置 7 秒，1,800 次后静置 15 秒，6,000 次后静置 30 秒再追加 60 秒，中间其他点各静置 10 秒。三组各跑一次，使用独立进程和临时库。空闲组按计划等待，去输入框组只将多行输入框替换为等高空视图，保留正文、工具栏、切换和保存。并行运行时各组到达采样点的时间略有不同。
+2026-12-27 (UTC+8), continued with the optimized packaged client and two empty draft sessions. External processes are checked every time a click occurs, with a minimum interval of 90 ms. The process starts and waits for 7 seconds, then waits for 15 seconds after 1,800 iterations, and after 6,000 iterations, it waits for 30 seconds followed by an additional 60 seconds. Other intervals between these stages are 10 seconds. Each of the three groups runs once, using separate processes and temporary databases. The idle groups wait as planned, while the input field groups only replace multiple lines of input fields with a flat view, preserving the main text, toolbar, switching, and saving functions. During parallel operation, the time each group reaches the sampling points varies slightly.
 
-进程列为静置占用，堆列为已分配内存。右三列均取正式客户端。五类对象包含 `NSKeyValueDependency`、`NSKeyValueDependencyContext`、`__NSMallocBlock__`、`__NSExactBlockVariable__` 和 `Swift._SetStorage<Gestures.RelationDefinition>`。按类汇总包含其他调用者，只用增量估计影响，已包含在堆列中。
+The processes are listed with their memory usage indicated in the heap column. The objects in the third column are from the official client. The five types of objects include `NSKeyValueDependency`, `NSKeyValueDependencyContext`, `__NSMallocBlock__`, `__NSExactBlockVariable__`, and `Swift._SetStorage<Gestures.RelationDefinition>`. A summary by class includes other callers; the impact is estimated only incrementally and is already included in the heap column.
 
-| 累计切换 | 正式进程 MB | 正式堆 MB | 去输入框堆 MB | 空闲堆 MB | 依赖对象 | 依赖上下文 | 五类对象 MB |
+| Total switches | Formal process MB | Formal heap MB | Go to the input box pile MB | Free Heap MB | Dependency Objects | Dependency Context | Five types of objects: MB |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 37.21 | 16.19 | 15.61 | 16.09 | 1,292 | 314 | 0.130 |
 | 600 | 60.34 | 26.23 | 24.40 | 15.95 | 9,723 | 3,313 | 0.834 |
@@ -292,120 +292,120 @@ bun run perf:memory pages-idle # 同样的采样步骤，不点击
 | 3,600 | 65.46 | 32.63 | 25.98 | 17.28 | 51,722 | 18,317 | 4.336 |
 | 4,800 | 67.44 | 34.59 | 26.20 | 17.28 | 68,534 | 24,318 | 5.739 |
 | 6,000 | 67.96 | 36.07 | 25.91 | 17.28 | 85,355 | 30,319 | 7.143 |
-| 再等 60 秒 | 68.29 | 36.65 | 26.48 | 17.86 | 85,358 | 30,320 | 7.143 |
+| After another 60 seconds | 68.29 | 36.65 | 26.48 | 17.86 | 85,358 | 30,320 | 7.143 |
 
-**到 6,000 次仍未趋稳。** 从第 600 次到第 6,000 次（末次静置 30 秒），正式版堆增长 9.83 MB，去掉输入框后增长 1.50 MB，空闲组增长 1.33 MB。用前两组增量之差估计，与输入框重建相关的增长约 **8.33 MB，平均每千次 1.54 MB**。分段看，600 → 3,600 次约 1.61 MB/千次，3,600 → 6,000 次约 1.46 MB/千次。每组只跑一轮，不能据此推断整个进程会一直线性增长。
+**Up to 6,000 times remain unstable.** From the 600th to the 6,000th iteration (with a final pause of 30 seconds), the heap size in the official version increased by 9.83 MB. After removing the input field, the increase was 1.50 MB, and the free memory increased by 1.33 MB. Based on the difference in increments between the first two groups, the increase related to the input field is approximately **8.33 MB**, which averages to 1.54 MB per thousand iterations. Looking at the intervals, from 600 to 3,600 iterations, the increase was approximately 1.61 MB per thousand iterations; from 3,600 to 6,000 iterations, the increase was approximately 1.46 MB per thousand iterations. Each group only ran once, so this cannot be used to infer a linear increase throughout the entire process.
 
-- 五类对象分别在前后两段增加 **1.168、1.170 MB/千次**。从第 600 次起累计增加 6.31 MB，包括 75,632 个依赖对象（2.42 MB）、27,006 个依赖上下文（0.86 MB）、两类 block 相关分配（合计 2.59 MB）和 5,400 个手势集合（0.43 MB）。同期集合存储另增 1.23 MB。去输入框组和空闲组的依赖对象分别只增 23 和 20 个。
-- 三组在第 2,400 到 3,600 次之间都新增了 5,496 个 `SVGAttribute` 和 4,182 个 `SVGPathCommand`，后续没有继续增长。用空闲组和去输入框组区分这次共同波动与按次累积的对象。
-- 追加 60 秒静置后，正式版的五类对象仅多 176 字节，没有释放前面累积的对象量。三组的堆都增加约 0.58 MB，其中 `icu::UnicodeSet` 及其列表、模式存储各组合计增加 0.40 MB。此时也在运行独立的项目检查。
-- 正式版各采样点均有 223 个 `NshView`、1 个 `NshTextView` 和 1 个 `NSScrollView`。启动、1,800 次和末次的 `leaks` 均为 20,016 字节，根均为 3 个 `NSXPCConnection` 引用环。空闲组的临时采样脚本在输出最后一行表格后汇总报错，已从落盘的三份报告核对，均为 19,984 字节。没有发现递增的失联分配，仍有引用的系统对象持续累积。
+- There are five categories of objects, with **1.168, 1.170 MB per thousand operations** added in the preceding and subsequent sections. Starting from the 600th operation, the cumulative increase is 6.31 MB, including 75,632 dependent objects (2.42 MB), 27,006 dependent contexts (0.86 MB), two types of block-related allocations (totaling 2.59 MB), and 5,400 gesture sets (0.43 MB). During the same period, the storage for collections also increased by 1.23 MB. The dependent objects in the input box group and the idle group each increased by only 23 and 20 respectively.
+- In groups 2,400 to 3,600, there were 5,496 new `SVGAttribute` elements and 4,182 new `SVGPathCommand` elements. There was no further increase in these numbers. The common fluctuations and the objects accumulated per instance were distinguished by dividing them into free groups and input-field groups.
+- After a 60-second pause, the official version of the five categories of objects has only increased by 176 bytes, and no additional objects have been released from the previous accumulation. The heap sizes of the three groups have increased by approximately 0.58 MB. Among them, the combination of `icu::UnicodeSet` and its lists and pattern storage has increased by 0.40 MB. At this time, an independent project check is also being performed.
+- In the official version, each sample point contains 223 instances of `NshView`, 1 instance of `NshTextView`, and 1 instance of `NSScrollView`. The initial, 1,800rd, and final `leaks` each measure 20,016 bytes, and the root structure consists of 3 reference cycles of `NSXPCConnection`. The temporary script files of the idle group are summarized in the last row of the table, and errors are reported. These files have been verified against three reports, and all measure 19,984 bytes. No incremental memory leaks were found, and the system objects with references continue to accumulate.
 
-#### 哪些对象没有回落
+#### Which object counts stayed high?
 
-单独启动打包客户端，启用 `MallocStackLogging=lite`，以 100 ms 为最短间隔，切换 3,000 次。取不含内容的内存图，用 `malloc_history -callTree -invert -noContent` 按类回查分配栈。跟踪会改变分配大小，这里只比较实例数。以下为 `NSKeyValueDependency` 的净增量，同一条栈只计一次。
+Start the packaging client separately, enable `MallocStackLogging=lite`. Switch the interval to 100 ms, and perform 3,000 such switches. Take the memory graph without content, and use `malloc_history -callTree -invert -noContent` to retrieve the allocation stack by category. The trace will show changes in allocation size; here, we only compare the number of instances. The following is the net increment of `NSKeyValueDependency`. The same stack is counted only once.
 
-| AppKit 分配路径 | 600 → 1,800 | 1,800 → 3,000 | 每次切换 |
+| AppKit Allocation Path | 600 → 1,800 | 1,800 → 3,000 | Every time the switch is turned |
 | --- | ---: | ---: | ---: |
-| 滚动视图布局 → `computedEffectiveCornerRadii` | 9,600 | 9,600 | 8 |
-| 滚动视图 → `_safeAreaInsetsForFrame:inSuperview:withAdaptivityAxis:` | 3,600 | 3,600 | 3 |
-| `NSTextFieldCell` 样式与材质 | 2,400 | 2,400 | 2 |
+| Scrolling view layout → `computedEffectiveCornerRadii` | 9,600 | 9,600 | 8 |
+| Scroll View → `_safeAreaInsetsForFrame:inSuperview:withAdaptivityAxis:` | 3,600 | 3,600 | 3 |
+| `NSTextFieldCell` Style and Material | 2,400 | 2,400 | 2 |
 | `NSCell _updateTableViewContextForControlView:` | 1,200 | 1,200 | 1 |
-| 其他 | 21 | 19 | < 0.02 |
+| Other | 21 | 19 | < 0.02 |
 
-[切换会话](../../../App.tsx)会重新创建[多行输入框](../../../components/workspace/daily/Composer.tsx)。NSH 0.8.1 的 `nsh-platform-macos/src/text_input.rs` 在 `place` 中挂载占位标签和滚动视图，AppKit 在挂载、布局时登记依赖。抽查一条圆角路径和一条标签路径，在 600、1,800、3,000 次的内存图里，分别查到相同的地址、分配栈和持有它们的依赖表。用 `leaks --trace` 看到的路径为 `NshView → _dependencyInfo → _dependencyMap → CFSet → NSKeyValueDependency`。地址可能复用，判断依据还包括同类对象总数、分配栈和对照组。
+[Switching sessions](../../../App.tsx) will recreate the [multi-line input fields](../../../components/workspace/daily/Composer.tsx). In NSH 0.8.1, the `nsh-platform-macos/src/text_input.rs` file uses placeholder labels and a scroll view in the `place` section. AppKit registers dependencies during the mounting and layout process. A round-corner path and a label path were examined. In memory diagrams with 600, 1,800, and 3,000 iterations, the same addresses, allocation stacks, and dependency tables were found. The paths observed using `leaks --trace` are `NshView → _dependencyInfo → _dependencyMap → CFSet → NSKeyValueDependency`. Address reuse is possible, and the decision-making criteria also include the total number of similar objects, the allocation stack, and the control group.
 
-两个 block 类的增长与 `NSKeyValueDependencyContext initWithInvalidationHandler:` 相关。600 次时，两个类各有 3,313 个实例经过该初始化方法。手势集合的栈经过 `NSScrollView _scrollViewDidMoveToWindow`。这些是系统为视图登记的依赖、回调和手势关系。Kavo 触发了反复重建，NSH 选择了原生控件及挂载方式，AppKit 管理上述依赖表。这些数据只覆盖本机的 macOS 27.0（26A5416b）。
+The growth of the two classes related to `NSKeyValueDependencyContext initWithInvalidationHandler:`. At 600 instances, each of these classes had 3,313 instances that used this initialization method. The stack of gesture collections was processed through `NSScrollView _scrollViewDidMoveToWindow`. These are the dependencies, callbacks, and gesture relationships registered by the system for the view. Kavo triggers repeated reconstructions, NSH selects native controls and their mounting methods, and AppKit manages the above dependency tables. This data only covers macOS 27.0 (26A5416b).
 
-#### 尝试减小增长
+#### Attempts to reduce growth
 
-| 临时方案 | 实测 | 判断 |
+| Temporary solution | Actual measurements/results | Determine/Decide |
 | --- | --- | --- |
-| 仅在内容溢出时显示输入框滚动条 | 600 次后依赖对象增加 8,425 个，正式版增加 8,431 个 | 改变指示器没有消除滚动视图的挂载 |
-| 把同一个空输入框移到新会话节点下 | 600 次后依赖对象仍增加 3,706 个，静置时有 336 个 `NshView`，已分配堆 27.52 MB，正式版 223 个、26.23 MB | 仅验证视图移动，未绑定编辑逻辑。没有显示出总内存收益 |
+| The input box scroll bar is displayed only when the content overflows. | After 600 times, the number of dependent objects increased by 8,425, and the official version added 8,431. | The change in the indicator did not eliminate the scrolling view’s functionality. |
+| Move the same empty input boxes to a new session node | After 600 times of dependencies, there are still 3,706 dependencies. During the static state, there are 336 `NshView` objects. The allocated heap is 27.52 MB. The official version has 223 objects, with a total size of 26.23 MB. | Only verification for view movement; no editing logic is bound. No total memory gain is displayed. |
 
-另外用纯 AppKit 去掉 Kavo 和 NSH，新进程中固定四层普通视图、占位标签和滚动容器，每 90 ms 仅替换 `documentView` 为新 `NSTextView`，每 300 次静置 5 秒。0、300、600 次的依赖对象分别为 363、1,263、2,163 个，上下文始终 94 个，手势集合却从 42 增至 6,342、12,642 个。容器层次与 Kavo 不同，只用于判断替换文本控件是否仍会积累对象。
+Additionally, using pure AppKit, Kavo and NSH are removed. In the new process, there are four layers of regular views, placeholder labels, and scrolling containers. Every 90 milliseconds, the `documentView` is replaced with a new `NSTextView`. Every 300 milliseconds, there is a 5-second pause. The number of dependent objects at 0, 300, and 600 milliseconds is 363, 1,263, and 2,163 respectively. The context remains constant at 94 objects. However, the set of gestures increases from 42 to 6,342 and 12,642. The container hierarchy is different from that of Kavo; it is used solely to determine whether the text control still accumulates objects.
 
-**保留按会话重建编辑器的行为。** NSH 的 `InputRef` 没有重置输入法和撤销历史的接口。macOS 实现的 `apply_value` 在文本相同时直接返回，两个空草稿也可能有不同的撤销历史。安全的复用需要原生层支持重置编辑状态。复测时除比较每千次的增量，还要覆盖输入后清空、两个同文草稿、中文组字时切换、切换后撤销和重新聚焦，确认不会把上一会话的内容带过来。
+**Preserve the behavior of reconstructing the editor based on the conversation.** NSH’s `InputRef` does not have interfaces for resetting the input method and revoking the history. The `apply_value` function implemented in macOS directly returns the result when the text is the same; however, two empty drafts may have different undo histories. For safe reuse, the native layer needs to support resetting the editing state. During the re-testing process, not only should the increment be compared every thousand times, but also the cases such as clearing the input after completion, two drafts with the same text, switching between Chinese character groups, undoing after switching, and re-focusing should be considered. It is important to ensure that the content from the previous session is not carried over.
 
-### 常驻输入框实验
+### Persistent composer experiment
 
-**可以让输入框留在原位。** macOS 原型在第 600 → 1,800 次切换期间，已分配堆增加 **51,680 字节**。上面两轮正式版在同一区间分别增加 2.14 和 2.47 MB。原型中五类对象合计减少 192 字节，未复现每次新建输入框时约 14 个依赖对象、5 个上下文的增长。正式版仍使用 NSH 0.8.1，继续按会话重建输入框。
+**It is possible to keep the input box in its original position.** During the 600th to 1,800th iteration of the macOS prototype, the allocated heap increased by **51,680 bytes**. The two rounds of the official version saw increases of 2.14 MB and 2.47 MB, respectively. The total size of the five categories of objects in the prototype decreased by 192 bytes. There were approximately 14 dependent objects and 5 context-related objects when the input fields were created. The official version still uses NSH 0.8.1, and the input fields are recreated based on sessions.
 
-2026-12-27（UTC+8），Kavo `43ddae960` 工作区和本地 NSH `98b97b1` 副本。沿用上节两条空草稿会话，独立打包进程，最短间隔 90 ms，每次外部点击都核对 SQLite。第一轮采到 600 次后中断，表中只列从头重跑的完整一轮。静置依次为 7、10、10、30 秒，原 6,000 次测试在 1,800 次处静置 15 秒。额外用 `heap --addresses` 逐点核对，`NshTextView`、`NSScrollView` 各一个，各自地址全程相同。
+2026-12-27 (UTC+8), Kavo `43ddae960` workspace and local NSH `98b97b1` copy. Continuing with the two empty draft sessions from the previous section, the independent packaging process was carried out, with the shortest interval being 90 ms. Each external click was checked against SQLite. The process was interrupted after 600 iterations in the first round; the table only listed the complete iterations from the beginning. The intervals were 7, 10, 10, and 30 seconds respectively. The original 6,000 tests were paused for 15 seconds at 1,800 tests. Additionally, `heap --addresses` was used to check each address individually. There was one instance of `NshTextView` and one instance of `NSScrollView`, and their respective addresses were identical throughout the process.
 
-| 累计切换 | 正式版堆 MB | 原型堆 MB | 原型静置进程 MB | 原型堆碎片 MB | 原型依赖对象 | 原型上下文 | 原型五类对象 MB |
+| Total switches | Official version heap MB | Original Heap MB | Prototype Sitting Process MB | Prototype Heap Fragments MB | Prototype Dependency Objects | Prototype Context | Five types of prototype objects: MB |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 16.19 | 17.00 | 39.90 | 6.85 | 1,362 | 317 | 0.137 |
 | 600 | 26.23 | 24.31 | 56.80 | 17.41 | 1,348 | 317 | 0.135 |
 | 1,200 | 26.98 | 24.35 | 55.90 | 16.36 | 1,347 | 318 | 0.134 |
 | 1,800 | 28.71 | 24.36 | 67.85 | 28.52 | 1,339 | 319 | 0.135 |
 
-第 600 → 1,800 次进程占用仍增加 **11.05 MB**，同期 `vmmap` 报告的堆碎片增加 **11.11 MB**。两项口径不同，不能直接相减。末次 `leaks` 报 13,136 字节，仅在终点测了一次。采样期间另有独立编译和回归任务，且原型的 `NshView` 从 227 个变为 223 个。本轮支持原生对象累积显著减少，未证明进程总占用下降或长期稳定。
+The total memory usage of the 600th to 1,800th process still increased by **11.05 MB**. During the same period, the heap fragmentation reported by `vmmap` increased by **11.11 MB**. These two metrics are of different magnitudes and cannot be directly subtracted. The last `leaks` report showed 13,136 bytes, which was measured only once at the end. During the sampling period, there were additional compilation and regression tasks. Additionally, the number of `NshView` instances decreased from 227 to 223. This round, the cumulative usage of native objects has significantly decreased. There is no evidence of a decrease in the total memory usage or long-term stability.
 
-#### 编辑状态隔离
+#### Editing state isolation
 
-| macOS 原生用例 | 常驻后只换 `value` | 配套使用 `documentKey` |
+| Native use cases for macOS | After permanence, only the `value` is replaced. | Use `documentKey` in conjunction with this. |
 | --- | --- | --- |
-| 两条会话各输入 `x`，切回第一条按 ⌘Z | 草稿变空 | 保留 `x` |
-| 组字中不失焦切换，下一条草稿为 `B🍐` | 显示旧内容 `xpinyin` | 显示 `B🍐`，可以在末尾继续输入和撤销 |
-| 按键回调中切会话，随后旧编辑到达 | 新文档收到 1 次编辑 | 新文档收到 0 次编辑 |
+| Enter `x` in both sessions, then press ⌘Z to return to the first session | The draft is empty. | Preserve the `x` |
+| In the character grouping, there is no loss of focus when switching between items. The next draft is `B🍐`. | Display old content `xpinyin` | Displays `B🍐`. Typing and undo still work at the end. |
+| In the button callback, the session is terminated, and then the old editor arrives. | New document received: 1 edit | New document received 0 edits |
 
-侧栏点击触发失焦时，AppKit 已提交的组字归旧草稿。不失焦切换则丢弃尚未提交的标记文本。原型沿用切换时清空当前编辑器撤销和重做记录的策略，回到旧会话只恢复草稿。正式版与原型均通过 [Kavo 原生隔离用例](../../../tests/perf/editor.ts)。原型另通过两个不失焦用例及 204 项无窗口测试。组字通过 `app.compose` 模拟，尚未实测系统候选窗。
+When the sidebar click triggers a loss of focus, the group text submitted by AppKit is reset to the draft state. When switching without loss of focus, the unsubmitted marked text is discarded. The prototype follows the same strategy as when switching: clearing the current editor’s undo and redo records. Only the draft state is restored when returning to the previous session. Both the official version and the prototype have passed the [Kavo native isolation test](../../../tests/perf/editor.ts). The prototype also has two cases where focus is not lost, along with 204 windowless tests. The group text is simulated using `app.compose`, and the candidate system window has not been tested in practice.
 
-[实验步骤与两份补丁](../../../tests/perf/editor/README.md)可在临时副本中复现。内存采样用首版原型，之后为同批迟到事件增加检查，并同步重置无窗口模拟器的编辑计数、组字和选区。功能测试在补全这些检查后复跑。未将实验用的类型声明或 Cargo 覆盖带入正式构建。
+[Experimental steps and two patches](../../../tests/perf/editor/README.md) can be reproduced in a temporary copy. Memory sampling uses the initial prototype; subsequently, additional checks are added for late events in the same batch. The edit count, character groups, and selection areas of the windowless simulator are also reset simultaneously. Functional testing is carried out by re-running after these checks are completed. The type declarations used in the experiment or the Cargo package are not incorporated into the final build.
 
-### 切换时的堆碎片
+### Heap fragmentation during switching
 
-**碎片在一定范围内波动。** 常驻输入框原型再切换 6,000 次，复用列表后，预热后的碎片范围从 16.57–23.59 降到 6.63–7.53 MB。正式版的切换峰值也下降了，静置一分钟后的进程占用仍有波动，AppKit 依赖对象仍持续增加。[各组完整结果](#复用列表前后各切换-6000-次)。
+**The fragments fluctuate within a certain range.** The prototype of the persistent input field has been switched 6,000 times. After reusing the list, the size of the warmed up fragments has decreased from 16.57–23.59 MB to 6.63–7.53 MB. The peak value of the switch in the official version has also decreased. The process occupancy still fluctuates after a one-minute pause. The number of objects dependent on AppKit continues to increase. [Complete results for each group](#6000-switches-before-and-after-list-reuse).
 
-2026-12-27（UTC+8），同机、同一组 20 和 200 条消息，基于 `43ddae960` 工作区。上次的 **11.11 MB** 是两个时点的碎片差值。原采样没有逐区地址，无法追溯那一次的每个字节。本次在常驻输入框原型上复现了同量级跳升。
+2026-12-27 (UTC+8): The same machine, the same group, 20 and 200 messages. Based on the `43ddae960` workspace. The previous **11.11 MB** represents the difference between two timestamps. The original sampling did not include per-region addresses, making it impossible to trace each byte of that time. This time, a similar increase was replicated based on the existing input field prototype.
 
-#### 哪些内存页在增长
+#### Which memory pages grew?
 
-沿用 90 ms 最短间隔，分别在 0、600、1,200、1,800、2,400、3,600 次后采样。碎片依次为 **8.06、15.10、20.13、16.78、15.41、27.68 MB**。同节奏空闲组首尾为 7.75 和 6.01 MB。后续点击中断，本轮只分析已核对的 3,600 次。
+The sampling intervals of 90 ms were continued, with sampling at 0, 600, 1,200, 1,800, 2,400, and 3,600 times. The sizes of the fragments were **8.06, 15.10, 20.13, 16.78, 15.41, 27.68 MB** respectively. The first and last elements of the idle groups with the same rhythm were 7.75 MB and 6.01 MB. Subsequent clicks were interrupted, and only the 3,600 samples that have been verified were analyzed in this round.
 
-| 分配器读数，十进制 MB | 2,400 次 | 3,600 次 | 变化 |
+| Distributor reading, decimal MB | 2,400 times | 3,600 times | Change |
 | --- | ---: | ---: | ---: |
-| 全部区域碎片 | 15.41 | 27.68 | +12.27 |
-| 其中 DefaultMallocZone 碎片 | 13.74 | 25.48 | +11.74 |
-| 默认区 Malloc Small 的脏页和交换空间 | 33.88 | 44.88 | +10.99 |
-| 同一范围已分配的内存块 | 20.15 | 20.87 | +0.72 |
-| 上两行差额 | 13.73 | 24.01 | +10.28 |
-| 另列的 Malloc Small (empty) 脏页和交换空间 | 0.23 | 1.65 | +1.43 |
+| All Area Fragments | 15.41 | 27.68 | +12.27 |
+| Among them, DefaultMallocZone fragmentation | 13.74 | 25.48 | +11.74 |
+| Default Zone: Malloc Small’s dirty pages and swap space | 33.88 | 44.88 | +10.99 |
+| Memory blocks allocated within the same range | 20.15 | 20.87 | +0.72 |
+| Difference between the last two lines | 13.73 | 24.01 | +10.28 |
+| Other Malloc Small (empty) dirty pages and swap space | 0.23 | 1.65 | +1.43 |
 
-[分区统计](../../../tests/perf/pages.mjs)把 `heap --addresses=all --noContent` 的块地址落到 `vmmap -wide -noCoalesce` 的区间内，只计默认区。普通小块区差额增加 10.275 MB，空区增加 1.425 MB，合计约 **11.70 MB，占碎片增量的 95%**。前两行包含下方的分项。两份快照先后采集，数值有舍入，不能当成精确的物理内存账单。
+[Partition Statistics](../../../tests/perf/pages.mjs) maps the block addresses of `heap --addresses=all --noContent` to the range of `vmmap -wide -noCoalesce`. Only the default partition is counted. The difference in the size of ordinary small partitions increases by 10.275 MB, while the increase in empty partitions is 1.425 MB. The total increase is approximately **11.70 MB**, accounting for 95% of the fragmentation increase. The first two lines include the following sub-items. The two snapshots were collected in sequence, and the values are rounded; therefore, they cannot be considered as an exact physical memory bill.
 
-进一步按本机 16 KiB 页去重。对每个非空小块区，从脏页和交换空间中扣掉所有碰到活跃分配的整页，负数按零计。即使把这些页全算满，余量仍从 6.42 升至 15.76 MB。说明大部分增量可以由已无活跃块的页解释。另一个临时进程在 200、400、600 次静置时调用 `malloc_zone_pressure_relief(NULL, 0)`，三次均报告释放 0 字节，碎片前后最多相差 0.11 MB。客户端没有加入强制回收逻辑。
+Further deduplicate the data on the local 16 KiB pages. For each non-empty small block, subtract all active allocated whole pages from the dirty pages and swap space; negative values are treated as zero. Even if these pages are fully utilized, the remaining capacity still increases from 6.42 MB to 15.76 MB. It indicates that most of the additional capacity can be explained by pages that no longer have active blocks. Another temporary process called `malloc_zone_pressure_relief(NULL, 0)` was invoked 200, 400, and 600 times. In all three cases, only 0 bytes were released. The difference between before and after fragmentation is at most 0.11 MB. The client does not involve any forced recycling logic.
 
-#### 是列表还是保存
+#### List or save overhead?
 
-常驻输入框保持不变，单独替换正文为等宽空视图、跳过普通切换的快照保存，再同时去掉两项。四组都用辅助功能核对侧栏选中项，以便关掉写入后仍能确认每次切换。间隔至少 90 ms，1,200 次后静置 20 秒。
+The persistent input box remains unchanged. The text in the main body is replaced with a uniform-width view. The snapshots of the regular switching are skipped, and both items are removed simultaneously. The selection items in the accessibility verification sidebar for all four groups are checked, so that the confirmation can still be carried out after each switch. The interval is at least 90 milliseconds, and after 1,200 iterations, it is left paused for 20 seconds.
 
-| 正文 | 保存 | 进程峰值 MB | 静置进程 MB | 已分配堆 MB | 碎片 MB |
+| Text | Save | Peak process footprint (MB) | Idle process footprint (MB) | Allocated Heap MB | Fragment MB |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 重建列表 | 开 | 107.19 | 54.94 | 23.60 | 17.72 |
-| 空视图 | 开 | 34.98 | 32.29 | 14.05 | 6.61 |
-| 重建列表 | 关 | 108.77 | 62.51 | 24.22 | 27.05 |
-| 空视图 | 关 | 35.62 | 33.75 | 14.53 | 7.35 |
+| Rebuild list | On | 107.19 | 54.94 | 23.60 | 17.72 |
+| Empty view | On | 34.98 | 32.29 | 14.05 | 6.61 |
+| Rebuild list | Off | 108.77 | 62.51 | 24.22 | 27.05 |
+| Empty view | Off | 35.62 | 33.75 | 14.53 | 7.35 |
 
-**Kavo 控制列表的生命周期。** 旧的会话容器整体重建，NSH 随之重新创建列表和可见行。保留保存、去掉正文就能消除大部分峰值。关掉保存仍能复现。新版本在两个会话都跟随底部时保留[正文列表](../../../components/workspace/Conversation.tsx)，让 NSH 在原列表内复用行。上翻阅读仍按[会话锚点](../../subsystems/WORKSPACE.md#对话阅读)恢复。输入框、审批和文件预览沿用各自的隔离规则。
+**Kavo control list lifecycle.** The old session container is completely recreated, and the NSH re-creates the list and visible rows accordingly. By retaining the text and removing the main body of the text, most of the peaks can be eliminated. Even after turning off the save function, the results can still be reproduced. In the new version, when both sessions are followed by the [text list](../../../components/workspace/Conversation.tsx), the NSH can reuse the lines within the text list. To continue reading the upper section, simply click on the [Conversation Anchor Point](../../subsystems/WORKSPACE.md#reading-conversations). The input field, approval process, and file preview all follow their own isolation rules.
 
-用两个单独的原型包给 `Answer` 加创建和清理计数，按 190 ms 最短间隔切换 20 次。含首次加载，重建列表时创建 **210** 个回复组件、清理 **200** 个，复用后创建 **11** 个、清理 **0** 个。两组结束时分别剩 10 和 11 个。只看静置时的对象数会漏掉切换中大量的临时分配。
+Use two separate prototype packages to create and clean up counts for `Answer`. The switching occurs at a minimum interval of 190 ms, with 20 such intervals. This includes the first load. During the reconstruction of the list, **210** reply components are created, and **200** are cleaned up. After reuse, **11** components are created, and **0** are cleaned up. At the end of both groups, there are 10 and 11 components remaining, respectively. If we only consider the number of objects during the idle state, a large portion of temporary allocations during the switching process will be missed.
 
-**NSH 执行行创建、布局和挂载。** 用两份常驻输入框原型另跑 20 次，间隔至少 190 ms。打开 `MallocStackLogging=malloc` 和 `MallocStackLoggingNoCompact=1`，用 `malloc_history -callTree -highWaterMark -noContent` 回看峰值。重建与复用的跟踪堆峰值分别为 36.6 和 15.6 MiB，静置时为 21.3 和 15.6 MiB。峰值时 `nsh_engine::Driver::turn` 最大分支从 17.6 降到 4.66 MiB，`nsh_platform_macos::Surface::drain` 从 7.30 MiB 降到 854 KiB。栈中可见 `nsh_js::list::make_cell` 和 `NshView::new`。这些分支可能嵌套，只用来定位分配路径。
+**NSH handles row creation, layout, and mounting.** We ran 20 additional switches on two persistent composer prototypes at intervals of at least 190 ms. With `MallocStackLogging=malloc` and `MallocStackLoggingNoCompact=1` enabled, we examined peak allocations using `malloc_history -callTree -highWaterMark -noContent`. Tracked heap peaks for rebuilding and reusing the list were 36.6 and 15.6 MiB respectively. Idle readings were 21.3 and 15.6 MiB. At peak, the largest branch of `nsh_engine::Driver::turn` dropped from 17.6 to 4.66 MiB and `nsh_platform_macos::Surface::drain` dropped from 7.30 MiB to 854 KiB. The stacks included `nsh_js::list::make_cell` and `NshView::new`. These branches may nest. Use them only to locate allocation paths.
 
-**macOS 分配器管理释放后的页。** 视图对象释放后，脏页可以继续留在分配区。现有证据支持减少 Kavo 触发的反复挂载，未发现 NSH 列表对象持续累积的证据。输入框反复挂载时的 [AppKit 依赖对象增长](#哪些对象没有回落)另计。
+**The macOS Disk Utility manages the released pages.** After the view object is released, dirty pages can continue to remain in the allocated area. There is evidence suggesting a reduction in the frequent mounting triggered by Kavo, and no evidence of a continuous accumulation of NSH list objects. The [AppKit dependency objects during repeated mounting](#which-object-counts-stayed-high) are calculated separately.
 
-#### 复用列表前后各切换 6,000 次
+#### 6,000 switches before and after list reuse
 
-每种配置用独立打包的客户端从头跑一轮。正式版用 NSH 0.8.1，常驻输入框用配套的 [NSH 和 Kavo 实验补丁](../../../tests/perf/editor/README.md)。四组都保留真实保存，外部点击后逐次核对临时 SQLite，末次再静置 60 秒。另开一个旧原型只等待，不点击。各组按同一节奏采样，最短间隔改为 50 ms，和上面的 90 ms 复现分开比较。采样间有其他测量进程和构建，空闲组不扣作精确修正。
+Each configuration is run independently using a separate client package. The official version uses NSH 0.8.1. The input fields are set to use the corresponding [NSH and Kavo experimental patches](../../../tests/perf/editor/README.md). All four groups are saved as-is. After clicking outside, the temporary SQLite database is checked one by one, and the last instance is left idle for 60 seconds. Another old prototype is opened and waits without any clicks. All groups are sampled at the same rate, with the minimum interval changed to 50 ms. This is compared with the 90 ms interval mentioned above. There are other measurement processes and builds between samples, and the idle groups are not considered for accurate corrections.
 
-复测用 `bun run perf:memory pages`，可附加 `90` 改变间隔。启动和各阶段的静置秒数为 7、10、10、30、10、10、10、30、60。脚本在临时目录里解析地址，只打印聚合值。辅助功能返回超时后只等原选择写入，超过时限停止，未把中断轮次拼进长测。
+Use `bun run perf:memory pages` for re-testing, with an optional parameter `90` to adjust the interval. The duration of initialization at each stage is 7, 10, 10, 30, 10, 10, 10, 30, 60 seconds. The script parses the addresses in the temporary directory and only prints the aggregated values. After the auxiliary function's timeout, only the original selection is written; if the time limit is exceeded, the process stops. The interrupted iterations are not included in the long-term test results.
 
-表内每格依次为**堆碎片 / 已分配堆**，单位 MB。最后一行保持同一条长会话，不再点击。
+In the table, each cell represents **Heap Fragment / Allocated Heap**, in units of MB. The last row maintains the same line length, and no further clicking is required.
 
-| 累计次数 | 正式版改前 | 正式版复用列表 | 常驻输入框改前 | 常驻输入框复用列表 | 空闲对照 |
+| Cumulative number of times | Release build before | Release build with list reuse | Persistent composer before | Persistent composer with list reuse | Idle control |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0 | 7.28 / 15.99 | 6.11 / 16.09 | 6.35 / 16.75 | 7.85 / 16.14 | 6.41 / 16.06 |
 | 600 | 23.70 / 26.31 | 16.67 / 22.87 | 23.59 / 24.33 | 7.04 / 17.19 | 6.13 / 16.05 |
@@ -415,31 +415,31 @@ bun run perf:memory pages-idle # 同样的采样步骤，不点击
 | 3,600 | 20.13 / 31.11 | 17.41 / 28.30 | 21.81 / 24.40 | 6.63 / 17.63 | 6.14 / 16.04 |
 | 4,800 | 21.71 / 33.13 | 19.40 / 30.83 | 19.19 / 24.42 | 7.17 / 17.65 | 6.14 / 16.04 |
 | 6,000 | 23.80 / 34.12 | 18.25 / 32.81 | 18.25 / 24.47 | 7.53 / 17.63 | 6.14 / 16.04 |
-| 再等 60 秒 | 18.04 / 34.11 | 18.35 / 32.69 | 18.25 / 24.48 | 7.53 / 17.63 | 6.13 / 16.05 |
+| After another 60 seconds | 18.04 / 34.11 | 18.35 / 32.69 | 18.25 / 24.48 | 7.53 / 17.63 | 6.13 / 16.05 |
 
-| 6,000 次 | 静置进程 MB | 再等 60 秒 MB | 进程峰值 MB | 600 → 6,000 次堆增量 MB | 同期五类对象增量 MB |
+| 6,000 times | Idle process footprint (MB) | Just wait for another 60 seconds. MB | Peak process footprint (MB) | 600 → 6,000 times heap increment, in MB | Growth across five object types over the same interval (MB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 正式版改前 | 69.60 | 65.16 | 110.07 | +7.807 | +6.307 |
-| 正式版复用列表 | 67.78 | 67.68 | 98.12 | +9.943 | +6.335 |
-| 常驻输入框改前 | 54.95 | 57.00 | 109.81 | +0.146 | +0.001 |
-| 常驻输入框复用列表 | 41.47 | 41.29 | 42.96 | +0.443 | +0.001 |
-| 空闲对照 | 36.37 | 36.42 | 43.44 | -0.006 | +0.001 |
+| Release build before | 69.60 | 65.16 | 110.07 | +7.807 | +6.307 |
+| Release build with list reuse | 67.78 | 67.68 | 98.12 | +9.943 | +6.335 |
+| Persistent composer before | 54.95 | 57.00 | 109.81 | +0.146 | +0.001 |
+| Persistent composer with list reuse | 41.47 | 41.29 | 42.96 | +0.443 | +0.001 |
+| Idle control | 36.37 | 36.42 | 43.44 | -0.006 | +0.001 |
 
-- **原型的碎片反复升降。** 从第 600 次起，重建列表时在 16.57–23.59 MB 之间波动，复用后为 6.63–7.53 MB。复用后第 3,600、4,800、6,000 次的已分配堆都在 17.63–17.66 MB。两个原型的依赖对象和上下文从第 600 次起都只多 18 和 6 个，和空闲组相同。逐点检查 `NshTextView` 和 `NSScrollView`，各自全程只有一个且地址不变。没有观察到每千次重复增加 11 MB 的现象。每组只有一轮，尚不能给出长期上限。
-- **正式版的峰值下降，静置结果不稳定。** 峰值低了 11.95 MB。第 6,000 次的碎片低 5.56 MB，额外静置后反而高 0.31 MB，进程占用高 2.52 MB。复用列表没有消除输入框的反复挂载，五类对象仍增加约 1.17 MB/千次。两个正式版每个采样点也各只有一个输入框和滚动视图，但地址在变化。
-- **正式版第 600 → 6,000 次的已分配堆增量多了 2.136 MB。** 新版在第 600 次时已经低了 3.44 MB，第 6,000 次仍低 1.30 MB。按类型比较两个增量，ICU 多 0.43 MB，未分类的 `non-object` 多 0.42 MB，方法缓存多 0.22 MB，`NSMapTable` 多 0.14 MB。新版 `NSConcreteTextStorage` 在第 1,800、3,600、6,000 次分别有 1、61、57 个，旧版对应为 16、13、16 个。仅凭数量不能确定持有者。五类对象的增量只相差 0.028 MB，其他差额仍需重复测量，未把它全归到列表或输入框。
-- 追加静置后，四组按表格顺序的 `leaks` 结果是 19,936、13,280、19,680、19,856 字节，空闲组为 13,344 字节。只测了各组终点。它们不包括仍有引用的分配，不能用来判定没有泄漏。
+- **The fragments of the prototype are repeatedly raised and lowered.** Starting from the 600th occurrence, the memory usage fluctuated between 16.57–23.59 MB during list reconstruction, and after reuse, it remained between 6.63–7.53 MB. After reuse, the allocated heap sizes for the 3,600th, 4,800th, and 6,000th occurrences were all within the range of 17.63–17.66 MB. The dependency objects and context of the two prototypes only differed by 18 and 6 units starting from the 600th occurrence, which was the same as the idle group. A detailed check of `NshTextView` and `NSScrollView` revealed that each instance had only one instance throughout the entire process, and the address remained unchanged. No increase of 11 MB per thousand occurrences was observed. Only one round was performed for each group, so a long-term upper limit cannot be determined at this stage.
+- **The peak value of the official version has decreased, and the results of the stabilization test are unstable.** The peak size has decreased by 11.95 MB. The 6,000th instance has a size reduction of 5.56 MB. After further waiting, the size increased by 0.31 MB. The process usage has increased by 2.52 MB. The reuse list does not eliminate the repeated mounting of input boxes; the five types of objects still increase by approximately 1.17 MB per thousand instances. In both official versions, each sampling point has only one input box and a scrolling view, but the address is changing.
+- **The allocated heap increment in the 600th to 6,000th official release is 2.136 MB larger.** The new version is 3.44 MB smaller on the 600th occurrence, and still 1.30 MB smaller on the 6,000th occurrence. Comparing the increments by type, ICU has an increase of 0.43 MB, unclassified `non-object` has an increase of 0.42 MB, method cache has an increase of 0.22 MB, and `NSMapTable` has an increase of 0.14 MB. The new version of `NSConcreteTextStorage` has 1, 61, and 57 occurrences on the 1,800th, 3,600th, and 6,000th occurrences, respectively. The old version corresponds to 16, 13, and 16 occurrences, respectively. The number alone cannot determine the owner. The increments for the five types of objects differ by only 0.028 MB. Other differences still need to be measured repeatedly, and they are not all attributed to the list or input fields.
+- After additional waiting time, the `leaks` values for the four groups, in the order specified in the table, are 19,936, 13,280, 19,680, and 19,856 bytes respectively. The idle group has a size of 13,344 bytes. Only the endpoints of each group were measured. They do not include allocations that are still referenced, and thus cannot be used to determine whether there is any leakage.
 
-**对照限制。** 单独在系统临时目录启动过一组改前正式版，出现沙箱扩展警告，1,800 次时有 1,803 个 `MenuElement`，堆达到 42.09 MB。在工作区 `target/` 目录复测同一应用时分别为 0 个和 28.30 MB。未确定原因，本节长测统一用后者的目录布局。实验中还试过保留额外容器，每次切换约增加 15 个依赖对象，去掉后回到约 14 个。混用实验版输入组件和正式 NSH 的试验包也没有计入对比。表内正式版均使用原生 NSH 0.8.1 和正式输入组件。
+**Comparison limits.** A set of components from the previous official version was launched in the system’s temporary directory. A sandbox expansion warning occurred; at 1,800 instances, there were 1,803 `MenuElement` elements, with the heap size reaching 42.09 MB. In the `target/` directory of the workspace, the same application measured 0 instances and 28.30 MB. The reason is not yet determined. For consistency, the latter directory structure will be used in this section. The experiment also included retaining additional containers; each switch increased the number of dependent objects by approximately 15. Removing these containers reduced the number to around 14. The use of experimental versions of input components and official NSH test packages was not included in the comparison. All versions in the table used native NSH 0.8.1 and official input components.
 
-#### 切换和上滚是否变慢
+#### Did switching and scrolling up get slower?
 
-内存长测结束后，按旧新、新旧、旧新交替跑三对[无窗口工作区用例](../../../tests/perf/workspace.ts)。每轮预热 3 次，取 20 次样本，表中是各轮分位数的中位数，单位 ms。测试使用模拟存储，计时不含真实 SQLite 写入和屏幕显示延迟。后台仍有单任务编译。
+After the memory long-term testing is completed, run three pairs of [windowless workspace test cases](../../../tests/perf/workspace.ts) in the order of old-new-old-new. Each round of warmup is performed 3 times, and 20 samples are taken. The table shows the median values for each round, with the unit being milliseconds. The testing uses simulated storage, and the timing does not include the delays associated with actual SQLite write operations and screen display. Single-task compilation still occurs in the background.
 
-| 正式版操作 | 改前 p50 | 改后 p50 | 改前 p95 | 改后 p95 |
+| Official Version Operations | Before p50 | After p50 | Before p95 | After p95 |
 | --- | ---: | ---: | ---: | ---: |
-| 从搜索切换到 200 条消息 | 10.096 | 9.572 | 11.444 | 10.245 |
-| 上滚 480 点 | 1.255 | 1.265 | 1.518 | 1.438 |
-| 输入一个字符 | 0.467 | 0.445 | 0.572 | 0.606 |
+| Switch from searching to 200 messages | 10.096 | 9.572 | 11.444 | 10.245 |
+| Scroll up 480 points | 1.255 | 1.265 | 1.518 | 1.438 |
+| Type one character | 0.467 | 0.445 | 0.572 | 0.606 |
 
-切换的三对 p50、p95 均下降，中位数分别低 5.2%、10.5%。上滚和输入的尾部耗时方向不一致。另一次和多组内存测试同时运行时，上滚 p95 从 2.871 变为 3.246 ms，降低后台负载后没有复现。
+The p50 and p95 values decreased significantly after the switch. The median values were 5.2% and 10.5% lower, respectively. The time taken for rolling and inputting data at the tail end of the process was inconsistent. During another memory test, the p95 value increased from 2.871 to 3.246 milliseconds. This reduction in background load did not lead to a repeatable result.

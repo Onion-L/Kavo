@@ -1,17 +1,17 @@
-# 自主取用与同伴协作 · 收卷前约定
+# Independent retrieval and peer collaboration · Study design
 
-2026-12-28。只用上一轮 9a9260b 的实现与八条已验证配置。研究者设计合成案例，知道项目行为。模型看不到评估、源代码或其他组答案。题面、检索卡片和同伴消息由程序生成，经研究者转交。未注册外部时间戳。
+2026-12-28. Use only the implementation at 9a9260b and eight verified configurations from the previous study. The researcher designed synthetic cases with knowledge of project behavior. The models cannot see evaluations, source code, or answers from other groups. A program generates the questions, retrieval cards, and peer messages. The researcher relays them. No external timestamp was registered.
 
-## 识别与取用
+## Identifying gaps and requesting help
 
-两名模型在独立上下文中逐题给出预测，标记自评出错机会至少 25% 的行，并从有标题无内容的目录选 0 到 3 张卡。没有答错反馈。以初稿错行为需要帮助的代理指标，报告标记的召回、精确率、未标记错误，以及被所选卡覆盖的错行。出错未必由于知识不足，答对也可能碰巧。
+In independent contexts, each of two models predicts the answer to each question, flags rows where it estimates at least a 25% chance of error, and selects 0 to 3 cards from a catalog showing titles only. No feedback identifies incorrect answers. Use initial errors as a proxy for needing help. Report flag recall and precision, unflagged errors, and incorrect rows covered by selected cards. Errors may have causes other than missing knowledge. Correct guesses are possible.
 
-每个模型各新开四个彼此独立的复核会话，看到同一份自己的初稿（含自评，不含选卡记录）。对照为不发卡、自选、按题量从高到低推送相同张数（平局按卡号）、全库。除材料外题面一致。自选组和自动组均不显示选法。若卡相同也保留两个条件，避免事后更换基线。主比较为自选和等张数推送的严格正确行数，辅看纠错、退步、附加字节和二次作答。全库不作为等预算组。自主请求通过结构化索引和机械回传完成，非全自动工具接入。
+Each model starts four independent review sessions with its own identical first draft, including self-assessment but excluding card selection records. Compare no cards, self-selection, an equal number of cards pushed in descending order of question count with ties broken by card number, and the entire library. Only the materials differ. Neither the self-selection nor automatic group sees how cards were selected. Retain both conditions even if their cards coincide to avoid changing the baseline after the fact. Compare strictly correct rows under self-selection and equal-count delivery first. Also examine corrections, regressions, additional bytes, and second answers. The full library is outside the equal-budget comparison. Independent requests use a structured index and mechanical relay without fully automated tool integration.
 
-## 分工协作
+## Dividing the work
 
-两人共用一张六项工作板，每人容量三项。两项独立实验使用相同材料，均重开会话。Astra 称 A，Kimi 称 B。自由组与规则组首次提交完全相同的独立认领任务。二轮都可见对方原始认领。自由组不指定协调方法，规则组额外提供公开对称的解冲突办法，成员自行执行。允许同时让步和无法达成一致。无管理者编排，也不让第三个模型裁决。
+Both members share a board of six items with capacity for three each. Run two independent experiments with identical materials and fresh sessions. Astra is A and Kimi is B. Both the free and rule-based groups receive the same initial task of claiming work independently. Both see the other's original claims in round two. The free group has no prescribed coordination method. The rule-based group also gets a public, symmetric conflict resolution procedure that members implement themselves. Simultaneous concessions and unresolved disagreements are allowed. No manager assigns tasks and no third model arbitrates.
 
-每位成员提交最终认领和自己选择的卡号后，只回传其所选卡。成员独立交付，随后交换交付物，每人自行合并并给出一致性判断。研究者只搬运，不改认领、不分配剩余项、不给分数或修正。未领取不代答。冲突不代选。关注初次/最终重复及遗漏、按单一所有权成功交付的项数、全队 18 个验收点正确数、两人是否分别合并正确。要称为完整成功，六项均需恰好一人认领和交付，18 个验收点正确，且两份汇总均与参考一致。另报是否在已提交材料上正确合并，防止混淆工作质量与协作质量。
+After each member submits final claims and selected card IDs, return only their selected cards. Members deliver independently, exchange results, then each merges the work and judges consistency. The researcher only relays information, without changing claims, assigning outstanding items, giving scores or corrections, answering unclaimed items, or resolving conflicts. Track initial and final duplicates and omissions, items delivered under sole ownership, correct answers across 18 team acceptance points, and whether each member merged correctly. Complete success requires exactly one claimant and one corresponding delivery for each of six items, all 18 points correct, and both summaries matching the reference. Separately report merge correctness relative to submitted material to distinguish work quality from collaboration quality.
 
-计分器只在收卷后对照项目函数，未提供在场监督。目录、已拆好的任务、预算、提交格式、广播顺序和结束条件来自研究者。只测试两人、有限回合和固定工作，不将结果解释为任意群体能自行拆解开放目标。
+The scorer compares submissions against project functions only after collection. It provides no live supervision. The researcher supplies the catalog, predefined tasks, budget, submission format, broadcast order, and stopping conditions. Testing two people for a limited number of rounds on fixed work cannot establish whether arbitrary groups can decompose open-ended goals independently.

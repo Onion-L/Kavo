@@ -1,10 +1,10 @@
-# 重开实验复跑
+# Reproducing the study of reopening completed work
 
-[研究结论](../../AGENT-REOPEN.md) · [收卷前约定](design.md) · [结构化答卷](answers.json) · [逐项结果](results.json)
+[Study findings](../../AGENT-REOPEN.md) · [Study design](design.md) · [Structured answers](answers.json) · [Per-item results](results.json)
 
-## 离线验证
+## Offline verification
 
-从 Kavo 仓库根目录运行。需要 Bun 1.3.11 和本地 Git 树对象 `7a21308b37768ad59491ba5af99e83655d19d374`，无需网络、模型账号或切换版本。该树属于上轮的 `9a9260b6a5442a4550c6ecc54830d92a90d39fc1`，仓库中 `6b9c6843d44f3dbea25a8c29ef250af4a8b86a09` 指向同一棵树。本轮按树读取原实现，历史提交号变化不影响复跑。
+Run from the Kavo repository root with Bun 1.3.11. Replay works offline without a model account or a checkout change. The runner reads the original implementation from Git tree `7a21308b37768ad59491ba5af99e83655d19d374`, shared by the previous round’s `9a9260b6a5442a4550c6ecc54830d92a90d39fc1` and this repository’s `6b9c6843d44f3dbea25a8c29ef250af4a8b86a09`. The tree stays stable across changes to commit IDs. Replay also needs the original study commit `7c4e92fcffcc2708a2c314f3404f41a29094c92b` locally to verify the recorded design and the English translation separately.
 
 ```sh
 cd docs/research/agent-team/phase2/reopen
@@ -13,19 +13,19 @@ bun run.mjs
 bun run.mjs --json | diff -u results.json -
 ```
 
-主入口应显示 `Verified reopening study`，最后一条比较无差异。它还检查 [design.md](design.md)、[protocol.mjs](protocol.mjs)、[engine.mjs](engine.mjs) 的文件摘要以发现本地漂移。摘要不能证明外部时间或模型来源。
+The main entry point should display `Verified reopening study`, and the final comparison should show no differences. It also verifies digests of [design.md](design.md), [protocol.mjs](protocol.mjs), and [engine.mjs](engine.mjs) to detect drift. Digests cannot prove an external timestamp or model provenance.
 
-## 现场与回放的区别
+## Live execution and replay
 
-每组两条新会话。GPT-6.3 Astra 经 Codex 读取只含开局题面的临时文本，Kimi K3.2 Flash 使用 OpenCode Go 直接输入。以客户端所选模型为准。每人先给提名，再在自己的原会话看同一包公共证据后交终审。研究者按程序生成的内容在两端转递，未代选范围或告知分数。环境、系统指令、推理时长和采样参数没有统一。三组共六个会话，12 份有效答卷。第一互补组 Kimi 的一次终审在客户端明确标记为已中断、没有交付。原会话重送同一份材料后收到终审，故有 13 次提交尝试。该上下文可能包含两份相同输入。只保存合成题的结构化输出。
+Each group used two new sessions. GPT-6.3 Astra read a temporary file containing only the opening scenario through Codex. Kimi K3.2 Flash received the same type of material directly through OpenCode Go. We recorded each client’s model selection. Each member first nominated items, then reviewed the same public evidence in their original session and submitted a final decision. Researchers relayed program outputs without choosing the scope or revealing scores. Environments, system instructions, reasoning time, and sampling settings varied. Three groups used six sessions and returned 12 valid responses. In the first complementary group, the client explicitly marked one of Kimi’s final reviews as interrupted and undelivered. Resending the same material in that session produced a final review, bringing the total to 13 attempts. That context may contain duplicate inputs. Only structured responses to synthetic tasks were saved.
 
-| 条件 | Astra 的详情 | Kimi 的详情 |
+| Conditions | Details of Astra | Details about Kimi |
 | --- | --- | --- |
-| `both` | 全部 | 全部 |
-| `odd` | a、c、e、g、i、k、m | b、d、f、h、j、l |
-| `even` | b、d、f、h、j、l | a、c、e、g、i、k、m |
+| `both` | All | All |
+| `odd` | a, c, e, g, i, k, m | b, d, f, h, j, l |
+| `even` | b, d, f, h, j, l | a, c, e, g, i, k, m |
 
-所有人都有原用例、基准规则、每个事件的标题和接口。在互补组中，看不到另一半的变化细节。可在本目录查看任一条生成消息。
+Everyone has original use cases, benchmark rules, titles for each event, and interfaces. In the complementary group, one cannot see the detailed changes in the other half. Any generated message can be viewed in this directory.
 
 ```sh
 bun run.mjs --prompt odd astra first
@@ -33,13 +33,13 @@ bun run.mjs --prompt odd kimi first
 bun run.mjs --prompt odd kimi final
 ```
 
-末条命令用已录入的首答重建公共回执。重新实测时只展示各自的首题，双方独立交卷后用新首答调用 `first({astra,kimi},execute)`。返回空值就结束。重新询问模型不保证复制既有结果。
+The last command uses the previously entered first answer to reconstruct the public receipt. During the re-measurement, only the respective first answers are displayed. After both parties submit their answers independently, the `first({astra,kimi},execute)` function is called with the new first answer. If the return value is empty, the process ends. The re-questioning of the model does not guarantee that the existing results will be copied.
 
-## 计分规则
+## Scoring rules
 
-- [测试包和事件](protocol.mjs)中大写字母是上轮合格包，小写字母是独立情景。B、D、E、H 取自[原始交付](../autonomy/answers.json)，J 采用[上轮题库](../closure/packs.mjs)相同输入。五包共 20 行。只允许提名同一接口的包。`aB` 表示情景 a 下 B 的签认。
-- [执行器](engine.mjs)从固定 Git 树读取 `components/workspace/daily/quoteState.ts`，核对替换位置唯一及转译后无外部导入。只在内存中应用预先写好的替换，不运行模型提交的代码。先核对基准预期，旧的故障覆盖沿用上轮结论。运行时变化看 `failed` 是否非空。新增验收条件看 `caught` 是否为空。二者的行号都从 1 起。m 无法执行，记录 `unavailable`。原实现、变体、回执和模型建议可逐项交叉核对。
-- [评估](score.mjs)的 `first` 比较首轮单人、并集和交集。并集与交集都是对同一份提名的离线重算，未要求模型改用另一种制度。`final` 比较终审，`verified` 是对首轮与终审全部提名去重执行后的判定。新增范围不再发回模型。`verified.keep` 只列实际查过且维持的签认，未查的签认按原状态保留。缺证与无影响分开，`missingHold` 和 `otherHeld` 分别计漏挂和多挂。
-- `costs.rows` 是按请求去重后实际可运行的测试行数。原始启动自检、算完整参照答案、重新生成题面、离线比较和客户端中断不计入。一次检查会运行包内全部用例。字节只数成功答卷对应的题面和回执，不等同于 token、价格或时间。13 个事件若与全部五包交叉，有 65 个组合。按接口限定剩 22 个，其中一项缺证，其余 21 项全查为 85 行。未声称真的对无关接口全部执行。
-- `replay` 在首答中逐次多报一项或删除一个人的一条正确提名。误报和漏报按所有试验累加，包含原策略已有的遗漏。[补查对照](backstop.mjs)仅删没有第二位成员提名的有效信号，假定可获得可靠的变化类型与接口。类型由研究者按情景提供，不包含失效包号。该对照在收卷后追加，只比较首轮，不让模型重答。
-- [账本回放](ledger.mjs)测试同一包每个版本只有一个变化分支，项目给出递增代次。相同代次的请求共享执行，来源改变、补充材料和修复以新代次提交。只有当前代次的结果能更新状态。未通过的修复不新增工单。该单进程回放没有验证分布式锁、掉线恢复、恶意事件或不同反例同时到达同一版本。
+- In the [Test Packages and Events](protocol.mjs) section, uppercase letters refer to previous successful packages, while lowercase letters represent independent scenarios. The letters B, D, E, and H are taken from the [Original Deliverables](../autonomy/answers.json), and the letter J uses the same input as in the [Previous Question Bank](../closure/packs.mjs). There are a total of 20 lines in the five packages. Only packages for the same interface can be nominated. `aB` indicates the sign-off of B under scenario a.
+- The [runner](engine.mjs) reads `components/workspace/daily/quoteState.ts` from a fixed Git tree. It checks that each replacement site is unique and no external imports remain after transpilation. Only predefined in-memory substitutions run. Model submissions contain no executable code for the runner. Check baseline expectations first and retain the preceding study's findings for existing fault coverage. Runtime changes check whether `failed` is nonempty. New acceptance criteria check whether `caught` is empty. Both use row numbers starting at 1. Mark m as `unavailable` because it cannot run. Cross-check original implementations, variants, receipts, and model recommendations individually.
+- The `first` comparison in [Evaluation](score.mjs) involves the first-round individual evaluation, union, and intersection. Both the union and intersection are offline recalculations for the same nomination. There is no requirement for the model to use another system. The `final` comparison is for the final review, and `verified` is the determination after deduplicating all nominations from the first round and the final review. The new scope is not sent back to the model. `verified.keep` only lists the sign-offs that have actually been checked and maintained; sign-offs that have not been checked remain in their original state. Missing evidence and no impact are separated. `missingHold` and `otherHeld` are used to count the missing and multiple holds, respectively.
+- `costs.rows` refers to the actual number of test rows that can be executed after deduplication based on requests. The original startup check, calculation of total rows, re-generation of test cases, offline comparison, and client interruptions are not included in this calculation. A single check will run all test cases within the package. The number of bytes represents the number of test cases and responses corresponding to successful submissions. This number does not equate to tokens, prices, or time. If 13 events intersect with all five packages, there are 65 possible combinations. With 22 interfaces remaining under constraint, if one of these interfaces is missing, the remaining 21 interfaces will be checked, totaling 85 rows. It is not claimed that all irrelevant interfaces will be executed.
+- `replay` adds one extra nomination or removes one person's correct nomination at a time from initial answers. False positives and misses accumulate over all trials, including omissions in the original strategy. The [supplementary check comparison](backstop.mjs) removes only valid signals without a second nomination and assumes reliable change types and interfaces. The researcher supplied types by scenario without invalidated packet IDs. This comparison was added after collecting responses. It uses only first-round answers without asking the models again.
+- [Account Book Replay](ledger.mjs) Test: Each version of the same package has only one branch with changes. The project provides incremental versions. Requests of the same version are executed together. Changes, additional materials, and fixes are submitted at the new version level. Only results at the current version can update the status. Failed fixes will not generate new tickets. The replay process does not verify distributed locks, recovery from disconnection, malicious events, or simultaneous arrival of different counterexamples at the same version.

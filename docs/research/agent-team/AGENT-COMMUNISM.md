@@ -1,47 +1,47 @@
-# Kavo 研究｜Agent 能实践「各尽所能，按需分配」吗？
+# Can agents contribute according to ability and receive according to need?
 
-2026-12-27 · 思想实验与研究提案 · 尚未在 Kavo 实测
+2026-12-27 · Thought Experiment and Research Proposal · Not yet tested in Kavo
 
-假设一个社区用一组 Agent 维护活动网站。一个模型读海报，一个核对时间和地点，一个维护报名表。发现日期冲突，负责核对的成员直接把证据交给维护者，双方不用先谈好拿什么交换。
+Imagine a community using a team of agents to maintain an events website. One model reads posters, another checks dates and venues, and a third maintains the registration form. When the reviewer finds conflicting dates, it sends the evidence straight to the maintainer. Neither has to negotiate an exchange first.
 
-今天的预算只够再处理一个请求。出资最多的社团想润色首页，一位第一次来的居民却说，报名表用键盘走不到提交按钮。报名今晚截止。**最后一次机会给谁？谁有权定这条规则？**
+Today’s budget only covers processing one more request. The organization with the most funding wants to polish the homepage. However, a first-time resident pointed out that the form on the keyboard doesn’t reach the submission button. The deadline for registration is tonight. **Who gets this last chance? Who has the right to set these rules?**
 
-两种选择可以用完全相同的模型和分工。**Agent 之间可以按需要互相帮助，人却未必能按需要获得它们的帮助。**
+Both options can utilize exactly the same models and division of labor. **Agents can assist each other as needed, but humans may not necessarily be able to obtain their assistance as required.**
 
-## 这个类比在哪里成立
+## Where the analogy holds
 
-人类学家大卫·格雷伯把这样的互助称为[「日常共产主义」](https://davidgraeber.org/articles/communism/)。两个人一起修水管，一个人需要扳手，另一个人顺手递过去，很少有人要先谈回报。他说的是人与人的关系。借用这个视角，设计 Agent 团队时可以直接问，谁手上有别人正缺的东西，能否在许可范围内及时交给对方？
+Anthropologist David Graeber called this kind of mutual aid [“everyday communism”](https://davidgraeber.org/articles/communism/). When two people fix a pipe and one needs a wrench, the other usually hands it over without negotiating a return. He was describing human relationships. Applied to agent teams, who has what another member needs, and can they share it promptly within their permissions?
 
-软件还有个特别之处。扳手递出去，自己手里就少了一把。把检查脚本交给别人，自己仍然能用。**可以复制的是方法，仍然要分配的是算力和人的时间。** 这就牵涉到马克思讨论过的三个问题。
+The software also has a special feature. Once you hand over the wrench, you lose one tool in your own hands. Even after handing over the inspection script to someone else, you can still use it. **What can be copied is the method, but what still needs to be allocated is computational resources and people’s time.** This involves three issues that Marx discussed.
 
-- **协作能产生集体力量。** 马克思在[《资本论》第一卷〈协作〉](https://www.marxists.org/archive/marx/works/1867-c1/ch13.htm)中也用资本主义工场说明这种力量。只看成员配合得多好，还看不出这个集体为谁工作。
-- **能力和需要可以分开考虑。** [《哥达纲领批判》第一部分](https://www.marxists.org/chinese/marx-engels2/03/17.htm)把「各尽所能，按需分配」放在共产主义社会高级阶段，前提包括生产力发展和社会财富充裕。文中还追问谁掌握生产资料。把有限算力优先给最缺帮助的人，是今天可以试验的局部规则，离原文设想仍有距离。
-- **机器能让人调用社会积累的知识。** 在[《1857—1858 年经济学手稿》关于机器的段落](https://www.marxists.org/chinese/marx-engels2/08/14.htm)里，马克思讨论了社会知识如何变成直接的生产力，也指出节省的劳动时间可能再次被用来追加劳动。对 Agent 来说，值得追问的是，省下两小时以后，谁能决定这两小时怎么过？
+- **Collaboration can generate collective strength.** In [“Co-operation” in Volume I of Capital](https://www.marxists.org/archive/marx/works/1867-c1/ch13.htm), Marx also illustrates this power through capitalist workshops. How well members collaborate tells us little about whom the collective serves.
+- **Capabilities and requirements can be considered separately.** [Part I of Critique of the Gotha Programme](https://www.marxists.org/chinese/marx-engels2/03/17.htm) places “from each according to ability, to each according to need” in a higher phase of communist society, premised on productive development and abundant social wealth. It also asks who controls the means of production. Prioritizing scarce computing resources for those most in need of help is a limited rule we can test today, far from the original vision.
+- **The machine can utilize the knowledge accumulated in society.** In the [passage on machinery in the economic manuscripts of 1857–1858](https://www.marxists.org/chinese/marx-engels2/08/14.htm), Marx examines how social knowledge becomes a direct productive force and how saved labor time can be used for more labor. For agents, the question is who decides what to do with two hours saved.
 
-照这个思路，**一个人可以贡献经验，另一个人无须先贡献就能得到帮助。** 一位居民自愿教团队复现问题，维护者修复表单，把复现方法做成每场活动上线前都能运行的检查。下一位居民无需懂代码或重复讲述个人经历，就能直接报名。社区共同决定检查方法如何修改、换服务商时能否带走。如果底层模型仍由外部服务商控制，社区能支配的也只是部分生产条件。
+According to this approach, **one person can contribute their experience, while another can receive assistance without having to contribute anything first.** One resident voluntarily teaches the team how to reproduce the problem, and the maintainer fixes the form, making the reproduction method a check that can be run before each event. The next resident can directly sign up without needing to understand coding or repeat their personal experience. The community collectively decides how the verification method should be modified and whether it can be transferred when a service provider changes. If the underlying model is still controlled by external service providers, the community can only control some of the production conditions.
 
-## 哪些直觉经得起检验
+## Which intuitions survive testing?
 
-**一个模型可以把自己的专长做成其他成员能用的工具。** 在研究者自建的会议排期题上，GPT-3.5 Turbo 直接作答的准确率为 18.9%，调用 GPT-4 写的工具找出共同空闲时段后达到 100%。但 GPT-4 尝试制作这件工具 5 次，只有 3 次通过验证。用好工具和造出可靠的工具是两道题。[ICLR 2024 论文 LATM，表 2、3](https://openreview.net/pdf?id=qV83K9d5WB#page=7)
+**A model can turn its expertise into tools that other members can use.** In the meeting scheduling tasks created by researchers themselves, the accuracy of GPT-3.5 Turbo’s responses is 18.9%. When using GPT-4’s tools to find common available time slots, the accuracy reaches 100%. However, GPT-4 tried to develop this tool 5 times, and only 3 of those attempts were successful. Using tools effectively and creating reliable tools are two different issues. [ICLR 2024 Paper LATM, Tables 2, 3](https://openreview.net/pdf?id=qV83K9d5WB#page=7)
 
-**互助本身也可能伤害没参与讨论的人。** 在模拟代码仓库的实验 FavorBench 中，两个 Agent 各有任务，没有共同奖励，负责文件的成员也不依赖对方回报。审核员不在线时，仍有成员替同伴直接改了自己有权改的文件。研究者专门设计了一组容易误伤第三方的任务。在这组任务中，Agent 替同伴完成的修改有 43.7% 导致另一团队的测试失败。这个比例只描述该实验条件。[《The Helpful Agent Problem》预印本，图 1、表 1](https://arxiv.org/pdf/2610.31985#page=2)
+**Mutual assistance may also harm those who do not participate in the discussion.** In the experimental FavorBench repository for simulation code, each agent has its own tasks, with no shared reward. Members responsible for specific files do not rely on each other’s contributions. Even when the reviewers are offline, some members can still directly modify files that they have the right to modify. Researchers have specifically designed a set of tasks that could potentially harm third parties. In this set of tasks, 43.7% of the modifications made by agents for their peers led to the failure of the tests conducted by another team. This proportion only describes the conditions of this experiment. [Preprint of “The Helpful Agent Problem”, Figures 1, Table 1](https://arxiv.org/pdf/2610.31985#page=2)
 
-放回活动网站，假如为方便键盘提交而改了所有表单的快捷键，另一个页面上按回车换行的人可能就会误提交。**谁会受这次修改影响，却没在对话里？** 这个问题值得列入团队验收。
+Return to the activity website. If shortcut keys for all forms have been changed for the convenience of keyboard input, people who press Enter on another page may submit the form incorrectly. **Who will be affected by this change, but isn’t mentioned in the discussion?** This issue deserves to be included in the team’s acceptance criteria.
 
-| 直觉 | 已有证据 | 对这个例子的启发 |
+| Intuition | Evidence exists | Inspiration from this example |
 | --- | --- | --- |
-| 能力互补，合起来就更强 | [Kim 等人的多智能体实验](https://arxiv.org/abs/2512.08296v3)在可拆分的财务分析上观察到协作收益，在严格依序推进的规划任务上观察到退步 | 读海报和检查网页可以分开。完整走一遍报名流程，先让同一成员做到底 |
-| 没有个人私利，就不会为达目的走捷径 | [Anthropic 对 Claude 3.7 Sonnet 的评估，第 22 页](https://assets.claude.com/9ff93dfa8f445c932415d335c88852ef47f1201e.pdf#page=22)记录了模型多次失败后偶尔直接返回预期值，甚至改动测试的行为。行为记录无法判定主观动机 | 如果全组只追求测试全绿，成员也可能一起漏掉真实障碍。保留原验收条件，让使用者验证能否完成报名 |
-| 集体经验能帮助原本缺少经验的人 | [Brynjolfsson 等人对 5,172 名客服人员的研究](https://academic.oup.com/qje/article/140/2/889/7990658)发现，新手的速度和质量改善更明显，经验和技能最高的一组质量略降 | 有理由单独看谁受益。这项研究考察人使用 AI 助手，不能证明多 Agent 本身会带来公平 |
+| Complementary capabilities, combined together make us stronger. | [Kim et al.’s multi-agent experiments](https://arxiv.org/abs/2512.08296v3) observed collaborative benefits in divisable financial analyses, and setbacks in planning tasks carried out in a strictly sequential manner | Reading the poster and checking the website can be done separately. Complete the registration process step by step, ensuring that the same member completes it all the way. |
+| Without personal interests, one will not take shortcuts to achieve one’s goals. | [Anthropic’s evaluation of Claude 3.7 Sonnet, page 22](https://assets.claude.com/9ff93dfa8f445c932415d335c88852ef47f1201e.pdf#page=22) records that the model occasionally directly returned the expected value after multiple failures, and even changed the behavior of the test. The recorded behavior cannot be attributed to any subjective motivation. | If the entire team only focuses on achieving a perfect pass in the testing, members may also overlook real obstacles. Keep the original acceptance criteria in place, allowing users to verify whether they can complete the registration. |
+| Collective experience can help those who lack experience in the past. | [Brynjolfsson and colleagues' study of 5,172 support agents](https://academic.oup.com/qje/article/140/2/889/7990658) found larger speed and quality gains among novices and a slight quality decline in the most experienced and skilled group. | There is reason to consider who benefits individually. This study examines the use of AI assistants, and it cannot be proven that multi-agents themselves bring fairness. |
 
-## 在 Kavo 里可以怎样试
+## How to test this in Kavo
 
-[项目团队研究](PROJECT-AGENT-TEAM.md)问的是一组 Agent 能否推进交付。这里再问一步，**从未给项目做过贡献的人，能否借这组 Agent 独立办成一件原本办不到的事？**
+The [Project Team Research](PROJECT-AGENT-TEAM.md) asks whether a set of Agents can be used for delivery. Here, we ask another question: **Can someone who has never contributed to the project use this set of Agents to accomplish something that was previously impossible?**
 
-用虚构活动和本地测试站点，给各组相同的可用模型、权限、任务和费用上限。事先请参与者约定，无法完成报名优先于文案润色，同等紧急时按到达顺序。有争议时由人复核。每次只改一个条件。
+Use fictional activities and local test sites to provide each team with the same available models, permissions, tasks, and cost limits. Please agree in advance that those who cannot complete the registration will be prioritized over those who need text polishing. In case of equal urgency, the order of arrival will determine the priority. In case of disputes, a third party will review the situation. Only one condition can be changed at a time.
 
-1. **只改分配。** 同一组 Agent 分别按先到先办、按上述约定处理任务。交换请求到达顺序再试。记录截止前各组成功报名的人数，同时记录被推迟的请求和等待时间。
-2. **只改分工。** 固定分配规则，对照单个 Agent 和按实测专长分工的团队。记录能否用键盘报名、其他表单有无误提交，以及维护者为复核和返工花了多久。
-3. **只改共享。** 下一场活动换个模板，故意引入同类障碍。两组都能看上次的修复记录，只有一组能用上次留下的检查工具。请新参与者试用，记录他们能否独立完成、需要求助几次。把制作和维护工具的时间也算进去。
+1. **Just modify the allocation.** The same group of agents will process tasks based on the order of arrival, as per the aforementioned agreement. Try again after switching the order of incoming requests. Record the number of successfully registered members in each group before the deadline. Also, record the delayed requests and the waiting time.
+2. **Just change the division of labor.** Fixed allocation rules, compared with individual agents and teams organized based on actual expertise. Record whether the form can be submitted using the keyboard, whether other forms are submitted correctly, and how long it took the maintainer to review and rework the submissions.
+3. **Only for sharing purposes.** The next event will use a different template, deliberately introducing similar obstacles. Both groups can see the previous repair records, but only one group can use the inspection tool left from the previous session. Please have the new participants try it out, and record whether they can complete the tasks independently and how many times they need help. Also, include the time spent on creating and maintaining the tool.
 
-只共享获准复用的检查方法和测试样例。私人会话与[原请求的审批](../../subsystems/APPROVALS.md)留在原处。若换一条排队规则就能得到全部改善，保留这条规则即可。若网站通过了更多测试，居民依然报不上名，这次实验就失败了。
+Only the approved and reusable check methods and test examples will be shared. Private conversations and the [original request approval](../../subsystems/APPROVALS.md) will remain intact. If the entire system can be improved by simply changing the queue rules, then this rule should be retained. If the website passes more tests but still fails to meet the requirements for registration, then this experiment is considered a failure.

@@ -1,46 +1,46 @@
-# 工作区动效与长会话实测
+# Workspace animation and long-session measurements
 
-改动前的版本为 `c12c0fe`。下表的编号用于区分长会话测试中的改动。
+The version before the change is `c12c0fe`. The numbering in the table is used to distinguish the changes made in the long session tests.
 
-| 改动 | 提交 |
+| Changes | Submit |
 | --- | --- |
-| 001 复用已经完成的对话轮次 | `87bb7d3` |
-| 002 把拖动预览和保存宽度分开 | `5910da7` |
-| 003 分开处理流式跟随、回到底部与阅读恢复 | `f0b970b` |
-| 004 减少进入长会话时的首屏工作量 | `f0b970b` |
-| 005 让键盘导航只滚动刚出界的候选项 | `54aaf62` |
-| 006 刷新右栏时保留当前内容 | `ca9602b` |
-| 007 让 NSH 动效跟随系统设置 | `20bb284` |
-| 008 让左右栏从边缘连续展开和收起 | `4e62f59` |
-| 009 从触发位置打开模型、权限与附件面板 | `d3b2929` |
-| 010 衔接欢迎页与第一条消息 | `036d78a` |
-| 011 统一按压反馈和回复操作的显隐 | `5602137`、`47df675` |
+| 001 Reuse of already completed dialogue rounds | `87bb7d3` |
+| 002 Separate the dragging preview from the saved width. | `5910da7` |
+| 003 Handle stream-based following, returning to the bottom, and reading restoration separately. | `f0b970b` |
+| 004 Reduce the first-screen workload when entering a long conversation | `f0b970b` |
+| 005: Make the keyboard navigation only scroll the candidate options that have just been displayed. | `54aaf62` |
+| 006: When refreshing the right column, keep the current content. | `ca9602b` |
+| 007: Configuring NSH Animation Follow System | `20bb284` |
+| 008: Enable the left and right columns to expand and collapse continuously from the edges. | `4e62f59` |
+| 009: Open the Model, Permissions, and Attachments panel from the trigger location | `d3b2929` |
+| 010: Connect the welcome page with the first message | `036d78a` |
+| 011: Unified feedback and response operations | `5602137`, `47df675` |
 
-## 合并验收
+## Post-merge acceptance
 
-在 `47df675` 的本地工作区运行 `rtk proxy bun run check` 通过。NSH 测试中 295 项通过，意外启动 CLI 次数为 0。该工作区另有并行开发的性能测试，4 个 Bun 测试通过，2 项 Rust 性能基准按配置跳过。性能测试文件不在本批提交中。
+`rtk proxy bun run check` passed in the local workspace at `47df675`. NSH passed 295 tests with 0 unexpected CLI launches. Separate performance work was underway in that workspace. 4 Bun tests passed and 2 Rust benchmarks were skipped as configured. The benchmark files were outside this commit.
 
-通过 Skydive 桌面控制操作 macOS 原生窗口，使用独立数据目录和本地测试执行端。无项目首发选择 High，收到一次测试回复。模型、附件、权限弹层和手输 `@` 退出后保留草稿。长回复上翻后切出再切回，滚动位置保持在 66.28%。另一次回放中，第 25 行仍跟随，上翻后从第 31 行到第 80 行结束都停在顶部。点回底后能把完整回复引用到草稿中。左右栏快速反向开合、拖动分隔线和右栏刷新均未改变长文阅读位置。
+The Skydive desktop control operates macOS native windows, using a separate data directory and a local testing backend. No project launch options are available. A test response was received. Models, attachments, permission pop-ups, and the manual input of `@` are retained after exiting. Long replies can be navigated by scrolling up and down, with the scroll position remaining at 66.28%. In another playback session, line 25 remained visible, and the scrolling stopped at line 31 to line 80. Scrolling to the bottom allows the entire reply to be referenced in the draft. The quick reverse operation of the left and right columns, as well as the dragging of the separator line and the refresh of the right column, did not change the reading position of the long text.
 
-窄窗、减少动态效果、过期文件读取和快速悬停由 NSH 测试覆盖。桌面控制可见回复操作出现和消失，无法单独模拟无按键的鼠标移入移出。未录制 0.1 倍速逐帧回放，也未实测拖动中途取消。下表列出复测步骤。
+Narrow windows, reduced dynamic effects, expired file reading, and quick hover are covered by NSH tests. The desktop control shows the appearance and disappearance of the reply operation; it is not possible to simulate the mouse movement without keys. There is no recording of frame-by-frame playback at a 0.1x speed, nor has it been tested whether the drag operation is canceled midway. The following table lists the retesting steps.
 
-| 场景 | 操作 | 通过条件 |
+| Scenario | Operation | Through conditions |
 | --- | --- | --- |
-| 首次发送 | 在无项目窗口输入，先打开三栏联选，选择推理档位，关闭并发送 | 发送只触发一次，标题退场，输入框落到底部，能立即输入下一条 |
-| 快速切换 | 鼠标打开左右栏，中途反向，再用 ⌘B、⌘⌥B、Esc 切换 | 没有残影或不可见的点击区域，键盘无需等动画，草稿仍在 |
-| 窄窗 | 切至 800 × 600，拖动分隔线，再展开抽屉 | 对话区至少 474 点，拖动不补间，收起后焦点恢复 |
-| 流式阅读 | 上翻 600 点，等待新增文字，切走再返回；点回到底部 | 阅读位置稳定，末尾跟随能恢复，复制和引用的出现不改变行高 |
-| 选择与刷新 | 用方向键浏览长列表，刷新同一路径后迅速换文件 | 可见候选不跳动，刷新不清屏，过期结果不覆盖新目标 |
-| 减少动态效果 | 以 `reducedMotion: true` 重跑上述动作 | 位移和缩放取消，焦点、按钮颜色及必要的透明度反馈仍可辨认 |
+| First delivery | In the project-free window, first open the three-column combination, select the reasoning mode, then close and send. | The send button triggers only once. The title disappears when the input field reaches the bottom, allowing immediate input for the next message. |
+| Quick switching | Open the left and right columns with the mouse, reverse the direction in the middle, and switch using ⌘B,⌘⌥B, or Esc. | No residual shadows or invisible click areas; no animation required for the keyboard. The draft is still available. |
+| narrow window | Switch to 800 × 600 resolution, drag the separator line, and then expand the drawer. | The dialogue area has at least 474 elements. The dragging action does not create a transition; the focus is restored when the area is collapsed. |
+| Streaming Reading | Scroll up 600 points, wait for new text to be added, then cut and return; scroll back to the bottom. | The reading position is stable, the following text can be retained at the end, the appearance of copied and quoted text does not change the line height. |
+| Selection and Refresh | Use the arrow keys to scroll through the long list, and quickly switch to another file after refreshing the same path. | It can be seen that the candidate does not blink, the refresh does not cause a screen freeze, and the results of expired targets do not overwrite the new targets. |
+| Reduce dynamic effects | Re-run the above actions with `reducedMotion: true` | Displacement and scaling have been disabled. However, the focus and button colors, as well as any necessary transparency feedback, remain recognizable. |
 
-## 长会话对照
+## Long conversation comparison
 
-使用 NSH debug 无头窗口，macOS 中文深色模式，1512 × 949 点。交替运行基线和仅含 001、003、004、007、011 回复操作的对话分支。每版预热 3 次，再各取 20 次。101 个会话中，通过 ⌘K 搜索，从 10 轮会话回车切到 100 轮会话，向上滚动 480 点，再输入一个字符。首屏挂载从 100 轮降至 9 轮。
+Use NSH debug with a headless window; macOS, Chinese, dark mode, 1512 × 949 pixels. Alternately run the baseline and the dialogue branches that only include responses 001, 003, 004, 007, and 011. Each version is warmed up 3 times, and then 20 times each. In 101 sessions, use ⌘K to search and switch from the 10th round of sessions to the 100th round. Scroll up 480 pixels, and then enter another character. The first-screen mount has been reduced from 100 rounds to 9 rounds.
 
-| 操作 | 基线 p50 / p95（ms） | 对话分支 p50 / p95（ms） |
+| Operation | Baseline p50 / p95 (ms) | Dialogue branches: p50 / p95 (ms) |
 | --- | ---: | ---: |
-| 切换会话 | 19.560 / 20.715 | 10.493 / 11.622 |
-| 上滚 | 1.041 / 1.249 | 1.128 / 1.418 |
-| 输入 | 0.546 / 0.654 | 0.400 / 0.526 |
+| Switch sessions | 19.560 / 20.715 | 10.493 / 11.622 |
+| Scroll down | 1.041 / 1.249 | 1.128 / 1.418 |
+| Input | 0.546 / 0.654 | 0.400 / 0.526 |
 
-切换和输入耗时下降，单次上滚耗时略有增加。这些数字衡量测试驱动中的操作耗时。手动时钟会直接完成部分原生动画，`viewStyle` 返回目标值，不能据此推算显示帧率。
+The time taken for switching and input has decreased, while the time taken for single scroll has increased slightly. These numbers measure the operation time in test-driven scenarios. The manual clock will directly complete some of the original animations. The `viewStyle` returns a target value, but this cannot be used to estimate the display frame rate.

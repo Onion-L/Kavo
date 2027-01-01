@@ -1,69 +1,69 @@
-# 项目与会话
+# Projects and sessions
 
-## 正式路径
+## Working directories
 
-以实际目录身份确定工作范围。同名目录要能区分，别名不能绕过[并发写入限制](../ARCHITECTURE.md#工作区写入)。原路径被替换、重定向或失效时，旧历史仍可读，但不得把原任务交给新目录。
+Determine the scope of work from the actual directory identity. Distinguish directories with the same name and prevent aliases from bypassing [concurrent write restrictions](../ARCHITECTURE.md#workspace-writes). If a path is replaced, redirected, or becomes invalid, keep its history readable. Never transfer an existing task to the new directory.
 
-独立对话各用独立的空目录，不隔离本机账号和用户配置。重开沿用原范围，不得静默补建目录或改用上级仓库。分叉若共用原目录，须告知用户文件不会复制或回退。
+Each standalone conversation gets its own empty directory. The local account and user configuration remain shared. Reopen within the original scope. Never silently recreate a directory or fall back to a parent repository. When a fork shares the original directory, tell users that files stay in place without copying or rollback.
 
-选项目时显示完整目标，拒绝误选用户主目录或文件系统根目录。文件引用在选择和使用时都须核实位于项目内。路径失效时保留草稿，指出需重选的内容。
+Show the full target during project selection and prevent accidental selection of the home directory or filesystem root. Check that file references remain inside the project both when selected and when used. If a path becomes invalid, keep the draft and identify what needs to be selected again.
 
-### 本机附件
+### Local attachments
 
-区分发送项目路径和发送实际内容。已选择的附件应能预览并随所属草稿恢复。避免发送无关元数据，内容丢失、损坏或不受支持时不得静默省略。
+Distinguish sending a project path from sending the content itself. Let users preview selected attachments and restore them with their draft. Avoid sending unrelated metadata. Never silently omit missing, damaged, or unsupported content.
 
-清理会话不得破坏仍被其他记录引用的材料。停用导入能力后，已有内容仍须可读、可校验。外部服务和备份中的副本需另行管理。
+Session cleanup must preserve material still referenced by other records. Existing content must remain readable and verifiable after disabling imports. Manage copies in external services and backups separately.
 
-## 保存与重开
+## Saving and reopening
 
-重开先显示会话目录和当前会话最近二十轮，切换会话时再读取消息。较早的记录可向前翻页。未完成请求、待核对结果和依赖历史位置的记录优先恢复。搜索覆盖未打开的会话，分叉、回退和交接前须补齐所需历史。较早记录读取失败应保留已显示内容并允许重试。
+On reopening, show the session index and the most recent twenty turns of the current session first. Load messages for other sessions when users switch to them. Allow paging back through older records. Prioritize unfinished requests, outcomes awaiting verification, and records that depend on their position in history. Search must cover unopened sessions. Load the required history before forking, rolling back, or handing off. If older records fail to load, keep current content visible and allow a retry.
 
-支持离线浏览和搜索。切换项目、搜索、编辑待发消息或重开后，仍能找回原会话的草稿、附件和引用。旧任务失败不得覆盖新稿。
+Support offline browsing and search. Drafts, attachments, and references must remain available in their original session after switching projects, searching, editing queued messages, or reopening. Failure of an older task must never overwrite a newer draft.
 
-同一份本地历史一次由一个 Kavo 进程使用，避免开发版与安装版同时修改草稿或误判仍在进行的任务。后打开的一方应提示占用，允许退出或在原进程退出后重新打开记录。使用独立历史目录的进程互不影响。
+Allow only one Kavo process at a time to use a given local history. This prevents development and installed builds from editing drafts concurrently or misidentifying active tasks. A second process should report that the history is in use and offer to quit or reopen the records after the first process exits. Processes using separate history directories are independent.
 
-保存失败时标明未保存的内容，保留原稿和可行的恢复操作。暂时无法写入时允许重试。发现记录版本冲突时停止用旧内容写入，禁止清空记录或覆盖另一方的更新。退出时按[关闭和退出](WORKSPACE.md#关闭和退出)处理。
+On save failure, identify unsaved content, keep the original draft, and offer viable recovery actions. Allow retries for temporary write failures. On a record version conflict, stop writing stale content. Never clear records or overwrite the other writer's changes. Follow [Closing and quitting](WORKSPACE.md#closing-and-quitting) on exit.
 
-### 跨项目移动
+### Moving between projects
 
-移动前展示原会话、目标路径和影响，确认后重新核对目标目录身份。保留本地对话、草稿、附件、未读状态和历史差异，不移动项目文件。原目录的文件恢复点失效。只读保持只读，自动编辑和完全访问降为逐次确认。
+Before a move, show the original session, destination path, and consequences. Recheck the destination directory's identity after confirmation. Keep local conversations, drafts, attachments, unread status, and historical diffs. Leave project files in place. File restore points for the original directory expire. Preserve read-only mode and reduce automatic editing and full access to asking every time.
 
-移动断开旧目录的连接，保留支持更换目录的执行端原线程和已有上下文。下次发送在目标目录按[续聊与回放](APP-SERVER.md#续聊与回放)核对并恢复原线程。无法恢复时保留草稿，不能自动另开线程或改发摘录。移动不改变已有的分叉和回退范围。
+Disconnect from the old directory. Preserve original threads and existing context for backends that support changing directories. On the next send, verify and restore the original thread in the destination directory following [Resumption and replay](APP-SERVER.md#resumption-and-replay). If restoration fails, preserve the draft. Never automatically open a new thread or send an excerpt instead. A move leaves existing fork and rollback boundaries unchanged.
 
-OpenCode 恢复线程时可能沿用旧目录，跨仓库迁移也可能被拒绝。已有 OpenCode 线程时，须在移动前单独同意下次在新目录用对话摘录开启 OpenCode 线程。其他执行端仍沿用各自原线程。待 OpenCode 能确认跨项目恢复的实际工作目录后再评估直接续接。
+OpenCode may reuse the old directory on resumption or reject cross-repository moves. If an OpenCode thread exists, obtain separate consent before moving to start a new OpenCode thread from an excerpt on the next send in the new directory. Other backends keep their own original threads. Reconsider direct resumption once OpenCode can confirm the actual working directory after cross-project recovery.
 
-任务、审批、待回答问题、待核对结果、终端、附件导入、待发消息或交接未结束时，先提示处理。草稿中依赖原目录的文件、技能或差异批注须先移除，不能在新目录按同名内容替换。取消、核验或保存失败时保留原归属和顺序。
+Prompt users to resolve active tasks, approvals, unanswered questions, unverified outcomes, terminals, attachment imports, queued messages, or unfinished handoffs first. Remove draft references to files, skills, or diff annotations that depend on the original directory before moving. Never substitute identically named material in the new directory. Preserve the original ownership and ordering on cancellation, verification failure, or save failure.
 
-## 从这里编辑
+## Edit from here
 
-确认前展示将移除的对话范围、现有草稿是否会被覆盖，以及是否会改动文件。用户取消时保留原状。存在运行中、待审批、待发送、交接中或结果不明的任务时，不允许改写其前提。
+Before confirmation, show the range of conversation to remove, whether the current draft will be overwritten, and whether files will change. Leave everything intact on cancellation. Prevent changes to the basis of a task while it runs, awaits approval or dispatch, is being handed off, or has an unknown outcome.
 
-- **仅回退对话**时恢复原输入及其引用、附件和批注，保留工作目录。后续发送不能沿用已包含被撤销内容的上下文。不得声称原执行端历史和备份已被清除。
-- **同时回退文件**须另行确认，事先说明可能覆盖用户修改、删除新增文件，且无法撤销外部影响。不得改写提交、暂存内容或范围外的文件。
+- **Roll back the conversation only.** Restore the original input, references, attachments, and annotations. Leave the working directory intact. Subsequent sends must exclude context that contains retracted content. Never claim that original backend history or backups have been erased.
+- **Also roll back files.** Require separate confirmation. Explain in advance that this may overwrite user changes or delete new files and cannot undo external effects. Never change commits, staged content, or files outside the scope.
 
-文件恢复只在能证明恢复材料完整、目录与仓库状态仍匹配、没有冲突写入时提供。不具备条件时保留仅回退对话的选择。覆盖前复核所有目标，失败后保留恢复材料，明确哪些文件需要人工核对。断电或跨资源写入中断时不得承诺全部撤销。
+Offer file restoration only with evidence that recovery material is complete, the directory and repository state still match, and no writes conflict. Otherwise keep the conversation-only option. Recheck every target before overwriting. After failure, preserve recovery material and identify files requiring manual checks. Never promise complete rollback after a power loss or an interrupted write across resources.
 
-## 会话可见性与删除
+## Session visibility and deletion
 
-归档应可恢复。移除项目只改变可见性。永久删除须确认范围，不能顺带删除真实项目、独立工作目录、执行端历史或外部备份。
+Archiving must be reversible. Removing a project changes only its visibility. Confirm the scope of permanent deletion. Leave the actual project, standalone working directories, backend history, and external backups untouched.
 
-活动任务、未完成导入和隐藏终端也要纳入检查。未能完成操作时保持可见并说明阻塞原因。仅在没有需要保留的内容、绑定或进程，且配置符合用户预期时复用空会话。
+Include active tasks, unfinished imports, and hidden terminals in the checks. If an operation cannot finish, keep the affected item visible and explain the blocker. Reuse an empty session only when it has no content, bindings, or processes to preserve and its configuration matches user expectations.
 
-## Git 补丁来源
+## Git diff sources
 
-显示差异可调用 Git 读取版本信息，禁止隐式启动外部差异工具、文本转换器等额外程序或写入索引与文件。非文本、超限、缺少基准或读取失败时标明缺失范围。
+Displaying diffs may invoke Git to read version information. Never implicitly launch external diff tools, text converters, or other programs, or write to the index or files. Indicate gaps caused by non-text content, size limits, missing baselines, or read failures.
 
-- 工作区总览从基线分支与当前提交的共同祖先比较到工作区，含未提交修改和未跟踪文件，按文件净差异统计。无基线时从当前提交比较，无提交时从空目录比较。
-- 暂存区对比当前提交，未暂存变更对比暂存区。分支对比从共同祖先到当前提交，单次提交对比第一父提交，后两者不含未提交修改。
+- Compare the workspace against the merge base of the baseline branch and current commit. Include uncommitted changes and untracked files, counting net changes per file. Without a baseline, compare against the current commit. Without commits, start from an empty directory.
+- Compare staged changes against the current commit and unstaged changes against the index. Compare a branch from the merge base to the current commit and a single commit against its first parent. The latter two exclude uncommitted changes.
 
-### 逐轮差异
+### Per-turn diffs
 
-历史差异可包含同期手动编辑，不能全部归因于执行端。缺少可核实的前后状态时，不得从现有文件补造差异。已存版本独立于当前文件和恢复能力。保存失败不得掩盖任务结果。删除或回退历史时只处理其所属材料。
+Historical diffs may include concurrent manual edits. Avoid attributing all changes to the backend. Never reconstruct a diff from current files when verifiable before and after states are missing. Saved versions remain independent of current files and restoration capabilities. A save failure must leave the task outcome visible. Deleting or rolling back history affects only material belonging to that history.
 
-## 本地指令
+## Local instructions
 
-仅发现用户信任范围内的材料，区分项目与个人同名来源。选择、展开和使用之间若有变化须重验来源。普通模板只生成可编辑文字，不执行命令。
+Discover material only within the user's trusted scope. Distinguish project and personal sources with the same name. Revalidate the source if anything changes between selection, expansion, and use. Ordinary templates produce editable text only and never run commands.
 
-## 验证
+## Verification
 
-在可丢弃项目中分别模拟路径替换、引用越界、重叠写入和外部修改。用相同输入验证取消、仅回退对话、连同文件回退和中途失败。对比原文件、权限、暂存状态、历史、草稿及重开结果。另验归档恢复、移除再添加和共享附件清理。
+In a disposable project, simulate path replacement, out-of-scope references, overlapping writes, and external changes separately. Use identical inputs to test cancellation, conversation-only rollback, rollback including files, and failure midway. Compare original files, permissions, staging state, history, drafts, and results after reopening. Also verify restoration from the archive, removing and adding a project again, and cleanup of shared attachments.

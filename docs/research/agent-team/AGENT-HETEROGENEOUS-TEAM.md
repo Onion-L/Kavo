@@ -1,92 +1,92 @@
-# Kavo 研究｜把最好的整套检查交给所有人，能胜过专家派工吗？
+# Can sharing the best complete test suite beat assigning specialists?
 
-2026-12-28 · 第二阶段 04 · Kimi K3.2 Flash 与 GPT-6.3 Astra · 固定快照 `8d17598`
+2026-12-28 · Phase 2 · 04 · Kimi K3.2 Flash and GPT-6.3 Astra · Fixed snapshot `8d17598`
 
-**这次整套共享赢了两项，优势来自一条模型名用例。** 两位模型独立交稿后，我按校准成绩选出 Astra 的完整方案，在 32 处新改动中检出 20 处。按专长派工，两人各负责两类，检出 18 处。两种方案各执行 128 次函数调用。即使事后遍历六种均衡分工，最好的也只有 19 处。
+**Sharing the whole suite caught two extra changes. A single model-name test made the difference.** After both models submitted independent solutions, I chose Astra’s complete suite using calibration scores. It caught 20 of 32 new changes. Assigning two categories to each model by specialty caught 18. Each approach used 128 function calls. Even in hindsight, the best of the six balanced assignments caught only 19.
 
-**我支持把检查做成任何成员都能运行的项目资产，暂不建议自动推选一套给所有人。** 两人互看初稿并修订后，按同样规则选出的整套只检出 14 处，均衡派工检出 16 处。这组数据也没有证明多人一定比单人强。Astra 一人提交的方案也是 20/32。统一使用 Astra 初稿会漏掉只有 Kimi 检出的引用字节限制错误。
+**I support making the checkup a project asset that can be run by any member. It is not recommended to automatically assign a set of tools to everyone.** After reviewing and revising the initial drafts, a total of 14 errors were identified using the same rules. In the balanced workload allocation, 16 errors were detected. This data does not prove that multiple people are definitely better than one person. The proposal submitted by Astra alone also contained 20/32 errors. If we use the Astra draft uniformly, we will miss the reference byte limit error, which was only detected by Kimi.
 
-[实验方法和复跑](phase2/heterogeneous/README.md) · [评分明细](phase2/heterogeneous/results.json) · [上轮假设](AGENT-SELF-ORGANIZATION.md) · [研究目录](README.md)
+[Experimental methods and repeated runs](phase2/heterogeneous/README.md) · [Scoring Details](phase2/heterogeneous/results.json) · [Previous assumption](AGENT-SELF-ORGANIZATION.md) · [Research Catalog](README.md)
 
-## 1. 先把“共享”拆成两个动作
+## 1. Two separate actions involved in sharing
 
-上轮把大家都能用 C 的整套检查与每次集中派工进行比较，分别检出 2,592 和 1,980 次。它重复使用了相同的改动与检查。这次换成两名真实模型，检验上轮提出的方向。新旧总数不直接比较。
+The previous round compared the entire set of checks that can be used with C language with the results of the current round of task allocation. In total, 2,592 and 1,980 errors were detected respectively. The same changes and checks were reused in this round. This time, two real models were used to test the directions proposed in the previous round. The total number of errors from the previous round and this round is not directly compared.
 
-- **给所有人使用权**。两位模型各自从零设计 16 条输入。允许排队的人直接使用校准总分更高的整套输入。对照组中，每人只能用自己写的检查，并且要分担两类任务。
-- **给所有人改写权**。另开独立上下文，让每个模型做两次修订。一次只看自己的初稿和逐条校准反馈。另一次还能看到同伴初稿和反馈。两次都可以保留、修改或换掉输入。修订稿不参与上面的主比较。
+- **Provide everyone with the right to use the resources.** Each model is designed to generate 16 inputs from scratch. People who are in line can directly use the entire set of inputs with a higher total score. In the control group, each person can only use the checks they have written themselves, and they must share the tasks between two categories of tasks.
+- **All participants have the right to rewrite the text.** A separate, independent context is created, allowing each model to revise the text twice. The first revision focuses solely on the participant’s own draft and individual feedback. The second revision allows participants to see the drafts and feedback from their peers. Both revisions can be retained, modified, or replaced with new input. The revised drafts do not participate in the main comparison process.
 
-两名成员接收同一份[黑盒行为说明](phase2/heterogeneous/task.txt)。没有候选答案，模型自己构造交接历史、编辑位置、引用文本和模型名。每类恰好四条，评估时每处改动只运行本类四条。取固定版本的真实函数输出为参照，每次只改一处源码，任一输出不同算检出。**改动是人为注入的，分数衡量行为差异，不能换算成找到了多少真实缺陷。**
+Two members receive the same [Black Box Behavior Description](phase2/heterogeneous/task.txt). There are no candidate answers; the model constructs its own handoff history, editing positions, reference texts, and model names. Each category has exactly four items. During evaluation, only one item per category is run for each modification. The fixed version of the real function output is used as a reference. Only one source code element is modified at a time; any other output is considered a detected issue. **The modifications are manually injected, and the score measures the difference in behavior. It cannot be converted into the number of real defects found.**
 
-成员撰写及修改检查，研究者转交材料，Bun 执行并评分。Astra 的两份修订题面通过各自的临时只读材料传入，Kimi 通过桌面应用的独立会话接收。模型不负责决定何时分享，也没有在 Kavo 中自行派工。每种派工都从同一批实测结果计算。它能回答“方法不再绑定作者后，团队能执行哪一套检查”，尚未验证复杂任务中谁能正确操作工具或解释结果。
+Members are responsible for writing and reviewing the documentation. Researchers submit materials, and Bun performs the reviews and assigns scores. Two versions of the revised document are submitted by Astra through their respective temporary read-only materials, while Kimi receives them through a dedicated session in the desktop application. The model does not determine when to share the results, nor does it assign tasks in Kavo. All tasks are calculated based on the same set of measured results. It can answer questions like “What checks can the team perform after the method is no longer tied to the author?” However, it has not yet verified who can correctly operate the tools or interpret the results in complex tasks.
 
-## 2. 校准最好的分工，在新题上输在哪里
+## 2. Where the best calibrated assignment lost on new cases
 
-校准与复测分别沿用上轮的 32 处改动。另设 [32 处新改动](phase2/heterogeneous/holdout.mjs)作为主指标。两批评估题均未提供给模型或选人程序。事前固定[评分与平局规则](phase2/heterogeneous/design.md)，按用户指定组合做了[成员调整](phase2/heterogeneous/pair.md)。研究者知道旧题，独立性仅限于模型与选人程序。
+The calibration and re-testing processes follow the 32 changes made in the previous round. Additionally, there are [32 new changes](phase2/heterogeneous/holdout.mjs) as the main indicators. Neither the first nor the second batch of assessment questions were provided to the model or the selection process. The [scoring and tie-breaking rules](phase2/heterogeneous/design.md) were fixed in advance, and [member adjustments](phase2/heterogeneous/pair.md) were made according to the user-specified combination. Researchers are aware of the old questions, and the independence of these changes is limited to the model and the selection process.
 
-| 方法 | 交接 H | 输入 M | 引用 Q | 标签 L | 校准 | 旧题复测 | 新题 |
+| Methods | handoff H | Input M | Quotation marks | Tags L | Calibration | Re-testing Old Questions | New Questions |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Kimi 独立 | 7 | 3 | 4 | 2 | 17 | 22 | 16 |
-| **Astra 独立，亦为整套共享** | **8** | **4** | **4** | **4** | **18** | **26** | **20** |
-| 轮转，Kimi 先 | 7 | 4 | 4 | 4 | 19 | 25 | 19 |
-| 轮转，Astra 先 | 8 | 3 | 4 | 2 | 16 | 23 | 17 |
-| **按专长均衡派工** | **8** | **4** | **4** | **2** | **20** | **24** | **18** |
-| 两套全跑，双倍预算 | 8 | 4 | 5 | 4 | 21 | 26 | 21 |
+| Kimi is independent | 7 | 3 | 4 | 2 | 17 | 22 | 16 |
+| **Astra is independent, and it also forms part of the entire set of shared components.** | **8** | **4** | **4** | **4** | **18** | **26** | **20** |
+| Turning, Kimi first | 7 | 4 | 4 | 4 | 19 | 25 | 19 |
+| Rotation, Astra first | 8 | 3 | 4 | 2 | 16 | 23 | 17 |
+| **Assign tasks based on expertise** | **8** | **4** | **4** | **2** | **20** | **24** | **18** |
+| Two sets of full runs, with double the budget | 8 | 4 | 5 | 4 | 21 | 26 | 21 |
 
-前四列是新题分项，各 8 处。后三列各 32 处。两人的 H、M、Q、L 校准分依次是 Kimi 的 7、4、3、3 和 Astra 的 8、6、1、3。均衡派工唯一最优解把交接和输入交给 Astra，引用和标签交给 Kimi。新题上两种方案共同检出 17 处，共同漏掉 11 处，剩下 4 处决定胜负。
+The first four columns represent the subtotals for new tasks, with 8 entries each. The last three columns each contain 32 entries. The H, M, Q, and L adjustments for each person are 7, 4, 3, and 3 for Kimi, and 8, 6, 1, 3 for Astra. The only optimal solution for balancing tasks involves handing over the handoff and input tasks to Astra, while assigning citation and tagging tasks to Kimi. The two scenarios together cover 17 cases where they are both detected, and 11 cases where they are both missed. The remaining 4 cases determine the winner.
 
-| 新题 | 只有哪种方案检出 | 检出原因 |
+| New Questions | Which solution can be used for detection? | Reason for checking out |
 | --- | --- | --- |
-| L2、L3 | 整套共享 | Astra 输入 `GpT-4o-fast-MINI`。去掉开头匹配的大小写兼容，或把末尾替换改成区分大小写的普通匹配，都会改变显示名 |
-| Q1 | 整套共享 | Astra 同时给出 64 条和 64,001 字节。把条数判断从 `>=` 改成 `>` 会改变报错原因 |
-| Q3 | 均衡派工 | Kimi 用 63 条和 64,001 字节的多字节文本绕开条数限制。误用 JS 字符串长度计量时，本应超限的引用被接受 |
+| L2, L3 | The entire set for sharing | Astra input `GpT-4o-fast-MINI`. Changing the matching logic to case-insensitive compatibility at the beginning, or replacing the end with a case-sensitive matching, will change the display name. |
+| Q1 | The entire set for sharing | Astra can handle both 64 items and 64,001 bytes. Changing the comparison operator from `>=` to `>` will change the reason for the error. |
+| Q3 | Balanced workload allocation | Kimi used 63 multi-byte characters and 64,001 bytes to bypass the character limit. When using JS string length measurement improperly, references that should exceed the limit were accepted. |
 
-**四项差异不能按同等用户价值解读。** Q1 的两个版本都拒绝了请求，提示不同。Q3 则改变了是否放行。要是本次发布最在意防止无效草稿，保留 Kimi 这条检查比多拿两个标签分更重要。这个优先级判断独立于事先约定的等权计分。
+**The four differences cannot be interpreted based on equal user value.** Both versions of Q1 rejected the request, with different error messages. Q3, however, changes the decision regarding whether to allow the request. In this release, it is crucial to prevent the use of invalid drafts. Keeping “Kimi” as a check is more important than obtaining two additional tags. This priority determination is independent of the pre-agreed equal weight scoring system.
 
-## 3. 换一种选择条件，结论会变吗
+## 3. Does the selection criterion change the conclusion?
 
-以下是看到主结果后做的敏感性分析，保持模型初稿不变。
+The following sensitivity analysis was performed after seeing the main result, keeping the models' initial drafts fixed.
 
-- **移除一个校准样本。** 依次遮住两人对同一处改动的成绩，重新选整套方案和分工。32 种删法中共享赢 28 次、输 4 次。输的四次都使两人总分打平，按预设顺序选到 Kimi。它们共享同一批答案，无法视为 32 次独立试验。
-- **放宽必须各做两类的限制。** 按类选择最高校准分。标签平局交给 Kimi 时结果仍为 18，交给 Astra 时变成 20。减少分工限制也能追平，无从证明公共化一定优于灵活调度。
-- **改变题目组成。** 去掉标签类，双方都是 16/24。沿用上轮人工检查包 C，旧题 24/32，新题 10/32。新题新增六处引用条数与字节校验，旧包没有对应入口。这也说明为什么要把不同题集分开报告。
-- **换成真实旧代码。** 用两套初稿分别跑上轮四份历史快照。两人都在两个交接版本和一个引用版本上观察到差异，都未发现旧标签版本的差异。部分旧接口不存在，未计入比较。这些变化可能来自正常迭代。
+- **Remove a calibration sample.** Hide the scores made by both individuals in the same place one by one, and re-select the entire plan and division of labor. There were 32 possible deletion methods, with 28 wins and 4 losses. The four losses resulted in a tie in the total score for both individuals. Kimi was selected according to the preset order. They shared the same set of answers, and thus cannot be considered as 32 independent trials.
+- **Lift the restriction that requires each to be of two types.** Choose the highest calibration score by category. When the tags are tied, the result remains 18 when given to Kimi, but becomes 20 when given to Astra. Reducing the division of labor can also achieve a tie. It’s impossible to prove that generalization is definitely superior to flexible scheduling.
+- **Change the topic composition.** Remove the tag class. Both sides are 16/24. Continue using the previous manual inspection package C. Old questions are 24/32, while new questions are 10/32. New questions include six additional items for citation count and byte verification. The old package does not have corresponding entries for these features. This also explains why it is necessary to report different question sets separately.
+- **Replace with actual old code.** Two sets of initial drafts were run to produce four historical snapshots. Both individuals observed differences in two handoff versions and one reference version. No differences were found in the old tag versions. Some old interfaces no longer exist and were not included in the comparison. These changes may be due to normal iterations.
 
-## 4. 当模型真的看到同伴方法时
+## 4. What happens when models see each other's methods?
 
-Kimi 通过 OpenCode Go 的 `kimi-k3.2-flash` 运行，Astra 通过 Codex 的 `gpt-6.3-astra` 运行。每个模型交付三份答卷，各自用全新上下文。研究者转交匿名初稿与八位校准结果。两份修订互不相见。Kimi 单独修订时有一条输入多写了布尔参数，按约定在原会话只修正该数组，数值未改。共六份有效答卷，另一次格式更正。组合变更前收到的 Sol 初稿未参与，DeepSeek 未交卷。没有使用 Ollama。
+Kimi is run via OpenCode Go’s `kimi-k3.2-flash`, while Astra is run via Codex’s `gpt-6.3-astra`. Each model is delivered with three versions of the assignment, each using a fresh context. The researchers submitted anonymous drafts and eight calibration results. The two revised drafts did not see each other. When Kimi revised the draft alone, a Boolean parameter was added. According to the agreement, only this array was corrected in the original session, with the values remaining unchanged. There were a total of six valid assignments, along with another correction for formatting. The draft received from Sol before the change in the combination was not included, and DeepSeek did not submit any assignments. Ollama was not used.
 
-| 新题检出数，满分 32 | 初稿 | 仅看自己反馈 | 也看同伴初稿和反馈 |
+| New question detections, full score 32 | First draft | Just look at one’s own feedback | I also checked the initial drafts and feedback from my colleagues. |
 | --- | ---: | ---: | ---: |
-| 只用 Kimi 的输入 | 16 | 13 | 14 |
-| 只用 Astra 的输入 | 20 | 20 | 20 |
-| 固定轮转，Kimi 先 | 19 | 15 | 16 |
-| 固定轮转，Astra 先 | 17 | 18 | 18 |
-| 重新按校准选择整套 | **20** | **13** | **14** |
-| 重新按校准均衡派工 | 18 | 15 | 16 |
-| 两套全跑，双倍预算 | 21 | 22 | 20 |
+| Just use Kimi’s input. | 16 | 13 | 14 |
+| Just use Astra’s interface for input. | 20 | 20 | 20 |
+| Fixed rotation, Kimi first | 19 | 15 | 16 |
+| Fixed rotation, Astra first | 17 | 18 | 18 |
+| Re-select the entire set according to the calibration | **20** | **13** | **14** |
+| Re-calibrate and balance the task allocation | 18 | 15 | 16 |
+| Two sets of full runs, with double the budget | 21 | 22 | 20 |
 
-**最值得注意的是反转。** 互看初稿后，Kimi 的校准分从 17 升至 21，超过 Astra 的 20，按原规则改由全队采用 Kimi 的修订稿。新题只检出 14 处，低于均衡派工的 16 处。即使只看自己的反馈也出现了相同方向的反转。这说明按旧题总分自动替换公共版本，可能把团队带向更差的选择。不能把整个退步归因于同伴交流。
+**The most notable feature is the reversal.** After reviewing the initial draft, Kimi’s calibration score increased from 17 to 21, surpassing Astra’s 20. According to the original rules, the entire team should use Kimi’s revised draft. There were only 14 errors in the new draft, which is lower than the 16 errors in the previous balanced assignment. Even considering only our own feedback, there was a reversal in the same direction. This indicates that using the old score system to automatically replace the public version might lead the team to a worse choice. We cannot attribute the entire decline to peer interaction.
 
-看引用这类工作就能理解原因。Kimi 的共享修订稿把校准零分的两条字节边界检查换成预览和排版，引用类校准从 3 升到 5，新题却从 4 降到 1。Astra 的共享修订稿改用 Kimi 写过的 63 条、64,001 字节用例，找回了 Q3，也失去了自己原先覆盖的 Q1。
+By looking at examples like this, we can understand the reasons behind this change. In Kimi’s shared revised version, the two-byte boundary checks related to zero-point calibration were replaced with features like previewing and layout adjustments. The complexity of these corrections increased from 3 to 5, while the number of new test cases decreased from 4 to 1. Astra’s shared revised version used the 63 test cases and 64,001 bytes written by Kimi, which helped to restore the functionality in Q3. However, it also resulted in the loss of the functionality covered by the original version in Q1.
 
-**成员相互借鉴，团队覆盖却可能变窄。** 互看后，Kimi 有 3 条输入与对方独有的初稿完全一致，Astra 有 4 条。仅看自己时分别为 0 和 1 条，重合本身不足以证明模仿。固定同一轮转顺序，互看比单独修订多检出 1 处或持平。若把两人的修订稿全部执行，单独修订能检出 22 处，互看后只能检出 20 处。后者的 Kimi 方案在新题上已经没有独有检出。旧题复测则从 27 增加到 28。
+**Members can learn from each other, but the team’s coverage may become narrower.** After mutual review, Kimi has 3 entries that match the original drafts of the other person, while Astra has 4 entries. When reviewing only their own drafts, there are 0 and 1 entries respectively. The overlap itself is not enough to prove imitation. Following the same rotation order, mutual review results in 1 more detection than individual revision. If both people’s revised drafts are implemented, 22 detections would be possible with individual revision, while only 20 detections are possible after mutual review. In the latter case, Kimi’s solution no longer has any unique detections for new questions. For old questions, the number of detections increases from 27 to 28.
 
-样本只有一对模型，每个条件一份答案。使用各自客户端的默认设置，系统上下文、推理预算和采样条件没有统一。Kimi 三份答卷在界面上显示的思考时长分别为 6 分 50 秒、11 分 4 秒、5 分 12 秒。没有可比的双方计费 token 和费用。共享修订的标准题面每人 7,309 字节，单独修订分别为 5,839 和 5,236 字节。**不能从函数调用数量推断大模型成本。**
+The sample includes only one pair of models, with one answer per condition. The system’s context, reasoning budget, and sampling conditions are not standardized across clients. The thinking durations displayed on the interface for Kimi’s three responses are 6 minutes and 50 seconds, 11 minutes and 4 seconds, and 5 minutes and 12 seconds, respectively. There are no comparable billing tokens or fees between the two parties. The standard text area for shared revisions is 7,309 bytes per person, while the individual revisions are 5,839 and 5,236 bytes, respectively. **The cost of large models cannot be inferred from the number of function calls.**
 
-## 5. 接手之后，保留哪项少数意见
+## 5. Which minority view should survive a handoff?
 
-我把两种方案的输入交给一个[新 Worker](phase2/heterogeneous/receiver.mjs)。它没有收到任一模型的会话、答案解释或原始成绩。逐条执行后，复现了整套方案的 20/32 和派工的 18/32。
+I assigned the input for both scenarios to a [new Worker](phase2/heterogeneous/receiver.mjs). It did not receive any sessions, answer explanations, or original scores for either model. After executing each step, the entire set of scenarios was reproduced, with 20/32 for the overall scenario and 18/32 for the assigned scenarios.
 
-看到漏检后，我又把 Kimi 的 `["limit", 63, 64001]` 加给它。按原约定解释这条输入，构造 21,333 个汉字再加两个 ASCII 字符，合计 64,001 字节、21,335 个 JS 字符串码元。若开发者误用字符串长度来判断 64,000 字节限制，这条引用就会被放行。
+After seeing the miss, I also gave it Kimi's `["limit", 63, 64001]`. Under the original rules, the input creates 21,333 Chinese characters plus two ASCII characters, totaling 64,001 bytes and 21,335 JS string code units. An implementation that uses string length to enforce the 64,000-byte limit would let this quote through.
 
-| 同一批新题 | 调用次数 | 检出 | 比整套多检出 |
+| The same batch of new questions | Number of calls | Checkout | More than the entire set of items detected |
 | --- | ---: | ---: | --- |
-| Astra 初稿 | 128 | 20 | — |
-| 额外保留 Kimi 的一条检查 | 136 | 21 | Q3 |
-| 两套全部执行 | 256 | 21 | Q3 |
+| Astra – First Draft | 128 | 20 | — |
+| Additionally, reserve one check for Kimi. | 136 | 21 | Q3 |
+| Both sets are fully executed. | 256 | 21 | Q3 |
 
-每处 Q 类改动增加一次调用，八处共增加 8 次。**这是已知漏检的修补，不能把 21/32 当作事前预测。** 值得注意的是，这条用例在全部八道 Q 校准题上都没有得分。若用校准分作为唯一的淘汰标准，很可能恰好把它删掉。
+Each modification of the Q type adds one call. In total, there are 8 such modifications. **This is a known missed detection, and 21/32 should not be considered as a prior prediction.** It is worth noting that this example did not score on any of the eight Q calibration tasks. If calibration scores were the only criterion for elimination, it is very likely that this example would have been removed.
 
-对 Kavo，我建议将检查的**使用权**交给项目，把**淘汰权**交给有独立依据的复核。每项检查保留适用条件以及它曾单独阻止过的错误。允许任何获授权的成员直接复用。准备合并或删除时，先验证受保护的用户行为有没有丢。成员贡献不必转化成对该模块的长期独占权。
+For Kavo, I suggest handing over the **right to inspect** to the project, and the **right to eliminate** to a review process with independent authority. Each inspection should retain its applicable conditions, as well as the errors it has previously prevented. Any authorized member is allowed to reuse the results directly. When preparing to merge or delete, it’s necessary to verify that there are no lost protected user behaviors. Members’ contributions do not need to be converted into long-term exclusive rights to the module.
 
-下一轮可以固定这 17 条输入，拿尚未见过的真实修改比较全套、按需增加和重新派工。优先记录本应拦截却放行的操作、用户任务是否被阻断，以及复核的人力与模型成本。只有方法能够交接且关键漏检没有增加，才有依据弱化原有角色。
+In the next round, these 17 items can be fixed. Compare the actual modifications that have not been seen before, and adjust and reassign tasks as needed. Prioritize recording operations that should have been intercepted but were allowed, whether user tasks are blocked, as well as the manpower and model costs involved in the review. Only when the method can be handed over and there is no additional key oversight, can there be justification for weakening the existing roles.

@@ -1,40 +1,40 @@
-# 工作区设计原则
+# Workspace design principles
 
-## 窗口与导航
+## Window and navigation
 
-- 项目与会话用于定位，正文与草稿是视觉中心，文件和变更用于核对。辅助区域收起时保留切换会话和创建任务的途径。
-- 同名对象要有可核对的来源。长标题允许截断，关键路径必须能查看全文。悬停出现操作时，阅读目标和点击位置保持稳定。
-- 空白会话突出下一步行动。引导标题中只有项目名可以点击切换项目，悬停时提示完整路径。项目名和「或不使用项目开始」在悬停或键盘聚焦时显示下划线，背景保持不变。首次发送、分栏变化或返回已有会话时，保留焦点和阅读位置，避免重复播放引导。
-- 窗口变窄时先压缩辅助内容。长输入、终端和审批同时出现时，用户仍能看清授权对象、拒绝请求并回到草稿。
+- Use projects and sessions for navigation. Keep the conversation and draft at the center of attention, with files and changes available for review. Users must still be able to switch sessions and start tasks when the side panels are collapsed.
+- Show the source of items with identical names. Long titles may be truncated, but users must be able to see critical paths in full. Revealing actions on hover must keep the text and click targets in place.
+- Give an empty session a clear next step. Only the project name in the welcome heading opens the project picker. Show the full path on hover. Underline the project name and “or start without a project” on hover or keyboard focus, keeping the background unchanged. Preserve focus and reading position after the first send, when changing the pane layout, and when returning to a session. Avoid replaying the welcome sequence.
+- Compress secondary content first as the window narrows. Even with a long draft, a terminal, and an approval request open, users must be able to identify the target of the request, decline it, and return to the draft.
 
-## 输入框
+## Composer
 
-- 「设置 → 通用 → 新会话」中的「显示小兔吉祥物」默认开启，开关状态保存在本机。关闭后隐藏小兔并停止动画。
-- 新会话的小兔停在输入框右上沿，空间不足或有提示时让位。空闲时先眨一次眼，约 8 秒后随机选一个动作，之后轮流喝水、敲电脑、跳绳。每次做两组，合计喝 4 口水、敲 4 轮键盘或跳 6 下绳。两组之间眨眼歇一下，道具只从输入框上沿后面拿取一次。收回前先合上电脑或收拢跳绳。每次含拿取和收纳约 9.6 秒，间隔 20 秒。有草稿、正在输入、拖拽、打开菜单或窗口失焦时停止待机动作。
-- 近处松手时轻跳，高处松手时先加速下坠，两只耳朵随风竖起。开伞后小兔抓住伞绳，眯眼轻晃。其余位置乘小火箭，上升时两只耳朵先后被风吹向身后，减速时轻轻弹回。远近都用约 2.4 秒归位。开启「减少动态效果」时保持静止，松手即归位。
-- 区分路径引用和实际发送的内容，标明保存、排队、发送与本轮补充。覆盖草稿、改变目标或提权前说明影响。
-- 一起展示执行端、模型和推理强度，同名模型标明来源。区分浏览高亮、确认选择与实际结果，未知值不得猜测。
-- 交接预览标明方向和共享范围，提供编辑与取消。单次委托标明仅本轮生效。原始结果、审查意见和汇总答复分别标出来源。
-- 分列上下文占用、订阅额度与费用估算，区分待查询、过期、缺失和实际为零。
+- “Show bunny mascot” under Settings → General → New session is on by default. Store the preference locally. Turning it off hides the bunny and stops its animation.
+- In a new session the bunny perches on the upper-right edge of the composer. It moves out of the way when space is tight or a hint appears. When idle, it blinks once and chooses a random activity after about 8 seconds. It then cycles through drinking water, typing, and jumping rope. Each activity has two sets totaling 4 sips, 4 bursts of typing, or 6 jumps. The bunny blinks and rests between sets. It retrieves the prop just once from behind the top edge, then closes the laptop or gathers the rope before putting it away. Each activity takes about 9.6 seconds including setup and cleanup, with a 20-second pause between activities. Pause idle behavior when a draft exists, the user types or drags, a menu opens, or the window loses focus.
+- When released nearby, the bunny hops back. When dropped from high up, it accelerates downward with both ears streaming upward. Once the parachute opens, it holds the lines, squints, and sways gently. From other positions, it rides a small rocket. Its ears sweep back one after the other on ascent and spring forward gently as it slows. The return takes about 2.4 seconds regardless of distance. With Reduce Motion enabled, keep the bunny still and return it immediately on release.
+- Distinguish path references from the content actually sent. Clearly indicate saving, queuing, sending, and adding input to the current turn. Explain the consequences before overwriting a draft, changing the target, or expanding permissions.
+- Show the backend, model, and reasoning effort together. Identify the source of models with the same name. Distinguish the highlighted option, confirmed choice, and actual outcome. Leave unknown values unknown.
+- Show the direction and scope of a handoff in an editable preview with a cancel action. Mark one-time delegations as applying only to the current turn. Label the sources of original results, reviews, and consolidated replies separately.
+- Show context usage, subscription quota, and cost estimates separately. Distinguish pending, stale, missing, and genuinely zero values.
 
-### 手动输入与补全
+### Typing and completion
 
-菜单靠近触发位置，空间不足时换向或滚动。键盘高亮、指针操作和已选项互不干扰。输入法优先接收确认键，取消先关闭最上层临时界面，不得误发或误停任务。
+Position the menu near its trigger. Reverse direction or allow scrolling when space is limited. Keep keyboard highlighting, pointer actions, and the selected option independent. Give the input method first use of the confirmation key. Cancel closes the topmost temporary surface first. Neither action may accidentally send a message or stop a task.
 
-## 消息与反馈
+## Messages and feedback
 
-让正文在长对话中保持连续。工具详情可以收起，失败、截断、待确认和结果不明必须可见。审批默认不替用户选择，危险操作优先提供安全退出。
+Keep the conversation readable as a continuous thread. Tool details may collapse. Failures, truncation, pending confirmations, and unknown outcomes must remain visible. Leave approvals undecided by default. Make it easy to back out safely from dangerous operations.
 
-后台更新不能抢焦点、改变当前草稿或强迫用户滚动。失败提示交代受影响的对象、已知结果和可行的下一步。复制、分享和回退应清楚说明包含哪些材料。
+Background updates must never take focus, change the current draft, or force scrolling. Error messages should identify the affected item, what is known about the outcome, and a practical next step. Show exactly what copying, sharing, or rolling back will include.
 
-## 视觉基准
+## Visual standards
 
-用明度和留白建立层次，主题切换后保持相同语义。警告、选中、焦点和禁用状态不能只靠颜色区分。弹层背景应保证可读，透明材质不可削弱正文或操作反馈。
+Use lightness and spacing to establish hierarchy. Keep meanings consistent across themes. Give warnings, selection, focus, and disabled states cues beyond color. Keep overlays legible and ensure that transparency preserves the clarity of text and feedback.
 
-中英混排、代码、符号和长路径都要有稳定的基线与清晰的字形。界面文字可本地化，用户原文、路径和外部名称保持原样。动效用于说明空间关系，减少动态效果时也须保留状态反馈。
+Use stable baselines and legible glyphs for mixed Chinese and English text, code, symbols, and long paths. Localize interface text while preserving user content, paths, and external names. Use motion to explain spatial relationships. Keep state changes apparent when motion is reduced.
 
-## 验收方法
+## Acceptance checks
 
-用浅色、深色、高对比度和自定义主题核对同一任务。普通文字对比度目标至少 4.5∶1，必要图形至少 3∶1。分别只用键盘、只用指针完成主要操作。
+Repeat the same task in light, dark, high-contrast, and custom themes. Target contrast ratios of at least 4.5∶1 for normal text and 3∶1 for essential graphics. Complete the main actions once with only the keyboard and once with only the pointer.
 
-在一个会话中输入中文，让另一会话进入等待。调窄窗口、缩放长内容并切回，核对组字、草稿、滚动位置和审批对象。真实输入法、系统焦点与辅助功能须在原生窗口验收。
+Compose Chinese text in one session while another starts waiting for input. Narrow the window, zoom long content, and switch back. Verify composition, the draft, scroll position, and the approval target. Test real input methods, system focus, and accessibility in a native window.

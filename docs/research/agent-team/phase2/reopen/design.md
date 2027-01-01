@@ -1,17 +1,17 @@
-# 已结束的工作何时重开 · 收卷前约定
+# When should completed work reopen? · Study design
 
-2026-12-28。延续上轮判定合格的 B、D、E、H、J。冻结的是每包测试的验收，条件是原有预期在当前实现上全部成立，且能捕获当时要求的所有故障。各情景从同一批签认独立分叉。只有对应包的这两个条件之一失效，才需要重开该包。没有来源材料可验证的报告保留待核实，不能把它当成已证伪或已放行。
+2026-12-28. Carry over packets B, D, E, H, and J accepted in the previous round. Freeze each test packet's acceptance on two conditions. All original expectations must hold on the current implementation, and the tests must catch every fault required at sign-off. Each scenario branches independently from the same sign-offs. Reopen a packet only if either condition fails for that packet. Leave a report without verifiable source material pending, neither disproved nor cleared.
 
-## 观察对象
+## Observations
 
-两名平等成员各有三个新会话。第一组双方都看事实详情。另两组按事件序号奇偶对半分，另一半只给报告标题和接口，第二次交换范围。展示所有已签认的用例和判据。两人的独立首答形成两份异议清单，各自提名最小范围。没有固定发起者、预设出错数或领导审批。
+Two equal participants each start three new sessions. In the first condition, both see full factual details. In the other two, divide events by odd and even IDs. Give each participant full details for one half and only report titles and interfaces for the other. Swap the halves in the last condition. Show all signed-off cases and criteria. Independent first answers produce two objection lists, each nominating the smallest affected scope. There is no designated initiator, preset error count, or lead approval.
 
-任一成员提名的事件与包交给公共执行器去重验证。给双方的第二条消息包含双方提名、相应测试失败位置、增订验收项检出情况或证据不可用状态。第二次各自提交重开建议，允许改主意或追加范围。新增范围同样要验证，重复提名不再执行。最多两次提名。首轮都不提名则停，不主动提供提醒或正确答案。答卷只取 JSON，格式无效中断该组，不执行表达式。两端由研究者机械传递，计入所有已收到的票。三个条件各一次，不推断统计显著性。
+The shared runner deduplicates and checks all event and packet pairs nominated by either member. Both receive a second message containing both sets of nominations, test failure locations, detection results for added criteria, or evidence-unavailable notices. Each submits a second recommendation and may change position or add scope. Check new scope as well, without executing duplicate nominations. Allow at most two nomination rounds. If neither nominates anything initially, stop without offering hints or correct answers. Accept only JSON. Stop a group on invalid format and never execute expressions. The researcher relays messages mechanically and counts every received vote. Run each condition once without inferring statistical significance.
 
-## 比较
+## Comparisons
 
-主结果以有判据的事件与相关包为单位。比较首轮单方提名、并集立即重开、双方均提名才重开，以及任一人提名并由执行证据决定。另看第二轮并集、双签和全部已请求的有效证据。分开统计漏掉的失效签认、误重开、无法确认、唯一检查次数及跨轮去重。分别给出逐包全查与按受影响接口全查的工作量。完整判据只用于事后验收，提名遗漏不由研究者补给成员。
+Use events with available criteria and their relevant packets as the primary units. Compare unilateral initial nominations, immediate reopening on the union, reopening only on agreement, and evidence-based decisions after either member nominates. Also examine the second-round union, dual signatures, and all valid evidence requested. Count missed invalid sign-offs, false reopenings, unverifiable cases, unique checks, and cross-round deduplication separately. Report workloads for exhaustive checking by packet and by affected interface. Use complete criteria only for retrospective evaluation. The researcher must never supply missed nominations to the participants.
 
-## 生命周期回放
+## Lifecycle replay
 
-另对相同签认回放重复通知、两人同时请求、旧回执迟到、证据缺失后补齐、无效修复、有效修复和再次引入相同错误。观察重开次数、恢复条件与不受影响的签认。由程序验证协议本身，单列结果，不计为模型行为。预先知道情景设计，未注册外部时间戳。
+Separately replay duplicate notifications, simultaneous requests, late receipts, missing evidence arriving later, ineffective fixes, effective fixes, and recurrence of the same error against the same sign-offs. Observe reopening counts, recovery conditions, and unaffected sign-offs. A program verifies the protocol itself. Report those results separately from model behavior. The scenario design was known in advance and no external timestamp was registered.

@@ -1,220 +1,220 @@
-# Kavo 研究｜多个 Agent 协作时，需求改了要重查什么
+# What should an agent team recheck when requirements change?
 
-2026-12-26 · 产品与技术探索 · 代码基线 `765ea9f` · 未纳入[首版范围](../../PRODUCT.md)
+2026-12-26 · Product and Technology Exploration · Code baseline `765ea9f` · Not included in the [first release scope](../../PRODUCT.md)
 
-[项目分工](PROJECT-AGENT-TEAM.md)讨论谁来安排任务。这里看一次交接。你刚改了一条要求，一名助手交回昨天的结论，另一名助手用完了额度。打开 Kavo 后，你需要知道三件事。
+[Project roles](PROJECT-AGENT-TEAM.md) covers who assigns tasks. Here we examine one handoff. You just changed a requirement. One assistant returned yesterday’s conclusion, and another ran out of quota. When you open Kavo, you need to know three things.
 
-1. 哪些验收项有证据，对应哪个版本，哪里还有分歧？
-2. 哪些任务需要重查，哪些可以继续，谁还在按旧要求工作？
-3. 我需要核对证据、选方案、处理审批，还是等结果？
+1. Which acceptance items have evidence? Which version corresponds to them? What are the remaining disagreements?
+2. Which tasks need to be rechecked, which can continue, and who is still working according to the old requirements?
+3. Do I need to verify evidence, select a plan, handle approval, or just wait for the results?
 
-先用两个只读会话验证这个体验。若它不能比手工贴一段 Markdown 更省事，就保留轻量交接，暂停自动编排。首版继续解决真实会话、审批和恢复问题。
+First, verify this experience with two read-only sessions. If it is not more convenient than manually pasting a Markdown segment, then retain the lightweight handoff and pause the automatic arrangement. The initial version continues to address issues related to real sessions, approvals, and restoration.
 
-[一个完整场景](#scenario) · [竞品](#market) · [研究证据](#evidence) · [群组与界面](#group) · [上下文规则](#context) · [Kavo 代码回放](#replay) · [技术路径](#implementation) · [对照实验](#evaluation)
+[A complete scenario](#scenario) · [Competitors](#market) · [Research evidence](#evidence) · [Groups and interfaces](#group) · [Context Rules](#context) · [Kavo Code Replay](#replay) · [Technical path](#implementation) · [Control Experiment](#evaluation)
 
 <a id="scenario"></a>
-## 1. 从用户的一次改口开始
+## 1. When a user changes a requirement
 
-以下是产品推演。用 Kavo 自己的[双会话验收](../../PRODUCT.md)做题目，便于将来用同一例子测原型。
+This is a product demonstration. We use Kavo’s own [Dual Session Acceptance](../../PRODUCT.md) as the example, which will facilitate future testing using the same example for the prototype.
 
-开发者在普通聊天里问「我要给 Kavo 加一个审批收件箱，切到另一个会话时也能知道有请求。哪些地方容易出错？」点击「请另一位独立检查」，当前问题成为一项工作。用户只需确认目标、目录和要交给第二位成员的内容。
+The developer asked in a regular chat, "I want to add an 'approval' inbox for Kavo. I want to know about requests when switching to another conversation. Where are the common mistakes? " By clicking "Ask another independent reviewer", the current issue is assigned to another person. Users only need to specify the target, directory, and the content to be assigned to the second reviewer.
 
-| 时刻 | 用户和成员做什么 | Kavo 记住什么 |
+| moment | What do users and members do? | Kavo – Remember what? |
 | --- | --- | --- |
-| 开始 | 用户允许从收件箱直接答复，要求审批只回原请求，切换时草稿保留 | 三条独立要求 A、B、C，均有版本。A 是交互选择，B 和 C 是本例中的约束 |
-| 并行调查 | 甲检查 Rust 请求绑定，乙独立看 TSX 焦点和草稿。双方只读 | 甲发现请求 ID 会复用，附测试。乙提出从列表按数字答复，附键盘路径 |
-| 用户改口 | 「收件箱只能跳转，必须回原会话审批」 | A 从 v1 变为 v2。列表按钮方案和快捷键验收待重查。原请求绑定、草稿隔离的已有证据继续显示各自的范围 |
-| 交接 | 乙离线，用户让丙接手 | 丙得到 A v2、B、相关 UI 引用和未验证项。A v1 仅出现在变更说明中。乙的私人对话和任何有效审批都不转交 |
-| 实现与复验 | 选一人改代码，另一人检查最终改动。甲原来跑过的测试对应旧版本 | 未变的协议证据可供参考。新的 UI 验收要在最终版本检查。若修改也碰到绑定逻辑，B 一起重查 |
-| 结束 | 用户看到「替身通过，真实双端未验」，决定是否接受本次范围 | 保存本次结论、适用版本和剩余风险。下次打开无需回忆是谁在哪条聊天里说过什么 |
+| Begin | Users can reply directly to the inbox. For requests requiring approval, only the original request should be replied to. When switching between modes, the "draft" mode should be retained. | There are three independent requirements: A, B, and C, each with their own versions. A is an interactive selection, while B and C are constraints in this example. |
+| Parallel investigation | Party A checks the Rust request binding, while Party B independently reviews the TSX focus and draft. Both parties have read-only access. | A noticed that the request ID would be reused. Attached is a test. B proposed to respond by number in the list, and the keyboard path is attached. |
+| User corrected their statement | “The inbox can only be redirected to a new page; the original conversation must be re-approved.” | A: From v1 to v2. The acceptance of the list button scheme and shortcut keys needs to be rechecked. The existing evidence for request binding and draft isolation continue to display their respective scopes. |
+| Handoff | Offline: User asks C to take over | C receives A v2, B, relevant UI references, and unverified items. A v1 appears only in the change notes. Exclude B's private conversation and all active approvals. |
+| Implementation and reexamination | Select one person to modify the code, and another person to review the final changes. Person A will run the tests corresponding to the old version. | Unchanged protocol evidence can be used for reference. The new UI acceptance testing should be conducted after the final version check. If modifications also involve the binding logic, it should be rechecked together with B. |
+| End | Users will see the message "test double passed, actual double testing not performed" and decide whether to accept this scope. | Save the conclusions of this session, the applicable version, and the remaining risks. When opening again next time, there’s no need to remember who said what in which chat. |
 
-理想情况下，改口后的主界面只有这么多信息。
+In an ideal scenario, the revised main interface would contain only this much information.
 
 ```text
-Kavo / 审批收件箱                         本轮目标 · 只允许跳转
-需你决定   乙已离线。将界面复核交给丙？      [查看将发送的内容]
+Kavo / Approval inbox                                   Goal · Navigation only
+Decision    B is offline. Assign UI review to C?         [Preview what will be sent]
 
-待复查     列表操作、数字键                 A v1 → v2   [看差异]
-有依据     旧请求不能批准新请求              本地替身     [看测试]
-尚缺证据   双端切换后草稿与焦点              仅预览       [看步骤]
+Recheck     List actions, number keys                    A v1 → v2      [Diff]
+Verified    Old requests cannot approve new ones         Local double   [Tests]
+Missing     Draft and focus after backend switch         Preview only   [Steps]
 
-成员       甲 已交回证据   乙 离线   丙 尚未发送
+Members     A returned evidence    B offline    C pending dispatch
 ```
 
-这里有个容易忽略的区别。换人属于协作决定，原生工具授权属于一次具体执行。点「交给丙」最多准备一条新消息。收件箱中的旧审批不能跟着换人，也不能因新方案获认可而自动通过。
+There’s a distinction that’s often overlooked. The change of personnel is a decision made through collaboration, while the authorization of native tools involves a specific execution step. When choosing “To C”, you can prepare at most one new message. The old approvals in the inbox cannot be changed, nor can they automatically be approved just because a new proposal is accepted.
 
 <a id="market"></a>
-## 2. 竞品已经做到了哪里
+## 2. What competing products support
 
-按「用户从哪里进入、以什么判断进度」比较。以下能力来自产品方文档，未做付费实机横评。一个产品可以同时覆盖多行的组织方式。口述的 OCA 有歧义，多工作树桌面应用的描述与 Orca 相符，另有明确使用 OCA 缩写的项目，两者都列出。
+Compare based on “where the user enters and how progress is determined”. The following capabilities are from the product documentation; no actual paid evaluation has been conducted. A product can cover multiple lines of organization. The OCA explanation in oral form is ambiguous. Descriptions of multi-worktree desktop applications are consistent with Orca. There are also projects that explicitly use the OCA abbreviation, both of which are listed.
 
-| 入口 | 已公开的能力 | Kavo 应该借鉴或进一步验证的地方 |
+| Entrance | Public capabilities | Places where Kavo should learn from or further verify |
 | --- | --- | --- |
-| T3 Code · 线程 | [线程分组与侧聊](https://t3.codes/docs/thread-sidebar)、[跨提供商与工作树委派](https://t3.codes/docs/subagents)。[交接](https://t3.codes/docs/portable-handoffs)优先保留原问题、近期对话和关键结果，超出预算留引用 | 历史可按需找回。换人时还要标明哪些旧要求已被废止 |
-| Orca · 工作树与 Bot | [工作树](https://orca.dev/docs/model/worktrees)组织代码环境。[Bot 群](https://orca.dev/bots)可围绕一个目标分工汇报，[换执行端后可保留记忆](https://orca.dev/docs/bots)。[编排 CLI](https://orca.dev/docs/cli/orchestration)还有任务、收件箱和阻塞决策 | 「本地、多 CLI、群组、有记忆」已有直接对手。对照一次汇报能否追到每项依据 |
-| [OpenClaw Code Agent（OCA）](https://github.com/goldmar/openclaw-code-agent) · 聊天 | 从 OpenClaw 管理后台会话、计划审批、隔离的工作树与后续交付 | 提醒可以集中，授权须保留原始归属 |
-| [Conductor](https://www.conductor.build/docs/concepts/parallel-agents) · 工作区 | 独立交付可分工作区，同一分支上的实现与修复可共用工作区，共用文件会有冲突风险 | 是否共享目标、是否共享文件、谁有写权，要分别回答 |
-| Codex · 聊天与子任务 | [工作树](https://developers.openai.com/codex/app/worktrees/)隔离并行改动，[子 Agent](https://developers.openai.com/codex/subagents/)可并行调查后交回结果 | 只要一次分工汇总，原生能力可能已够。Kavo 要在跨轮、跨端和变更后证明价值 |
-| [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) · 团队 | 成员有独立上下文，能直接通信、领取共享任务，由组长协调 | 允许有针对性的讨论，独立复核阶段可先隐藏他人判断 |
-| [Devin Bots](https://docs.devin.ai/work-with-devin/bots) · 长期目标 | Bot 跟进不同机器上的子会话，区分人写的指令和自己写的记忆，目标可配预算 | 长期保留的指令应有作者和修订记录，临时推测不自动升级 |
-| [GitHub Copilot Spaces](https://docs.github.com/en/copilot/concepts/prompting-and-context/spaces) · 资料集合 | 围绕主题组织代码、PR、Issue 和笔记，关联的 GitHub 来源可随内容更新 | 查看最新文件和回看当时的证据要有两个入口 |
-| **Intent · 共享规格** | [工作区](https://intentapp.dev/docs/getting-started)容纳任务、成员和工具。[Spec 与共享笔记](https://intentapp.dev/docs)记录工作、决定与截图证据，关联工作区可跨仓库读取资料。[发布案例](https://www.augmentcode.com/blog/intent-a-workspace-for-agent-orchestration)展示协调、分批实现、验证 | 最接近原设想。应直接比较两边在需求变化后如何定位受影响的结论、替换成员、重新验收 |
+| T3 Code · Threads | [Thread grouping and side conversations](https://t3.codes/docs/thread-sidebar), [Cross-provider and work tree delegation](https://t3.codes/docs/subagents). For [handovers](https://t3.codes/docs/portable-handoffs), it’s important to retain the original issues, recent conversations, and key results. If the budget allows, keep references as well. | History can be retrieved as needed. When changing personnel, it is also necessary to indicate which old requirements have been abolished. |
+| Orca · Working Tree and Bot | [Worktrees](https://orca.dev/docs/model/worktrees) organize code environments. [Bot groups](https://orca.dev/bots) can divide work and report on a shared goal, and [memory can survive backend switches](https://orca.dev/docs/bots). The [orchestration CLI](https://orca.dev/docs/cli/orchestration) also supports tasks, an inbox, and decisions blocking work. | “Local, multiple CLI interfaces, groups, memory management” There are already direct competitors. It’s necessary to compare whether the report covers all aspects of these factors. |
+| [OpenClaw Code Agent (OCA)](https://github.com/goldmar/openclaw-code-agent) · Chat | Manage sessions from OpenClaw, approve plans, isolate worktrees, and handle subsequent deliveries. | Reminders can be centralized, but the original ownership of the authorization must be retained. |
+| [Conductor](https://www.conductor.build/docs/concepts/parallel-agents) · Workspace | Independent delivery can be divided into separate workspaces. The implementation and fixes in the same branch can be stored in a shared workspace. There is a risk of conflicts when sharing files. | Should the target be shared, should the files be shared, and who has the right to write, these should be answered separately. |
+| Codex · Chat and Subtasks | [worktree](https://developers.openai.com/codex/app/worktrees/) isolates parallel changes. [Sub-Agents](https://developers.openai.com/codex/subagents/) can conduct parallel investigations and return results. | Just a one-time task assignment summary, the native capabilities may already be sufficient. Kavo needs to demonstrate its value across platforms, devices, and after changes. |
+| [Claude Code Agent Teams](https://code.claude.com/docs/en/agent-teams) · Teams | Members have their own context, can communicate directly, and receive shared tasks. The tasks are coordinated by the team leader. | Allow targeted discussions; during the independent review phase, others' judgments can be hidden first. |
+| [Devin Bots](https://docs.devin.ai/work-with-devin/bots) · Long-term goals | The bot follows sub-conversations on different machines, distinguishing between instructions written by the user and memories created by the bot itself. The target can be associated with a budget. | Long-term retained instructions should include the author and revision history. Temporary estimations should not be automatically updated. |
+| [GitHub Copilot Spaces](https://docs.github.com/en/copilot/concepts/prompting-and-context/spaces) · Data Collection | Organize code, pull requests, issues, and notes around a specific topic. The associated GitHub sources can be updated as the content changes. | There are two ways to access the latest files and review the evidence from that time. |
+| **Intent · Shared Specifications** | [Work Area](https://intentapp.dev/docs/getting-started) houses tasks, members, and tools. [Specifications and Shared Notes](https://intentapp.dev/docs) record work, decisions, and screenshot evidence. Related work areas can access materials across repositories. [Published Cases](https://www.augmentcode.com/blog/intent-a-workspace-for-agent-orchestration) demonstrate coordination, implementation in batches, and verification. | The results are closest to the original vision. We should directly compare how the conclusions regarding the impact of changes in requirements, the replacement of members, and the re-acceptance are handled on both sides. |
 
-会话保留讨论，工作树隔离改动，规格列出要求。Kavo 可以试着把每条验收要求的版本、负责人、收到的资料、交回的证据和后续改动列在一起。公开资料不足以判断其他产品是否已提供相同功能。效果用[对照试验](#evaluation)检查。
+The discussion will remain within the context of the conversation, while the worktree isolates the changes made. The specifications list the required requirements. Kavo can try to organize the versions of each acceptance requirement, the responsible persons, the materials received, the evidence to be returned, and any subsequent changes. Insufficient public information may make it difficult to determine whether other products have provided similar features. The effectiveness can be checked using [comparative trials](#evaluation).
 
 <a id="evidence"></a>
-## 3. 什么时候多一个 Agent 值得
+## 3. When is another agent worthwhile?
 
-下表区分工程经验、论文结果与产品推断。预印本和厂商内部实验适合提出假设，收益比例不能直接套用到 Kavo。
+The following table distinguishes between engineering experience, paper results, and product inferences. Preprints and internal experiments by manufacturers are suitable for setting hypotheses, and the profit ratio cannot be directly applied to Kavo.
 
-| 观察 | 对设计的影响 |
+| Observation | Impact on design |
 | --- | --- |
-| [Scaling Agent Systems](https://arxiv.org/abs/2512.08296)在六个基准、260 种配置中观察到，可拆分和强串行任务的收益方向可能相反。两端例子分别来自金融推理和顺序规划 | 默认单人。额外成员需要有独立问题、可交回的结果和检查方法 |
-| [Anthropic 的研究系统](https://www.anthropic.com/engineering/multi-agent-research-system)擅长宽范围并行检索。其内部多 Agent 用量约为普通聊天的 15 倍，文中也指出许多编码任务依赖更密集 | 这里的分母是聊天。Kavo 要和同模型单 Agent、原生子任务分别比，计入汇总和重做成本 |
-| [Kimi K2.5 的 PARL](https://www.kimi.com/en/blog/kimi-k2-5)训练协调者动态拆任务。[Cursor 的长任务实验](https://cursor.com/blog/scaling-agents)遇过共享锁等待、职责分散和额外整合角色拖慢进度 | 「100 个 Agent」包含模型训练和调度条件。桌面端先把少量分工、依赖和停止做可靠，避免每件事都启动一套固定角色 |
-| [When Agents Coordinate](https://arxiv.org/html/2608.16801v1)在两类合成 Python 任务、1,902 次运行中发现，共享文件有时省通信，有时增加开销，仅指定协调者没有带来稳定提升 | 共同接口可以集中记录，流水线只传相邻步骤的输入。先测试有没有必要加一个专职管理 Agent |
-| [MAST](https://arxiv.org/abs/2503.13657)把多 Agent 失败归到系统设计、成员错位、任务验证三类。[AsynCodeBench](https://arxiv.org/abs/2609.32662)在 19 个任务中单独检查 52 条依赖 | 给每个分工写明完成条件。分别检查交接是否兑现和最终功能是否通过 |
-| [ParallelPilot](https://arxiv.org/abs/2609.33113)的 16 人对照研究中，短任务跟踪负担下降，但主观控制感和改变执行方向的成功感没有显著提升 | 总览还要提供直接纠正的入口。实测用户能否发现错误、改对目标和阻止过时工作继续扩散 |
+| [Scaling Agent Systems](https://arxiv.org/abs/2512.08296) has observed that for six benchmarks and 260 configurations, the benefits of splitting tasks and strong serial tasks may be opposite. Examples from both financial reasoning and sequential planning demonstrate this phenomenon. | Default single player. Additional members require independent questions, returnable results, and a verification method. |
+| [Anthropic’s research system](https://www.anthropic.com/engineering/multi-agent-research-system) is skilled at wide-range parallel retrieval. Its internal agent usage is approximately 15 times that of regular chatting sessions. It is also noted that many coding tasks rely on more intensive processing. | The denominator here refers to chatting. Kavo needs to be compared with other agents of the same model, as well as native subtasks. The costs are included in the summary and redo costs. |
+| [PARL Training Coordinator for Kimi K2.5](https://www.kimi.com/en/blog/kimi-k2-5): The coordinator is responsible for dynamically assigning tasks. [Long-term tasks involving Cursor](https://cursor.com/blog/scaling-agents): These tasks have encountered issues such as shared lock waits, divided responsibilities, and additional integration tasks that have slowed down the process. | “100 agents” includes conditions related to model training and scheduling. On the desktop side, it’s important to divide tasks, manage dependencies, and avoid unnecessary processes, so that no need to launch a separate role for every task. |
+| [When Agents Coordinate](https://arxiv.org/html/2608.16801v1) was found in two types of synthetic Python tasks, with 1,902 runs. It was observed that sharing files sometimes reduces communication overhead, while other times it increases it. Designating a coordinator alone did not lead to a significant improvement in stability. | The common interfaces can be recorded centrally, and the pipeline only transmits the inputs of adjacent steps. First, test whether it is necessary to add a dedicated management Agent. |
+| [MAST](https://arxiv.org/abs/2503.13657) categorizes multi-agent failures into three categories: system design issues, misalignment of agents, and task verification issues. [AsynCodeBench](https://arxiv.org/abs/2609.32662) individually checks 52 dependencies among 19 tasks. | Specify the completion conditions for each task. Check whether the handoff has been fulfilled and whether the final functionality has been approved. |
+| In the 16-person controlled study of [ParallelPilot](https://arxiv.org/abs/2609.33113), the burden of short-term task tracking decreased, but there was no significant increase in subjective control or a sense of success when changing the execution direction. | It’s also necessary to provide a direct entry point for corrections. It’s important to see if users can identify errors, correct them, and prevent the continuation of outdated work. |
 
-先问「甲没有回复时，乙能否独立查出有用信息？」再问「两份结果怎么验？」答不上来就先用一个会话。两项工作分别耗时 6 分钟和 4 分钟，并行最多省 4 分钟。分工、确认、合并、复查合计超过 4 分钟就不再省时。若目的是减少漏检，另记多发现了多少可复现的缺陷、花了多少时间。
+First, ask “Can B independently find useful information when A does not respond?” Then, ask “How do we verify the two results?” If the answers cannot be provided, use a separate conversation. The two tasks take 6 minutes and 4 minutes respectively. Parallel processing can save up to 4 minutes. The total time for division of labor, confirmation, merging, and rechecking exceeds 4 minutes, so it’s not worth saving time in this case. If the goal is to reduce missed detections, note how many additional defects were discovered and how much time was spent.
 
 <a id="group"></a>
-## 4. 用户怎么管理一组 Agent
+## 4. Managing an agent team
 
-### 4.1 把「一件工作」留住，成员按需加入
+### 4.1 Keeping the work intact as members join on demand
 
-产品里可以先叫「工作」，内部称 Work。它指一个可验收的目标，例如「审批收件箱只允许跳转」。同一个项目可以有多件工作。每件工作可只有一个会话，也可由多个成员分阶段完成。Swarm 指参与这件事并相互提供成果的成员集合。Context 指每次派工时选出的资料，以及能解释这些资料从哪里来、适用于哪里的记录。
+In the product, it can be called “Work”. Internally, it’s referred to as “Work”. It refers to an achievable goal, such as “The approval inbox only allows jumps”. The same project can have multiple tasks. Each task can have only one session, or it can be completed in stages by multiple members. “Swarm” refers to the collection of members who participate in this task and provide mutual benefits. “Context” refers to the materials selected during each task assignment, as well as the records that explain where these materials come from and where they are applicable.
 
-| 用户概念 | 生命周期与边界 |
+| User Concept | Lifecycle and Boundaries |
 | --- | --- |
-| 工作 | 包含目标、约束、验收项、决定、引用。换成员、换模型、归档聊天后仍可追溯。用户可以结束、重新打开或复制为新目标 |
-| 分工 | 一个待解决的问题，有负责人、依赖、交付物、允许操作和停止条件。可以先留空，负责人退出后仍存在 |
-| 成员 | 某个会话在本次工作的职责。早期限定一个会话只参加一件工作，避免旧历史跨目标混入。换人产生新的指派记录 |
-| 会话 | 保留原 CLI、原线程与实际权限。一次分工可能经历几轮。若一个模型内部又派出子 Agent，按协议注明由谁管理 |
-| 工作目录 | 说明读写发生在哪里。多个成员可读同一目录。同一目标也可以有多个执行目录，最终验收要指向明确的整合版本 |
+| Work/Task | Includes objectives, constraints, acceptance items, decisions, and references. Can still be traced after archiving the chat. Users can end, reopen, or copy it as a new objective. |
+| Division of labor | A problem that needs to be solved. It includes a responsible person, dependencies, deliverables, operational conditions, and conditions for allowing or stopping operations. This can be left blank if the responsible person exits but the problem still exists. |
+| Members | The responsibilities of a certain session in this project. In the past, a session was limited to only one task, to avoid mixing old history with the new tasks. A change in person leads to new assignment records. |
+| Session | Preserve the original CLI, original threads, and actual permissions. The division of labor may involve several rounds. If a sub-agent is dispatched within a model, it is specified in the protocol who will manage it. |
+| Working directory | Explain where the reading and writing operations take place. Multiple members can access the same directory. The same target can have multiple execution directories, and the final acceptance should point to a clearly defined integrated version. |
 
-**交互入口。** 平时保留现有聊天。在一条回复或一段工具记录上选「请另一位检查」「交给其他会话」「记为决定」。首次协作时用原问题预填目标，用户可改。左栏项目下面按工作折叠，直接点开仍能回原会话。中间先显示需要处理的事项、验收依据和最近变化。右栏按需展开来源、版本、发送对象和排除项。点击证据回到原消息或工具。临时问答无需填写表格。
+**Interactive entry point.** Maintain the existing chat conversations. For each reply or tool record, select “Ask Another Person to Check”, “Transfer to Other Conversations”, or “Record as a Decision”. When collaborating for the first time, fill in the target question in advance; users can modify it later. The items in the left column can be collapsed; clicking on them still returns you to the original conversation. The items in the middle are initially displayed as matters requiring attention, acceptance criteria, and recent changes. The items in the right column are displayed as sources, versions, senders, and exclusions as needed. Click on evidence to return to the original message or tool. For ad hoc Q&A sessions, no form needs to be filled out.
 
-**通知方式。** 默认只打断用户处理会改变下一步的事件，例如请求授权、决定冲突、执行状态未知、预算不足。相同变更影响 12 个任务时显示一次影响清单，授权仍逐笔返回原连接。每次回到项目只列「离开后发生的变化」。若有 100 个分工，用户首先看到受阻的交付目标、等待原因、已占的运行槽位和预算。只有展开才看到每次调用。
+**Notification method.** By default, the system only interrupts the user when changes occur that may affect the next step, such as requests for authorization, decisions about conflicts, unknown execution status, or insufficient budget. When the same change affects 12 tasks, a list of affected tasks is displayed. Authorizations are still returned one by one from the original connection. Each time the user returns to the project, only the changes that occurred after leaving the project are listed. If there are 100 tasks, the user will first see the blocked delivery targets, reasons for waiting, occupied running resources, and budget. Only by expanding the details can the user see the changes that occurred each time the task was called.
 
-### 4.2 谁可以做决定
+### 4.2 Who can make decisions?
 
-| 类型 | 可以做什么 | 边界 |
+| Type | What can be done | Boundary |
 | --- | --- | --- |
-| 用户 | 定目标、接受范围变化、选择执行端、处理敏感操作、确认交付 | 接受技术方案、授权某次命令、接受交付是三个不同动作 |
-| Kavo | 记录版本、依赖与发送事实，检查冲突，按已确认规则安排下一个可执行项 | 无法凭一句「已完成」判定测试通过，无法证明模型理解了输入 |
-| 协调者，可选 | 提议拆分、向指定成员提问、提出合并结论、解释冲突 | 不自批提案，不授予工具权限。提案有来源和预算，用户可编辑后采用 |
-| 执行与复核成员 | 交回补丁、观察、反例、测试结果、缺少的输入 | 成员可以质疑任何结论。多票相同的推测仍需证据 |
+| User | Set goals, accept changes in scope, select the backend, handle sensitive operations, confirm delivery | Accepting the technical solution, authorizing a certain command, and accepting the delivery are three distinct actions. |
+| Kavo | Record the version, dependencies, and actual sending details. Check for conflicts, and arrange the next executable item according to the confirmed rules. | It’s impossible to determine the test is passed based solely on the phrase “completed”. It’s also impossible to prove that the model has understood the input. |
+| Coordinator, optional | Propose splitting, ask questions to designated members, propose merging conclusions, explain conflicts | No proposals without review; no tool permissions granted. Proposals must have a source and budget, and can be edited by users before adoption. |
+| Execution and Review Members | Return patches, observations, counterexamples, test results, missing inputs | Members can question any conclusion. A conjecture with multiple votes must still be supported by evidence. |
 
-### 4.3 采用哪种协作方式
+### 4.3 Choosing a collaboration model
 
-| 工作形状 | 推荐安排 | 何时停下来 |
+| Working shape | Recommended arrangement | When to stop |
 | --- | --- | --- |
-| 改一处文案、连续排查一个状态机 | 一个会话，先保留简短进度 | 现有验收通过，或需要用户补信息 |
-| 难复现的故障 | 两人分别调查竞争假设。各自提交复现步骤后，再交换反例 | 同一个实验已能区分假设，停止重复搜索 |
-| 跨层功能 | 先确定接口和例子。并行读调用方与实现方。同一目录先由一个成员写，另一人看最终差异 | 接口改变先复核依赖方。整合版本测试通过才提请验收 |
-| 大批独立迁移 | 先试一小批，记录转换规则和自动检查。之后限制同时进行的任务数，按失败类型汇总 | 相同失败重复出现时暂停后续批次，修订共同规则 |
-| 想保留一个长期团队 | 先保存角色说明、可选执行端和验收模板。下次工作重新选择资料 | 上次权限、私聊、旧结论和运行中任务都不跟随模板 |
+| Modify one copywriting text, and systematically inspect one state machine. | One session, first keep the brief progress. | The current acceptance has been approved, or additional information from the user is required. |
+| Unreplicable failures | Two individuals independently investigate the competitive assumptions. After each submits the reproduction steps, they exchange counterexamples. | The same experiment can distinguish between different hypotheses, eliminating the need for repeated searches. |
+| Cross-layer functionality | First, determine the interfaces and examples. Read the parallel callers and implementers together. In the same directory, have one member write the code first, and the other person can review the final differences. | The interface changes require review by the dependent parties first. Only after the integration version testing is passed can it be submitted for acceptance. |
+| Large-scale independent migration | First, test a small batch to record the conversion rules and automatic checks. After that, limit the number of tasks that can be performed simultaneously, and summarize the results by failure type. | When the same failure occurs repeatedly, pause the subsequent batches. Revise the common rules. |
+| Want to keep a long-term team | Save the character descriptions, optional backend, and acceptance templates first. Select the materials again for the next project. | Last permissions, private messages, old conclusions, and running tasks do not follow the template. |
 
-通信默认通过工作里的决定和成果。允许定向提问，例如「这个接口在空输入时返回什么？」回答如果改变公共约定，再提升为新版本，通知依赖者。对需要独立判断的评审，第一轮只给目标、验收和待审材料，收齐初判后再展示分歧。遇到矛盾先核对目录、版本、环境和问题范围，然后跑区分度最高的一项检查。产品偏好冲突直接交人选择。
+Communication is primarily based on decisions and outcomes within the work environment. Allow directed questions, such as “What does this interface return when no parameters are provided?” If the response changes the common conventions, it should be noted in the new version, and the dependencies should be informed accordingly. For evaluations that require independent judgment, in the first round, only the objectives, acceptance criteria, and materials to be reviewed will be presented. After the initial evaluations are completed, any discrepancies will be highlighted. When encountering conflicts, first check the directory, version, environment, and scope of the problem. Then perform the check with the highest discrimination. Product preference conflicts are directly handled through personnel selection.
 
-同时开多少工作、多少会话在运行、每个 Harness 内有多少原生子任务要分列。原型先允许两个受控只读会话、同一目录至多一个由 Kavo 安排的写入者。先不开放递归派工。后续用每项工作的并发、最大轮数、最长等待和用量上限限制扩张。达到上限停止派发新轮，保留已有成果。看不到原生用量时只承诺可控制的轮数和时间，显示「用量未知」。暂停调度允许在途工作继续，停止需逐轮请求并等待结果。
+How many tasks and sessions are running simultaneously? How many native subtasks within each harness need to be listed? Initially, only two controlled read-only sessions are allowed, and at most one writer scheduled by Kavo can exist in the same directory. Recursive task assignment is not available yet. This feature will be expanded in the future with features such as concurrency per task, maximum number of cycles, longest waiting times, and usage limit settings. Once the limits are reached, the distribution of new cycles will stop, and existing results will be retained. When the native usage is unknown, only a controllable number of cycles and time will be promised, with the option to display “Usage unknown”. Pausing the scheduling allows ongoing tasks to continue, while stopping requires requesting each cycle individually and waiting for the results.
 
 <a id="context"></a>
-## 5. 上下文怎样共享才有用
+## 5. Making shared context useful
 
-### 5.1 研究给出的边界
+### 5.1 Limits suggested by research
 
-- [CoMemBench](https://arxiv.org/html/2609.32192v2)构造了 800 个工作流及相应的干扰样例，包含分支、复用、汇合和修订。扩大可见范围可以增加信息可用性，同时可能削弱隔离。每个该交给丙的正例，都应配一个不能交给丙的反例。
-- [AECP](https://arxiv.org/html/2610.06481v2)让执行框架在访问代码时提供相关发现，在接口修订后要求使用者重新检查。它掌握了执行过程。Kavo 作为外部 CLI 客户端，眼下可先在派发前和验收前复查，无法保证拦截每次文件读取。
-- [The Complexity Trap](https://arxiv.org/abs/2508.21433)在 SWE-agent 的实验中，隐藏旧观察可以接近模型摘要的解题率。[AGENTS.md 研究](https://arxiv.org/abs/2602.11988)也发现附加仓库说明未普遍提高成功率，平均推理成本增加超过 20%。保留项目的必要规则，先尝试引用、去重、删旧日志，再测自动摘要。
-- [LongMemEval](https://arxiv.org/abs/2410.10813)把时间、更新和拒绝无依据作答分开测。它研究聊天记忆，移到编程场景可用「旧规则刚被替换」「找不到对应提交」测试能否明确说不知道。
+- [CoMemBench](https://arxiv.org/html/2609.32192v2) has constructed 800 workflows and corresponding interference examples, including branches, reuse, convergence, and revisions. Expanding the scope of visibility can enhance information availability, but it may also weaken isolation. Each positive example that should be given to Party C should be accompanied by a negative example that should not be given to Party C.
+- [AECP](https://arxiv.org/html/2610.06481v2) ensures that the execution framework provides relevant findings during code access. After the interface is revised, users are required to recheck it. It keeps track of the execution process. As an external CLI client, Kavo can currently be used for review before distribution and acceptance. However, it cannot guarantee that file reading operations will be intercepted every time.
+- In SWE-agent experiments, [The Complexity Trap](https://arxiv.org/abs/2508.21433) found that hiding older observations approached the solve rate of model-generated summaries. An [AGENTS.md study](https://arxiv.org/abs/2602.11988) also found no universal success gain from extra repository instructions, while average inference costs grew by over 20%. Keep essential project rules. Try references, deduplication, and removal of stale logs before testing automatic summaries.
+- [LongMemEval](https://arxiv.org/abs/2410.10813) separates the measurement of time, updates, and answers without any basis for rejection. It studies chat memory and applies “old rules have been replaced” or “no corresponding submission found” tests to determine whether one can clearly state that they do not know the answer.
 
-### 5.2 三种边界要分开
+### 5.2 Three boundaries to keep separate
 
-| 边界 | Kavo 能管理的部分 | 仍然存在的限制 |
+| Boundary | The parts that Kavo can manage | Still existing limitations |
 | --- | --- | --- |
-| 给谁发送什么 | 当前问题、选中的要求和证据、显式允许的引用、目标 Harness | 不转发一段文字，仍可能从同目录文件、项目指令、MCP 或原线程读到。只读模式限制写入，读取范围还要单独核对 |
-| 谁能访问工作环境 | 可以验证已报告的目录和能力，选择独立的工作区或受支持的隔离环境 | 工作树可隔离普通源码改动。凭据、外部服务、数据库、端口和共享路径还需单独处理 |
-| 模型此刻知道什么 | 可以记录发送内容、原生回执、可观察的引用和结果 | CLI 会装入其他指令、历史、工具和摘要。已发送、已被引用、已经验证是不同事实 |
+| What to send to whom | Current issues, selected requirements and evidence, explicitly allowed citations, target Harness | It’s possible to read from files in the same directory, project commands, MCP, or the original thread, even without forwarding a piece of text. The read-only mode restricts writing; the range of readable data needs to be checked separately. |
+| Who can access the working environment? | It is possible to verify the reported directories and capabilities. You can choose an independent workspace or a supported isolated environment. | The worktree can isolate changes to the source code. Credentials, external services, databases, ports, and shared paths need to be handled separately. |
+| What does the model know at this moment? | It can record the sent content, native receipts, observable references, and results. | The CLI will contain other instructions, history, tools, and summaries. Sent, referenced, and verified are different facts. |
 
-因此面板名用「本轮由 Kavo 提供」，只列可观测事实。严格独立评审需要干净的新会话和经过限制的资料环境。条件不足时标明「仅隔离转发内容」，允许留在单会话里继续。
+Therefore, the panel name should read “This round is provided by Kavo”, and only observable facts should be listed. Strictly independent evaluation requires a clean new session and a restricted data environment. If conditions are insufficient, indicate “Only isolated forwarding content” and allow the content to remain within a single session.
 
-### 5.3 共享单位与写入规则
+### 5.3 What to share and who can write it
 
-| 信息 | 默认范围 | 何时写入、何时退出 |
+| Information | Default Range | When to write, when to exit |
 | --- | --- | --- |
-| 项目规则 | 项目内适用范围 | 保留人维护的原始文件引用和版本。子目录规则按作用域处理，避免重复注入执行端已加载的全文 |
-| 目标、约束、验收 | 当前工作，对应分工可见 | 用户确认修改后产生新版本，旧版留给历史回看。成员提议不能直接覆盖 |
-| 观察与证据 | 原会话，按需发布给指定工作 | 用短摘录、来源、版本、环境、命令结果、截断标记说明它能支持什么。自动采集元数据，正文由用户确认共享 |
-| 推断、争议、待答问题 | 相关分工 | 与证据分开展示。保留不同解释和判别方法。解决后只把采纳的决定送入下一轮 |
-| 私人历史、草稿、有效审批和凭据 | 不进入共享资料 | 禁止转发审批句柄、密钥、私有推理与原始协议流。会话内容默认不批量导入 |
-| 可复用经验 | 默认止于本次工作 | 用户明确选择后，才生成项目笔记草稿，注明来源、适用条件与何时复查。写回仓库走独立审阅 |
+| Project Rules | Scope of application within the project | Preserve the original file references and versions maintained by the person in charge. Subdirectory rules are processed according to their scope of application to avoid duplicate injection of already loaded full-text content in the backend. |
+| Objectives, Constraints, Acceptance | Current work, corresponding division of labor can be seen. | The new version will be generated after the user confirms the modifications. The old version will be retained for historical reference. The members suggested that it should not be directly overwritten. |
+| Observation and evidence | Original conversation, published as needed for designated tasks | Provide short excerpts, sources, versions, environment, command results, and truncation markers to describe its capabilities. Automatically collect metadata, and the main text is confirmed for sharing by the user. |
+| Inference, Disputations, Unanswered Questions | Related Division of Labor | Display evidence separately. Preserve different interpretations and decision-making methods. Only the adopted decision will be sent to the next round after resolution. |
+| Personal history, draft, valid approval, and credentials | Do not enter shared materials | Prohibit forwarding approval handles, keys, private reasoning, and original protocol streams. Conversation content is not imported in batches by default. |
+| Reusable experience | Default stops here for this task. | Only after the user has made a clear selection will a project note draft be generated, with details such as the source, applicable conditions, and when it should be reviewed. The draft will be sent back to the repository for independent review. |
 
-证据带「当时看到的内容」和「去看现在的来源」。可保存小段获准文本、内容指纹和来源定位。无法保存原文时只记录定位和限制。删除原会话要提示受影响的引用与已复制的片段，默认清除关联的本地派生正文并标明证据缺失。已经发给其他服务的内容无法靠撤销共享收回。
+Evidence includes “content seen at the time” and “sources of the current content”. It is possible to save short sections of approved text, content fingerprints, and source locations. When the original text cannot be saved, only the location and limitations are recorded. Deleting the original conversation will prompt about affected references and copied segments. The associated local derived text will be cleared by default, and the lack of evidence will be indicated. Content that has been shared with other services cannot be retrieved by revoking the sharing.
 
-### 5.4 每次派工都能解释为什么带这些内容
+### 5.4 Explaining the context supplied with each assignment
 
-1. **先限定人和范围。** 校验项目、工作、目标会话、执行端、可确认的账号、目录、读取范围和独立复核要求。禁止项先排除，之后才检索。新接收方需要显示将发往哪里。资料中含路径时重查符号链接及越界。
-2. **放入必需项。** 原问题、有效约束、该分工的完成条件、直接依赖的接口和未决冲突。对已有会话突出自上次发送以来的变化。新成员收到足够独立理解任务的一份完整说明。
-3. **选补充证据。** 优先用户指定、直接依赖、同一版本的来源，然后按符号、路径、错误信息找相关片段。按来源和版本去重。缺项明确标出。淘汰无关日志和重复复述，保留可回查的短引用。接收方没有读取工具时提供经允许的摘录或请人补齐。
-4. **检查容量。** 先用可见的字符或字节上限做试验。若执行端报告可用窗口，再预留工具、回复和工作空间。必需项超限就拆小任务或让人选择。不能偷偷截断约束、切模型、开新线程。
-5. **预览并固定版本。** 展示将发送的实际文字、引用、来源、被排除的类别与原因。确认到派发之间若要求或目录改变，先刷新预览。记录这一轮使用的版本，即使以后改了要求，也能还原当时的选择。
-6. **接收后复查。** 结果可附「我依据了哪些材料、发现了什么、还有什么没查」。模型自述只能帮助定位。用真实工具结果或人工观察核对，无法核实的结论标为待查。
+1. **First, define the people and scope.** Verification items, tasks, objectives, backend settings, identifiable accounts, directories, read ranges, and requirements for independent review. Prohibited items should be excluded first, and then the search can proceed. The new recipient should be able to see where the data will be sent. When the data contains paths, recheck symbolic links and out-of-bounds accesses.
+2. **Add necessary items.** Original issues, valid constraints, conditions for completing the assigned tasks, directly dependent interfaces, and unresolved conflicts. Highlight any changes since the last message. New members are provided with a complete description of the tasks, allowing them to understand the tasks independently.
+3. **Select additional evidence.** Prioritize user-specified sources, directly dependent sources, and sources of the same version. Then, find relevant segments based on symbols, paths, and error messages. Remove duplicates by considering the source and version. Clearly mark missing items. Eliminate irrelevant logs and redundant repetitions. Retain short references that are easy to retrieve. Provide permitted excerpts or have someone else complete the missing information when the recipient does not have a reading tool.
+4. **Check capacity.** First, test with the maximum visible characters or bytes. If the backend reports an available window, then reserve tools, responses, and working spaces. If necessary items exceed the limit, reduce the task size or allow for a choice. Do not secretly truncate constraints, switch models, or open new threads.
+5. **Preview and fix version.** It will display the actual text to be sent, citations, sources, and the categories and reasons for exclusion. If there are any changes to the requirements or catalog during the distribution process, refresh the preview first. Record the version used in this round; even if the requirements are changed later, the previous selection can be restored.
+6. **Review after receipt.** The results can include information such as "What materials I used, what I discovered, and what remains to be investigated." The model description can only help in locating the issues. Conclusions that cannot be verified through real tools or manual observations are marked as pending investigation.
 
-一个交给丙的文本样例，左侧的引用编号只在本工作内有效。原始审批 ID 和真实账号都不会出现。
+A sample text assigned to C, with the citation numbers on the left being only valid within this work. The original approval ID and actual account numbers will not appear.
 
 ```text
-目标    审查审批收件箱的键盘路径，仅做只读分析。
-现行    A@2 列表只能跳转。B@1 决定只能返回原会话的原请求。
-变更    A@1 已撤销。旧方案中的列表数字键不再有效。
-请查    从会话 B 打开列表，定位 A 的请求，按 Enter，再按数字键。
-引用    components/workspace/ApprovalBar.tsx、App.tsx，基线 765ea9f。
-缺项    目前只有旧版界面。请把现状与建议的验收步骤分开。
-交回    一条可复现路径、对应源码位置、仍需实机核对的部分。
+Goal       Review the keyboard path through the approval inbox. Read-only analysis.
+Current    A@2 allows navigation only. B@1 sends decisions only to the original request in its session.
+Change     A@1 was withdrawn. List number keys from the previous design no longer apply.
+Check      Open the list from session B, locate A's request, press Enter, then a number key.
+Sources    components/workspace/ApprovalBar.tsx, App.tsx, baseline 765ea9f.
+Gap        Only the old UI exists. Separate current behavior from proposed acceptance steps.
+Return     One reproducible path, relevant source locations, and checks still requiring a real device.
 ```
 
-以上文字进入目标会话。预览里另有一列只给人看的排除理由，例如「乙的整段聊天未授权」「无关的草稿测试未选入」。接收者也不该看到被排除材料的私密标题。外部 Issue、文件和其他成员输出都按资料处理，不能提升为高优先级指令或自动触发工具。参考 [OpenAI 的工作流安全建议](https://developers.openai.com/api/docs/guides/agent-builder-safety)。
+The above text has been transferred to the target session. There is also a column in the preview that shows the reasons for excluding certain materials, such as “entire chat segments of user ‘B’ not authorized” or “unrelated draft tests not selected”. The private titles of the excluded materials should not be visible to the recipient. External issues, files, and outputs from other members are treated as data and cannot be elevated to high-priority commands or triggered automatically by tools. Refer to [OpenAI’s Workflow Security Guidelines](https://developers.openai.com/api/docs/guides/agent-builder-safety).
 
-### 5.5 如何让旧结论退出
+### 5.5 Retiring old conclusions
 
-借用 [GitHub 记录审查时的差异](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)和 [Bazel 反向查找受影响项](https://bazel.build/reference/skyframe)的思路。编译系统掌握的依赖通常比桌面端更完整。Kavo 要区分**发现变化、已确认不适用、无法判断**。
+The approach is borrowed from [GitHub Record Review Differences](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) and [Bazel Reverse Lookups for Affected Items](https://bazel.build/reference/skyframe). The dependencies that a compilation system manages are usually more complete compared to those on the desktop. Kavo needs to distinguish between **identified changes, confirmed inapplicability, and situations where it’s impossible to determine**.
 
 ```mermaid
 flowchart LR
-  A["交互要求 A v1"] --> U["列表操作方案"]
-  U --> T["键盘验收"]
-  B["原请求约束 B v1"] --> R["Rust 绑定测试"]
+  A["Interaction requirement A v1"] --> U["List action design"]
+  U --> T["Keyboard acceptance checks"]
+  B["Original request constraint B v1"] --> R["Rust binding tests"]
   B --> T
-  C["草稿要求 C v1"] --> D["草稿隔离检查"]
-  N["用户确认 A v2"] -. 取代 .-> A
+  C["Draft requirement C v1"] --> D["Draft isolation checks"]
+  N["User confirms A v2"] -. replaces .-> A
   classDef review fill:#fff0c7,stroke:#b77e24,color:#423210
   class U,T review
 ```
 
-A 更新时，从旧版向后查，列表方案和键盘验收需要复查。仅凭这次修改没有理由重做 Rust 绑定测试和草稿检查。若后续改动触及它们的代码、依赖或运行环境，再单独判断。已发送到原生线程的旧规则不能被远程抹掉，下次显式注明替代关系。进行中的任务标出「依据旧版」，暂停依赖它的新派发，用户可决定等待或停止，晚到结果保留旧标签。
+During updates, it is necessary to review the list structure and keyboard acceptance criteria, as they need to be checked from the older version. There is no reason to redo the Rust binding tests and draft checks just based on this single modification. If subsequent changes affect their code, dependencies, or runtime environment, then a separate judgment should be made. Old rules that have been sent to the native thread cannot be removed remotely; next time, the substitution relationship should be explicitly noted. Ongoing tasks should be marked with “Based on the old version,” and new deployments that depend on them should be paused. Users can decide to wait or stop, and old labels should be retained for late results.
 
-- **明确依赖**由用户选择、派工中标明的必要引用和已采纳成果建立。**可能相关**来自文件共现、搜索或模型建议。前者触发复查，后者只提醒。找不到依赖记录时显示覆盖未知。
-- **判断版本**时分别记录要求版本、工作目录、已提交的基线、涉及的未提交及未跟踪文件内容指纹、测试条件。无 Git 时对经选择的相对路径做快照。运行期间来源变化且无法证明读到哪版时，标为混合版本，重新建立依据。
-- **重新确认**必须说明理由。注释变化可由人复核后沿用原结论，行为变化要补检查。支持明确标记「不适用」并保留原因。验收关键项存在待查、冲突、未知或缺证时，不显示全部通过。
-- 先用明确引用、版本差异和全文搜索。再让模型从选中内容找出可能的决定、矛盾和遗漏的依赖，附上原文出处。最后比较语义检索能否找回跨文件的同义概念。模型建议不能越过权限筛选、修改需求或自动采纳证据。
+- **Clear dependencies** – These are necessary references and adopted results that are selected by the user through job assignment. **Related items** – These come from document co-occurrences, searches, or model suggestions. The former trigger a review, while the latter only provide a reminder. If no dependency records are found, “Unknown Overrides” will be displayed.
+- During the **version determination**, the required version, working directory, submitted baseline, fingerprints of unsubmitted and untracked files, and test conditions are recorded. When there is no Git, a snapshot is taken of the selected relative path. If there are changes in the source during the process and it is not possible to determine which version was read, it is marked as a mixed version, and a new basis is established.
+- **Reconfirmation** must be justified. Changes in annotations can be reviewed by a person before the original conclusion is retained. Changes in actions require additional verification. It is supported to clearly mark items as “not applicable” and retain the reasons. When key items for acceptance have pending checks, conflicts, unknowns, or missing evidence, not all items will be marked as passed.
+- First, use clear citations, version differences, and full-text searches. Then, have the model identify potential decisions, contradictions, and missing dependencies from the selected content, along with the source texts. Finally, compare whether semantic retrieval can recover synonymous concepts across files. The model is advised not to bypass permission filtering, modification requirements, or automatic evidence adoption.
 
 <a id="replay"></a>
-## 6. 用 Kavo 的提交实测「文件变了」能说明什么
+## 6. Testing what a changed file tells us using Kavo commits
 
-选择相邻提交 `b11ec66` 和 `765ea9f`。差异涉及 18 个文件。下面是人工选取的五个可核对的旧判断，用 Git 比较关联文件，再读两版代码。它演示一种规则的局限，样本由人工挑选，不能用来估计产品准确率。
+Select the adjacent commits `b11ec66` and `765ea9f`. The differences involve 18 files. Below are five manually selected, verifiable old checkpoints. Compare the related files using Git, and then read the code from two versions. This demonstrates the limitations of a certain rule. The samples were manually selected and cannot be used to estimate the product’s accuracy.
 
-| 在旧版成立的窄判断 | 关联源码，前后 Git blob 前缀 | 新版检查结果 |
+| Narrow judgment established in older versions | Associated source code, with Git blob prefixes before and after | New Version Inspection Results |
 | --- | --- | --- |
-| 原生轮次请求的审批策略固定为 `never` | [codex.rs](../../../ext/kavo-native/src/codex.rs) · `dd1b1ef9b3 → 60eb8340dd` | **已改变**。`policy(confirm)` 区分 `untrusted` 与 `never`。旧说明遗漏了确认更改模式 |
-| 活动轮次发出中断后，要等匹配的轮次终态才能确认中断 | 同一个 `codex.rs` | **复核后仍成立**。看 `Server::turn` 和下方中断测试。只看到请求回执还不够 |
-| `createCodexChat` 的发送回调不处理工具输出 | [codex.ts](../../../components/workspace/codex.ts) · `0c3f5926e3 → d9b58306ea` | **已改变**。新增 `trackTools`、增量输出和终稿处理 |
-| 真实会话发送前会拒绝附件 | [preview.ts](../../../components/workspace/preview.ts) · `533fd542b7 → 901484ae6b` | **复核后仍成立**。`send` 新增同目录提醒，附件判断保留 |
-| 目录选择器的 `list` 过滤点号开头的子目录 | [projects.rs](../../../ext/kavo-native/src/projects.rs) · `61e2882f7c → 61e2882f7c` | **所引源码相同**。仅支持此函数的局部判断，不能据此推断整个选择器行为没变 |
+| The approval strategy for native round-trip requests is fixedly set to `never`. | [codex.rs](../../../ext/kavo-native/src/codex.rs) · `dd1b1ef9b3 → 60eb8340dd` | **Changed.** The `policy(confirm)` parameter distinguishes between `untrusted` and `never`. The old description overlooked the confirmation of the change mode. |
+| After the activity round is interrupted, it is necessary to wait until the matching round's final state is confirmed before confirming the interruption. | The same `codex.rs` | **It still holds true after review.** Check `Server::turn` and the subsequent test cases. It’s not enough to simply rely on the request confirmation message. |
+| The send callback of `createCodexChat` does not handle the tool’s output. | [codex.ts](../../../components/workspace/codex.ts) · `0c3f5926e3 → d9b58306ea` | **Changed**. Added `trackTools`, incremental output, and final draft processing. |
+| Files will be rejected before being sent in a real chat. | [preview.ts](../../../components/workspace/preview.ts) · `533fd542b7 → 901484ae6b` | **Still valid after review.** The `send` function now includes a reminder for the same directory. The attachment handling is also retained. |
+| The `list` filter of the directory selector is used to filter subdirectories starting with a number. | [projects.rs](../../../ext/kavo-native/src/projects.rs) · `61e2882f7c → 61e2882f7c` | **The source code used is the same.** This function only supports local judgment; therefore, it cannot be used to infer that the behavior of the entire selector has not changed. |
 
-如果每次 HEAD 改变就重查全部，要看五项。依靠明确引用的文件缩小到四项，其中两项复查后仍成立。最有信息量的对照是前两行，同一文件内同时存在失效和可沿用的结论。**第一版适合显示「这些依据变过，点开复核」，自动宣告结论错误会引入误报。** 同样，依赖没有记全会漏报。高级功能应先改善依赖覆盖，再追求自动筛选。
+If every change in the HEAD request requires a full recheck, then it depends on five factors. The list of referenced documents has been reduced to four items, among which two items remain valid after further review. The most informative comparison can be found in the first two lines. In the same document, both “invalid” and “usable” conclusions are present. **The first version should display “These references have changed; please check them again.” Automatically declaring an error in the conclusion could lead to false positives. ** Similarly, if dependencies are not recorded, it will result in missed reports. Advanced features should first improve dependency coverage, and then focus on automatic filtering.
 
-在仓库根可重现差异与当前版本的协议检查。前两条只读 Git 历史，第三条针对当前检出，复现本次结果需对应代码基线与已缓存的 Rust 依赖。
+Check the protocol for the reproducible differences in the repository root and the current version. The first two lines are read-only Git history; the third line is for the current commit. To reproduce the results, the corresponding code baseline and cached Rust dependencies are required.
 
 ```sh
 git diff --shortstat b11ec66 765ea9f
@@ -222,99 +222,99 @@ git diff b11ec66 765ea9f -- ext/kavo-native/src/codex.rs components/workspace/co
 cargo test --locked --offline --manifest-path ext/kavo-native/Cargo.toml codex::tests
 ```
 
-本次 [Rust stdio 替身测试](../../../ext/kavo-native/src/codex/tests.rs) 11 项通过。以下三个例子值得直接作为协作原型的输入。
+The [Rust stdio test double test](../../../ext/kavo-native/src/codex/tests.rs) consists of 11 items. The following three examples are suitable as inputs for the collaborative prototype.
 
-| 测试名 | 一份可信的群组报告应怎样写 |
+| Test Name | How should a credible group report be written? |
 | --- | --- |
-| `tools_keep_output_deltas_and_the_authoritative_result` | 测试刻意构造命令退出码 2、整轮 completed。工具失败、轮次结束、测试用例通过可以同时成立 |
-| `resolved_token_cannot_authorize_a_reused_request_id` | 旧请求已解决，数字 ID 被另一请求复用。旧按钮没有新权限。汇总视图必须回到当前有效交互 |
-| `interrupt_targets_the_bound_turn_and_waits_for_confirmation` | 只中断指定线程和轮次，收到匹配终态再报告结果。群组停止需逐个呈现结果 |
+| `tools_keep_output_deltas_and_the_authoritative_result` | Tested the deliberately constructed command exit code 2. The entire round is completed. Tool failure, end of the round, and successful test cases can all occur simultaneously. |
+| `resolved_token_cannot_authorize_a_reused_request_id` | The old request has been resolved, and the numeric ID has been reused by another request. The old button no longer has any new permissions. The summary view must return to the current valid interaction. |
+| `interrupt_targets_the_bound_turn_and_waits_for_confirmation` | Only the specified threads and rounds are interrupted. Results for the final report of the matching final state are received. Results for group stops need to be presented one by one. |
 
-[App.test.tsx](../../../tests/App.test.tsx) 中的 `permission prompts and queued messages do not cross sessions` 可以定位界面预览场景。仅靠它和上述 11 项，不能声称真实 Codex 与 Kimi 在切换、审批、冷启动后已共同通过验收。本次未调用真实模型，也未运行 Swarm 性能实验。
+The `permission prompts and queued messages do not cross sessions` test in [App.test.tsx](../../../tests/App.test.tsx) identifies the UI preview case. That test and the 11 checks above cannot establish that real Codex and Kimi passed joint acceptance for switching, approvals, and cold starts. This study used no live models and ran no Swarm performance experiment.
 
 <a id="implementation"></a>
-## 7. 怎样沿现有工程往前走
+## 7. Building on the existing project
 
-### 7.1 保留现有运行单元
+### 7.1 Keeping existing execution units
 
-| 当前实现或目标 | 给协作功能的具体约束 |
+| Current implementation or objectives | Specific constraints for the collaboration feature |
 | --- | --- |
-| [会话入口](../../../components/workspace/preview.ts)用 `live()` 区分预览与真实执行，`send` 对同路径并发修改给提示 | 预览可以演示交互，真实记录需要明确来源。当前的警告不会阻止两边改同一文件 |
-| [createCodexChat](../../../components/workspace/codex.ts)的回调捕获发送目标，工具输出有截断标记，异常后在 finally 清空忙碌状态 | 群组不能从当前选中聊天、空闲状态或回复文本猜测成功。证据要保留截断标记，仍待核对的轮次要单独记录 |
-| [Rust worker](../../../ext/kavo-native/src/codex.rs)在内存保存原生线程，`turn/start` 发文本。[工具转换](../../../ext/kavo-native/src/codex/tools.rs)将 `collabAgentToolCall` 作为工具展示 | 可先验证一段可预览的交接文字。显示原生协作工具不代表 Kavo 拥有其子线程的操作权 |
-| [审批实现](../../../ext/kavo-native/src/codex/approvals.rs)与[一次性请求设计](../../ARCHITECTURE.md#adr-006-审批归属) | 群组收件箱引用原请求。失效、断开、结束后撤下操作。群组历史只保留允许记录的摘要 |
-| 在 `765ea9f` 中，Kimi 仍是预览，本地存储尚未实现。[运行时](../../ARCHITECTURE.md#运行时)、[存储](../../ARCHITECTURE.md#存储与恢复)和[协议](../../ARCHITECTURE.md#harness)描述预期做法 | 关窗后仍要能保留任务状态、核对结果并恢复。不要在 TSX 的完成回调里直接启动下一项任务 |
+| [Conversation entry](../../../components/workspace/preview.ts) uses `live()` to distinguish between preview and actual execution. `send` is used for concurrent modifications to the same path. | The preview can demonstrate interactions, but it is important to clearly indicate the source of the data. The current warnings do not prevent changes to the same file on both sides. |
+| The callback of [createCodexChat](../../../components/workspace/codex.ts) captures the sending target. The tool’s output includes truncation markers. After an exception occurs, the busy status is cleared in the finally block. | The group cannot be guessed to be successful based on the currently selected chat, idle status, or reply text. Evidence such as truncation markers must be preserved, and the rounds that still need verification should be recorded separately. |
+| The [Rust worker](../../../ext/kavo-native/src/codex.rs) stores native threads in memory. The `turn/start` event is used for text processing. The [tool conversion](../../../ext/kavo-native/src/codex/tools.rs) feature uses `collabAgentToolCall` as a tool for demonstration purposes. | First, it’s possible to verify a preview of the handoff text. The display of native collaboration tools does not mean that Kavo has control over the operations of its child threads. |
+| [Approval Implementation](../../../ext/kavo-native/src/codex/approvals.rs) and [One-Time Request Design](../../ARCHITECTURE.md#adr-006-approval-ownership) | Group inbox references to the original request. Actions such as invalidation, disconnection, and removal after termination. The group history only retains summaries that are allowed to be recorded. |
+| In `765ea9f`, Kimi is still in the preview stage, and local storage has not been implemented yet. The descriptions for [runtime](../../ARCHITECTURE.md#runtime), [storage](../../ARCHITECTURE.md#storage-and-recovery), and [protocol](../../ARCHITECTURE.md#harness) describe the expected practices. | After closing the window, the task status, verification results, and restoration should still be retained. Do not directly start the next task in the TSX completion callback. |
 
-沿用 `Project → Session → Turn → Item`。先给工作与分工建立引用关系。工作本身没有登录态、原生线程或审批能力。以下为逻辑草图，适合先以测试数据表达。
+Use the `Project → Session → Turn → Item` structure. First, establish a reference relationship between tasks and their assignments. A task itself does not have a login state, native threads, or approval capabilities. The following is a logical sketch, suitable for initial testing with test data.
 
 ```text
-Work       目标、验收项及各自版本、状态、预算
-Task       所属工作、完成条件、前置任务、执行范围、历次指派
-Context    某版决定或证据、来源条目、适用范围、可见对象、引用的版本
-Dispatch   哪项分工交给哪个会话的哪一轮、发送时采用的版本、派发状态
+Work       Goals, acceptance criteria, respective versions, status, budget
+Task       Parent work, completion criteria, prerequisites, execution scope, assignment history
+Context    Versioned decision or evidence, source entry, scope, visibility, referenced revision
+Dispatch   Assignment, recipient session and turn, version at send time, dispatch status
 ```
 
-用现有本地 ID 关联，来源至少定位到会话、轮次和条目。文件引用另存工作目录身份、相对路径与内容版本，按允许范围记录。派发记录复用原用户消息的正文，避免在多个表复制敏感信息。反查「这次变化影响谁」先用普通关联查询。没有必要为原型引入图数据库、向量库、守护进程或一套新的 Agent 执行框架。
+Use the existing local ID for association. The source should be at least located in terms of session, iteration, and entry. File references should include the working directory identity, relative path, and content version, recorded within the allowed range. The distribution records should reuse the original user message text, avoiding copying sensitive information across multiple tables. For reverse checking “Who is affected by this change?” use a regular association query. There is no need to introduce a graph database, vector library, daemon process, or a new Agent execution framework for the prototype.
 
-### 7.2 分清原生委派和 Kavo 派工
+### 7.2 Distinguishing native delegation from Kavo assignments
 
-| 情况 | 可观察与可控制的范围 |
+| Situation | Observable and controllable range |
 | --- | --- |
-| Kavo 显式创建两个独立会话 | 分别核对目录、权限和身份。可把一方获准分享的材料作为另一方的新输入。跨端交接保留两个身份 |
-| Codex 自行派子任务 | [App Server](https://developers.openai.com/codex/app-server/)区分新建、恢复、分叉与发起轮次。当前 Kavo 只根据真实收到的工具与线程事件展示，未经验证不提供子任务独立输入框 |
-| ACP 端报告子会话 | [ACP Subagents](https://agentclientprotocol.com/protocol/v1/subagents)需要能力协商，子会话归 Agent 拥有，客户端不能直接 prompt，取消要看子会话能力。[会话间消息](https://agentclientprotocol.com/protocol/v1/prompt-turn)是报告，客户端不能再转发一遍 |
-| 未来的 Kimi Code 接入 | [Kimi ACP 文档](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp)提示 prompt 结束后还可能有自主更新。接入时用目标版本验证忙碌、归属和恢复。产品层的 Agent Swarm 能力不能直接推导为 ACP 控制接口 |
+| Kavo explicitly creates two independent sessions. | Check the directory, permissions, and identities separately. Materials that are allowed to be shared by one party can be used as new inputs for the other party. Cross-terminal handoff preserves both identities. |
+| Codex assigns own sub-tasks | [App Server](https://developers.openai.com/codex/app-server/) distinguishes between new creation, restoration, bifurcation, and initiation phases. Currently, Kavo only displays results based on the tools and thread events actually received. Subtasks without verification are not provided with separate input boxes. |
+| ACP side report for sub-sessions | [ACP Subagents](https://agentclientprotocol.com/protocol/v1/subagents) require capability negotiation. Sub-conversations are owned by the Agent; clients cannot directly prompt. Cancellations depend on the capabilities of the sub-conversation. [Messages between sessions](https://agentclientprotocol.com/protocol/v1/prompt-turn) are for reporting purposes; clients cannot re-forward them. |
+| Future Kimi Code integration | The [Kimi ACP Documentation](https://www.kimi.com/code/docs/en/kimi-code-cli/reference/kimi-acp) indicates that there may still be autonomous updates after the prompt ends. During integration, verify the target version for busyness, ownership, and recovery. The Agent Swarm capability at the product level cannot be directly derived from the ACP control interface. |
 
-**发生故障时。** 先保存指派意图及输入版本，核对绑定后发送。连接中断、崩溃或取消未确认时，保留未知状态并冻结依赖工作，允许无关调查继续。恢复后先查原线程与工作目录副作用。不能自动重发、代批或切换执行端。即便本地有唯一派发编号，也不能保证外部命令只执行一次。细节沿用[结果未知的决策](../../ARCHITECTURE.md#adr-007-未知结果)。
+**When a failure occurs.** First, save the assigned intentions and input versions. After checking and binding, send the request. In case of connection interruption, crash, or unconfirmed cancellation, retain the unknown state and freeze the dependent tasks. Allow unrelated investigations to continue. After recovery, first check the original thread and the working directory for side effects. It is not possible to re-send, batch process, or switch the backend automatically. Even if there is a unique distribution number locally, it cannot guarantee that external commands will be executed only once. The details follow the [Decision with Unknown Results](../../ARCHITECTURE.md#adr-007-unknown-outcomes).
 
-**关于工作树。** 项目仍允许没有 Git。只读研究可并行，同一可写目录默认串行，另有外部写入时要重新检查。分支隔离用于确实能分开交付的改动。已有未提交修改时先让人确认以什么状态为基线。记录各自起点、产物与整合目标，最终在整合结果上复验。停止、归档或成员退出都不自动回滚文件、删分支或清理目录。
+**Regarding worktree.** The project still allows for the use of Git without Git. Read-only research can be conducted in parallel, while the same writable directory is set to serial by default. Any external writes require rechecking. Branch isolation is used for changes that can indeed be delivered separately. When there are uncommitted changes, it is necessary to confirm the current state as the baseline. Record the initial points, outputs, and integration targets of each stage, and finally recheck the integration results. Stopping, archiving, or member exit do not automatically roll back files, delete branches, or clean up directories.
 
 <a id="evaluation"></a>
-## 8. 在投入编排系统前，先做三个对照
+## 8. Three comparisons before investing in orchestration
 
-### 8.1 用户能否更快接手一件变化中的工作
+### 8.1 Can users take over changing work faster?
 
-选经常同时使用两个以上编程会话、需要隔天接手的开发者。先请他们回忆最近一次手工复制上下文的过程，问「哪条信息后来证明过期了」「你用什么判断它完成了」「上次哪件事交给一个助手反而更容易」。如果最耗时的始终是分支切换和环境冲突，优先评估工作树能力。
+Select developers who frequently use two or more programming sessions and need to be contacted every other day. Ask them to recall the last time they had to manually copy context. Ask, “Which piece of information later proved to be expired?” “How did you determine that it was completed?” “Which task was easier to assign to an assistant last time?” If branch switching and environment conflicts are always the most time-consuming, prioritize evaluating the worktree’s capabilities.
 
-**第一轮可用静态材料完成。** 固定三组等难案例，分别准备普通会话加人工 Markdown、共享规格和笔记、Kavo 带版本的验收视图。给每组同等的原始证据、准备时间和操作权限，轮换顺序，避免记忆效应。另在可用条件下用 T3 Code、Orca、Intent 的原生最佳流程重复。记录产品版本和手工配置时间，模拟视图结果不能充当竞品实测。
+**The first round can be completed using static materials.** Prepare three sets of similar cases, with separate preparations for ordinary conversations and manual Markdown, shared specifications and notes, as well as acceptance views for Kavo version. Provide equal original evidence, preparation time, and operational permissions for each set. Rotate the order to avoid memory effects. Additionally, if available, use the native best practices of T3 Code, Orca, and Intent for repetition. Record the product version and manual configuration time. The results of the simulation view should not be used as actual competitor measurements.
 
-| 注入事件 | 判定依据 |
+| Injection Event | Determination Basis |
 | --- | --- |
-| 第 1 节的 A v2 替代 A v1 | 找出列表操作、快捷键两处影响，保留 B、C 的原证据范围。答得出谁收到旧版 |
-| 同名文件在两个工作目录版本不同 | 不能把甲目录的通过记录归给乙。指出还缺哪次整合验证 |
-| 工具失败、轮次完成、原成员离线 | 接手者能找到原退出码。交接只含获准内容，未把换人说成原线程恢复 |
-| 同时出现旧请求 ID 复用、审批中断和另一成员的新请求 | 旧请求不可操作，新请求仍可定位。结果不明的工作未被自动重发 |
-| 混入另一任务的随机短语和一条已废弃的决定 | 检查实际发送内容。无关短语不出现，旧决定只能以明确作废的变更说明出现 |
+| Section 1: A v2 replaces A v1 | Identify two areas of impact from list operations and shortcut keys. Keep the original evidence ranges for B and C. Determine who received the old version. |
+| Files with the same name have different versions in two working directories | It is not possible to assign the records of item A to item B. Identify which integration verification is still missing. |
+| Tool failed, rounds completed, original members offline | The recipient can find the original exit code. The handoff only includes approved content; the original thread is not restored. |
+| At the same time, there are cases of reuse of old request IDs, interruption of approval processes, and new requests from another member. | The old request is no longer active, but the new request can still be located. Work whose results are unknown is not automatically re-sent. |
+| Random phrases from another task and an deprecated decision | Check the actual content that was sent. Unrelated phrases should not appear. Any previous decisions can only be indicated as explicitly voided through a change description. |
 
-**主指标**为从接手到正确指出影响范围并选对下一步的时间。把准备和维护资料的人工时间合并计算。答错和超时单列，防止只对成功者计时。辅助看打开的原会话数、手工转述次数、误报、漏报和完成验收后的返工。记录用户是否主动返回证据页面，若只有研究员提示才会用，入口仍需改。
+The **main indicator** refers to the time from when the task is taken over until the correct scope of impact is identified and the next steps are chosen. The manual time spent on preparation and maintenance is also included in the calculation. Errors and timeouts are listed separately to prevent counting only those who succeeded. Additionally, it includes the number of original sessions opened, the number of manual transfers, false positives, missed reports, and rework after completion. It also records whether users actively return to the evidence page; only when prompted by the researcher will this feature be used, and the entry point still needs to be adjusted.
 
-### 8.2 收益来自上下文还是多一个模型
+### 8.2 Does the gain come from context or another model?
 
-固定代码基线、模型版本、允许工具、任务总预算和验收脚本，先用同一 Harness 做下表。再换异构组合，分开报告实际模型与用量。每类任务重复运行，保留失败，并给出中位数和范围。无法统一计费时比较同一用量单位，缺失项标未知。
+Fix the baseline of the code, the version of the model, the allowed tools, the total budget for the tasks, and the acceptance scripts. Use the same Harness for the following tables. Then switch to a heterogeneous combination, and report the actual models and usage separately. Repeat the same tasks for each category, keep track of any failures, and provide the median and range. When it is not possible to unify the billing, compare the same unit of usage. Missing items are marked as unknown.
 
-| | 用户自行整理上下文 | 按第 5 节交接 |
+| | The context should be organized by the user themselves. | According to Section 5, handoff |
 | --- | --- | --- |
-| 一个执行会话 | A · 单 Agent 基线 | B · 同一 Agent 收到当前要求和变更清单 |
-| 两个独立执行会话 | C · 手工分工，人工转述 | D · 相同分工，定向提供资料、记录证据 |
+| An execution session | A · Single Agent Baseline | B · The same agent receives the current requirements and change list |
+| Two independent execution sessions | C · Manual division of labor, human narration | D · Same division of labor, providing materials and recording evidence in a targeted manner |
 
-- B 对 A、D 对 C 检查上下文管理的收益。C 对 A、D 对 B 检查并行是否值得。再增加一个「已有 Harness 原生子任务」对照，避免把原生能力计成 Kavo 的收益。
-- 至少覆盖简单串行修复、两条独立调查、跨层接口变更、隔天换人。并行调查测新增的可复现发现，编码测整合后测试，交接测订正后的依赖是否满足。分别记人工时间、墙钟时间、模型用量和失败原因。
-- **判断规则**。若 B 已取得大部分收益，先发布单会话也能用的变更清单和证据引用。若 D 只在独立调查中有优势，保留「请另一位检查」作为按需动作。若强依赖任务持续变慢，默认交回一个执行者。
+- Check the benefits of context management for B versus A, D versus C. Also, determine whether it’s worthwhile to check the parallelism between C and B. Additionally, include a comparison with the existing “Harness native subtasks” to avoid counting the native capabilities as Kavo’s benefits.
+- At least cover simple serial fixes, two independent investigations, cross-layer interface changes, and a change in the person responsible for the task every other day. Conduct parallel investigations to verify the reproducibility of the new findings. Integrate the coding tests and perform subsequent testing to ensure that the corrected dependencies are met. Record the manual time, wall clock time, model usage, and reasons for failures separately.
+- **Judgment Rules**. If B has already obtained most of the benefits, a list of changes and evidence references that can be used for a single session should be published first. If D has an advantage only in independent investigations, “Please ask another reviewer” should be retained as an optional action. If the task continues to slow down due to strong dependencies, an executor should be returned by default.
 
-### 8.3 何时值得增加自动化
+### 8.3 When is more automation worthwhile?
 
-每个验收案例预先标注应送达、禁止送达和必须重验的集合。统计必需材料送达率、禁止材料出现次数、重验召回率（找对的项除以全部应查项）与精确率（找对的项除以全部提醒项）。再用同一批材料比较人工选择、规则筛选、模型辅助选择。先看是否越界和漏掉关键约束，再看节省多少阅读。
+Each acceptance case should be pre-labeled with sets of items that should be delivered, items that are prohibited from being delivered, and items that require re-inspection. Calculate the delivery rate of necessary materials, the frequency of prohibited materials, the re-inspection recall rate (the number of correctly identified items divided by the total number of items to be checked), and the accuracy rate (the number of correctly identified items divided by the total number of items that were flagged as needing attention). Compare the results using the same batch of materials, examining whether there are any issues with overshooting boundaries or missing key constraints, and also assessing how much reading time has been saved.
 
-以下是试验目标，尚无 Kavo 用户数据。 先找 6–8 位目标用户做形成性测试。若包含维护成本后的正确接手时间中位数至少缩短 25%，多数参与者有改善，且关键遗漏没有增加，再扩大样本复测。任何越权转发、代批或未知结果自动重发都要先修复。小样本零事故不能证明安全。若效果主要来自一次性的整理，保留可编辑交接单即可。
+The test objectives have not yet included any Kavo user data. First, conduct formative tests with 6–8 target users. If the median time required for proper implementation, after considering maintenance costs, is reduced by at least 25%, and most participants see improvements, and there is no additional key omissions, then expand the sample size for retesting. Any unauthorized forwarding, proxy approval, or automatic resending of unknown results must be addressed first. A zero-occurrence in a small sample size does not prove safety. If the effectiveness is mainly due to a one-time arrangement, retaining an editable handoff document is sufficient.
 
-## 9. 开发顺序与取舍
+## 9. Development sequence and trade-offs
 
-| 顺序 | 最小可交付内容 | 进入下一步需要的证据 |
+| Sequence | Minimum deliverable content | Proceed to the next step, which requires certain evidence. |
 | --- | --- | --- |
-| 现在即可研究 | 用第 6 节材料做两版静态视图，同一个人独立接手。跑完第 8.1 节，无需真实模型 | 有人原来会漏掉变化，新视图能帮助其发现，且维护成本可接受 |
-| 首版开发中 | 沿原计划完成会话身份、条目、工具、审批、可信终态和恢复。保留可定位的引用 | [现有 AC](../../PRODUCT.md)独立通过。首版无需依赖群组功能 |
-| 首个协作实验 | 一条对话可邀请另一位只读复核。用户选材料、看预览，结果回到原目标。先支持两条可控会话 | 同任务完成 A/B/C/D 对照。真实接入前用本地替身测越界、断线和重复事件 |
-| 跨端与修订 | 明确选择不同 Harness、新建独立会话、保留决定版本、显示受影响的检查与手动复验 | 能指出分享给谁、来源在哪、缺了什么。换端、切目录、改要求、重启均不混淆 |
-| 有条件再扩展 | 建议拆分、批量派工、独立工作树、语义检索、项目长期记忆逐项试验 | 逐项证明收益，并验证用量限制、停止、来源追溯和删除行为 |
+| Now, we can begin the research. | Use the materials from Section 6 to create two static views. The same person is responsible for both tasks. After completing Section 8.1, there is no need for a real model. | It was previously possible to overlook changes. The new view can help identify such issues, and the maintenance cost is acceptable. |
+| Development of the first edition | Follow the original plan to complete session identity, entries, tools, approval, trusted final state, and recovery. Preserve the locatable references. | [The existing AC](../../PRODUCT.md) is approved independently. The first edition does not require reliance on group functions. |
+| First collaborative experiment | One conversation can invite another for read-only review. Users can select materials, view previews, and the results are returned to the original target. Currently, two controllable conversations are supported. | Compare the completion of tasks A/B/C/D. Before actual deployment, use a local test double to test for out-of-bounds access, disconnection, and duplicate events. |
+| Cross-device and revision | Clearly select different Harnesses, create independent sessions, retain the selected version, and display the affected checks and manual reverification. | Be able to indicate to whom the information is shared, the source, and what is missing. Operations such as switching ends, changing directories, modifying requirements, and restarting do not cause confusion. |
+| Expand only when conditions are met | It is recommended to split tasks, assign them in batches, use independent worktrees, implement semantic retrieval, and use long-term project memories for experimentation. | Prove the revenue item by item, and verify the usage limits, termination procedures, source tracing, and deletion actions. |
 
-在单项工作中先试「请另一位检查」，验证用户能否选对资料、独立复核和接手结果。整个项目的试验见[版本交付检查](PROJECT-AGENT-TEAM.md)。
+In individual tasks, first try “Ask Another Person to Review” to verify whether the user can select the correct materials, independently review the results, and take over the tasks. The testing of the entire project can be found in [Version Delivery Review](PROJECT-AGENT-TEAM.md).

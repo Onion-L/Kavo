@@ -1,100 +1,100 @@
-# Kavo 本地 Codex 试用记录
+# Trying Codex locally in Kavo
 
-2026-12-26 · macOS 27 arm64 · NSH 0.8.1 开发宿主，基于 `992dff2` 的工作副本 · Codex CLI 0.180.0
+2026-12-26 · macOS 27 arm64 · NSH 0.8.1 Development host, based on the work copy of `992dff2` · Codex CLI 0.180.0
 
-按[Codex 验收用例](../PRODUCT.md#codex-回归)用真实 Codex CLI 验证了读取、审批、修改、并行会话和重开续聊。本次未验收多执行端协作或完整发布条件。
+Verified using the [Codex Acceptance Cases](../PRODUCT.md#codex-regression-checks) with real Codex CLI for reading, approval, modification, parallel sessions, and resuming the conversation. This time, no additional backend collaboration or complete release conditions were verified.
 
-## 无项目首屏与独立对话
+## Welcome screen without a project and standalone conversations
 
-2026-12-26 在隔离数据目录用 Skydive 操作 macOS 原生包，未预设项目或修改默认 CLI。首条直接发送，第二条用 ⌘⌥N 新建，通过 ⌥M 搜索、切换模型、点选 High 并按 Esc。两个真实 Codex 线程分别完成。退出前保留一条未发草稿，重开后两边各追问一次，均正确返回各自的随机短语。只读核对原线程标识、历史、设置、目录身份与草稿，四轮均完成，两个私有目录各自为空。推理强度只核对请求值。
+2026-12-26: In the isolated data directory, the Skydive command was used to operate the macOS native package. No preset projects were specified, and the default CLI was not modified. The first command was sent directly; the second command used ⌘⌥N to create a new project. The ⌥M command was used for searching, switching models, selecting “High”, and pressing Esc. Two real Codex threads were used to complete the tasks. A draft was retained before exiting, and each side was asked about the process once more. Both responses were correct, returning the respective random phrases. The original thread identifiers, history, settings, directory identities, and drafts were checked. All four rounds were completed, and both private directories were empty. The reasoning strength was only checked for the request values.
 
-从独立草稿选择临时项目，⌘N 新建的会话共用项目目录，⌘⌥N 另开空目录，切回时旧草稿仍在。另用空库复测后台启动后首次按键和中文粘贴。原生测试宿主配协议替身核对 1512×949、800×600 与 780×520 的首屏和三栏菜单。仅验证工作目录与会话绑定，用户级 Codex 配置仍会生效。
+Select a temporary project from the independent draft. Use ⌘N to create a shared project directory for the new session. Use ⌘⌥N to open a new empty directory. The old draft will still remain when switching back. Use an empty library to re-test the backend after the initial launch. Verify the first key press and Chinese paste in the native test host configuration. Check 1512×949, 800×600, and 780×520 for the first screen and three-column menu. Only verify the binding of the working directory to the session; user-level Codex configurations will still take effect.
 
-## 三栏联选复验
+## Retesting the three-column picker
 
-2026-12-26 · macOS 原生应用 · NSH 0.8.1 · Codex CLI 0.180.0。使用临时项目和独立数据目录。以下是三栏版的新增验证，后面的表格保留此前开发宿主的记录。
+2026-12-26 · Native macOS application · NSH 0.8.1 · Codex CLI 0.180.0. Utilize temporary projects and separate data directories. The following table shows the new validation for the three-column format; the previous tables remain unchanged from the previous development phase.
 
-- **实机交互**　Skydive 操作原生应用。默认入口返回 9 个模型。筛选和上下键只预览，点档位和 ⌥8 直选立即生效，Esc 回到编辑器。手输 `@Composer` 可区分两个子目录中的同名文件，添加后可移除。引用回复后原草稿保留。
-- **请求与续聊**　实测时在隔离设置中指定转发到本机 CLI 的计数程序。两个会话分别发送 Astra Low 和 Luna High，核对了请求帧中的模型与强度。完全退出后禁用该入口，重开、搜索、切换、查看草稿和历史的启动次数为 0。恢复后两条原线程各自答对随机短语，续问未附答案，旧记录未重复。服务端确认模型，强度只标为已请求。
-- **审批与停止**　第一次拒绝单文件补丁，文件仍为 6 字节。新的请求等待确认时，另一会话成功读取原文。核对路径和补丁后允许一次，右栏文件预览与磁盘上的 14 字节内容相符。两条命令并行时只中断一条，另一条正常结束。
-- **隔离测试**　原生测试宿主配本地替身核对 1512×949、800×600 下的新会话、菜单、正文和右栏。另以替身复测线程异常和写库失败。`bun run check` 通过 223 项，意外启动 CLI 为 0。
+- **Real-time interaction** Skydive operates native applications. The default entry returns 9 models. Filtering and arrow keys are only for preview purposes. Selecting a gear level or using ⌥8 allows immediate selection, while Esc returns to the editor. Typing `@Composer` in the command line can distinguish between files with the same name in two subdirectories. The added items can be removed after selection. The original draft is retained after a reply is referenced.
+- **Request and resume the conversation** During actual testing, specify the counter program that is forwarded to the local CLI in the isolation settings. Two sessions each send Astra Low and Luna High requests, and the models and intensities in the request frames were checked. After a complete exit, this entry was disabled. The number of times the system restarted, searched, switched, and viewed the draft and history was 0. After restoration, the two original threads each answered the random phrases correctly, and the subsequent questions did not have answers attached. The old records were not repeated. The server confirmed the models, and the intensity was only marked as requested.
+- **Approval and suspension** The first rejection of the single-file patch resulted in a file size of 6 bytes. When the new request was pending confirmation, another session successfully read the original content. After checking the path and patch, one request was allowed. The file preview in the right column matched the 14-byte content on the disk. When two commands were running simultaneously, only one was interrupted, while the other concluded normally.
+- **Isolation testing** A native test host with local doubles checked new sessions, menus, conversation text, and the right panel at 1512×949 and 800×600. Doubles also covered thread errors and database write failures. `bun run check` passed 223 checks with 0 unexpected CLI launches.
 
-## 直接试用
+## Direct trial
 
-按[启动说明](../../README.md#在-macos-上试用)运行。可直接开两条独立对话，各让 Codex 记一个不同短语，另留一条未发草稿。完全退出后重开，先检查草稿和历史，再分别问之前的短语。第二次提问不要带上答案。
+Run according to the [Start Instructions](../../README.md#try-kavo-on-macos). You can directly open two independent conversations, each with a different phrase recorded by Codex. Also, leave one conversation as a pending draft. After completely exiting and reopening the application, first check the draft and the history, and then ask about the previous phrases. Do not include the answers when asking the second question.
 
-遇到「原线程正在其他 Codex 客户端中使用」时，先回到占用它的客户端结束该线程的使用，再手动重试。Kavo 保留未发内容，不抢锁或自动另建线程。不想继续原线程时，可自行新建独立会话。
+When encountering the situation where “the original thread is currently being used in other Codex clients”, first return to the client that is occupying it and end the use of that thread. Then, try again manually. Kavo retains unissued resources and does not compete for locks or automatically create additional threads. If you do not want to continue with the original thread, you can create a new independent session yourself.
 
-## 分项证据
+## Evidence by check
 
-| 检查 | 状态 | 验证方法 |
+| Check | Status | Validation Methods |
 | --- | --- | --- |
-| D01 项目与入口 | 通过 | 正式入口空库无示例。原生窗口添加中文、空格、同名异路径和非 Git 目录。重复添加与路径错误见[界面测试](../../tests/DailyUI.test.tsx)。缺 CLI、未登录、空列表和重试使用受控错误验证，无模拟回复 |
-| D02 模型与强度 | 通过 | 真实目录有 9 个可见模型，分别用 gpt-6.3-astra 的 low 和 gpt-6-luna 的 high 得到完成结果。请求包含所选强度，服务端只确认模型，强度显示为请求值。切换、取消、过期响应、无档位和拒绝用[协议测试](../../ext/kavo-native/src/codex/tests.rs)与界面测试核对 |
-| D03 输入与草稿 | 通过 | 在 NSH 原生宿主使用组合输入、换行、长文、键盘补全和手输 `@`。删除引用、符号链接越界、替换项目根目录均阻止派发并保留原稿。测试包含同字母连续输入、邮箱、双 `@`、撤销候选及切换会话 |
-| D04 阅读与布局 | 通过 | 宽窗和窄窗核对双栏开关、宽度、模型菜单及审批。左栏切换会话。流式阅读、手动上翻、复制和切回原位置见[跨层测试](../../tests/Daily.test.tsx)。正式入口不含布局模式或单独的 `@` 按钮 |
-| D05 修改与审批 | 通过 | 可丢弃项目先只读，再拒绝写入，文件仍为 5 字节。新请求核对单文件补丁并允许一次，文件精确变为 11 字节。另在 Kavo 仓库修改测试，见下文 |
-| D06 隔离与停止 | 通过 | 同目录双真实会话，A 等待审批时 B 完成读取。另一次停止 A，B 独立完成。重复审批、停止超时与断线由协议替身验证 |
-| D07 离线与续聊 | 通过 | 三次独立启动。先给 A、B 不同随机短语，再禁用测试 CLI 入口，离线恢复、搜索和切换，启动计数不变。恢复调用后各自 `thread/resume`，两个线程 ID 均未变化，两个短语均精确答对。第二次请求未携带答案，旧记录逐项一致 |
-| D08 异常恢复 | 通过 | 使用临时 SQLite 副本、事务故障和协议替身，另实测真实待审批中断。详见下表和[恢复测试](../../tests/Recovery.test.tsx) |
-| G01 Gemini | 受阻 | **未开放**。本机 Gemini CLI 0.63.0 可启动。隔离配置下的合成请求因缺少认证退出，未验证已认证时能否隔离项目、扩展与本地工具。未向它提供项目数据。输入 `@` 当前只引用文件 |
+| D01: Projects and Entrances | Pass | The official entry point empty library has no examples. Native windows include Chinese characters, spaces, different paths with the same name, and non-Git directories. Duplicate additions and path errors can be found in [Interface Testing](../../tests/DailyUI.test.tsx). Lack of CLI, unlogged-in status, empty lists, and retry operations are subject to controlled error verification. No simulated responses are provided. |
+| D02 Model and Strength | Pass | The actual directory contains 9 visible models, with results obtained using the low version of gpt-6.3-astra and the high version of gpt-6-luna. The request includes the selected intensity, and the server only confirms the model; the intensity is displayed as the request value. Responses for switching, cancellation, expiration, no gear, and rejection are checked against the [Protocol Test](../../ext/kavo-native/src/codex/tests.rs) and interface tests. |
+| D03: Input and Draft | Pass | In NSH native hosts, combined input, line breaks, long texts, keyboard completion, and manual typing `@` are used. Deleting references, symbolic links out of bounds, and replacing the project root directory all prevent distribution and retain the original text. Tests include consecutive letters input, email addresses, double `@` symbols, undo candidates, and session switching. |
+| D04 Reading and Layout | Pass | Compare wide and narrow windows, double-column switches, width, model menus, and approval processes. Switch between columns on the left. Streaming reading, manual scrolling, copying, and returning to the original position are available [in cross-layer testing](../../tests/Daily.test.tsx). The official interface does not include layout modes or a separate `@` button. |
+| D05: Modification and Approval | Pass | The discardable items are first read-only, then rejected for writing. The size of the file remains 5 bytes. The new request checks the patch file and allows only one copy. The size of the file precisely becomes 11 bytes. Additionally, modifications are made to the Kavo repository for testing. See below for details. |
+| D06 Isolation and Stoppage | Pass | In the same directory, there are two real sessions. When A is waiting for approval, B completes the reading. Another instance stops A, and B completes the task independently. The repetition of approval, stop timeouts, and disconnection are verified by the protocol test double. |
+| D07: End the conversation. | Pass | Three independent launches. First, different random phrases for A and B are provided. Then, the test CLI entry is disabled. Offline recovery, searching, and switching are performed, and the launch count remains unchanged. After the recovery call, both `thread/resume` parameters remain unchanged, and both phrases are answered correctly. The second request does not include the answer, and the old records are consistent for each item. |
+| D08 Abnormal Recovery | Pass | Use a temporary SQLite copy, transaction failures, and protocol test doubles. Also, conduct actual tests for real-time interruptions that need approval. See the table below and [Recovery Test](../../tests/Recovery.test.tsx) for more details. |
+| G01 Gemini | Blocked | **Not available**. The Gemini CLI 0.63.0 on this machine is operational. Synthetic requests under isolated configurations fail due to lack of authentication. It is not verified whether the project, extensions, and local tools can be isolated when authentication is not provided. No project data is provided to it. The `@` symbol is only used to reference files in this output. |
 
-## 故障与退出
+## Failures and exit
 
-| 触发条件 | 检查到的状态 |
+| Triggering conditions | Detected status |
 | --- | --- |
-| 首次待发送记录写入失败，或线程绑定、派发标记写入失败 | 三种情况均未发出 `turn/start`，保留输入。后两种允许已取得线程 ID |
-| 已派发但未返回轮次 ID 时结束宿主 | 重开标为结果未知。没有补发请求 |
-| 已收到终稿，阻止终态事务提交后退出 | 只留下上次已提交的记录。重开不显示未提交的终稿，要求核对，未新增调用 |
-| 待审批中断 | 原文件未改。旧审批失效，重开冻结原线程。核对动作不发起调用 |
-| 线程缺失、账号失效、身份或模型与策略不符、回放冲突 | 未派发新轮次，保留历史及输入。重复回放只出现一份。复用旧轮次 ID 时冻结 |
-| 原目录被替换，或绑定的 CLI 路径被转向其他程序 | 原目录替换后不尝试恢复线程，CLI 路径替换后连模型查询也被阻止 |
-| 关最后一个窗口、返回及停止退出 | 原生窗口等待审批时按 ⌘Q 再返回，原任务仍在。关窗后再请求退出，确认停止。宿主退出使驱动断开，另起进程实测记录为已中断、工具已停止、中文草稿完整、无旧审批。重开、连续退出和写入失败另见[退出测试](../../tests/Quit.test.tsx) |
+| Failed to write the first pending record, or failed to write the thread binding and dispatch markers. | Neither of the three cases has emitted `turn/start`, so the input is retained. The last two cases allow for the acquisition of a thread ID. |
+| End the host when the distribution cycle has been completed but the return cycle has not yet started. | The re-announcement of the results is still unknown. There is no request for a resubmission. |
+| Received the final draft. Exiting after preventing the final state transaction from being submitted. | Only the records submitted last time will be retained. Reopened sessions will not display unsubmitted final drafts. Verification is required, and no new calls will be added. |
+| Pending approval – Interruption | The original file remains unchanged. The previous approval has expired, and the original thread is frozen again. The verification action does not initiate any calls. |
+| Thread absence, invalid account, identity or model not matching the strategy, playback conflicts | No new round has been dispatched. Historical and incoming data are retained. Duplicate replays are only displayed once. When reusing the old round ID, it is frozen. |
+| The original directory has been replaced, or the CLI path bound to it has been redirected to another program. | After the original directory is replaced, no attempt is made to restore the threads. Even model queries are blocked after the CLI path is replaced. |
+| Close the last window, return, and stop exiting. | When the native window is waiting for approval, press ⌘Q and then return to the previous state; the original task remains active. After closing the window, request to exit to confirm the stop. The host’s exit causes the driver to disconnect, and a new process is started. The test records show that it is an interrupted process, the tool has stopped, the Chinese draft is complete, and there is no previous approval. For reopening, continuous exit, and write failures, see [Exit Test](../../tests/Quit.test.tsx). |
 
-## 在 Kavo 仓库中试用
+## Trial in the Kavo repository
 
-用 Kavo 给 [DailyUI.test.tsx](../../tests/DailyUI.test.tsx) 增加双 `@` 按字面输入的回归测试。首次审批因验收脚本对单行补丁格式的判断过严而中断，未改文件。核对后仅批准新申请的单个补丁。后来该线程被另一客户端占用，续聊被明确拒绝，草稿保留。
+Use Kavo to add a double `@` in [DailyUI.test.tsx](../../tests/DailyUI.test.tsx) for regression testing. The initial approval was interrupted due to the acceptance script's overly strict judgment of single-line patch formats; no changes were made to the file. After verification, only the newly applied single patches were approved. Later, this thread was occupied by another client, and the request to resume the conversation was explicitly rejected. The draft remains unchanged.
 
-在独立工作区用默认 CLI 再完成一项修改，给该用例增加中文逐字输入断言。核对操作、路径及补丁后允许一次。文件逐字节符合预期。完全退出后重开，原线程正确答出所改文件名，之前的记录未变化。应用外使用终端比对文件、执行测试和核对数据库。Kavo 尚未内置终端。
+In the independent workspace, use the default CLI to make another modification. Add a Chinese word-by-word input assertion for this example. After checking the operation, path, and patches, one permission is granted. The file’s content matches expectations bit by bit. After a full exit, reopen the process. The original thread correctly answers the modified file name, and the previous records remain unchanged. Compare files using a terminal outside of the application, execute tests, and verify the database. Kavo does not yet have a built-in terminal.
 
-## 复测边界
+## Scope of the retest
 
-本轮 `bun run check` 通过 213 项，意外 CLI 启动 0 次，其中 Rust 68 项。开工前为 134 项。使用同一命令复跑类型、静态检查、资源和自动化测试。独立 Rust 测试已包含在该命令中。真实账号调用、原生交互、临时库故障和外部文件核验单列，不计入该命令的用例数。真实开发试用使用独立数据目录，不会带示例历史进入日常库。
+The `bun run check` process passed 213 items, with 0 unexpected CLI starts. Of these, 68 items were related to Rust. Before starting the test, there were 134 items. The same command was used for rerunning types, static checks, resources, and automated tests. The independent Rust tests are already included in this command. Real account calls, native interactions, temporary library failures, and external file verification are listed separately and are not counted towards the number of test cases in this command. Real development trials use a separate data directory, and no example history will be included in the regular library.
 
-本次只验证同日跨进程重开。未做跨夜长稳、整机断电、系统注销、独立签名包或所有第三方输入法兼容测试。自动化原生交互不替代开发者对手感的确认。
+This verification only covers the reopening of processes on the same day. Tests for overnight stability, system power-off, system log-out, independent signature packages, and compatibility with all third-party input methods have not been conducted. Automated native interactions do not replace the developer’s confirmation of hand-eye controls.
 
-## macOS 日常操作复验
+## Retesting daily operations on macOS
 
-2026-12-27 · NSH 0.11.1 · 独立数据库和临时项目。部分场景也在 macOS 原生开发宿主中通过 `nsh test --attach` 独立复验。Skydive 操作验收包时使用本机 CLI 和合成内容。
+2026-12-27 · NSH 0.11.1 · Independent databases and temporary projects. In some scenarios, independent verification is also performed using `nsh test --attach` in the native development host on macOS. The local CLI and synthesized content are used during the Skydive operation acceptance package.
 
-| 功能 | 环境 | 结果 |
+| Features | Environment | Results |
 | --- | --- | --- |
-| 归档和恢复 | Skydive | 从标题菜单归档，从「已归档」筛选恢复。原会话编号、图片、工具记录及停止状态保留 |
-| 移除和重新添加 | Skydive | 从会话标题菜单移除当前项目，侧栏隐藏项目。重新添加同一目录后恢复原会话，实际文件不变 |
-| 删除 | Skydive 和 NSH | Skydive 在独立库副本中删除带图片的测试会话，列表与快照都不再包含该记录，原验收库保留。NSH 另测合成草稿，取消后内容不变，再确认后移除 |
-| 终端 | Skydive 和 NSH | 用真实 PTY 执行 pwd，输出与项目绝对路径一致。收起后用快捷键展开，保留输出。执行 exit 后显示退出码 0 |
-| Diff | Skydive 和 NSH | 用真实 Git 仓库检查双方修改、本地删除、对方删除三种冲突。无行差异和二进制文件停用行操作。超过 4 MiB 时可退回紧凑补丁。5000 行文件的三处变更能从末处回到首处，能切换完整上下文、并排和放大 |
+| Archive and restoration | Skydive | Restore from the archived menu, filter by "Archived". The original session number, images, tool records, and stop status are retained. |
+| Remove and re-add | Skydive | Remove the current item from the session title menu, and hide the item in the sidebar. Re-add the same item to the same directory to restore the original session; the actual files remain unchanged. |
+| Delete | Skydive and NSH | Skydive has removed the test session with images from the independent library copy. Both the list and the snapshot no longer contain this record. The original acceptance library remains intact. The NSH additional synthesis draft has been canceled; the content remains unchanged until further confirmation, after which it will be removed. |
+| Terminal | Skydive and NSH | When executing pwd using the real PTY, the output should match the project’s absolute path. When not in use, use the shortcut key to expand it, and keep the output. The exit code 0 is displayed after executing the exit command. |
+| Diff | Skydive and NSH | Use a real Git repository to check three types of conflicts: modifications made by both parties, deletions made locally, and deletions made by the other party. Line operations are not allowed for files with no differences and binary files. For files larger than 4 MiB, a compact patch can be used. Three changes in a 5000-line file can be undone from the end to the beginning, and the complete context, side by side, and magnification are supported. |
 
-脚本复现见 [DiffReview](../../tests/DiffReview.test.tsx)、[Git 夹具](../../tests/diff-fixture.sh)、[会话管理](../../tests/DailyUI.test.tsx) 和 [终端](../../tests/Terminal.test.tsx)。另见[三端交接](HANDOFF-RESULTS.md#三个云端模型之间的交接和图片识别)、[技能](SKILL-RESULTS.md#本机配置的三个云端模型)和 [Claude 逐次确认](CLAUDE-RESULTS.md#macos-窗口的逐次确认)。
+For script reproduction, see [DiffReview](../../tests/DiffReview.test.tsx), [Git Wrapper](../../tests/diff-fixture.sh), [Session Management](../../tests/DailyUI.test.tsx), and [Terminal](../../tests/Terminal.test.tsx). Also see [Three-terminal Handoff](HANDOFF-RESULTS.md#handoffs-and-image-recognition-across-three-cloud-models), [Skills](SKILL-RESULTS.md#three-locally-configured-cloud-models), and [Claude's Step-by-Step Confirmation](CLAUDE-RESULTS.md#per-action-confirmation-in-a-macos-window).
 
-## 初版接口与样例
+## Initial interfaces and examples
 
-T01 记录的是当时的单执行端接口。现行格式见[存储与恢复](../ARCHITECTURE.md#存储与恢复)。
+T01 records the single backend interface from that time. The current format can be found in [Storage and Recovery](../ARCHITECTURE.md#storage-and-recovery).
 
-**起点**　2026-12-26，HEAD 为 992dff2。工作副本已有 116 个跟踪文件变动，增加 2722 行、删除 815 行，另有 57 个未跟踪项。与上次一样，134 项通过，意外 CLI 启动 0。
+**Starting Point** 2026-12-26, HEAD value is 992dff2. The working copy has 116 tracked file changes, with 2722 lines added and 815 lines removed. There are also 57 untracked items. Same as last time, 134 items passed. Unexpected CLI startup count: 0.
 
-| 输入 | 请求归属 | 结果归属 |
+| Input | Request attribution | Result Attribution |
 | --- | --- | --- |
-| 新项目 p，规范路径 /tmp/work，身份 3:81。新草稿 d0，修订 4，尚未发送 | 行 s0 是本地查找键，binding 为 null，turns 为空。没有原生会话 | 修订 3 迟到也不能覆盖 d0。只有首次发送事务才建立绑定和用户条目 |
-| 同一 p 下 s1/b1/t1 与 s2/b2/t2。两条线程的工具编号均为 5 | s1 在连接 7 等待审批，s2 在连接 8 生成分片。切到 s2 不改变 s1 的归属 | 只向连接 7 的原请求回一次。t2 的分片只更新 s2。旧连接的编号 5 失效 |
-| s1/b1 的 Codex 线程 a 与另一个来源 s3/b3 的 Gemini 线程 a | 以本地会话、绑定和 turn key 定位，再核对来源、目录和原生 ID | 不按 a 跨端合并。第二端仅为歧义样例，不因此启用入口 |
+| New project p, standard path /tmp/work, identity 3:81. New draft d0, revision 4, not yet sent. | The value s0 represents a local lookup key. The binding property is set to null, and the turns field is empty. There is no native session. | Rev 3: Late arrivals still cannot cover d0. Only the first transaction sent will establish the binding and user entries. |
+| The tool numbers for the two threads under the same p are both 5: s1/b1/t1 and s2/b2/t2. | s1: Waiting for approval in connection 7; s2: Generating shards in connection 8. Switching to s2 does not change the ownership of s1. | Only the original request connected to port 7 will be retried once. The segments of t2 are only updated for s2. The old connection number 5 is invalid. |
+| Codex thread a of s1/b1 and Gemini thread a from another source s3/b3 | Local session, binding, and turn key positioning; then verify the source, directory, and native ID. | Do not merge across terminals. The second terminal is merely an example to avoid ambiguity; it is not used for any purposes. |
 
-**目录与配置**　Projects.folders 负责浏览，Projects.inspect 返回规范绝对路径和设备号、inode 组合。添加、建草稿、查询、启动、选文件和每轮写出前分别核对原身份。路径必须在项目内。选择器按 cwd、command 与代次丢弃迟到响应。ModelOption 使用真实标识、显示名、默认项、可选档位和说明。点击模型或档位、键盘确认才更改草稿配置。筛选和高亮只预览，Esc 关闭并保留已选值。无档位时 effort 为空且帧中省略。示例请求 m/high/readOnly，connected 仅确认 m 时，high 只作为请求值保存。
+**Table of Contents and Configuration** Projects.folders is responsible for browsing, while Projects.inspect returns the standard absolute path along with the combination of device number and inode. Add, create drafts, query, start, select files, and verify the original identity before writing each round. The path must be within the project. The selector uses cwd, command, and level to discard late responses. ModelOption uses real identifiers, display names, default items, optional levels, and descriptions. Clicking on models or levels, and confirmation via keyboard, will change the draft configuration. Filtering and highlighting are only for preview purposes; pressing Esc will close the selected values. When there are no levels, effort is empty, and ellipsis are used in the frame. Example requests include m/high/readOnly; connected is only used to confirm m, with high being saved as a request value.
 
-**回调**　发送冻结 Dispatch、目录、命令、正文和 Settings。connected 给 threadId 与模型，started 给 turnId。同一轮的 delta 追加、message 替换，工具按 itemId 增量更新。条目本地 id 以轮次和首次出现序号生成，nativeId 保留原生条目编号。例如 t2 的第二条回复 nativeId 为 r2，回放相同 t2/r2 时替换原条目。无原生编号的本地提示只读，不按文本或位置合并回放。无法匹配则保留原记录并提示核对。审批额外检查活动连接和请求令牌。结束后销毁活令牌。只有终态事务成功才认定完成，不持久化可重放的审批或私有推理。
+**Callback** Send freeze dispatch, directory, commands, text, and settings. “connected” is assigned to threadId with the model, and “started” is assigned to turnId. For delta additions in the same round, message replacement is performed, and tools are updated incrementally based on itemId. Local entry IDs are generated based on the round and the sequence number of the first occurrence. NativeId retains the original entry number. For example, the nativeId of the second reply in t2 is r2. When replaying the same t2/r2, the original entry will be replaced. Local entries without a native number are read-only and not merged with text or position during replay. If no match is found, the original record is retained with a prompt for verification. Approval involves additional checks for active connections and request tokens. The active tokens are destroyed after completion. Only approvals that are successfully completed in the final state are considered completed. Approval or private reasoning that cannot be persisted is not considered completed.
 
-**存储**　试用标识 `app.kavo.desktop`，私有目录 `~/Library/Application Support/Kavo/`，库名 `daily.sqlite3`。只保存接口列出的可见内容和偏好。[备份与清理](../../README.md#本地记录)只涉及 Kavo 自有目录。T05 用独立临时库验证 SQLite 驱动和写入失败后的处理。
+**Storage** Use the identifier `app.kavo.desktop`, the private directory `~/Library/Application Support/Kavo/`, and the library name `daily.sqlite3`. Only save the visible content and preferences listed in the interface. [Backup and cleanup](../../README.md#local-records) only involves Kavo’s own directories. T05 uses a separate temporary database to verify SQLite drivers and handle write failures.
 
-1. `LocalStore.load() -> Promise<string>` 返回 Recovery 的 JSON。空库 snapshot 为 null。写入 `save(json: string) -> Promise<void>` 接收 Snapshot，单写者串行提交，检查全局 revision 与每个草稿 revision。失败仍保留原数据。浏览和载入禁止启动 CLI。
-2. 先写 pending 轮、原稿 consumed 和用户条目。新输入用更高修订。原生 worker 在取得线程后持久化 bound，在首个 turn/start 字节之前持久化 possible。两步均核对原 pending 轮、绑定、命令、线程和身份。Receipt 独立保存，旧 UI 快照不能覆盖它。写失败则不派发。
-3. 最终条目和状态一起保存并清除相应回执。重开后按三把本地键匹配 pending 与回执。未派发只还原未被新输入替代的草稿，绑定不丢失。可能已发则冻结，旧审批失效。核对后持久化解除限制，绝不自动重发。续聊只接受同目录原线程的 resume，失败保留可读历史。
+1. `LocalStore.load() -> Promise<string>` returns the JSON data from the Recovery. The empty library snapshot is set to null. The `save(json: string) -> Promise<void>` method receives the Snapshot. The writes are performed sequentially by the single writer. The global revision and each draft revision are checked. If the operation fails, the original data will still be retained. Browsing and loading operations cannot be initiated using the CLI.
+2. First, write about the “pending” rounds, the “original manuscript consumed” and user entries. For new entries, use a higher revision level. The native worker is persisted after obtaining a thread; it is also possible to persist before the first “turn/start” byte. Both steps involve checking the original “pending” rounds, bindings, commands, threads, and identities. The receipts are saved independently; the old UI snapshots cannot overwrite them. If the writing fails, no distribution will occur.
+3. The final entry and its status are saved together, and the corresponding receipt is cleared. When resuming the process, press the local button three times to match the pending state with the receipt. Only the drafts that have not been replaced by new entries will be restored. Bindings are not lost. If the entries have already been sent, they will be frozen, and the old approvals will become invalid. After verification, the restrictions will be lifted permanently, and no re-sending will occur automatically. The “resume the conversation” feature only accepts resumes from the same thread in the same directory. If the attempt fails, the history remains readable.

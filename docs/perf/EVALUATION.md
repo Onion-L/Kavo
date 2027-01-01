@@ -1,109 +1,109 @@
-# 性能评测规则
+# Performance evaluation rules
 
-优化性能、排查卡顿或内存增长、改动可能明显影响速度或内存时，说明受影响的任务或资源，做同条件对比。无基线不声称提升。普通维护无需评测。
+When optimizing performance, investigating stalls or memory growth, or making a change likely to affect speed or memory significantly, identify the affected tasks or resources and compare under the same conditions. Claim improvements only against a baseline. Routine maintenance requires no benchmarks.
 
-## 分开看三类结果
+## Separate three kinds of results
 
-| 评测对象 | 要回答的问题 | 不能据此推断 |
+| Subject | Question | What the result cannot establish |
 | --- | --- | --- |
-| 客户端 | 打开、输入、阅读和退出是否及时，资源是否能释放 | 真实模型响应速度 |
-| 执行链路 | 启动、恢复、工具交互与停止各耗时多少 | 原生窗口是否已显示结果 |
-| 用户任务 | 从发出请求到看到可用结果或完成工作需要多久 | 单次慢请求的具体原因 |
+| Client | Are launch, input, reading, and exit responsive? Are resources released? | Live model response speed |
+| Execution path | How long do startup, recovery, tool interaction, and stopping take? | Whether a native window has displayed the result |
+| User task | How long from sending a request to seeing a usable result or finishing the work? | The precise cause of one slow request |
 
-## 怎样定位外部影响
+## Isolating external effects
 
-优先使用固定数据与离线替身。再按需组合真实执行端与本地固定响应，最后在已授权的真实服务上验证。分别标明网络、账号、模型、历史长度、缓存、冷热启动和并发条件。不能把不同环境的总耗时直接相减当作某一环节的开销。
+Start with fixed data and offline test doubles. Then combine real backends with fixed local responses as needed. Finally, verify against authorized live services. Record the network, account, model, history length, cache, cold or warm start, and concurrency conditions separately. Subtracting total times across different environments cannot isolate one stage's cost.
 
-## 按风险选择测量项
+## Choosing measurements by risk
 
-按当前评测程序核对入口、样本和统计口径，未测项标明。历史数据仅在原条件下可比。
+Use the current benchmark program to check entry points, samples, and statistical definitions. Mark unmeasured items. Historical data is comparable only under its original conditions.
 
-- 持久化变更要覆盖空白、常用和长历史，分别测读取、保存、切换与重开。
-- 交互变化要覆盖首次可用、连续输入、搜索、长对话滚动与反复切换。无界面计时不能取代真实窗口。
-- 执行变化要分开测首次请求、原线程恢复、工具等待、首段可读正文、停止和最终结果。
-- 资源变化要测空闲、持续工作和退出后的存活量。对照同样时长的空闲运行，分开记录应用与子进程。
+- For persistence changes, measure reading, saving, switching, and reopening separately with empty, typical, and long histories.
+- For interaction changes, cover first usability, continuous typing, search, scrolling through long conversations, and repeated switching. Headless timing cannot replace real window tests.
+- For execution changes, measure first request, original thread resumption, tool waits, first readable reply text, stopping, and final outcome separately.
+- For resource changes, measure what remains idle, under sustained work, and after exit. Compare against an idle run of the same duration and record the app and child processes separately.
 
-### 输入框复用与草稿隔离
+### Composer reuse and draft isolation
 
-先验证同一会话内撤销和重做有效，再用两份相同草稿测试组字中切换、全选、清空、快速往返和迟到输入。串稿即不通过。
+First confirm that undo and redo work within a session. With two identical drafts, test switching during text composition, selecting all, clearing, rapid round trips, and late input. Any leakage between drafts fails the check.
 
-## 测量标准
+## Measurement standards
 
-### 1. 发送到首段正文
+### 1. Send to first reply text
 
-以用户确认为起点，以第一段可阅读的实际答复为终点。占位、工具状态和内部事件单列。提前声明等待审批、重试、取消、超时和失败的统计方式。不能混用不同进程的时钟原点或重复累计相互包含的区间。
+Start at user confirmation and end at the first readable part of the actual reply. Record placeholders, tool status, and internal events separately. Define in advance how to count approval waits, retries, cancellations, timeouts, and failures. Never mix clock origins across processes or double-count nested intervals.
 
-停止操作分别记录可见反馈、对端确认、最终结果和进程回收。比较时固定任务所处阶段。正在生成、等待审批和外部程序失联要分组。
+For stopping, record visible feedback, backend acknowledgment, final outcome, and process cleanup separately. Compare tasks at the same stage. Group active generation, waiting for approval, and lost contact with an external program separately.
 
-### 2. 真实窗口与资源
+### 2. Real windows and resources
 
-固定硬件、系统、显示器、缩放、刷新率、内容和窗口大小。冷启动与重新开窗分组，前台生成与后台持续输出分组。首次可见和首次可输入分别计时。
+Hold hardware, OS, display, scale, refresh rate, content, and window size constant. Separate cold starts from reopening windows, and foreground generation from sustained background output. Time first visibility and readiness for input separately.
 
-- 输入、发送、停止和打开搜索各重复至少 30 次。可见反馈的第 95 百分位以不超过 100 毫秒为目标，单次主循环阻塞超过 250 毫秒须查明原因。
-- 长对话连续往返滚动，按有效滚动时间计算额外迟到。目标为每秒少于 5 毫秒。记录长帧、最差区间和无法观测的画面呈现环节。
-- 反复执行同一负载，比较等时静置后的占用、峰值和已分配内存。持续增长时区分仍被引用的对象、缓存和内存碎片。完全退出后核对本次启动且仍受管的子进程，目标为零。
+- Repeat typing, sending, stopping, and opening search at least 30 times each. Target a 95th percentile of at most 100 ms for visible feedback. Investigate any single main loop stall over 250 ms.
+- Scroll continuously back and forth through a long conversation. Calculate excess delay over active scrolling time. Target less than 5 ms per second. Record long frames, the worst interval, and any unobservable presentation stages.
+- Repeat the same workload and compare footprint after equal idle periods, peak usage, and allocated memory. For persistent growth, distinguish retained objects, caches, and fragmentation. After fully quitting, check for remaining managed child processes started during the run. The target is zero.
 
-### 3. 功能压力与正确性
+### 3. Stress and correctness
 
-扩大并发、历史长度或输出量前，验证慢消费者、超限、取消、恢复和异常退出。逐项核对目标、实际调用次数、审批归属、最终结果与保存内容。压力下不得绕过授权、静默丢失或重复执行。
+Before increasing concurrency, history length, or output volume, verify slow consumers, limits, cancellation, recovery, and abnormal exit. Check the target, actual invocation count, approval ownership, final outcome, and saved content for each case. Stress must never cause authorization bypasses, silent data loss, or duplicate execution.
 
-## 如何判读一次评测
+## Interpreting an evaluation
 
-1. 先核对任务是否正确完成。误发、越权、串会话、已确认内容丢失或把未知结果报告为成功，都应阻止相关变更通过。
-2. 同机交替运行改前与改后各三轮，预热方式和样本量保持一致。比较各轮中位数的中位数，同时报告高分位、范围、异常和失败次数。
-3. 三对均变慢、总体中位数增加至少一成，且增量超过改前三轮中位数的极差时，进一步定位。单次异常先复测，必要时反转顺序或用同一产物做对照。
-4. 用同一合成项目验证真实工作是否更顺畅。标明协助次数、误操作、未完成任务和未测平台。保留脱敏结论与复测条件，归档证据不得覆盖当前要求。
+1. Verify correct task completion first. Block the affected change for misdirected sends, excess privileges, cross-session interference, lost confirmed content, or unknown outcomes reported as successful.
+2. Alternate three runs each of the before and after versions on one machine with identical warmup and sample sizes. Compare the median of the run medians. Also report high percentiles, ranges, outliers, and failure counts.
+3. Investigate further when all three pairs slow down, the overall median rises by at least 10%, and the increase exceeds the range of the three pre-change medians. Retest isolated anomalies first. Reverse the order or use the same artifact as a control if needed.
+4. Use the same synthetic project to check whether practical tasks run more smoothly. Note assistance counts, mistakes, unfinished tasks, and untested platforms. Keep redacted conclusions and retest conditions. Archived evidence must never override current requirements.
 
-## 自动评分
+## Automated scoring
 
-固定基线取自本轮开始时主分支的 7becbc0，保留[首次实测报告](../archive/perf/KAVO-7becbc0.md)。后续主分支更新不移动基线。在同一台 Mac 上用 `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score` 做完整评测，`--show` 只查看固定基线，`--rolling` 后接上次导出的快照即可同时比较两个参照。完整评测先跑功能检查，再串行采样，输出带时间的报告和快照。功能检查失败、关键数据缺失或样本顺序异常时中止。改变负载、计量定义或分档时要区分评测版本，不能覆盖原始记录。
+The fixed baseline is 7becbc0, the main branch revision at the start of this evaluation. Keep the [initial measurements](../archive/perf/KAVO-7becbc0.md). Later changes to main leave the baseline fixed. On the same Mac, use `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score` for a full evaluation. Use `--show` to view only the fixed baseline or `--rolling` followed by the last exported snapshot to compare both references. A full run checks functionality first, samples serially, and produces a timestamped report and snapshot. Abort if functional checks fail, critical data is missing, or sample order is abnormal. Version changes to workloads, measurement definitions, or grading thresholds separately. Preserve original records.
 
-- 应用启动 10%、界面响应 15%、会话管理 10%、执行链路 15%、流式渲染 10%、数据持久化 10%、内存占用 10%、长期稳定性 10%、工作区操作 5%、CPU 与能耗 5%。执行链路按所有支持的执行端等权计入。
-- 绝对等级采用项目预算。每项按报告所列上限从低到高判为 A、B、C、D，超过最后一档为 E，分别计 100、85、75、65、50 分。维度内等权平均，维度间按权重求和。按未舍入得分划分，总分及维度分达到 90、80、70、60 分分别为 A、B、C、D，低于 60 分为 E。
-- 相对收益按基线减实测再除以基线。降低至少 50%、25%、10% 依次为 A、B、C。其余变化在退化 10% 以内为 D，退化达到 10% 为 E。首次建档、分母为零、样本不足或环境不同不评收益。固定快照用于筛查，确认退化仍需同机交替复测。
-- 通常每轮测 23 次并去掉前 3 次。原生输入、搜索和每端续聊各保留 10 次，每端取消 10 次。首次启动每轮一次。各指标先取单轮指定分位数，再取三轮中位数。连续负载使用同一进程的三段操作，增长取相对初始静置的最大非负差。有限观察窗口不能证明长期无泄漏。
-- 评分采用本地受控负载和真实客户端。真实执行端隔离主目录并禁用外网，单独探测初始化与空闲占用。OpenCode 只允许本机回环通信。各端三轮均成功才评级。未测账号、线上模型、真实推理、物理屏幕呈现和整机耗电。自动化驱动往返、无窗口布局与原生帧耗时分开看，CPU 与中断唤醒仅作能耗参考。
+- Weight startup at 10%, UI responsiveness at 15%, session management at 10%, execution at 15%, streaming rendering at 10%, persistence at 10%, memory at 10%, long-term stability at 10%, workspace operations at 5%, and CPU and energy at 5%. Give every supported backend equal weight within execution.
+- Absolute grades use project budgets. Apply the report's upper limits in ascending order for A, B, C, and D. Values beyond the last threshold receive E. The grades score 100, 85, 75, 65, and 50 respectively. Average equally within each dimension and sum weighted dimension scores. Grade unrounded overall and dimension scores at 90, 80, 70, and 60 for A through D respectively. Scores below 60 receive E.
+- Relative gain equals the baseline minus the measurement, divided by the baseline. Reductions of at least 50%, 25%, and 10% earn A, B, and C respectively. Other changes earn D unless regression reaches 10%, which earns E. Omit gains for first records, zero denominators, insufficient samples, or different environments. Use fixed snapshots for screening. Confirm regressions with alternating runs on the same machine.
+- Normally take 23 measurements per run and discard the first 3. Keep 10 each for native input, search, and resumption per backend, and 10 cancellations per backend. Measure first launch once per run. For each metric, calculate the specified percentile per run, then take the median of three runs. Sustained workloads use three segments in one process. Measure growth as the largest nonnegative difference from initial idle usage. A finite observation period cannot rule out long-term leaks.
+- Score controlled local workloads with the real client. For real backends, isolate home directories, disable external networking, and probe initialization and idle footprint separately. Allow OpenCode only local loopback traffic. Grade each backend only after three successful runs. Accounts, online models, real inference, physical display presentation, and whole-machine power consumption were untested. Separate automation round trips, headless layout, and native frame time. CPU and interrupt wakeups are only energy indicators.
 
-### 打包版评分与固定基线
+### Packaged app scoring and fixed baseline
 
-第二版将 CPU 与能耗三项迁移到关闭帧监视器的 macOS 打包版。第三版再迁移进程冷启动、空闲物理占用、切换期采样峰值和静置物理占用最大增量。分档和权重保持不变。NSH 自动化宿主保留这七项的诊断数据，仍用于测量内部帧耗时、JS 堆和节点等指标。打包版采样失败时停止评分，不回退到宿主数据。
+Version 2 moved three CPU and energy metrics to the packaged macOS app with the frame monitor disabled. Version 3 also moved process cold start, idle physical footprint, sampled peak during switching, and maximum increase in idle physical footprint. Grades and weights stayed unchanged. The NSH automation host retains diagnostic data for these seven metrics and still measures internal frame time, JS heap, node count, and related metrics. Stop scoring if packaged sampling fails. Never fall back to host data.
 
-原始固定快照按第一版回放。同一提交的补测仅为这七项提供同口径对照。用 `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score --packaged-baseline` 可从 Git 导出 7becbc0 并重建打包版，输出独立记录，不覆盖既有结果。补测环境不匹配或滚动快照口径不同时，跳过受影响项目的收益与退化告警。宿主试算仅替换标明的项目，分差不能用来推断加速或节电幅度。
+Replay the original fixed snapshot with version 1. Supplementary runs of the same commit supply comparable references only for these seven metrics. Use `RUSTUP_TOOLCHAIN=1.100.1 bun run perf:score --packaged-baseline` to export 7becbc0 from Git and rebuild the packaged app. Save a separate record and preserve existing results. If the supplementary environment differs or a rolling snapshot uses different definitions, skip gains and regression warnings for affected metrics. A trial calculation using host data replaces only the indicated metrics. Score differences cannot quantify speedups or energy savings.
 
-### 启动与空闲物理占用
+### Startup and idle physical footprint
 
-使用 100 轮和 10 轮的合成长短会话。新打包产物第一次启动单列，此后另起三个进程计分，每次使用新的隔离目录。从启动进程计至同一窗口的辅助功能树中同时出现长会话末条回复的唯一标记与可用的消息输入框，并核对两个会话均在。随后静置 10 秒，再取 5 次每秒采样的物理占用中位数。进程冷启动不代表已清空系统文件缓存，也不包括下载安装。
+Use synthetic long and short sessions of 100 and 10 turns. Report the first launch of a newly packaged build separately. Score three additional processes, each with a fresh isolated directory. Time from process launch until the same window's accessibility tree contains both the unique marker of the long session's last reply and an enabled message composer. Verify that both sessions are present. Idle for 10 seconds, then take the median of 5 physical footprint samples at one-second intervals. A process cold start assumes no system file cache flush and excludes download and installation.
 
-### 持续切换、物理内存与 CPU
+### Sustained switching, physical memory, and CPU
 
-另起一个打包版进程，初始静置 60 秒，随后连续三轮，每轮切换 50 次，两次操作至少间隔 100 毫秒，逐次确认选中会话，再静置 60 秒。结束后核对历史内容不变。每秒采集主进程物理占用，每轮取切换至静置结束的采样峰值，短于采样间隔的尖峰可能遗漏。各静置段取末 5 秒中位数，以相对初始静置的最大非负差评估增长。
+Start a separate packaged process and idle for 60 seconds. Run three consecutive rounds of 50 switches at least 100 ms apart. Verify the selected session after each switch and idle for 60 seconds after each round. Check at the end that history is unchanged. Sample the main process's physical footprint each second. Take each round's sampled peak from the start of switching to the end of idle time. Shorter spikes may go unseen. Use the median of the last 5 seconds of each idle period and assess growth by the largest nonnegative difference from initial idle usage.
 
-每组操作前从目标进程的辅助功能树中查找两个合成会话按钮。一次读取不完整时，在 3 秒内每隔 50 毫秒重新读取，必须在同一次扫描中找到两个按钮。超时中止评测，不重放点击。此逻辑不改变启动计时终点和切换后的选中校验。
+Before each group of actions, locate both synthetic session buttons in the target process's accessibility tree. If a read is incomplete, rescan every 50 ms for up to 3 seconds. Both buttons must appear in the same scan. Abort on timeout without replaying clicks. Keep the startup timing endpoint and post-switch selection checks unchanged.
 
-每秒读取主进程的用户态和内核态累计 CPU 时间及中断唤醒次数，按实际经过时间取差值，单核满载为 100%。每轮取切换至静置结束的 CPU 峰值、末 5 秒 CPU 中位数与同期每秒中断唤醒次数。
+Read cumulative user and kernel CPU time and interrupt wakeups for the main process every second. Calculate deltas over actual elapsed time, with one fully occupied core at 100%. For each round, report peak CPU from switching through the end of idle time, median CPU over the last 5 seconds, and interrupt wakeups per second over the same period.
 
-### 分页恢复与全量读写
+### Paged recovery and full reads and writes
 
-同一份长短会话用于原生启动和切换。以最近一页末条答复可见为准，冷启动还须确认输入框已出现。较早的历史按需加载。无窗口搜索分为发起检索和回车打开匹配会话两段，分页前后的单段耗时受检索时机影响，解读时须同时核对两段。
+Use the same long and short sessions for native startup and switching. Require visibility of the last reply on the latest page. For cold starts, also require the composer to appear. Load earlier history on demand. Split headless search into starting a query and opening the matching session with Enter. Retrieval timing can shift time between these stages after pagination changes. Review both together.
 
-评分中的完整读取、完整保存和旧库升级继续使用原有数据量和绝对预算。旧库须从分表前的完整快照升级，并验证备份和迁移后的内容。日常恢复、增量写入和分页另用存储专项评测核对，不能用增量计时替换全量计时。
+Full reads, full saves, and legacy database upgrades retain the original data volumes and absolute budgets for scoring. Upgrade legacy databases from a complete snapshot predating the table split. Verify the backup and migrated content. Check routine recovery, incremental writes, and pagination separately with storage benchmarks. Keep full-operation timings distinct from incremental timings.
 
-### 会话自动保存
+### Session autosave
 
-`bun run perf --autosave` 单独测无窗口保存，不计入总分。自动保存从快进 120 毫秒定时器开始计时，排除这段等待。修改标题和追加回复测到存储替身收到增量。末项标题另在隔离库中测到 SQLite 提交成功并被测试界面确认，随后重开核对全部标题、顺序和选中会话。两组数据的会话内容不同，分开比较。
+`bun run perf --autosave` measures headless saves separately, outside the overall score. Start timing as the 120 ms timer is advanced, excluding that wait. For title changes and appended replies, measure until the storage test double receives the delta. Also measure the last item's title change in an isolated database through successful SQLite commit and acknowledgment by the test UI. Reopen and check all titles, ordering, and the selected session. Compare the two datasets separately because their session contents differ.
 
-发送测试从项目校验替身被调用到存储替身收到完成增量。每次核对发送前、固定回复后的两次写入和最终内容。该区间不含模型、真实项目检查和落盘，不能替代首段正文延迟。
+Time sending from invocation of the project validation test double until the storage test double receives the completion delta. Check both writes, before sending and after the fixed reply, and the final content each time. This interval excludes the model, real project checks, and disk writes. It cannot substitute for latency to first reply text.
 
-### 带工具记录的流式更新
+### Streaming updates with tool records
 
-`bun run perf --live` 在每轮都有一条工具记录的历史上，保持一条命令运行，逐次替换最新回复，分别测进度条配合纯文本和完整对话组件时的无窗口更新时间。每次核对文本与运行状态，命令结束后检查指示消失。此项不计入总分，不代表屏幕呈现时间。
+`bun run perf --live` uses history with one tool record per turn. Keep one command running and replace the latest reply repeatedly. Measure headless update time with the progress bar alongside plain text and then the full conversation component. Check text and running state each time. Verify that the indicator disappears after completion. Exclude this metric from the overall score. It does not measure screen presentation time.
 
-### 变更文件导航
+### Changed-file navigation
 
-`bun run perf --review` 使用固定补丁，在 5、200、1,000 个变更文件的末两项间往返切换。从测试宿主点击上一个或下一个文件计至下一项按钮的可用状态改变。每次切换后复制补丁核对所属文件。计时不含 Git 查询、复制和屏幕呈现，此项不计入总分。
+`bun run perf --review` uses a fixed patch and switches between the last two files in sets of 5, 200, and 1,000 changed files. Time from the test host clicking the previous or next file until the next button's availability changes. After each switch, copy the patch and verify the file it belongs to. Timing excludes Git queries, copying, and screen presentation. Exclude this metric from the overall score.
 
-### 工具输出与分批搜索
+### Tool output and batched search
 
-`bun run perf --output` 向一条运行中的命令分 8 次追加 1 KiB，或分 256、1,024 次追加 64 KiB 的 ASCII 输出。只测状态更新，逐次核对保留内容、超限标志和完成状态。渲染与存储另测。
+`bun run perf --output` appends 1 KiB of ASCII output to a running command in 8 chunks or 64 KiB in 256 or 1,024 chunks. Measure state updates only. Verify retained content, limit flags, and completion status at every step. Measure rendering and storage separately.
 
-`bun run perf --search` 在 25、500、3,000、10,000 个会话里更换搜索词，分别测输入和分批合并旧消息的耗时。除首项外每个会话有一条未加载的历史，每批最多 256 个会话，存储替身返回首项的匹配。核对查询范围、顺序和当前命中内容。虚拟时钟快进防抖时间，耗时不含真实等待与 SQLite 查询。两项均在无窗口宿主执行，不计入总分。
+`bun run perf --search` changes search terms across 25, 500, 3,000, and 10,000 sessions. Time input separately from merging earlier messages in batches. Each session except the first has one unloaded history entry. Batches contain up to 256 sessions. The storage test double returns the match for the first item. Check query scope, order, and current match content. Advance the debounce period on a virtual clock. Timing excludes actual waiting and SQLite queries. Both benchmarks run in a headless host outside the overall score.

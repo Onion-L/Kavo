@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { actors,groups,opening,first,ids,names,packs,pairs,table } from "./protocol.mjs";
 import { tree,execute,validateBase } from "./engine.mjs";
@@ -13,7 +14,13 @@ const locked={
   "protocol.mjs":"745b9cce5c58760f166a943a23cf71a2e1867294a6a8238abd3799768e737662",
   "engine.mjs":"14f09e19c62227987beaae55c5af48a511d7511be01fd86a884c40ca68b188a1",
 };
-for(const [file,d] of Object.entries(locked)) {
+const originalDesign = execFileSync("git", [
+  "--no-replace-objects", "show",
+  "7c4e92fcffcc2708a2c314f3404f41a29094c92b:docs/research/agent-team/phase2/reopen/design.md",
+]);
+assert.equal(digest(originalDesign), locked["design.md"], "original design.md");
+const localFiles = { ...locked, "design.md": "c9d5ca860bbe82dba0842edaff141d7d4c21aeb6ec67097a1d4070ebf6fdb311" };
+for(const [file,d] of Object.entries(localFiles)) {
   assert.equal(digest(await Bun.file(new URL(file,import.meta.url)).text()),d,file);
 }
 validateBase();

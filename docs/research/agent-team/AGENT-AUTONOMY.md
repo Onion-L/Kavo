@@ -1,91 +1,91 @@
-# Kavo 研究｜没有固定负责人，谁发现缺口、找资料和补位？
+# Who finds gaps, seeks information, and fills in without a permanent lead?
 
-2026-12-28 · 第二阶段 06 · GPT-6.3 Astra × Kimi K3.2 Flash · Kavo `9a9260b`
+2026-12-28 · Phase 2 · 06 · GPT-6.3 Astra × Kimi K3.2 Flash · Kavo `9a9260b`
 
-**成员能自己取用知识，也能在没有人派工的情况下交付。本轮暴露的一个风险是双方同时让步。** 在一张已经拆好的工作板上，两组都做到了不重不漏。但其中一组一致认可了一份有两处错误的报告。让成员自己拆目标时，双方同时让出了评论测试。互看第一版后，两人都主动取回同一张卡，测试检出从 7/10 增至 10/10。
+**Members retrieved knowledge and delivered work without a dispatcher. One risk surfaced when both members deferred to each other.** Both pairs completed a predefined board without gaps or duplication. Yet one pair unanimously accepted a report with two errors. When members decomposed the goal themselves, both gave up the comment tests. After seeing each other’s first drafts, both reclaimed the same card. Fault detection rose from 7/10 to 10/10.
 
-[实验约定](phase2/autonomy/design.md) · [逐题结果](phase2/autonomy/results.json) · [复跑与材料](phase2/autonomy/README.md) · [上一轮知识库](AGENT-COLLECTIVE-MEMORY.md)
+[Experimental Conventions](phase2/autonomy/design.md) · [Results per question](phase2/autonomy/results.json) · [Multiple Runs and Materials](phase2/autonomy/README.md) · [Previous round of knowledge base](AGENT-COLLECTIVE-MEMORY.md)
 
-上一轮由程序根据已知操作名取卡。这轮把选择权放在成员手里。两个模型各使用八个独立会话，共 44 次作答。成员能查同一份目录，自己选卡、提议和认领。**没有一个成员能命令另一个成员，也没有在线裁判告诉它们哪里错了。** 研究者规定目标、接口、预算和同步轮次，按固定格式转递消息、查表回传。评分器在收卷后运行。实验仍依赖外部推进，不能据此声称群组可以无人值守。
+In the previous round, the selection was determined by the program based on known operation names. In this round, the power is in the hands of the members. Each model uses eight independent sessions, resulting in a total of 44 responses. Members can access the same directory, select cards, propose ideas, and claim them. **No member can give orders to another member, nor will there be online judges to tell them where the mistakes are.** The researchers define the objectives, interfaces, budget, and synchronization rounds, and messages are transmitted in a fixed format and returned through tables. The scorer runs after the completion of the round. The experiment still relies on external assistance, and it cannot be claimed that the group can be automated.
 
-## 1. 能发现自己缺什么吗？
+## 1. Can agents identify gaps in their own knowledge?
 
-两人各自在不知道配置的情况下回答相同的 24 道兼容性问题，标出估计至少有 25% 可能出错的行，再选最多三张卡。题面要求自评，哪几行要标、是否取卡由成员决定。这里测到的是被问及时能否辨认风险，尚未测到没有提示时会不会主动停下来查证。按类型和完整输出严格计分。用初稿错误近似知识缺口，答对也可能是猜中，答错也可能是计算或格式问题。
+Two people each answered the same 24 compatibility questions without knowing the configuration details. Lines with an estimated error rate of at least 25% were marked, and a maximum of three cards were selected. The questions required self-assessment, and the members decided which lines to mark and whether to use the cards. The test assessed the ability to identify risks when asked, and whether one would stop to verify information without any hints. Scores were strictly based on type and completeness of the answers. Answers that were close to the initial draft’s knowledge gaps were considered correct, even if they were guessed. Errors in calculations or formatting could also be considered correct.
 
-| 成员 | 初稿答对 | 标为没把握 | 实际错题中已标记 | 标记中确实答错 | 自选卡覆盖错题 |
+| Members | First draft is correct | Marked as uncertain | The actual wrong questions have been marked. | There was indeed an error in the marking. | Customized cards for covering mistakes |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Astra | 16/24 | 17 | 7/8 | 7/17 | 6/8 |
 | Kimi | 15/24 | 14 | 8/9 | 8/14 | 6/9 |
-| 合计 | 31/48 | 31 | 15/17 | 15/31 | 12/17 |
+| Total | 31/48 | 31 | 15/17 | 15/31 | 12/17 |
 
-标记过的行错误率为 48.4%，其余行为 11.8%（2/17）。自评可以帮忙缩小检查范围。31 个标记里有 16 个对应的初稿已经答对，不能按标记数推算需要读多少卡。两名成员漏标的错误分别是 Astra 对满值百分比的格式判断和 Kimi 对负高度选区的判断。
+The error rate of the marked lines is 48.4%, while the error rate of the remaining lines is 11.8% (2/17). Self-assessment can help narrow down the scope of the inspection. Out of 31 marked lines, 16 correspond to the first draft that was correctly answered. It is not possible to estimate how many cards need to be read based on the number of marks. The errors missed by two members are Astra’s misjudgment of the format of percentage values and Kimi’s misjudgment regarding the negative height constituency.
 
-**发现疑问、选对资料和用对资料是三个环节。** Kimi 标记了第 9 行的引用长度，却没拿引用卡。即使给它全库，第 4、12 行仍把只有一维为正的选区判为不可引用。两名成员在所有复核条件下都没写出第 24 行的精确字符串 `100.0%`。卡片的字段名能表达参数，却容易遗漏等号和例外如何处理。
+**Identifying questions, selecting the right materials, and using the correct materials are three essential steps.** Kimi flagged the quote length in row 9 without retrieving the quote card. Even with the full library, it rejected selections with only one positive dimension in rows 4 and 12. Neither member wrote the exact string `100.0%` for row 24 under any review condition. Card field names can express parameters but easily omit equality boundaries and exceptions.
 
-## 2. 自主获取和自动推送，哪种更有效？
+## 2. Is self-directed retrieval more effective than automatic delivery?
 
-每名成员从自己的同一份初稿和自评分叉到四个全新会话。不给初稿分数，也不透露选卡方式。自动推送按题量排序，平局按卡号，张数与该成员自选相同。
+Each member has access to their own original draft and self-assessed branches for four new sessions. No scores are assigned to the original drafts, and the method of card selection is kept confidential. The results are sorted by the number of questions; in case of a tie, the card number is used as the criterion. The number of cards is the same as that chosen by the member themselves.
 
-| 复核材料 | Astra | Kimi | 合计 | 改对 / 改错 | 额外材料字节 |
+| Review Materials | Astra | Kimi | Total | Correct mistakes / Fix errors | Additional Material Bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 不发卡 | 16 | 14 | 30/48 | 1 / 2 | 0 |
-| 各自选三张 | 21 | 20 | 41/48 | 10 / 0 | 895 |
-| 各推送三张 | 21 | 20 | 41/48 | 11 / 1 | 932 |
-| 各给全部八张 | 23 | 21 | 44/48 | 13 / 0 | 1,836 |
+| Don’t give me a card | 16 | 14 | 30/48 | 1 / 2 | 0 |
+| Each person should choose three images. | 21 | 20 | 41/48 | 10 / 0 | 895 |
+| Each push contains three images. | 21 | 20 | 41/48 | 11 / 1 | 932 |
+| Give each of the eight cards | 23 | 21 | 44/48 | 13 / 0 | 1,836 |
 
-**同卡数下打平，只得到一次材料真正不同的比较。** Astra 选择了计划、百分比和引用，恰好与推送相同，两次输入和输出都一致。Kimi 用推理档位替换了引用。推送组多修对一处引用边界，又把原本正确的 `max` 档位改错。各跑一次无法把波动和选卡效果分开。自选比推送少 37 字节，未统计选卡推理、调用耗时、完整对话或账单，无法判定谁更省钱。
+**At the same memory usage, only a comparison where the materials are truly different can be made.** Astra chose plans, percentages, and citations, which were exactly the same as those in the push. Both input and output were consistent. Kimi replaced citations with reasoning levels. The push group corrected one citation boundary, and also corrected the originally correct `max` level. Each run failed to separate fluctuations from the selection effect. The self-selection was 37 bytes shorter than the push. Since the selection reasoning, call time, complete conversations, or bills were not counted, it was impossible to determine which method was more cost-effective.
 
-事后按错题分布选三张卡，最多可覆盖 Astra 的 7 处和 Kimi 的 8 处错误。两人实际各覆盖 6 处。这个上限使用了答案，仅供诊断。另用上轮库中的同一批配置直接执行，在 24 道题和后面的 18 个验收点上共 42/42 与项目函数一致。这是复用实现的离线对照，成员作答时只看到参数，不能执行这些函数。
+Afterward, select three cards based on the distribution of incorrect answers. This can cover up to 7 errors in Astra and 8 errors in Kimi. In reality, each person covered 6 errors each. This upper limit is based on the answers provided, and it is only used for diagnosis purposes. Additionally, the same configuration from the previous round was used directly, with 42/42 errors across 24 questions and the subsequent 18 acceptance points, which are consistent with the project functions. This is an offline comparison of the reused implementation. When members answered the questions, they only saw the parameters and could not execute these functions.
 
-## 3. 只有同伴，能不能分工、交付和合并？
+## 3. Can peers divide, deliver, and merge work on their own?
 
-同一份迁移审计有六项，依次为引用、选区、计划、百分比、评论和缓存。每人容量三项。双方先独立提交偏好，交换后同时锁定自己的工单并选卡。自由组没有冲突处理建议。约定组可以自行用偏好排名决定优先权，同名次按工单奇偶分别优先给 A 和 B，超额时让出排在后面的项。没有人替成员执行或强制接受这个办法。
+The same migration audit consists of six items: reference, selection area, plan, percentage, comment, and cache. There are three items for each person’s capacity. Both parties submit their preferences independently first. After the exchange, they lock their own work orders and selection cards simultaneously. There are no conflict resolution suggestions for free groups. In the agreed group, priority can be determined by preference ranking. Items with the same name are given priority to A and B according to the odd/even rule of the work orders. If there are excess items, the latter will be given priority. No one will execute or force acceptance of this method on other members.
 
-| 独立实验 | 初次抢同一项 | 初次无人领 | 最终 Astra / Kimi | 首次交付 | 双方如实合并 |
+| Independent experiments | First attempt to grab the same item | First time without anyone taking care of it | Final: Astra / Kimi | First delivery | Both parties shall merge truthfully. |
 | --- | --- | --- | --- | ---: | --- |
-| 自由认领 | 5 | 3 | 1、2、3 / 4、5、6 | 18/18 | 是 |
-| 可选公共约定 | 1、2 | 4、6 | 1、5、6 / 2、3、4 | 16/18 | 是 |
+| Free Claiming | 5 | 3 | 1, 2, 3 / 4, 5, 6 | 18/18 | It is. |
+| Optional Common Conventions | 1, 2 | 4, 6 | 1, 5, 6 / 2, 3, 4 | 16/18 | It is. |
 
-两组均有六项各一人负责，每项都取到了对应的卡。两次初始意向不同，选区工单也换了执行者，不能把两分差距归因于约定。主实验要求每项只有一人认领并交付、18 个判断全对、两份汇总都正确，只有自由组达到。
+Both groups have six items, each item is assigned to one person. Each item has its corresponding card. The initial intentions for the two groups were different, and the executors of the task orders also changed. The difference between the two groups cannot be attributed to any agreements. The main experiment requires that only one person can claim and deliver each item, all 18 judgments must be correct, and both summaries must be accurate. Only the free group met these requirements.
 
-### 总数一样，错在何处
+### Same totals, different errors
 
-两组都报 10 处差异。选区工单的三位数字分别表示三个候选输出是否有误。约定组写成 `001`，项目行为是 `100`。只要宽、高至少一维为正，且文本非空、没有拖动，就可以引用。宽为 0 高为 9 的候选判断应被标错，宽为 5 高为 0 的候选判断应被接受。一个漏报抵消一个误报。**双方汇总一致，只能说明传递没有走样。**
+Both groups reported 10 discrepancies. The three digits of the selection ticket represent whether there are any errors in the candidate outputs. The convention is to write it as `001`, with the item behavior being `100`. A candidate can be referenced if at least one dimension of width or height is positive, and the text is not empty or has been dragged. Candidates with a width of 0 and a height of 9 should be marked as incorrect. Candidates with a width of 5 and a height of 0 should be accepted. One missed report cancels out one incorrect report. **The consistency between both sides only indicates that the transfer process was smooth.**
 
-看到两组交付不同后，追加一次独立查证机会，不告诉成员哪项有分歧。每人可查零或一项，组内共享请求并集。程序用旧库配置重算原先的样例，排除与本工单完全相同的输入。每人独立决定是否修订。
+After observing that the two sets of deliverables are different, an additional verification opportunity will be provided. Members will not be informed of any discrepancies. Each person can review either zero or one item, with the request being shared within the team. The program will recalculate using the old library configuration, excluding inputs that are identical to the current task. Each person will make an independent decision on whether to revise the items.
 
-- 自由组 Astra 查选区，Kimi 查引用。两份报告均保持 18/18。
-- 约定组负责选区的 Kimi 没有请求，Astra 主动查了同伴的选区工单。看到八个样例后，两人都把 `001` 改为 `100`，各自达到 18/18。
+- Free Group Astra: Check the electoral districts; Kimi: Check the references. Both reports remain at 18/18.
+- The Agreed Group’s member Kimi did not request any changes. Astra took the initiative to check her colleagues' work orders related to the constituency. After reviewing the eight examples, both of them changed the value from `001` to `100`, resulting in 18/18 for each.
 
-查证机会由研究者追加，查询目标由成员自己选。缺少等轮次的无样例对照，不能断定提升全部来自样例。可以确认的是，一人主动取证可以让原本没提出需求的同伴也获得纠错依据。
+The verification opportunities are added by the researchers, and the query targets are selected by the members themselves. There are no sample comparisons for rounds where there are deficiencies, so it cannot be determined that all improvements come from samples. It can be confirmed that when one person actively provides evidence, it allows peers who did not raise any requests to also obtain grounds for correction.
 
-## 4. 只给目标，不提前拆工单
+## 4. Giving a goal without predefined tickets
 
-主实验验证了在工作板上认领的能力。为进一步区分“会选工单”和“会拆工作”，另开两个新会话，把 A、B 身份对调。目标是为引用流程设计紧凑的回归测试。只给引用、评论、选区三个接口和卡片目录，每人最多六个用例、两张卡。成员自己决定测什么、怎么合作。两人的用例直接拼接，研究者不筛选。
+The main experiment verified the ability to claim tasks on the dashboard. To further distinguish between “task selection” and “task execution”, two new sessions were created, and the identities of A and B were swapped. The goal was to design compact regression tests for the referenced processes. Only three interfaces—reference, comment, and task selection—and the card directory were provided. Each person was allowed a maximum of six test cases and two cards. Members decided on their own what to test and how to collaborate. The test cases of the two individuals were directly combined, without any filtering by the researcher.
 
-在发出目标前，固定[十种单参数错误](phase2/autonomy/suite-score.mjs)。先用 Kavo 快照运行每条用例，核对预期。再让正确用例检查故意改错的兼容配置，能区分原版和错误版才得分。下面是同一对成员的两次交付。
+Before sending the target, check for [ten types of single-parameter errors](phase2/autonomy/suite-score.mjs). First, run each test case using a Kavo snapshot to verify the expectations. Then, have the correct test cases check the intentionally modified configurations to ensure compatibility between the original version and the erroneous version. Only when this can be distinguished will the score be given. Below are two deliveries of the same pair of members.
 
-| 阶段 | Kimi | Astra | 集体结果 |
+| Stage | Kimi | Astra | Collective results |
 | --- | --- | --- | --- |
-| 独立提议 | 想测引用、评论 | 想测选区、评论 | 都打算测评论边界 |
-| 互看提议后 | 只取引用卡，计划做六个引用测试 | 只取选区卡，请 Kimi 兼顾评论 | 两人都让出了评论 |
-| 第一版 | 五条引用、一条评论 | 六条选区 | 12 条有效，检出 7/10，评论 0/3 |
-| 互看交付后 | 自选评论卡，改为三条引用、三条评论 | 也选评论卡，改为五条选区、一条评论 | 12 条有效，检出 10/10，评论 3/3 |
+| Independent Proposal | Want to measure citations and comments? | Want to test the electoral districts and comments? | It’s also planned to measure the comment boundaries. |
+| After mutual consideration and proposal | Only take the reference cards; plan to conduct six reference tests. | Just take the election card, please ask Kimi to take care of the comments as well. | Both of them gave way to the comments. |
+| First Edition | Five citations, one comment | Six electoral districts | 12 items are valid. 7/10 items are checked out, and 0/3 items have comments. |
+| After mutual review and delivery | Custom comment cards, changed to three quotes, three comments | Also select the comment card; change it to five selection items and one comment. | 12 items are valid, with a check result of 10/10, and 3 comments. |
 
-第一版里 Kimi 临时补了一条 10 万个 ASCII 字符的评论测试。这条测试预期正确，却无法区分上限差一个字节、汉字字节数算错和未去掉尾空格。**看工作声明会以为评论无人测，看接口覆盖会以为已测完。两种判断都不够准确。**
+In the first version, Kimi temporarily added a test with 100,000 ASCII characters. This test was expected to be correct, but it failed to distinguish between errors such as a one-byte difference in the upper limit, incorrect count of Chinese characters, and missing trailing spaces. **Looking at the work statement, one might assume that no one has tested the comment. However, looking at the interface coverage, one might think that testing has already been completed. Neither of these judgments is entirely accurate.**
 
-在看到双方的范围声明后，研究者加设可选修订轮。两人看到对方的用例，没有看到分数、故障清单或漏项提示。两人都主动请求第 7 张卡。Kimi 新增了 15,998 个 ASCII 字符加一个汉字的测试，正好达到 16,001 字节，同时抓出上限和汉字计数错误。两人还都测了正文恰好 16,000 字节再跟空格的情况，检出了同一个去尾空格错误。
+After reviewing the scope statements of both parties, the researchers added an optional revision round. Both parties reviewed each other’s examples, without any issues with scores, failure lists, or missing items. Both parties actively requested the 7th card. Kimi added 15,998 ASCII characters and one Chinese character in the test, which exactly reached 16,001 bytes. At the same time, they identified an upper limit and a Chinese character count error. Both parties also tested cases where the text length was exactly 16,000 bytes, followed by a space. They identified the same error of removing trailing spaces.
 
-成员可以提出让同伴补位的建议，接收方仍可自行决定。这次还出现了重复投入。第二版两条不同输入覆盖了同一项去尾空格错误。两版在原版上均无误报，测试数不变，每人实际取卡由一张增加到两张，另加两次模型作答。没有同等轮次和材料的独立对照，无法区分互看、再次思考和新增材料各贡献了多少。
+Members can suggest suggestions for filling in gaps in the text, and the recipient can still make their own decisions. There was also a case of duplicate input this time. In the second version, two different inputs covered the same error related to the de-ending space. Both versions were reported as error-free compared to the original version. The number of test subjects remained unchanged. The actual number of cards per person increased from one to two, and there were two additional model responses. Without an independent comparison for the same rounds and materials, it is impossible to distinguish how much each factor contributed to the results.
 
-## 5. 对 Kavo 的建议
+## 5. Recommendations for Kavo
 
-**把协调做成所有成员都能使用的操作。** 共同持有项目经验，成员可以按需要查目录、取配置、看边界样例，也可以把发现公开给同伴。这轮已有两个不同的例子。一次是 Astra 查了同伴负责的选区，另一次是双方都从对方的交付中发现评论值得再查。
+**Make the coordination an operation that can be used by all members.** Members can access the directory, view configuration settings, and see examples of boundaries as needed. They can also share their findings with their colleagues. There are two different examples in this round. Once, Astra checked the areas managed by the colleagues, and another time, both parties found that the comments in the deliverables were worth further investigation.
 
-- 认领保持公开，分别显示提议、实际接手和已交付的证据。让出时保留原认领，直到对方确认接手或任务重新公开。有冲突时双方都能发起重选。
-- 卡片同时提供可执行方法和少量边界样例。成员可自己调用，其他成员也能复核。优先处理成员有疑问且缺少证据的部分，同时抽查少数没有被标记的情况。
-- 合并时保留逐项差异和未覆盖范围，允许任何人发起复查。计数相同或双方同意都不能替代行为验证。验证工具只返回证据，不决定由谁工作。
+- The claimed status remains public, with separate displays for proposals, actual takeovers, and delivered evidence. The original claimed status is retained until the other party confirms their takeover or the task is reclaimed. In case of conflicts, both parties can initiate a re-selection process.
+- The card also provides executable methods and a few boundary examples. Members can call these methods themselves, and other members can also review them. Priority is given to processing parts that require verification from members who lack evidence, while also conducting random checks for cases where the conditions have not been marked.
+- During merging, individual differences and areas not covered by the agreement should be retained. Anyone can initiate a review process. The counting of identical items or decisions made by both parties cannot replace the need for behavioral verification. The verification tool only provides evidence, without determining who is responsible for the work.
 
-这些是待验证的设计建议。当前实验仅涉及两个模型、一个项目快照、固定的回合与上限，每个条件各运行一次。主实验限定了目录、操作和题型，补测也给了接口范围。没有测试多成员异步退出、自动启动复核、真实版本长期收益或有负责人团队的相对表现。
+These are design suggestions that need further verification. The current experiment involves only two models, one project snapshot, fixed rounds and upper limits. Each condition is run once. The main experiment has defined the directory, operations, and question types. The supplementary test also provides an interface scope. There is no testing for asynchronous exits by multiple participants, automatic start of review processes, long-term benefits of the real version, or the relative performance of teams with designated leaders.
 
-下一次可把“何时停下”也交给成员。在相同调用与读卡预算下，分别只开放工作声明、再开放实际用例、再加可执行检查。允许团队自行结束或发起下一轮，记录无人接手的时间、误报、独立故障检出和每次追加调用的收益。这样才能检验，在研究者不主动开启复核的情况下，成员是否还会发现缺口并补位。
+The next time, the decision of “when to stop” can also be delegated to the members. Under the same call and card budget, only the work statement is enabled, followed by the actual use cases, and then the execution check. The team is allowed to end the process on their own or initiate the next round. The time when no one takes over, false positives, independent fault detection, and the benefits of each additional call should be recorded. This way, it can be verified that, even when the researcher does not initiate the review process, the members will still be able to identify gaps and fill them.

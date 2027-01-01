@@ -1,146 +1,146 @@
-# Kavo 研究｜项目互相隔离时，公共能力库怎样长出新的规则和验证方法
+# How a shared library develops new rules and checks across isolated projects
 
-2026-12-27 · 本机隔离实验和设计建议 · Kavo 快照 `960338f` · 未接入产品
+2026-12-27 · Local isolation experiment and design recommendations · Kavo Snapshot `960338f` · Not yet integrated into the product
 
-[上一次](AGENT-ISOLATED-SHARING.md#novel)由我把公共表达式从 311 类扩展到 1,073 类。还有一个更根本的问题。即使再增加一万条「要不要报警」的规则，也无法表示「应该把这段文字变成什么」。全局库需要能增加**表达一种能力的方法**，也能改变检验它的方法。
+In the [previous experiment](AGENT-ISOLATED-SHARING.md#novel), I expanded the shared expression set from 311 to 1,073 categories. A more fundamental problem remained. Even ten thousand more rules for deciding whether to raise an alert could not express how to transform a piece of text. The global library needs to extend **how it represents a capability** and change how it tests that capability.
 
-**建议让项目在内部发现旧规则解释不了的行为，让公共端发明一种可在各项目本地学习的新办法。** 这个办法可以是新的输入输出类型、可组合的操作、生成试验的程序、发现反例的程序。各项目各自学出参数，不必交换个案。
+**It is recommended to allow the project to identify behaviors that cannot be explained by the old rules internally, and to enable the public side to develop a new method that can be learned locally within each project.** This approach can involve new input-output types, composite operations, programs for generating experiments, and programs for discovering counterexamples. Each item has its own parameters, and there is no need to exchange parameters between items.
 
-这轮实验换了一个真实任务。全局模型只知道一个旧目录无法表达的纯函数类型 `字符串 → 字符串`。它自己出题、提出算法和验证关系。我在项目内用 Kavo 三个真实搜索入口的行为作对照。模型自己写的算法连续失败，却提出了一条有用的验证猜想。程序后来自动找到了推翻这条猜想的输入。
+This experiment used a different real task. The global model knew only a pure function type that the old catalog could not express, `string → string`. It devised the task, proposed algorithms and verification relations, and I compared them locally with three real Kavo search entry points. Its algorithms repeatedly failed, but it proposed a useful verification hypothesis. The program later found a counterexample automatically.
 
-**值得共享的是能缩小搜索范围的方法。** 一个只接收的模拟项目直接照用共享操作时错了 282 个输入，自己校准后全部一致。同一操作拿去处理另一种搜索，即使校准仍错 100 个输入。强制所有项目换成同一条规则会造成退化。
+**What’s worth sharing is a method that can narrow the search scope.** A simulation project that only accepts certain operations has 282 errors in the input data. After self-calibration, all errors were corrected. When processing the same operation using another search method, there were still 100 errors. Forcing all projects to use the same rule will lead to degradation.
 
-[如何发现缺口](#diagnose) · [隔离下怎样学习](#flow) · [实际试验](#experiment) · [验证方法怎样进化](#check) · [接入 Kavo](#product) · [一手研究](#papers) · [复算](#replicate)
+[How to identify gaps](#diagnose) · [How to learn in isolation](#flow) · [Practical experiments](#experiment) · [How does the verification method evolve?](#check) · [Connect to Kavo](#product) · [First-hand research](#papers) · [Recomputation](#replicate)
 
 <a id="diagnose"></a>
-## 1. 先让群组学会判断自己缺的是什么
+## 1. Teaching a team to identify what it lacks
 
-每天的触发条件可以很简单。一次工作完成后，在本地留下当时可见的输入、用过的能力版本和独立结果。只要有新反例、能力无法接入或验收意见分裂，就优先让群组定位失败发生在哪一层。
+The trigger conditions for each day can be quite simple. After completing a task, keep a record of the input data, the version of the capability used, and the independent results locally. As long as there are new counterexamples, issues with the capability being unable to be integrated, or disagreements in acceptance opinions, priority should be given to identifying which layer the group localization failure occurs in.
 
-| 当地能观察到的现象 | 先做的区分试验 | 下一步 |
+| Phenomena that can be observed locally | First conducted a distinction test | Next step |
 | --- | --- | --- |
-| 新行为连现有接口都放不进去 | 检查输入、输出、状态和副作用是否保真。相同的「是」可能对应完全不同的输出 | 增加类型或接口。旧的布尔规则不能冒充字符串变换 |
-| 现有字段完全相同，实际正确结果却不同 | 重放相同历史，排除随机波动、反馈错配和过期版本，再找哪条当地事实能分开两个结果 | 先补观测。若差别只能由业务私有信息解释，就留在项目里 |
-| 已有操作都失败 | 找出能排除所有当前候选的最小一组输入。在预算允许时系统枚举短组合 | 如果某种组合通过，就提炼组合。只搜过一部分时，记录「预算内未找到」，不能断言不存在 |
-| 全部候选都通过，后来却有失败 | 生成合法输入，让两个候选尽量给出不同预测。再抽查它们意见完全一致的地方 | 增加能区分它们的测试，或改掉错误的验收依据 |
-| 各项目都能解决，但同一通用实现到处需要特例 | 分开移植通用步骤、参数、适配器和测试，逐项观察哪些必须依赖本地材料 | 全局库只保留可复用的部分，甚至只保留「怎样在当地学出解法」 |
-| 只在一种环境通过 | 换运行时、语言环境、工具版本或执行端，保持任务不变 | 声明适用环境，或搜索与环境无关的替代操作 |
+| The new behavior doesn’t even fit into the existing interfaces. | Check whether the input, output, status, and side effects are accurate. The same "yes" may correspond to completely different outputs. | Add types or interfaces. The old boolean rules cannot be used to replace string transformations. |
+| The existing fields are exactly the same, but the actual correct results are different. | Reproduce the same history, eliminate random fluctuations, feedback mismatches, and outdated versions. Then find which local fact can distinguish the two results. | First, conduct supplementary observations. If the difference can only be explained by business private information, then leave it within the project. |
+| All previous attempts have failed. | Find the smallest set of inputs that can eliminate all current candidates. Enumerate short combinations when the budget allows. | If a certain combination passes the test, then refine the combination. When only a part of the combinations has been tested, record it as “not found within the budget”. It cannot be asserted that such a combination does not exist. |
+| All candidates passed, but there were failures later on. | Generate valid inputs, so that the two candidates can provide different predictions. Then randomly select areas where their opinions are completely consistent. | Add tests that can distinguish between them, or correct the incorrect acceptance criteria. |
+| All projects can be solved, but the same general implementation requires special cases in different places. | Separate the common steps, parameters, adapters, and testing. Observe item by item which aspects must rely on local materials. | The global library only retains reusable parts, and even only retains information on “how to find solutions locally”. |
+| Only available in one environment | When changing the runtime, language environment, tool version, or backend, keep the tasks unchanged. | Declare the applicable environment, or search for alternative operations that are not related to the environment |
 
-**能自动证明的失败要与猜测分开。** 有限目录的每一条都被反例否定，可以断言该目录不够用。所有当前观测都一样、同一确定性目标却要求两个答案，可以断言这些观测不够用。模型连续试错五次只能证明这五次没成功。三种情况值得启动不同的研究任务。
+**Failed cases that can be automatically proven should be separated from those that are based on speculation.** Every item in the finite set has been refuted by counterexamples, indicating that this set is insufficient. All current observations are similar, yet the same objective requires two different solutions. It can be asserted that these observations are also insufficient. The model’s five consecutive attempts at trial and error only prove that these attempts were unsuccessful. Three scenarios warrant the initiation of different research tasks.
 
 <a id="flow"></a>
-## 2. 新能力还没有名字，项目之间怎样合作
+## 2. How projects cooperate before a new capability has a name
 
-关键是把「是否允许传递某种信息」与「规则能表达多少东西」分开。建议让两者使用独立版本。升级公共推理程序不会自动增加任何项目能够送出的信息。
+The key is to separate “whether certain information can be transmitted” from “how much information the rules can express”. It is recommended to use separate versions for these two aspects. Upgrading the public reasoning program will not automatically increase the amount of information that can be transmitted.
 
-1. **本地检查旧目录。** 项目自己适配已有接口，尝试已有算法和短组合。源码、样例、候选排名、失败位置、私有向量和解释都留在原项目。失败时保存最小反例，并标记是缺类型、缺证据、缺操作还是缺验法。
-2. **只传获准的缺口。** 如果已有授权允许，宿主可以只发布「纯文本变换缺少可用办法」这样的粗类别。对外的字段和发布时机由 Kavo 约束。不能让 LLM 把任意文字、错误详情或逐题答案塞进报告。只接收项目完全不回传，仍可获得后续更新。
-3. **公共端独立探索。** 根据公开类型、标准库、公开规格和既有能力生成新候选。先问运行时能提供什么操作，再试哪些操作组合值得复用。公共端也可以主动找自己的盲点，不依赖项目上报。新接口、新程序和新验法都只是待检验的提案。
-4. **把学习程序送进去。** 在受限环境用合成输入调用当地旧实现，学习本地参数。当地真实任务只在当地验收。候选若需要增加权限、读取更多私有材料、联网或写入，不能由学习程序自行打开。不可逆操作只在替身或可恢复副本里试。
-5. **公共端提炼可迁移部分。** 重复出现、可由公开材料重建的操作可成为共享实现。相同操作需要不同参数时共享校准办法。若连结构都敏感，就只共享通用生成器。项目验收通过也不默认允许汇报采用情况。
-6. **下一轮照样可以推翻这套办法。** 旧版持续保留，候选在相同预算下尝试解决之后的新工作。候选如果只擅长自己出的题、让更多项目放弃答题，或者需要反复重试才能取得同一结果，就不应仅凭最终得分升级。
+1. **Localize the old directory.** The project adapts to existing interfaces, and tries to combine existing algorithms with short combinations. The source code, examples, candidate rankings, failure locations, private vectors, and explanations all remain in the original project. When a failure occurs, the smallest counterexample is saved, and it is marked as a lack of type, evidence, operation, or method.
+2. **Only transmit the permitted gaps.** If authorization is granted, the host can only publish coarse categories such as “Text transformation without available methods”. The external fields and release timing are governed by Kavo. It is not allowed for the LLM to insert any text, error details, or answers for each question into the report. Only projects that do not send any feedback will still be eligible for subsequent updates.
+3. **Independent exploration of the public endpoint.** Generate new candidates based on the type of publicness, standard libraries, public specifications, and existing capabilities. First, determine what operations the runtime can provide, and then consider which combinations of operations are worth reusing. The public side can also proactively identify their own blind spots, without relying on project reports. New interfaces, new programs, and new testing methods are all proposals that need further evaluation.
+4. **Send the learning program in.** In a restricted environment, synthetic inputs are used to call the local old implementation, and local parameters are learned. Local real tasks are only valid within the local context. If the candidate needs additional permissions, access to more private materials, network connectivity, or write capabilities, it cannot be enabled by the learning program itself. Irreversible operations should only be tested in a test double or in a recoverable copy.
+5. **Extract the migratable parts from the public interface.** Repeated operations that can be reconstructed from public materials can become shared implementations. If the same operations require different parameters, a shared calibration method should be used. If the system is also sensitive, only a common generator should be shared. The acceptance of a project does not automatically allow the reporting of usage scenarios.
+6. **The next round can also overthrow this method.** The old version will continue to be retained, while the candidate will attempt to solve the subsequent new tasks within the same budget. If the candidate is only good at solving problems that they created, causes more projects to abandon the task, or requires repeated attempts to achieve the same result, they should not be promoted based solely on their final score.
 
-**零回传的边界。** 如果一个项目有没有发现新能力，在全局端看起来完全一样，全局端就无法由这个发现定向学习。仍可让全局端自主研究公开世界，批量下发新办法，由该项目在内部自行组合。若要把一个全新的私有概念带出项目，就需要原有授权确实覆盖某种可传递的抽象。不能靠模型换个说法跨过这条边界。
+**Boundary of zero return.** If a project fails to discover new capabilities, and the overall appearance of the project remains unchanged, then it cannot utilize this discovery for directed learning. The overall project can still independently research the public domain, and new methods can be disseminated in batches, allowing the project to combine them internally. To introduce a completely new private concept within the project, it is necessary for the existing authorization to cover some transferable abstractions. This boundary cannot be crossed by simply changing the terminology using a model.
 
 <a id="experiment"></a>
-## 3. 实测一，旧目录完全不能表示的新任务
+## 3. Experiment one · A task the old catalog cannot express
 
-### 试验怎样隔离
+### Experimental isolation
 
-我选了同一快照中三个入口的字符串处理步骤。A 是[模型选择器](../../../components/workspace/daily/ModelPicker.tsx)的 `normalize` 函数，E 是[菜单搜索](../../../components/workspace/menu.ts)的查询转换，F 是[设置搜索](../../../components/workspace/daily/Settings.tsx)的查询转换。只执行固定快照提取出来的纯函数，去掉类型注解，不启动 Kavo。E、F 与 A 同源，不算另外两个独立项目。B 是语义接近 A 的另一份模拟实现，C 对空白字符的处理有所不同，D 是只接收的模拟项目。
+I selected the string processing steps for three entries in the same snapshot. A is the `normalize` function from the [Model Selector](../../../components/workspace/daily/ModelPicker.tsx), E is the query transformation from the [Menu Search](../../../components/workspace/menu.ts), and F is the query transformation from the [Settings Search](../../../components/workspace/daily/Settings.tsx). Only the pure functions extracted from the fixed snapshot are executed, without type annotations, and Kavo is not activated. E, F, and A are of the same origin, and thus not considered as two separate projects. B is another simulation implementation with similar semantics to A. C has a different approach for handling blank characters. D is a simulation project that only receives inputs.
 
-本机 Qwen3.5 9B 的不同请求分别负责出题、生成候选、写本地学习算法和提验证关系。首轮只给公开类型、接口和资源限制，未提供目标函数名、源码、项目路径、具体答案或应采用的变换。后续给了两份实现共同出现的有限故障类别，例如「输出能缩短」「单个输入字符可能没有输出」。没有把单题结果发给全局模型。授权类别由本实验预设，真实产品不能自动套用。
+The different requests of this local Qwen3.5 9B model are responsible for generating questions, generating candidate solutions, implementing local learning algorithms, and validating the results. The first round only provides information on the type of problem, interfaces, and resource constraints; the names of objective functions, source code, project paths, specific answers, or transformations to be used are not provided. Subsequent requests include two sets of common types of errors, such as “output can be shortened” or “a single input character may not have an output”. The results of individual problems are not sent to the global model. The authorization categories are preset in this experiment, and real products cannot be automatically applied to these categories.
 
-六个本地执行环境各自只读自己的目录，全局计算环境无项目目录权限。逐一尝试读取六个私有哨兵与工作区说明，检查结果符合预期。本地函数与公共候选使用分离的进程。研究用启动器负责生成目录、协调执行和汇总诊断，具有读取试验材料的能力。测试覆盖了这些路径，没有验证所有系统通道或模型服务的隔离。模型生成的代码经过检查后才在受限进程运行，初版生成器使用了原提示未允许的 `string` 标准库，我检查后允许了这一个依赖。
+Each of the six local execution environments only has read-only access to their own directories. The global computing environment does not have permissions to the project directories. Attempts to read the descriptions of the six private sentinels and workspaces were successful, and the results are as expected. Local functions and public candidates use separate processes. The research launcher is responsible for generating directories, coordinating execution, and summarizing diagnostics; it also has the ability to read test materials. The tests covered these paths, but no verification was performed for the isolation of all system channels or model services. The code generated by the model is checked before being run in a restricted process. The initial generator used the `string` standard library, which was not allowed in the original prompt. After my review, this dependency was allowed.
 
-### 模型自己能做到哪一步
+### How far the model got on its own
 
-| 角色 | 自主产物 | 检查结果 |
+| Characters | Independent products | Check results |
 | --- | --- | --- |
-| 发现问题 | 生成 141 个不同字符串 | 覆盖 90 种字符，未覆盖 A 实际处理的连字符和句点 |
-| 独立验收 | 另生成 247 个，去掉与扩展训练材料重复的输入后剩 244 个 | 虽然题量更大，原始 247 个输入只比首批多覆盖一种新字符 |
-| 创造新规则 | 首次程序被截断。根据语法错误自动请求短版，返回 12 个候选 | 一个原样返回，另 11 个都在末尾加数字。最佳仍错 70/141 |
-| 设计本地学习器 | 首版按位置把字符一一配对 | 141 个输入只对 56 个。一个字符消失就会让之后的配对错位 |
-| 根据反馈改进 | 两次修订都保留了逐位配对 | 加入公开字符的单独观测后，两版在原题均错 37/141，在另外 244 题均错 112 个。不能据此发布新规则 |
+| Identify problems | Generate 141 different strings | Covered 90 types of characters; not covered: the hyphen and period that are actually processed |
+| Independent Acceptance | Another 247 were generated. After removing the inputs that duplicate with the extended training materials, there are 244 remaining. | Although the number of questions is larger, the original 247 inputs only cover one more new character compared to the initial set |
+| Create new rules | The program was terminated for the first time. A short version was automatically requested due to a syntax error. 12 candidates were returned. | One is returned as it was before, while the other 11 are numbered at the end. The best result is still 70/141. |
+| Design a local learner device | The first edition pairs the characters based on their positions. | 141 inputs are valid only for 56 characters. The disappearance of one character can cause errors in subsequent positions. |
+| Improve based on feedback | Both revisions retained the bit-pair pairing. | After adding the observations for the public characters, the two versions both had 37/141 errors in the original questions, and 112 errors in the other 244 questions. This cannot be used as a basis for releasing new rules. |
 
-后两版同时获得了新的训练材料，不能把变化全部算成算法收益。这次直接让模型自由编程没有自动解决问题。**第二条路径是我写一个通用搜索器，交给它从公开运行时找操作、生成补充观测、组合方法和选择参数。** 它有明确的搜索范围，不能自行发明任意计算过程。
+The last two versions received new training materials, but the changes cannot be entirely attributed to the algorithm’s benefits. This time, the model is allowed to program itself directly, without automatic problem-solving. **The second approach is to write a general-purpose searcher, which is tasked with finding operations from public runtime, generating supplementary observations, combining methods, and selecting parameters.** It has a defined search scope and cannot invent arbitrary computational processes on its own.
 
-### 程序怎样扩大候选空间
+### How the program broadened its search
 
-1. 从公开字符串常量取出 100 种不同字符，补上未单独观察的字符。与首批题去重，得到 231 条训练记录。由本地原实现回答。
-2. 枚举运行时公开的无参字符串方法，保留在空输入上不增加内容、能在基础字符上产生变化的操作，得到 9 个。加入原样返回，先比较 10 种，再比较最多两步的 91 种。不同方法名字可能有相同行为。
-3. 对每种组合，先处理整段文本，再根据单字符观测学习剩下的局部替换。相同中间值要求不同结果时，淘汰该组合。在可用组合中先减少错误，再减少操作数和本地例外数。这个校准算法由我提供，具体操作、顺序和替换表由程序选择。
-4. 公开运行时在全部 Unicode 标量中找出这组操作会改变的 3,062 个字符。把它们作为新观测，与前面材料合并为 3,235 项。再用重复、邻接和混合输入检测上下文变化。字符扫描和组合办法由我接入，没有逐条填写字符或期望答案。
+1. Extract 100 different characters from the public string constants, and add the characters that were not observed individually. Remove duplicates from the first batch of records to obtain 231 training records. The answers are based on the original implementation in the local environment.
+2. The list includes all the string methods that are publicly available during runtime, excluding those that do not produce any changes when no input is provided, and those that can cause changes at the basic character level. In total, there are 9 such methods. Additionally, there are methods that return the original value. First, we compare the 10 methods, and then we compare the 91 methods that require at most two steps to execute. The names of these methods may be similar, but their functionality may differ.
+3. For each combination, first process the entire segment of text, and then perform local replacements based on individual characters. When the same intermediate values require different results, the corresponding combination should be discarded. Among the available combinations, first reduce the number of errors, and then reduce the number of operations and local exceptions. This calibration algorithm is provided by me; the specific operations, order, and replacement tables are determined by the program.
+4. The public runtime identifies 3,062 characters that change as a result of this set of operations across all Unicode scalars. These characters are recorded as new observations and combined with the previous materials to form 3,235 items. Contextual changes are detected using repetition, adjacency, and mixed input methods. The character scanning and combination methods are handled by me; there is no need to fill in each character or provide expected answers.
 
-| A 的候选 | 244 个独立题中的错误 | 270 个仓库文件名中的错误 | 3,062 个变化字符中的错误 |
+| Candidates for A | Errors in 244 separate questions | Errors in the 270 repository file names | Errors in 3,062 changed characters |
 | --- | ---: | ---: | ---: |
-| 用 141 个输入选择单个运行时操作 | 112 | 269 | 25 |
-| 加基础字符，允许本地校准 | 0 | 0 | 19 |
-| 扩大字符观测后再校准 | 0 | 0 | 0（已用于校准） |
+| Use 141 input options to select a single runtime operation | 112 | 269 | 25 |
+| Add basic characters; allow local calibration | 0 | 0 | 19 |
+| After expanding the character observation, then calibrate again. | 0 | 0 | 0 (Already used for calibration) |
 
-中间版本已通过两套看起来不错的验收，仍有 19 个盲点。末行最后一列的字符已经变成了学习材料，只能用来检查拟合。程序另外生成了 3,062 个重复字符输入和 6,124 个混合输入。对于菜单与设置搜索，一步操作加 1,488 条本地例外仍分别在两组中错 1 和 2 个。扩大到两步后，程序选择「去掉首尾空白，再转小写」，无需例外。这也说明短程序可能比越积越长的特例表更准确。
+The intermediate version has passed the acceptance test for two sets of seemingly good cases, but there are still 19 blind spots. The characters in the last column of the last line have become learning materials and can only be used for checking the fit. The program generated 3,062 duplicate character inputs and 6,124 mixed input cases. For menu and settings search, even with 1,488 local exceptions, there are still 1 and 2 errors in each group. When expanded to two steps, the program chooses “remove leading and trailing spaces and convert to lowercase”, without any exceptions. This also indicates that short programs may be more accurate than those with growing exception lists.
 
 <a id="check"></a>
-## 4. 实测二，验证方法也会犯错
+## 4. Experiment two · Verification methods also make mistakes
 
-独立角色给了 10 条可能成立的关系。运行器在 141 个发现输入与 244 个独立输入内分别循环配对，检查原函数。两批中都有 7 条从未遇到反例。逐条看，里面有一个将表达式与自身比较的空测试，两条只交换了左右顺序，还有一些规律只在这批材料里成立。
+The independent roles identified 10 possible relationships. The runner cyclically paired 141 discovered inputs with 244 independent inputs, and checked the original functions. In both sets, there were 7 relationships that never yielded counterexamples. Looking at each relationship individually, there was one empty test that compared the expression with itself, two relationships that simply swapped the left and right sides, and some patterns that only existed in this set of materials.
 
-**最有启发的是 `f(x + y) = f(x) + f(y)`。** 这条规则可以淘汰上面 12 个错误候选中的 11 个，但在两批题上都没暴露它自身的错误。把它用到自动收集的 3,062 个变化字符上，令两边输入相同，恰有一个反例。Kavo 转换 `ΣΣ` 得到 `σς`，分别处理两个 `Σ` 再拼接得到 `σσ`。词尾小写形式依赖上下文，符合 [Unicode 说明](https://www.unicode.org/faq/casemap_charprop.html)和 [ECMAScript 大小写规则](https://tc39.es/ecma262/2026/multipage/text-processing.html#sec-string.prototype.tolowercase)。因此该关系可以继续用来寻找反例，不能用作任意字符串的强制验收。
+**The most enlightening result is `f(x + y) = f(x) + f(y)`.** This rule can eliminate 11 out of the 12 error candidates listed above. However, it does not reveal its own errors in either of the two sets of questions. Apply it to the 3,062 characters that are automatically collected. By making the inputs on both sides identical, there exists exactly one counterexample. The conversion from `ΣΣ` to `σς` involves processing each `Σ` separately, and then joining them together to form `σσ`. The lowercase form of word endings depends on the context, in accordance with the [Unicode guidelines](https://www.unicode.org/faq/casemap_charprop.html) and [ECMAScript capitalization rules](https://tc39.es/ecma262/2026/multipage/text-processing.html#sec-string.prototype.tolowercase). Therefore, this relationship can continue to be used to find counterexamples, but it cannot be used as a mandatory criterion for the acceptance of any string.
 
-再看环境。初选操作依赖默认语言设置。我加入运行时语言切换检查，从支持的两字母语言代码中自动找到 106 个可测环境。在基础材料上，阿塞拜疆语和土耳其语两项暴露出结果变化。程序移除这类依赖环境的操作后，候选从 91 降至 57，自动选中 `toLowerCase`。只有目标要求跨语言行为一致时才适用这种筛选。
+Let’s look at the environment again. The initial selection depends on the default language settings. I added a check for language switching during runtime, and automatically identified 106 testable environments from the supported two-letter language codes. In terms of basic materials, there were differences in results between Azerbaijani and Turkish. After removing such dependencies from the program, the number of candidates decreased from 91 to 57, and the option `toLowerCase` was automatically selected. This kind of filtering is only applicable when the target requires consistent behavior across languages.
 
-**因此每条自动生成的验法都应有自己的适用范围、能抓到的已知错误、曾经误判的正确行为和独立复验记录。** 新测试可以自动提出，先静默运行。即便能拦住很多错误候选，只要误伤了目标允许的正确行为，就不能直接接管发布。新反例出现后，回查哪些能力曾靠这条规则被选中或被否决。
+**Therefore, each automatically generated test method should have its own scope of application, the known errors it can catch, the correct behaviors that were misjudged in the past, and an independent re-testing record.** New tests can be automatically proposed. First, run them silently. Even if many candidate errors can be prevented, if they accidentally affect the allowed correct behaviors, they cannot be directly used for release. After new counterexamples appear, re-examine which capabilities were selected or rejected by this rule.
 
-### 用没有参与贡献的项目测迁移
+### Testing transfer on projects that contributed nothing
 
-本轮演示中，可信程序只让获得至少两个不同模拟来源支持的公开操作进入候选包。A、B、C 都选择 `toLowerCase`，本地参数保留在各自环境。D 不参与反馈。E、F 同一来源，另外拿来做不兼容对照。下面是研究用诊断结果，产品中的全局角色无需逐项目获取这些数字。
+In this round of demonstrations, trusted programs only allow public operations that are supported by at least two different simulation sources to be included in the candidate list. For both A, B, and C, `toLowerCase` is selected. The local parameters will remain in their respective environments. D does not participate in the feedback process. E, F: From the same source. Used as a comparison for incompatibility testing. The following are the diagnostic results of the study. For global roles in the product, these numbers do not need to be obtained item by item.
 
-| 使用场景 | 直接执行公开操作 | 接收方自己校准后 |
+| Use Cases | Perform public operations directly | The recipient will calibrate it themselves. |
 | --- | ---: | ---: |
-| D，9,492 个不同输入 | 282 个不一致 | 0 |
-| E、F，各 9,698 个不同输入 | 各 110 个不一致 | 各 100 个不一致 |
+| D, 9,492 different inputs | 282 inconsistencies | 0 |
+| E, F: Each with 9,698 different inputs | Each one is 110 units, but they are inconsistent. | 100 items each with discrepancies |
 
-E、F 拒绝这个单操作候选后，在本地搜索两步组合，在同批输入上各达到 0 个不一致。D 自己做完整搜索也能达到 0。共享在这里提供了一个可先试的候选，尚未测得总成本或实际用户收益。9,492 和 9,698 来自独立题、当地材料、重复与混合输入合并去重，并剔除训练项。实验复用了部分材料做诊断和版本比较，没有把这些组合当作独立现场工作。所有分数衡量对既有函数的复现，不能证明原函数满足用户意图。
+After rejecting this operation candidate, a two-step combination was performed locally. In the same batch of inputs, there were no discrepancies in any of the steps. Even after completing the full search by oneself, the result could still be 0. The shared candidate here serves as a preliminary option; the total cost or actual user benefits have not been measured yet. 9,492 and 9,698 come from independent inputs, local materials, and the merging and deduplication of duplicate and mixed inputs. Training items were excluded from these calculations. Some materials were reused for diagnostic purposes and version comparison; these combinations were not considered as independent field work. All score measurements are based on the reproduction of existing functions; it cannot be proven that the original function meets user intentions.
 
 <a id="product"></a>
-## 5. Kavo 怎样把这件事持续跑下去
+## 5. Sustaining this process in Kavo
 
-建议把全局库的发布单位扩成一个带版本的能力包。里面保存公开的输入输出与副作用声明、可执行的通用步骤、当地校准算法、合成题生成器、验法与已知失效范围、依赖版本和退回版本。项目自己保存参数、原始证据和本地启用决定。对本轮的例子，全局可以发布一套文本处理搜索器和验证器，外加「先试非区域化小写」的候选。不会把某项目要删除的字符集写成所有项目都必须遵守的规则。
+I recommend publishing versioned capability packages in the global library. Each package should declare public inputs, outputs, and side effects, and include reusable executable steps, local calibration algorithms, synthetic task generators, verification methods, known failure conditions, dependency versions, and a rollback version. Each project retains its own parameters, raw evidence, and activation decisions. In this example the global library could publish a search procedure and verifier for text transformations, with locale-independent lowercasing as the first candidate to try. The set of characters one project removes would remain local to that project.
 
-**旧目录失配时，群组应当能自动启动以下工作。**
+**When there is a mismatch between the old directory and the current state, the group should automatically perform the following tasks.**
 
-| 触发事件 | 自动动作 | 可以推广到什么范围 |
+| Triggering event | Automatic actions | What range can it be promoted to? |
 | --- | --- | --- |
-| 新接口出现 | 只读枚举公开类型和可用操作。以已有允许的基础类型表示新接口，生成边界输入。无法安全表达时保留在项目内 | 新输入协议可先在公共副本试用，不增加导出字段 |
-| 已知规则都失败 | 比较候选在哪些输入上给出不同结果。先补能排除最多错误候选的题，再增加操作、组合深度或本地校准 | 当前项目先用。多处获益才提炼成公共方法 |
-| 所有候选在现有题上打平 | 找未覆盖的公开状态、运行时差异和合法变换。另抽一部分真实新工作，避免只盯分歧 | 新题先作诊断，具备独立依据后才作回归 |
-| 新验法把旧实现判错 | 复查原始要求，优先找能独立证明应该保持的正确行为，以及可复现的错误版本 | 降级冲突检查，撤销依赖它的无效结论，不自动认定旧实现永远正确 |
-| 同一种改进一再发生 | 把重复步骤或生成它的算法提炼为新操作。另选未参与生成的任务，让新版从相同起点重新学习 | 只有在总预算内提高独立解决率、降低成本或弥补明确缺口时，才切换默认学习程序 |
-| 新版造成退化或长期无独立用途 | 停止新分发，回到稳定版本。保留仍被项目固定使用的版本及反例 | 可分项目撤回。撤回不会重做真实外部动作 |
+| New interfaces have been introduced. | Read-only enumeration exposes public types and available operations. New interfaces are represented using existing allowed base types, and boundary inputs are generated. When safe representation is not possible, they are retained within the project. | The new input protocol can be tested in a public copy initially, without adding any additional export fields. |
+| The known rules have all failed | Compare the candidates and identify the differences in certain inputs. First, eliminate questions with the most errors. Then, increase the depth of operations, combinations, or perform local calibration. | The current project is used first. It takes several improvements before it can be refined into a public method. |
+| All candidates are leveled against each other on the current topic | Find unoverridden public states, runtime differences, and legitimate transformations. Also identify some real new work to avoid focusing only on discrepancies. | First, diagnose the new problem. Only after having an independent basis can we proceed with the regression. |
+| The new method corrects the errors in the old implementation. | Review the original requirements. Prioritize finding those that can independently prove the correct behavior that should be maintained, as well as error versions that can be reproduced. | Downgrade conflict detection: Revoke the invalid conclusions that depend on it. Do not automatically assume that the old implementation is always correct. |
+| The same improvements occur repeatedly. | Refine the algorithms that repeat steps or generate them into new operations. Select tasks that did not participate in the generation process, so that the new version can learn from the same starting point again. | The default learning program should only be switched when it is possible to increase the rate of independent resolution within the overall budget, reduce costs, or fill clear gaps. |
+| The new version leads to degradation or lacks independent use in the long term | Stop new releases, revert to the stable version. Keep the versions that are still used by the project and the counterexamples. | Separable item retract. The retract will not re-perform any actual external actions. |
 
-**全局库本身也要有对照。** 并行保存旧库、旧库加新能力、旧库加新验法、两者都加的四个版本。以相同预算分别面对后来的工作。每组都记录发现了几项真实问题、正确解决了几项、漏掉或误杀了什么、额外花费多少、有哪些未解决项。计数按原始工作去重，不奖励目录条目数或做出了多少道题。测试的设计者拿不到未公开的验收材料。不能同时运行真实动作时，只在可逆副本比较，真实审批和未知结果继续遵循[现有约束](../../subsystems/APPROVALS.md)。
+**The global library itself also needs to have a corresponding reference.** Parallel save of old libraries, combination of old libraries with new capabilities, combination of old libraries with new verification methods, and four versions of the combination of both. Each group is presented with the same budget for subsequent tasks. Each group records the number of real problems identified, the number of problems correctly resolved, what was missed or mistakenly killed, the additional costs, and any unresolved issues. The count is based on the original work, without rewarding the number of directory entries or the number of problems solved. The testers do not receive unpublished acceptance materials. When real actions cannot be executed simultaneously, only reversible copies are compared. Real approvals and unknown results continue to follow the [existing constraints](../../subsystems/APPROVALS.md).
 
-**有三件事最好由 Kavo 宿主直接执行。** 任务和证据按[真实项目身份](../../../ext/kavo-native/src/projects.rs)绑定。模型给出的是受限的程序提案，不能直接改写全局目录或执行任意命令。原生侧沿用[隔离共享方案](AGENT-ISOLATED-SHARING.md#runtime)，只放行预先允许的输出类型、频率和范围。选择程序编号、错误类别、发布时机本身都可能透露信息。项目可以只接收、完全不回传。公共提案不得借升级验法绕过这个选择。
+**There are three tasks that are best executed directly by the Kavo host.** The tasks and evidence are bound to the [real project identity](../../../ext/kavo-native/src/projects.rs). The model provides a restricted program proposal and cannot directly modify the global directory or execute any commands. The native side follows the [isolation and sharing scheme](AGENT-ISOLATED-SHARING.md#runtime), allowing only the pre-authorized types, frequencies, and ranges of outputs to be executed. The selection of program numbers, error categories, and release timing can all reveal information. The project can only receive the proposal, without any feedback. Public proposals cannot bypass this selection through the upgrade verification method.
 
-**本轮仍由研究者提供的起点。** 我选了字符串能力和真实对照，限定了可回报的故障类别，检查了生成代码，接入运行时枚举、单字符校准、组合上限、重复与混合检查、语言环境比较和隔离试验。模型自行设计首批题、候选算法和验证关系。程序自行找到了候选组合、局部差异和反例。没有证明它能从任意陌生领域自己构建新的观测环境，也没有部署长期后台学习。第一版最有价值的目标是让这整条流程能在权限不变的前提下反复提出可撤销的公共候选，证据不足时保持旧版。
+**This round still originates from the starting point provided by the researchers.** I selected string capabilities and real-world comparisons, limited the types of errors that can be reported, checked the generated code, and incorporated runtime enumeration, single-character calibration, combination limits, duplicate and mixed data checks, language environment comparisons, and isolation tests. The model independently designed the first batch of problems, candidate algorithms, and verification relationships. The program independently identified candidate combinations, local differences, and counterexamples. There is no proof that it can independently construct new observation environments from any unfamiliar domain, nor is there any deployment for long-term backend learning. The most valuable goal of the first version is to enable this entire process to repeatedly produce revivable public candidates without changes to permissions, and to maintain the old version when evidence is insufficient.
 
 <a id="papers"></a>
-## 外部研究与边界
+## External research and limitations
 
-**从已解决的问题里长出新的表达方式。** DreamCoder 把多个程序反复使用的结构提炼成可组合的函数，再从更新后的库生成练习，训练下一轮搜索。研究者提供序列操作、算术等基础能力和 60 条物理规律与数学恒等式的数值样例。经过 8 轮，系统学会其中 93%，还形成了向量内积、反平方关系等中间概念。这个比例描述给定数据集上的学习。Kavo 可以在公共程序里找重复组合，检查新增函数能否让后续陌生任务更容易解决。给已有操作起新名字，仍然补不出从未观测到的事实。[DreamCoder，第 13–15 页、图 7](https://arxiv.org/pdf/2006.08381#page=13)
+**Develop new ways of expression from the solutions to existing problems.** DreamCoder simplifies structures that are repeatedly used in multiple programs into reusable functions. Then, exercises are generated from the updated library to train for the next round of searches. Researchers provide basic skills such as sequence operations and arithmetic, along with numerical examples of 60 physical laws and mathematical identities. After 8 rounds, the system has learned 93% of these concepts, and intermediate concepts such as vector dot products and inverse-square relationships have been developed. This ratio describes the learning process on a given dataset. Kavo can identify repeated combinations in common programs and check whether new functions can make subsequent tasks easier to solve. Assigning new names to existing operations still fails to uncover facts that have never been observed. [DreamCoder, pages 13–15, Figure 7](https://arxiv.org/pdf/2006.08381#page=13)
 
-**让反例指出该增加哪一种区分。** Angluin 的 L* 算法把当前表现一致的操作序列暂时归为一类。如果接上相同的后续操作，两个序列的结果分开了，就把这段后续操作补为新的检查。其精确学习保证依赖有限状态目标，以及能回答单个样例、在猜错时给出反例的可靠判定者。Kavo 可在项目内用这个办法发现「当前状态相同，恢复后行为不同」。没有完备判定者时，只能报告在已测范围内还没找到差异。[原文，第 2 页与第 12 页示例](https://people.eecs.berkeley.edu/~dawnsong/teaching/s10/papers/angluin87.pdf#page=12)
+**Let the counterexample point out which distinction needs to be added.** Angluin’s L* algorithm categorizes sequences with consistent behavior into a single category. If the same subsequent operations are applied to these sequences, the results of the two sequences will differ. In such cases, the subsequent operations are treated as a new check. This method ensures accurate learning by relying on finite-state objectives, and it allows for reliable determination of individual cases, as well as providing counterexamples in case of errors. Kavo can use this method within a project to identify situations where “the current state is the same, but the behavior after recovery differs.” Without a complete determination method, it is only possible to report differences that have not been found within the tested range. [Example on Page 2 and Page 12](https://people.eecs.berkeley.edu/~dawnsong/teaching/s10/papers/angluin87.pdf#page=12)
 
-**让新题体现新的差异。** Enhanced POET 用在役和历史解法在候选环境里的表现排序来衡量新颖性。在原有地形生成方式下，它达到了与人工设计指标相近的多样性和挑战程度，按进化策略步数计多消耗约 82.4%。它仍依赖既定评分函数。Kavo 可以优先保留能把过去总是打平的公共版本区分开的样例，另留预算检查所有版本共同出错的情形。排名变化只说明题目有区分度。[Enhanced POET，第 4 页与第 6 页](https://proceedings.mlr.press/v119/wang20l/wang20l.pdf#page=4)
+**Let the new questions reflect new differences.** The novelty of Enhanced POET is measured by the performance of its candidate environments in terms of both effectiveness and historical solutions. Under the original terrain generation method, it achieves a diversity and challenge level similar to that of manually designed solutions. In terms of computational cost, it consumes approximately 82.4% more compared to other methods. It still relies on a predefined scoring function. Kavo prioritizes retaining examples that can distinguish between common versions that were previously indistinguishable, while also allowing for budgetary checks for scenarios where all versions make mistakes. Changes in rankings only indicate that the problem has a degree of distinction. [Enhanced POET, Page 4 and Page 6](https://proceedings.mlr.press/v119/wang20l/wang20l.pdf#page=4)
 
-**新验法也要接受反例。** GenMorph 搜索改变输入后多个输出应满足的关系，主动寻找让规则误报的样例，并用人为改坏的程序测漏检。23 个 Java 方法中，18 个的平均变异得分超过 20%。作者指出原程序本身可能偏离需求。Kavo 可以用公共同义改写检验误报，用独立确认的退化检验漏报，再让接收项目保留私有验收。上述研究各自验证了部分机制，没有证明把私有反例或新规则传到全局端仍能维持项目隔离。[GenMorph，第 3 页与第 8 页表 2](https://arxiv.org/pdf/2312.15302#page=8)
+**The new method also needs to accept counter-examples.** GenMorph identifies the relationships that multiple outputs should satisfy after changes to the input. It actively searches for examples that lead to false positives in the rules, and uses artificially modified programs to test for missed detections. Among 23 Java methods, 18 have an average variation score exceeding 20%. The author points out that the original program may deviate from the requirements. Kavo can rewrite the tests to detect false positives, use independent validation for regression tests, and ensure that the accepted items retain their private nature. The above research has each verified certain mechanisms, but it has not proven that maintaining project isolation while introducing private counterexamples or new rules globally is feasible. [GenMorph, Page 3 and Page 8, Table 2](https://arxiv.org/pdf/2312.15302#page=8)
 
 <a id="replicate"></a>
-## 附录　可复算的操作搜索与反例
+## Appendix · Reproducible operation search and counterexamples
 
-环境为 Node.js 26.10.0、ICU 78.3、Unicode 17.0。模型为本机 Qwen3.5 9B，温度 0、种子 42，独立请求。以下代码在同一进程复算公开输入生成、两项搜索和拼接反例，不需要项目权限或模型。原始模型生成器改写为等价的 JavaScript。它没有重放隔离、语言模型生成和项目内的文件名测试。将代码保存为临时文件 `replay.mjs`，运行 `rtk proxy node replay.mjs`。运行时版本不同可能改变字符和语言覆盖范围。
+The environment consists of Node.js 26.10.0, ICU 78.3, and Unicode 17.0. The model used is the local Qwen3.5 9B; the temperature is 0, and the seed is 42. The process involves independent requests for public inputs, two types of searches, and the concatenation of counterexamples. No project permissions or model-related requirements are required. The original model generator has been rewritten to equivalent JavaScript code. It does not include replay isolation, language model generation, or testing of file names within the project. Save the code as a temporary file `replay.mjs`, and run `rtk proxy node replay.mjs`. The version of the runtime may affect the character and language coverage.
 
-本机发现 9 个操作，覆盖 3,062 个发生变化的字符。排除依赖语言设置的操作后剩 7 个。最多两步时共尝试 1 + 7 + 49 = 57 种组合。每项搜索输出尝试数、选中操作、本地差异数、训练错误数、重复输入和混合输入的错误数。
+This machine identified 9 operations, covering 3,062 characters that changed. After excluding operations that depend on language settings, there are 7 remaining. In the worst-case scenario with two steps, a total of 1 + 7 + 49 = 57 combinations were attempted. The results include the number of attempts for each search, the selected operations, the number of local differences, the number of training errors, as well as the number of errors due to duplicate inputs and mixed inputs.
 
 ```js
 // Node.js. Build a public alphabet and discover candidate operations.

@@ -1,31 +1,31 @@
-# 大会话列表的保存与历史搜索
+# Saving and searching history in large session lists
 
-2026 年 12 月 30 日 UTC，在同一台 Mac 上比较 `4e72877b2` 与工作区改动。**5,000 个会话中，定时器触发后保存一个后台标题的中位耗时从 93.570 ms 降至 0.681 ms。** 这项工作缩短至原先的约 1/137。200 个会话时约为 1/6.9。保留了 120 ms 防抖等待，不能把以上倍数套用到从敲键到落盘的总时间，也不能据此声称全项目提速 100 倍。
+On December 30, 2026 UTC, the value `4e72877b2` was compared with the changes in the working directory on the same Mac. **In 5,000 sessions, the median time taken to save a background title after a timer trigger decreased from 93.570 ms to 0.681 ms.** This reduction is approximately 1/137 of the original time. In 200 sessions, this reduction was approximately 1/6.9. A 120 ms buffer was retained. However, this reduction cannot be applied to the total time from key input to disk storage, nor can it be used to claim that the overall project speed has increased by 100 times.
 
-## 条件与口径
+## Conditions and measurement definitions
 
-- Apple M5，10 核，32 GiB，macOS 27.0 arm64，NSH 0.11.1（9b9260c），Bun 1.3.11，Rust 1.100.1，SQLite 3.54.0。
-- 从同一提交导出旧源码，双方使用相同的测量代码。独立 Rust 测试使用 Release，NSH 以 `sh tests/test.sh <测试文件> --release` 运行无窗口测试。复查同一命令时，NSH 启动的原生测试程序位于 `target/debug`，不能将无窗口数据当作打包版数据。合成数据、隔离目录、本地热文件缓存，基准进程串行运行。无模型请求、个人账号或真实项目。UI 的时钟快进只控制定时器，计时使用测试进程的单调时钟。
-- 每组改前改后交替三轮，每轮 23 次，去掉开头 3 次。每轮用排序后第 10、19 个保留样本作为 p50、p95，取三轮各自的中位数。时间单位均为 ms。括号内为三轮 p50 极差两端，最大值为各侧 60 个保留样本中的最大值。倍数按未舍入的 p50 计算。
-- 表中场景均完成，未发生断言失败或意外启动执行端。另列恢复失败、对照复查和未测项。分段测试的输入、时钟与调用边界不同，不能相加或相减推算其余耗时。
+- Apple M5, 10 cores, 32 GiB, macOS 27.0 arm64, NSH 0.11.1 (9b9260c), Bun 1.3.11, Rust 1.100.1, SQLite 3.54.0.
+- Export the old source code from the same submission, and both parties use the same measurement code. The independent Rust tests are run using the Release configuration, while NSH runs the windowless tests using the command `sh tests/test.sh <test-file> --release`. When reviewing the same command, the native test program launched by NSH is located in `target/debug`. The windowless data should not be considered as the packaged version of the data. Synthetic data, isolated directories, local hot file caches, and the benchmark process run serially. No model requests, personal accounts, or real projects are involved. The UI’s clock acceleration only controls the timer, and the timing uses the monotonic clock of the test process.
+- Each group has three cycles of changes, with 23 cycles per cycle. The first 3 cycles are excluded. In each cycle, the 10th and 19th retained samples after sorting are used as p50 and p95. The median of each cycle’s samples is taken. The time unit is in milliseconds. The values in parentheses represent the range of p50 for each cycle; the maximum value is the maximum value among the last 60 retained samples on each side. The multiples are calculated based on the unrounded p50 values.
+- All scenarios in the table have been completed, and there were no assertion failures or unexpected backend starts. Additionally, there were failures in other columns, as well as discrepancies during the comparison and untested items. The inputs for the segmented tests, clocking, and call boundaries differ, making it impossible to calculate the remaining time by adding or subtracting them.
 
-## 单会话自动保存，含 SQLite
+## Single-session autosave including SQLite
 
-保持第一项选中，每次改末项标题。会话不含历史轮次，起始目录写入和打开不计时。每个规模使用独立测试进程和空库，从推进定时器到测试界面确认 `LocalStore.saveChanges` 返回，包含存储桥接、SQLite 提交和自动化确认。重开后核对当前会话、会话数、顺序和全部标题。第一份多规模共用测试库的探索性运行被空库检查拦截，已按规模隔离并从头采样。
+Keep the first item selected, and change the title of the last item each time. The session does not include historical rounds; the writing and opening of the initial directory are not counted. Each scale uses a separate test process and an empty library. From the progress timer to the test interface, the return of `LocalStore.saveChanges` is confirmed, including storage bridging, SQLite submission, and automated confirmation. After reopening, check the current session, number of sessions, order, and all titles. The exploratory run of the first multi-scale shared test library was intercepted by the empty library check, and has been isolated per scale and sampled from the beginning.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | renameDisk1 | 0.578（0.558–0.582） | 0.562（0.539–0.608） | 0.825 / 0.861 | 0.968 / 0.987 | 1.03× |
 | renameDisk200 | 4.218（4.089–4.499） | 0.613（0.599–0.645） | 4.536 / 0.849 | 4.989 / 1.177 | 6.88× |
 | renameDisk5000 | 93.570（91.244–94.872） | 0.681（0.641–0.716） | 100.070 / 0.956 | 150.906 / 1.094 | 137.40× |
 
-10,000 个会话时，旧版在恢复阶段超过 256 MB JS 堆上限，无法取得基线。改后将模型目录、执行状态和终端控制逻辑延迟到实际使用时创建。全量应用的无窗口回归验证了 10,000 个带绑定的闲置会话可恢复、切换、保存草稿和切回。另一次 10,000 个空会话的隔离 SQLite 验证中，后台标题保存 p50 为 0.676 ms，p95 为 0.777 ms。该规模仅记录改后结果。
+When there are 10,000 sessions, the older version exceeded the 256 MB heap limit during the recovery phase, making it impossible to obtain a baseline. This issue was resolved by delaying the creation of the model directory, execution state, and terminal control logic until the actual usage time. A full application with no windows confirmed that 10,000 bound idle sessions could be recovered, switched, saved, and reverted. Another test with 10,000 empty sessions using an isolated SQLite environment showed that the p50 and p95 values were 0.676 ms and 0.777 ms, respectively. This scale only records the results after the modification.
 
-## 客户端整理增量
+## Preparing incremental updates in the client
 
-从推进定时器到存储替身收到增量，不含 SQLite。第一项保持选中，其他会话以分页元数据表示各 10 轮历史。rename 修改当前标题，update 在同一请求中每次将模拟回复增加 256 个 ASCII 字节。逐次核对版本、会话和内容，最终检查回复已完成。首轮观察到单会话改标题多 0.012 ms，保留单会话原路径并按先新后旧复测。单会话流式样本波动较大。
+From the progress timer to the storage of test doubles, the incremental data received does not include SQLite. The first item is kept selected, and other sessions are represented by paginated metadata, with 10 rounds of history for each session. The “rename” operation modifies the current title, and the “update” operation adds 256 ASCII bytes to each simulated response within the same request. The versions, sessions, and content are checked one by one, and the final check confirms that the responses are complete. The first round shows a difference of 0.012 ms in the title of a single session; the original path of a single session is retained, and comparisons are performed in order of newer to older. The streaming samples of a single session show significant fluctuations.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | rename1 | 0.056（0.056–0.059） | 0.058（0.057–0.059） | 0.072 / 0.083 | 0.177 / 0.143 | 0.97× |
 | update1 | 0.577（0.331–0.597） | 0.531（0.191–0.568） | 0.987 / 1.009 | 1.034 / 1.094 | 1.09× |
@@ -36,39 +36,39 @@
 | rename5000 | 47.778（47.445–47.957） | 0.060（0.058–0.080） | 48.458 / 0.079 | 50.768 / 0.330 | 796.30× |
 | update5000 | 48.874（48.603–48.917） | 0.552（0.276–0.752） | 49.973 / 0.968 | 57.364 / 1.142 | 88.54× |
 
-## 存储层更新后台会话
+## Updating background sessions in storage
 
-每会话 10 轮，第一项保持选中，只修改末项标题。计时包含打开数据库和提交，最后重开核对完整快照。该表仅测存储层。
+Each session consists of 10 rounds. The first item remains selected, and only the title of the last item needs to be modified. The timing includes opening the database, submitting the changes, and finally reopening to verify the complete snapshot. This test only focuses on the storage layer.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | background2 | 0.427（0.410–0.431） | 0.342（0.320–0.366） | 0.498 / 0.376 | 0.569 / 0.456 | 1.25× |
 | background200 | 0.766（0.759–0.803） | 0.358（0.344–0.362） | 0.893 / 0.410 | 0.957 / 0.476 | 2.14× |
 | background5000 | 10.902（10.798–10.984） | 0.377（0.376–0.380） | 11.504 / 0.470 | 11.831 / 0.516 | 28.90× |
 
-## 较早历史候选检索
+## Finding candidates in older history
 
-1,000 轮相似回复，按顺序查找不存在、首轮或末轮才出现的文字。末轮命中场景每次从 1,000 次开库查询降到 17 次。计时含开库、SQLite 查询、序列化、解析及测试侧子串判断。界面仍执行原有 Markdown、隐藏摘要和可见文本判断。第二轮整体偏慢，保留全部样本。单独用回归验证跨会话范围、超长消息、损坏记录和第一个可见匹配。
+1,000 similar responses are searched in order, with the text that does not exist being found in the first or last round of searches. The number of hits in the last round is reduced from 1,000 queries to 17 queries. The timing includes database queries, SQLite queries, serialization, parsing, and judgment of test strings. The interface still follows the original Markdown format, with hidden summaries and visible text being distinguished. The second round is generally slower, and all samples are retained. A separate regression test is used to verify across sessions, long messages, corrupted records, and the first visible match.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | miss | 1.494（1.485–1.592） | 1.348（1.291–2.305） | 1.810 / 1.401 | 5.399 / 5.383 | 1.11× |
 | firstHit | 0.127（0.116–0.137） | 0.117（0.106–0.262） | 0.185 / 0.161 | 2.077 / 1.200 | 1.09× |
 | lastHit | 106.334（100.219–119.517） | 3.938（3.776–8.699） | 111.105 / 4.150 | 290.625 / 13.869 | 27.00× |
 
-因第二轮耗时波动，交换先后顺序再做三轮，末轮命中仍为约 26 倍。两组中每个版本各测了 138 次末轮命中，旧版每次调用 1,000 次，新版每次调用 17 次。
+Due to fluctuations in time consumption during the second round, the order of exchanges was adjusted, and three more rounds were conducted. The final round still resulted in a ratio of approximately 26 times. In each group, each version was tested 138 times in the final round. The old version was tested 1,000 times per call, while the new version was tested 17 times per call.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | miss | 1.397（1.351–1.401） | 1.256（1.255–1.257） | 1.440 / 1.321 | 1.465 / 1.387 | 1.11× |
 | firstHit | 0.107（0.106–0.107） | 0.107（0.105–0.107） | 0.117 / 0.121 | 0.139 / 0.208 | 1.00× |
 | lastHit | 95.854（95.548–96.967） | 3.681（3.638–3.700） | 96.712 / 3.736 | 101.396 / 3.814 | 26.04× |
 
-## 工作区与消息渲染
+## Workspace and message rendering
 
-存储与执行端使用替身。工作区 101 个会话，搜索定位到 200 条消息的会话。empty 为空工作区，restore 为恢复，search 为打开搜索，filter 为粘贴关键词，switch 包含回车查找与打开，scroll 为上滚 480 点，input 为单字符输入，flush 为纯文字草稿提交。另测普通文本、代码、长文本和工具输出。
+Store and use a test double for backend operations. There are 101 sessions in the workspace, and the search results are limited to 200 messages. “Empty” refers to an empty workspace; “restore” refers to restoring the previous state; “search” refers to initiating a search; “filter” refers to entering search keywords; “switch” includes the ability to use the Enter key for searching and opening; “scroll” refers to scrolling 480 points; “input” refers to single-character input; “flush” refers to submitting a draft in plain text. Additionally, test the output of regular text, code, long texts, and tool outputs.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | empty | 16.852（16.779–16.892） | 16.920（16.916–17.005） | 17.371 / 17.758 | 17.888 / 17.985 | 1.00× |
 | restore | 28.913（28.829–29.129） | 28.298（28.229–28.364） | 29.772 / 31.101 | 32.618 / 33.778 | 1.02× |
@@ -83,21 +83,21 @@
 | long | 2.105（2.089–2.124） | 2.169（2.129–2.169） | 2.167 / 2.252 | 2.365 / 3.247 | 0.97× |
 | tool | 2.420（2.376–2.422） | 2.603（2.600–2.613） | 2.484 / 2.735 | 2.737 / 2.819 | 0.93× |
 
-工具输出在最初的交替测试中由 2.406 增至 2.630 ms，交换顺序复测由 2.437 增至 2.599 ms。合并普通文本行后，折叠显示仍慢约 0.18 ms。保留差异逐行着色、原文复制与 24 / 400 行显示上限。代码渲染出现一次 23.249 ms 的长样本，p95 为 1.084 ms。以上都未测到实际屏幕呈现时间。
+The tool’s output time increased from 2.406 ms to 2.630 ms in the initial alternate test. The test for the swapped order increased from 2.437 ms to 2.599 ms. After combining regular text lines, the folding display still took about 0.18 ms longer. The difference is displayed line by line, with original text copying and a display limit of 24/400 lines. There was a long sample during code rendering, lasting 23.249 ms, with the p95 value being 1.084 ms. None of these values represent actual screen display times.
 
-同样的 410 行输出，单独测首次显示 24 行、展开至 400 行和再次折叠。先新后旧，逐次确认显示边界与截断提示。首次显示慢了约 0.17 ms，展开和再次折叠分别加快 4.38 倍和 2.21 倍。
+The same 410 lines of output. Measured separately, the first display took 24 lines, expanded to 400 lines, and then collapsed again. The new ones were displayed first, followed by the old ones. The display boundaries and truncation prompts were confirmed one by one. The first display took about 0.17 ms longer. The expansion and collapse processes were accelerated by 4.38 times and 2.21 times respectively.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | collapsed | 2.384（2.338–2.409） | 2.555（2.465–2.585） | 2.427 / 2.660 | 2.503 / 5.782 | 0.93× |
 | expand | 0.972（0.952–0.976） | 0.222（0.218–0.231） | 1.018 / 0.249 | 1.076 / 0.454 | 4.38× |
 | collapse | 0.431（0.428–0.439） | 0.195（0.188–0.200） | 0.448 / 0.208 | 0.510 / 0.365 | 2.21× |
 
-## 其他 Rust 基准
+## Other Rust benchmarks
 
-沿用项目的工作区操作、升级、全量读写、切换、草稿与终端基准。各测试分开运行，未用增量结果替换完整保存。
+Continue to use the project’s workspace operations, upgrades, full read-write capabilities, switching functions, drafts, and terminal benchmarks. Each test is run separately, and no incremental results are used to replace the fully saved data.
 
-| 指标 | 改前 p50（范围） | 改后 p50（范围） | 改前 / 改后 p95 | 改前 / 改后最大值 | 改前 ÷ 改后 p50 |
+| Metric | Before p50 (range) | After p50 (range) | Before / after p95 | Before / after maximum | Before ÷ after p50 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | files | 2.256（2.243–2.259） | 2.244（2.201–2.248） | 2.881 / 2.877 | 2.916 / 2.975 | 1.01× |
 | diff | 21.901（21.652–22.056） | 21.817（21.673–22.415） | 23.176 / 24.105 | 27.971 / 25.043 | 1.00× |
@@ -113,17 +113,17 @@
 | draft200 | 0.504（0.491–0.512） | 0.496（0.495–0.558） | 0.586 / 0.577 | 0.638 / 0.704 | 1.02× |
 | terminal | 17.676（15.106–17.746） | 18.032（17.888–18.537） | 19.381 / 19.649 | 22.405 / 20.111 | 0.98× |
 
-## 验证边界
+## Scope of verification
 
-- `bun run check` 的主测试集通过 850 项、跳过 12 项，失败与意外启动均为零。独立 Rust 测试通过 247 项、忽略 12 项，两套检查有重叠。存储专项完成 12 组。
-- 完整评分走完原生窗口连续切换、滚动、三轮适配器和离线 CLI 采样，在打包版第二次启动时中止。辅助功能树出现重复节点，观测程序递归过深。给树遍历补了循环反例，改为逐个处理、同一节点只访问一次。复测时 macOS 已锁屏，辅助功能树只有应用菜单，无法在同一窗口核对历史和输入框。没有完整总分，也未确认打包版冷启动、稳定内存、CPU 和能耗变化。
-- 采用本地合成场景，未评测真人完成工作、线上模型、物理屏幕呈现、其他平台或长期泄漏。评测期间机器还有其他工作负载，故保留时序对照及异常值。
+- The main test set for `bun run check` passed 850 items, with 12 items skipped. There were no failures or unexpected starts. The independent Rust test passed 247 items, with 12 items ignored. The two sets of checks have overlapping items. 12 groups of tests for the storage category were completed.
+- The full scoring process includes continuous switching between the native window, scrolling, three-run adaptation, and offline CLI sampling. The second launch of the packaged version results in an abort. The accessibility tree shows duplicate nodes, and the observation program’s recursion is too deep. The tree traversal was corrected by adding loop examples; instead of processing each node once, each node is accessed only once. During the retest, macOS was in screen lock mode, and the accessibility tree only had the application menu. It was not possible to compare the history and input fields within the same window. There is no complete total score, and the changes in cold start, stable memory, CPU, and energy consumption of the packaged version have not been confirmed.
+- The local synthesis scenario is adopted. The work completed by real people, online models, physical screen rendering, and other platforms or long-term leaks have not been evaluated. During the evaluation period, the machine had other workloads, so the timing comparison and abnormal values are retained.
 
-## 复测
+## Retest
 
-先设置 `RUSTUP_TOOLCHAIN=1.100.1`，使用同一依赖锁与合成输入。对旧源码复测需一并复制新增的基准与测试库辅助文件。10,000 会话旧版无法恢复，按规模独立运行 `diskSuite(23, count)` 即可比较其余规模。
+First, set `RUSTUP_TOOLCHAIN=1.100.1`. Use the same dependency locks for synthesis input. For rechecking the old source code, it is necessary to copy the newly added benchmark and test library auxiliary files. The old version of 10,000 sessions cannot be restored. Running `diskSuite(23, count)` independently according to the scale can help compare with other scales.
 
-- `bun run perf --autosave` 测客户端与独立 SQLite 自动保存。
-- `bun run perf:storage` 覆盖 12 组空库、不同规模的会话、长历史、附件、并发和工作区检查点。
-- `cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml store::tests::perf:: -- --ignored --nocapture --test-threads=1 --skip perf_` 测后台标题更新和历史候选查询。
-- `bun run perf:score` 按[项目评测规则](../../perf/EVALUATION.md)运行完整检查与原生窗口等测量。其固定基线为 `7becbc0`，评分和本页耗时倍数口径不同。
+- `bun run perf --autosave`: Test the automatic saving feature of the client and the standalone SQLite.
+- `bun run perf:storage` overrides 12 sets of empty libraries, sessions of varying sizes, long history, attachments, concurrency, and workspace checkpoints.
+- `cargo test --locked --release --manifest-path ext/kavo-native/Cargo.toml store::tests::perf:: -- --ignored --nocapture --test-threads=1 --skip perf_` – This command is used to test the backend’s title update and historical candidate query functionality.
+- `bun run perf:score` runs a full check and measurements such as those related to the native window, in accordance with the [Project Evaluation Rules](../../perf/EVALUATION.md). The fixed baseline is `7becbc0`, and the scoring and time consumption metrics on this page are measured in different units.

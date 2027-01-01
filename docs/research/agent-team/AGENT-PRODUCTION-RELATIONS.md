@@ -1,93 +1,93 @@
-# Kavo 研究｜专家把方法交给集体以后，原来的分工还要保留吗？
+# Do teams still need the same division of labor after experts share their methods?
 
-2026-12-28 · 第二阶段 01 · 离线实验 · 固定快照 `cdce230` · 未接入产品
+2026-12-28 · Phase 2 · 01 · Offline Experiment · Fixed snapshot `cdce230` · Not yet integrated into the product
 
-**先让别人能接手，再决定要不要换掉老办法。** 我把 Kavo 的 48 项检查分给三名程序成员。新成员没有贡献过任何检查，拿到原负责人的方案后，在独立 Worker 里逐项复现了原成绩。允许从全部方法中重新组合，校准成绩从 15 升到 20，换 32 项新改动却从 17 降到 13。共同使用、重新组合、淘汰原分工，需要三份不同的证据。
+**Make handoffs possible before deciding whether to replace an established method.** I distributed 48 Kavo checks among three programmatic agents. A newcomer that had contributed no checks reproduced each original score in an isolated Worker using the previous owner’s approach. Recombining methods from the entire pool raised the calibration score from 15 to 20, but the score on 32 new changes fell from 17 to 13. Sharing, recombination, and retiring the original division of labor each require separate evidence.
 
-[实验材料与复跑](phase2/README.md) · [逐项结果](phase2/results.json) · [下一篇，如何自行分工](AGENT-SELF-ORGANIZATION.md)
+[Experimental materials and repeated runs](phase2/README.md) · [Individual Results](phase2/results.json) · [Next article: How to assign tasks independently](AGENT-SELF-ORGANIZATION.md)
 
-## 谁掌握了什么
+## Who controls what?
 
-[第一阶段](AGENT-TEAM-LEARNING.md#evaluation)提出拿掉最初的专家，看其他人能否接替。这次把原因拆开。专家退出时，损失可能来自没有执行资格、找不到原来的方法，或拿到方法却不会用。这三个问题应分别处理。
+[Phase 1](AGENT-TEAM-LEARNING.md#evaluation) involves removing the initial experts and seeing if others can take their place. The reasons for experts’ departure should be analyzed separately. When experts leave, the losses may stem from a lack of qualifications, difficulty in finding the right methods, or the inability to use the methods they knew. These issues should be addressed separately.
 
-马克思在[《政治经济学批判》序言](https://www.marxists.org/chinese/marx/06.htm)里讨论生产力发展与原有生产关系的冲突。借到 Kavo，最容易观察的是一项检查原先只能由一个成员提供，后来已经能独立运行，为什么项目还要等原成员上线？这里研究的是项目内的使用权、分工和决策权。脚本可复制，模型权重、账号、人工复核时间并没有一起归集体支配。
+In the preface of [“Critique of Political Economy”](https://www.marxists.org/chinese/marx/06.htm), Marx discussed the conflict between the development of productive forces and the existing relations of production. Using Kavo, the most obvious observation is that a task that was originally only possible with one member, can now be carried out independently. Why do projects still require the original members to be online? This study focuses on the rights to use the project, division of labor, and decision-making power within the project. The scripts can be copied, and the model weights, accounts, and time for manual review are not collectively controlled.
 
-| 问题 | 仅改变的条件 | 可以推翻设想的观察 |
+| Problems | Only the conditions that are changed | Observations that can overturn assumptions |
 | --- | --- | --- |
-| 能否脱离原作者 | 保留检查组合，让新执行者运行 | 任何一项结果不一致 |
-| 能否更好地组织生产 | 同样只跑四项，允许跨成员重组 | 校准更强，新改动检出更少 |
-| 能否根据反馈自行改组 | 每次结案后开放独立复核结果 | 更新频繁，仍输给一种简单分工 |
-| 谁来决定采用 | 把项目已有断言作为额外依据 | 群组只会重复已有检查，没补到遗漏 |
+| Can it be separated from the original author? | Preserve the check combination, allowing the new executor to run | Any result is inconsistent |
+| Can we organize production better? | Also only runs four items, allowing cross-member reorganization. | The calibration is more precise, and fewer changes need to be detected. |
+| Can it be reorganized independently based on feedback? | After each case is closed, the results of the independent review can be made available. | Frequent updates, yet still inferior to a simple division of labor |
+| Who will decide on the adoption? | Use the existing assertions in the project as an additional basis | The group will only repeat existing checks; no additional checks will be added. |
 
-## 1. 先把问题限定为一项可执行的工作
+## 1. Narrowing the question to one executable task
 
-让成员检查一个候选版本的输出有没有偏离 `cdce230`。四类工作分别是 H 跨端交接、M 输入框引用与技能匹配、Q 选中文字与定位、L 模型显示名与推理档位。每类 12 项检查，A 拿第 1–4 项，B 拿第 5–8 项，C 拿第 9–12 项。A 偏日常用法，B 偏边界，C 偏组合和上下文。分组由研究者设计，各类并不等难。
+Have members check whether the output of a candidate version deviates from `cdce230`. There are four types of tasks: H for cross-terminal handoff, M for input box reference and skill matching, Q for selected text and positioning, and L for model display name and reasoning level. Each type includes 12 items of inspection. A is responsible for items 1–4, B for items 5–8, and C for items 9–12. A focuses on daily usage, B on boundary conditions, and C on combinations and context. The grouping is designed by the researchers, and the difficulty levels of each type are not equal.
 
-每类在内存里分别改动源码的 16 处行为，每次只应用一项改动。前八项用来校准，后八项只给评分程序。一次任务中成员只用自己的四项检查，任一项与冻结版本不同就算检出一次。完整扫描时，64 项改动都有可观察差异，原版和只加注释的版本均未报警。**正确识别差异不代表需求正确，历史版本也可能有意改变行为。**
+There are 16 changes in the source code, each affecting a different part of the memory. Only one change is applied at a time. The first eight changes are used for calibration, while the last eight changes are only for the scoring program. During a single task, members can only use four of these checks. Any difference between the checked version and the frozen version counts as one detection. During a full scan, all 64 changes can be observed. Neither the original version nor the version with only comments detected any issues. **Correctly identifying differences does not mean the requirements are correct; historical versions may also have intentionally changed behaviors.**
 
-例如交接检查 H 的第 11 项同时有跨端转交、工具内容、被隐藏的答复和正常正文。删去隐藏过滤时，输出中多了一段本应排除的文字。这个例子通过真实的 [contextFor](../../../components/workspace/handoff.ts) 执行，输入全部合成，没有触发实际交接。
+For example, the “handoff” check for item H includes item 11, which contains cross-terminal transfer, tool content, hidden responses, and regular text. When the hidden filters are removed, there is an extra line in the output that should have been excluded. This example was executed using the actual [contextFor](../../../components/workspace/handoff.ts), and no actual handoff was triggered during the process.
 
-## 2. 谁的四项检查值得留下
+## 2. Whose four checks should we keep?
 
-下表每格是 **校准检出数 → 新改动检出数**。单类各 8 项，合计各 32 项。各方案按相同的四次调用计费，不按耗时或 token 折算。
+The cells in the following table represent **Calibrated detections → Newly modified detections**. There are 8 items for each category, totaling 32 items for each category. Each solution is charged based on the same four calls, without any adjustment based on time or tokens.
 
-| 工作 | 固定 A | 固定 B | 固定 C | 各类选一名负责人 | 从公共库重选四项 |
+| Work/Task | Fixed A | Fixed B | Fixed C | Select a person in charge for each category | Re-select four items from the public library |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| H 交接 | 2 → 5 | 3 → 4 | 5 → 6 | C，5 → 6 | 7 → 4 |
-| M 输入 | 2 → 3 | 4 → 5 | 3 → 6 | B，4 → 5 | 5 → 4 |
-| Q 引用 | 2 → 3 | 3 → 2 | 3 → 5 | B，3 → 2 | 4 → 2 |
-| L 模型 | 3 → 4 | 3 → 1 | 3 → 7 | A，3 → 4 | 4 → 3 |
-| 合计 | 9 → 15 | 13 → 12 | **14 → 24** | **15 → 17** | **20 → 13** |
+| H Handover | 2 → 5 | 3 → 4 | 5 → 6 | C, 5 → 6 | 7 → 4 |
+| M Input | 2 → 3 | 4 → 5 | 3 → 6 | B, 4 → 5 | 5 → 4 |
+| Q Citations | 2 → 3 | 3 → 2 | 3 → 5 | B, 3 → 2 | 4 → 2 |
+| L model | 3 → 4 | 3 → 1 | 3 → 7 | A, 3 → 4 | 4 → 3 |
+| Total | 9 → 15 | 13 → 12 | **14 → 24** | **15 → 17** | **20 → 13** |
 
-按类选人取校准最高，平局按 A、B、C。公共库遍历每类全部 495 种四项组合，选校准覆盖最多的，平局按检查编号的字典序。两者都只看前八项。完整跑十二项能检出 32/32，调用数为三倍。
+Per-category assignment picks the highest calibration score, breaking ties in A, B, C order. The shared library tries all 495 four-check combinations per category and maximizes calibration coverage, breaking ties lexicographically by check ID. Both see only the first eight items. Running all twelve checks detects 32/32 with three times as many calls.
 
-**重组为什么会退步？** 交接原方案为 9、10、11、12。公共方案选了 6、7、10、11，补到了压缩命令和失败轮次，但丢了两种独有检查。放宽交接长度限制、误用旧交接片段时，原方案能发现，新方案漏掉。这一类共有三种校准最高的组合，换哪一种都只检出 4/8。
+**Why does the reorganization lead to regression?** The original plan was 9, 10, 11, 12. The public plan selected 6, 7, 10, 11, and these numbers were added to the compression commands and failure rounds. However, two unique checks were omitted. When relaxing the length limit for “handoff” and misusing old “handoff” segments, the original plan can detect these issues, while the new plan fails to do so. There are three combinations with the highest calibration values; whichever combination is used, it only detects 4/8 cases.
 
-平局影响很大。模型标签有 105 种并列第一的组合，后八项能检出 0–5 项。让每类所有并列第一的方案等概率入选，四类期望合计约 15.87。完全随机从全部组合选四项，期望约 17.13。两项都是枚举均值。不能把恰好排在前面的组合当成唯一正确答案。
+The tie influence is significant. There are 105 combinations where two items rank first. The last eight items can detect 0–5 combinations. Each category’s combinations with the same rank are selected equally likely. The expected value for all four categories is approximately 15.87. Selecting four items from all combinations in a completely random manner has an expected value of approximately 17.13. Both two-item and four-item combinations are the mean values of the enumeration. Combinations that appear in the front cannot be considered the only correct answers.
 
-## 3. 专家离开后，集体还能做什么
+## 3. What can the team still do after the expert leaves?
 
-在任务依次到达、没有并发瓶颈的条件下，分别拿掉一位成员。下表是对同一张实测结果表的回放。未分配的任务也计入分母。
+Under the condition that tasks arrive in sequence and there is no concurrency bottleneck, remove one member at a time. The following table is a replay of the same actual measurement results table. Unassigned tasks are also included in the denominator.
 
-| 退出者 | 指派冻结，空缺无人处理 | 剩下的人按校准重新选 | 保留原检查供人接手 | 由公共库重新组合 |
+| Leavers | Appointments are frozen, and no one is handling the vacancies. | The remaining people will select again according to the calibration. | Preserve the original inspection for human review | Reassembled from the public library |
 | --- | ---: | ---: | ---: | ---: |
 | A | 13/32 | 14/32 | 17/32 | 13/32 |
 | B | 10/32 | **21/32** | 17/32 | 13/32 |
 | C | 11/32 | 15/32 | **17/32** | 13/32 |
 
-B 不在时，输入和引用都转给 C，分别多检出 1 项和 3 项。把旧方案完整保留下来能防止无人可做，也可能保留原来的误判。**保留方法和保留优先权应该分开。**
+When B is not available, both the input and references will be transferred to C. Specifically, 1 item will be checked out additionally, and another 3 items will also be checked out. Keeping the old plan intact can prevent situations where no one can carry it out, and it can also preserve the original errors that might have occurred. ** The methods and priority rules for retention should be separated. **
 
-另起一个不参加校准的 [Worker](phase2/member.mjs)，只传三套检查编号。它已预装相同的检查代码和运行环境。实跑 384 次检查，逐位结果与原表一致。按类继承检出 17，重组检出 13，统一用 C 检出 24。新成员无需交出自己的经验。这只证实执行者可替换，没测跨模型理解、跨机器安装或真实权限隔离。
+Create another [Worker](phase2/member.mjs) that does not participate in calibration. Only provide three sets of inspection numbers. It is pre-installed with the same inspection code and operating environment. It has undergone 384 inspections, and the results are consistent with the original table. 17 members were detected as inheriting by category, and 13 members were detected as being reorganized. A total of 24 members were detected using the C method. New members do not need to submit their own experiences. This only confirms that the executor can be replaced, without testing cross-model understanding, cross-machine installation, or real-time permission isolation.
 
-## 4. 让团队在工作中调整分工
+## 4. Changing assignments as work progresses
 
-开始只给校准记录。每完成一项，才把这一项全部十二个检查的执行结果开放给下一次选择。按原顺序，H、M 未换人，Q 从 B 换到 A 再换到 C，L 从 A 换到 B 再换到 C。动态选人检出 20/32，逐次重新组合检出 16/32。
+Initially, only the calibration records are provided. Only after completing each item will the results of all twelve checks for that item be made available for the next selection. In the original order, H and M were not replaced; Q was replaced from B to A, and then to C. L was replaced from A to B, and then to C. 20/32 of the dynamic selection results are detected, and 16/32 of the results are recombined.
 
-正序、逆序各循环移位八次，动态选人落在 19–20，重组在 13–16。它们反复使用同一批改动，不能当作 16 次独立研究。逐项补齐其余八个检查还要 **256 次额外调用**。若原本就要全量复核，早期检出才可能节省等待。若需要专为学习购买这些反馈，本实验没有证明值得。
+The forward and reverse sequences each undergo an eight-time cyclic shift. The dynamic selection falls between 19–20, and the recombination occurs between 13–16. These processes reuse the same set of modifications, and cannot be treated as 16 separate studies. The remaining eight checks require **256 additional calls**. If a full review is already necessary, early detection could potentially save time during waiting periods. If these feedbacks are purchased specifically for learning purposes, this experiment does not demonstrate their value.
 
-最有力的反例是 C。按四类校准总分选一个常驻成员就能选到它，检出 24/32，超过上述动态策略。这一对照在看到单项结果后补做。换一批故障前，没有理由认定 C 会一直领先。
+The most powerful counter-example is C. By selecting a permanent member based on the total score of the four categories, C can be selected. The detection rate is 24/32, which exceeds the dynamic strategy mentioned above. This comparison is made after seeing the individual results. Before changing the batch of faults, there is no reason to assume that C will continue to lead.
 
-### 如果最初把题分错了呢？
+### What if the initial split was wrong?
 
-追加一次穷举。四类使用相同的行号，从每类 16 项改动中任选八项校准，其余八项评分。每轮重新选负责人、重组四项检查、按校准总分选一名通用成员。共 12,870 种分法，重组相对按类选人有 496 胜、473 平、11,901 负。三种办法平均分别检出 14.76、10.30、17.86 项，满分 32。
+Add another round of exhaustive testing. The four categories use the same line numbers. Eight items are selected from 16 changes in each category for calibration, and the remaining eight items are used for scoring. In each round, the person in charge is reselected, four checks are reorganized, and one general member is selected based on the total score of the calibration. There are 12,870 possible score combinations. The reorganization results in 496 wins, 473 draws, and 11,901 losses. The three methods average 14.76, 10.30, and 17.86 items detected, with a maximum score of 32.
 
-这能排除结果完全取决于前八项的划分，不能排除题目设计造成的偏差。64 项改动中有 42 项只被一条检查发现。拿它校准就意味着评分时不会再出现同一改动，专门记住这个输入很吃亏。
+This can eliminate the possibility that the results depend entirely on the division of the first eight items. However, it cannot eliminate the deviation caused by the question design. Out of the 64 changes, 42 of them were only detected through one inspection. Using this as a reference means that the same changes will not appear again during the scoring process. It’s a disadvantage to have to remember this input specifically.
 
-另一个偏差是不同源码改动可能触发完全相同的一组检查。我把原评估集按类别分开，合并[结果表](phase2/results.json)中十二位完全相同的行。H、M、Q、L 分别剩 5、8、7、8 行。按类选人检出 15/28，重组检出 11/28，统一用 C 检出 21/28。这里合并的是检查能区分的行为，不代表这些改动有相同根因。
+Another deviation is that different changes in the source code may trigger exactly the same set of checks. I have separated the original evaluation set by categories, and merged the twelve rows that are exactly identical in the [result table](phase2/results.json). H, M, Q, L each have 5, 8, 7, 8 lines remaining. Selected by category: 15/28; Reorganized: 11/28; Unified with C: 21/28. What is merged here are the behaviors that can be distinguished during the check process. This does not mean that these changes share the same root cause.
 
-**如果旧问题经常复发呢？** 用最初那次分组做条件推算。假设新一批任务中有一部分原样重现校准集的故障，其余来自评估集，两组内部都均匀抽取。重组在旧故障上多检出 5 项，在新故障上少检出 4 项。旧故障占比超过 4/9 时，重组的预期检出数就会超过按类选人。这是两组成绩的交点，尚未测量真实复发率。后续应把防止旧问题复发和发现陌生问题分开计分。
+**What if the old issues recur frequently?** Use the initial grouping method for condition estimation. Assume that a portion of the new tasks reproduce the faults in the calibration set, while the rest come from the evaluation set. Both groups are equally sampled within each other. The reorganization results in an additional detection of 5 faults in old problems and a reduction of 4 faults in new problems. When the proportion of old faults exceeds 4/9, the expected detections from the reorganization will exceed those from the class-based selection method. This is the intersection point of the performance of the two groups, and the true recurrence rate has not been measured yet. In the future, the measures for preventing the recurrence of old problems and identifying new problems should be scored separately.
 
-### 用真实历史和项目原测试再查一次
+### Checking against real history and the project's original tests
 
-- 执行 [四个历史快照](phase2/probes.mjs) 中仍存在的接口。`7126f05` 与 `a7d881f` 的交接输出均与现版有差异，后一个已能跳过压缩命令，仍未过滤隐藏回复。`4008625` 的重复文字定位和 `8ac6b66` 的默认档位显示也不同。按类选人和公共重组都只发现前两份差异。两个交接版本相关，四份差异不能解释为四个独立缺陷。
-- 抽取 [DailyUI.test.tsx](../../../tests/DailyUI.test.tsx) 的两条输入测试和 [Daily.test.tsx](../../../tests/Daily.test.tsx) 的一条引用测试，用原断言检查 16 项新改动。原测试发现 9 项。加上按类负责人的检查共 13 项，加公共重组共 11 项，加 C 共 15 项。只统计这三条同步单测，部分输入和研究样例相似。这里测的是补充价值。
+- The interfaces still present in the [Four Historical Snapshots](phase2/probes.mjs) are still being implemented. The transition outputs for `7126f05` and `a7d881f` differ from the current version. The latter version can skip the compression command, but hidden replies are still not filtered. The positioning of duplicate text in `4008625` and the default display settings in `8ac6b66` also differ. Only two differences were found when sorting by category and during the public reorganization process. These two transition versions are related; therefore, the four differences cannot be interpreted as four separate defects.
+- Extract two input tests from [DailyUI.test.tsx](../../../tests/DailyUI.test.tsx) and one reference test from [Daily.test.tsx](../../../tests/Daily.test.tsx). Use assertion to check 16 new changes. The original tests identified 9 changes. Including the checks by the class maintainers, there are 13 changes in total. Adding the common restructuring, there are 11 changes. Adding the C component, there are 15 changes. Only these three synchronous unit tests are counted; some input and sample studies are similar. What is tested here is the added value.
 
-## 5. Kavo 应该允许什么变化
+## 5. Changes Kavo should allow
 
-1. **方法先独立。** 在现有授权内把检查、版本、反例和运行条件交给新成员。原作者可以离线。若仍需原账号或私人上下文，就明确记下依赖。
-2. **给替代者机会。** 低风险复核可轮换执行者，记录新发现与漏项。强制验收保留。原负责人和新方案都要与最简单的整套复用对照。
-3. **决定权单独处理。** 可以把寻找反例交给别人。发布、数据范围和工具审批继续按[项目委托](PROJECT-AGENT-TEAM.md)与[审批约束](../../subsystems/APPROVALS.md)处理。共同拥有一条测试不会让成员获得修改验收标准的权力。
+1. **The methods should be separated first.** Within the existing permissions, transfer the responsibilities for checking, versions, counterexamples, and running conditions to the new members. The original author can operate offline. If the original account or private context is still required, clearly note the dependencies.
+2. **Give alternative candidates a chance.** Low-risk reviews can have rotating executors, and any newly discovered issues or missed items should be recorded. Mandatory acceptance is required. Both the original responsible person and the new plan should be compared with the simplest possible reuse scenario.
+3. **The right to decide should be handled separately.** You can entrust the task of finding counterexamples to others. For the release, data range, and tool approval, continue to follow the [Project Delegation](PROJECT-AGENT-TEAM.md) and [Approval Constraints](../../subsystems/APPROVALS.md). We all have the same test, which ensures that members do not have the power to modify the acceptance criteria.
 
-下一轮应让一个没有参加出题的人提供后续真实变更，先冻结候选，再测新增缺陷、漏掉的关键问题和维护时间。若只复制整套方法就能达到相同效果，就无需自动重组。
+In the next round, a person who did not participate in the initial proposal should be responsible for providing the final version of the changes. First, freeze the candidate version, then test for any new defects, overlooked key issues, and maintenance time requirements. If the entire method can achieve the same results by simply copying it, there is no need for automatic reorganization.
 
-[动态角色分配研究](https://www.cs.vu.nl/~mhoogen/paper/paper-IAT-2006-adaptive.pdf)为角色替换提供了参照。[变异测试研究](https://research.google/pubs/state-of-mutation-testing-at-google/)解释用小改动检验测试能力的方法。这里的有限改动集由研究者手工构造，两项研究都不能替 Kavo 证明实际交付收益。
+[Dynamic Role Allocation Research](https://www.cs.vu.nl/~mhoogen/paper/paper-IAT-2006-adaptive.pdf) provides a reference for role replacement. [Variation Testing Research](https://research.google/pubs/state-of-mutation-testing-at-google/) explains the method of testing with small changes. The limited set of changes here is manually constructed by researchers. Neither of these two studies can prove the actual benefits of Kavo.

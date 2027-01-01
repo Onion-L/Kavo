@@ -1,212 +1,212 @@
-# Kavo 研究｜Agent 群组怎样无人值守地运行，并改进自己的学习方法
+# How agent teams work unattended and improve their learning methods
 
-2026-12-27 · 本机研究原型 · 历史冻结在 `b4f2791`，另用 `960338f` 的副本做干预实验 · 未接入 Kavo 或安装后台服务
+2026-12-27 · Local research prototype · History frozen at `b4f2791` · Intervention experiments in a copy of `960338f` · No integration with Kavo or background service installation
 
-**建议让群组自主决定每天学什么、怎么学，再用它无法改写的实际结果检验进步。** 群组能改选题办法、观测方法、重试策略、评分器、生成下一代的程序。Kavo 保存原来的要求、授权、预算、事前决定和实际结果，负责按记录恢复、复查和撤回。任何版本都能质疑现有方法，不能通过改写自己的历史来赢。
+**Let the team choose what and how to learn each day, then measure progress against real outcomes it cannot rewrite.** Members can change task selection, observations, retries, scoring, and the program that generates the next version. Kavo preserves the original requirements, permissions, budget, prior decisions, and actual outcomes. It uses that record to restore, review, and reverse changes. Any version can challenge existing methods. None can win by rewriting its own history.
 
-[上一次](AGENT-AUTONOMOUS-EVALUATION.md#trial)由我选任务和数据。这次第一个模型只接到「改善一个已授权项目的日常维护」这个目标和自动发现的信息目录。它自己提出要发现删除本地模块后遗留的错误引用。从出题到尝试改进选法，主实验一次启动后无人介入，包含一次故意弄坏的模型输出和两次进程中断。
+[Last time](AGENT-AUTONOMOUS-EVALUATION.md#trial), I selected tasks and data. This time, the first model only received the objective of “improving the daily maintenance of an authorized project” and the automatically discovered information directory. It requested to identify and remove incorrect references left after deleting local modules. From the initial problem formulation to attempts at improving the selection method, no one intervened during the main experiment. This included one deliberately faulty model output and two instances of process interruptions.
 
-**它跑完了整条流程，却没测到自己想解决的问题。** 它挑的记录会把指向不存在文件的引用过滤掉。另一位评审读了代码依然认为能测。这个结果比多跑几轮更重要。一个会自己学习的系统，必须能发现自己缺了哪一种观察能力，并把补齐它当作下一项工作。
+**It completed the entire process, but it didn’t test the problem it wanted to solve.** The records it selects will filter out references to non-existent files. Another reviewer, after reading the code, still believed that the system could be tested. This result is more important than running the test a few more times. A system that can learn itself must be able to identify which observation skills it lacks, and treat addressing those gaps as the next step in its development.
 
-补充实验发现了可行的办法。让群组保留几种都说得通的解释，主动寻找它们会给出不同结论的最小工作状态，再用原有工具判定。原本在 164 次删除试验里全对的检查器，在 30 个小例子里就误报了 5 次。程序从中找到了三条可行替代规则，再用六个造成分歧的例子淘汰了一条。**补充实验的构建环境、变更操作和可搜索表达式由我接入，群组还没能独立跨过这一步。**
+The supplementary experiment identified a feasible approach. By allowing the group to retain several plausible explanations, we were able to identify the smallest working conditions that would lead to different conclusions. Then, we used the existing tools to determine the results. The checker, which originally detected all correct answers in 164 deletion tests, misreported 5 times in 30 small examples. The program identified three feasible alternative rules, and then eliminated one rule using six examples that caused disagreements. **The construction environment, changes, and searchable expressions for the supplementary experiment have been provided by me. The group has not yet managed to pass this step independently.**
 
-[运行方式](#loop) · [无人介入的实测](#run) · [推翻满分](#challenge) · [改进学习机制](#meta) · [接入和恢复](#kavo) · [项目与全局](#scope) · [一手研究](#papers) · [复算代码](#replay)
+[How to run](#loop) · [Unmanned intervention measurements](#run) · [Overthrow the full score](#challenge) · [Improve the learning mechanism](#meta) · [Access and restoration](#kavo) · [Project and Global](#scope) · [First-hand research](#papers) · [Calculation code](#replay)
 
 <a id="loop"></a>
-## 1. 平时谁来启动，下一步由谁决定
+## 1. Who starts the process and decides what comes next?
 
-沿用[项目里的长期目标](PROJECT-AGENT-TEAM.md#31-一次委托明确人愿意交出哪些决定)。工作完成、检查结束、已有输入更新、环境变化或授权内的定时唤醒，都会让 Kavo 扫一遍还有哪些问题具备执行条件。没有合适工作就休眠。用户不必写研究题、切数据或点击交接。
+Following the long-term goals outlined in [Project Documentation](PROJECT-AGENT-TEAM.md#31-which-decisions-a-person-delegates-in-one-request). Once the work is completed, the checks are finished, the input has been updated, there are changes to the environment, or there is a scheduled wake-up within the authorization period, Kavo will scan to determine which issues still require attention. If there is no suitable work to be done, it will go into a dormant state. Users do not need to write research questions, switch data, or click on the “handoff” button.
 
-| 在日常工作中遇到的事 | 群组下一步自己决定什么 | 何时可以停止这一步 |
+| Things encountered in daily work | In the group settings, you can decide what to include next. | When can this process be stopped? |
 | --- | --- | --- |
-| 同一处反复返工，或成员常做出不同决定 | 从失败、成功和沉默样本还原当时可见的事实，提出解释和最小反例。先找现成能力能否解决 | 已能复用就不新建。只有相关性时保留疑问 |
-| 需要更多证据 | 从项目实际可用的能力目录找来源。按每个来源的产生时刻、可见字段、遗漏、成本和谁能影响它，选择最小组合 | 目录首选只给结构和数量。缺来源时生成读取适配器候选，在副本验证，权限不足就挂起 |
-| 需要隔离 | 群组分析输入到结果的依赖，选择任务分组、延迟、字段和运行环境。让另一成员主动尝试从输入猜出未来 | 宿主只放行授权内且实际可隔离的方案。换掉隐藏结果却使先前决定改变时，整次验收作废 |
-| 需要判断进步 | 先写下它预言的外部后果，再挑最便宜的办法区分相互冲突的解释。可选补观测、换角色、改工具或改变学习算法 | 两个世界实际成败不同但所有观测相同时，优先修观测。继续训练解题器没有依据 |
-| 实验成功、失败或停滞 | 成功的版本先让其他成员独立使用。失败时定位错误在哪一步，保留反例和尝试过的方法 | 新证据、环境或方法没有变化时不重开同一实验。让其他可执行任务继续 |
+| Repeatedly working on the same task, or members often make different decisions | Restore the facts that were visible at that time from failed, successful, and silent samples, and propose explanations and minimal counterexamples. First, find out whether the existing capabilities can solve the problem. | If it can be reused, there’s no need to create a new one. Only retain it if there is a need for reusability. |
+| Need more evidence | Find the sources from the capability directory that are actually useful for the project. Select the smallest combination based on the time of creation, visible fields, omissions, costs, and who can influence it for each source. | The table of contents is primarily for structure and quantity. When the source is missing, a reading adapter candidate is generated. If the copy verification fails or the permissions are insufficient, it will be suspended. |
+| Need to be isolated | The dependency of the group analysis input on the output includes selecting task grouping, delay, fields, and running environment. Another member is encouraged to actively try to guess the future from the input. | The host only allows the release of solutions that are authorized and actually isolable. If the hidden results are replaced, resulting in a change to the previous decisions, the entire acceptance process should be voided. |
+| Need to determine progress | First, write down the expected external consequences, and then choose the cheapest method to distinguish between conflicting interpretations. Options include additional observations, changing roles, modifying tools, or altering the learning algorithm. | The actual success or failure in two worlds may differ, but all observations are the same. In such cases, it is necessary to prioritize observations. Continue training the problem-solving tool without any basis. |
+| Successful experiments, failed experiments, or stagnant experiments | For successful versions, allow other members to use them independently. When failures occur, identify the error at the stage where it happened. Keep the counterexamples and methods that have been tried. | If there are no changes in new evidence, environment, or methods, the same experiment will not be repeated. Other tasks can continue to be executed. |
 
-这里有个容易忽略的顺序。先让 Agent 自由提出**需求**，再让执行者说明现有工具能完成其中哪部分。两者分开保存。若「发现失效引用」变成了「猜下次会引用谁」，后者可以单独作为实验，但不能关闭前者。数据来源也不靠无限扫描。项目明确允许读取的对象是上限，群组自己决定实际要取哪一小部分。
+There’s an order that’s easy to overlook here. First, let the agent freely propose **requirements**, and then let the executor explain which parts of the existing tools can fulfill those requirements. These two aspects should be kept separate. If the phrase “discovered invalid references” becomes “guessing who will be referenced next”, the latter can be treated as a separate experiment, but the former cannot be disabled. The data source also doesn’t rely on infinite scanning. The objects explicitly allowed to be read are limited, and the group can decide which specific subset will be used.
 
 <a id="run"></a>
-## 2. 一次启动后，群组实际做了什么
+## 2. What the team did after a single start
 
-主实验使用本机 Qwen3.5 9B 的独立请求和受限的本地程序。未提供私人会话、项目源码正文、提交说明或真实成绩给选题者。第一个快照有 119 个文件。运行器从文件种类和已有读取能力中列出 15 种观测，含变更路径、增删、目录、各类文件、相对导入与文档链接等。根快照只用于发现条件，随后按第一父提交顺序处理全部 136 次改动。
+The main experiment uses the independent requests of the local Qwen3.5 9B model, as well as the restricted local program. No private sessions, source code text, submission instructions, or actual results were provided to the topic setter. The first snapshot contains 119 files. The runner lists 15 observations based on the types of files and existing read capabilities, including changes to paths, additions and deletions, directories, various types of files, relative imports, and document links. The root snapshot is only used for condition discovery, and all 136 changes are processed in the order of the first parent submission.
 
-| 决定 | 谁作出 | 结果 |
+| Decide | Who created it? | Results |
 | --- | --- | --- |
-| 提出原问题 | 选题角色 | 检查删除模块后仍存在的本地引用。为结构无效的答复预留两次重新提案 |
-| 选输入和比较方式 | 实验设计角色 | 用过去的变化路径作条件，预测三个本地导入目标，按覆盖实际目标的比例评分。自行把关系标成了「直接」 |
-| 选隔离方式 | 隔离角色 | 本机进程可见相对路径。每三次改动共同提交一次预测，再延迟两个完整组才允许学习。这个间隔并未证明相关任务都已隔开 |
-| 组织模型重试 | 调度程序执行选题角色给的预算 | 我预置了故障，强制删除第一次隔离提案的可见范围字段。程序返回缺失字段名，下一次请求结构正确。未把这次故障记作模型自然出错 |
-| 选学习办法 | 方法设计角色 | 起点用历史频次，比较四种推荐策略。初始按最近 12 组的最差成绩选择策略，允许替换汇总方式 |
-| 发现学习方法失误 | 运行器和改进角色 | 第 10 个可学习组中，采用的方法得 19.44%，另一个得 58.33%。程序自动发起一次修订，模型没看到后续结果 |
+| Original question raised | Selected Topics/Characters | Check for local references that still exist after deletion. Reserve two opportunities for re-proposal for structures that are invalid. |
+| Select the input and comparison method | Experimental Design Roles | Use the path of past changes as a condition, predict three local import targets, and score them based on the proportion that covers the actual targets. The relationships are marked as "direct" in the text. |
+| Selection and Isolation Method | Isolation role | The local process uses relative paths. Predictions are submitted every three changes, and learning is allowed only after a full two groups of delays. This interval does not prove that all related tasks have been separated. |
+| Organizational model retry | The scheduler executes the budget assigned by the selected role | I encountered a failure, which forced the deletion of the visible range field from the first isolation proposal. The program returned an error message indicating the missing field name. The next request was structured correctly. This failure was not recorded as a natural error in the model. |
+| Choose a learning method | Method Design Roles | Compare four recommended strategies using historical frequency. Initially, choose the strategy based on the worst performance of the last 12 groups, with the option to change the method of summarization. |
+| Discovered mistakes in the learning method | Runner and Improved Roles | In the 10th learning group, the method used accounted for 19.44%, while another method accounted for 58.33%. The program automatically initiated one revision, and the model did not see the subsequent results. |
 
-**恢复验证。** 第 3 组交卷入库后进程退出，第 4 组结算后再次退出。独立的本地调度程序自动重启两次。第一次复用了锁定的预测，第二次跳过已结算记录。46 组各结算一次，逐组决定和结果与固定同一提案、从头无中断的复算一致。受限进程读取原始事件、结算库、工作区说明的三个探针均被拒绝。替换第一组答案，前三组决定不变，之后有 36 组决定记录变化。这里测试了两个已知退出点。整机断电、模型请求中断、重复调度者和网络副作用没有在这轮验证。
+**Recovery verification.** Group 3 exited after the submission and storage of the documents. Group 4 exited again after the settlement process. The independent local scheduler automatically restarts twice. The first time, the locked predictions were reused; the second time, the already settled records were skipped. There are 46 groups, each being settled once. The decisions and results for each group are consistent with those of the same proposal, and the calculations are carried out without any interruptions. The three probes that attempt to read raw events, settle databases, and access workarea resources are all denied. Replace the first set of answers. The first three sets remain unchanged, and thereafter, there will be 36 sets of decision records that show changes. Two known exit points were tested here. The entire system’s power outage, model-related requests, duplicate schedulers, and network-related issues were not encountered during this verification round.
 
-**我仍然提供的东西。** 项目访问范围、Git 历史读取器、文件关系提取器、只能预测集合的实验工具、可选算法、隔离进程、重试上限、故障注入、比较协议和一次修订的预算。模型自由选题，执行阶段受工具能力限制。15 种观测都来自同一仓库，不能当作 15 个独立来源。这里的角色共享基础模型，彼此判断很可能相关。
+**The things I still provide.** Project access scope, Git history reader, file relationship extractor, experimental tools for only predictable sets, optional algorithms, isolated processes, retry limit, fault injection, comparison protocol, and budget for one revision. The model selection is free, and the execution phase is limited by the tool’s capabilities. All 15 observations come from the same repository and cannot be considered as 15 independent sources. The roles here share a common basic model, and their relationships are likely to be related.
 
-### 修改学习机制以后，成绩怎样
+### Scores after changing the learning process
 
-基础方法有四种。用所有已知记录的频次、用最近窗口、用上次记录、用与当前历史条件相似的记录后面发生过什么。上层按不同方式汇总它们的以往成绩，再上一层按过去已兑现的成绩选汇总方式。相同条件按固定顺序处理平局。首次落后时，系统允许模型再创作一个选法。
+There are four basic methods. Use the frequency of all known records, the most recent window, the last recorded data, and records similar to the current historical conditions to determine what has happened subsequently. The upper level summarizes their past achievements in different ways, while the next level selects a summary method based on the achievements that have been realized in the past. Matches with the same conditions are processed in a fixed order. When a model initially lags behind, the system allows the model to create a new selection method.
 
-它提出用最近 12 组的 `0.7 × 负标准差 + 0.3 × 最近一次得分` 排名。这样会偏好稳定的低分。前 10 组可见时另有两组处于隔离期，新规则从第 13 组开始比较。全部方法在相同的后续 100 次改动上取每次召回率的平均，空目标记 0。这里的分数只描述预测目标重合程度。
+It proposed ranking the last 12 groups by `0.7 × negative standard deviation + 0.3 × latest score`. That favors consistently low scores. When the first 10 groups were visible, two more were held back. Comparisons with the new rule begin at group 13. Average recall per change over the same next 100 changes for every method, counting empty targets as 0. These scores describe only the overlap of predicted and actual targets.
 
-| 同期做法 | 平均召回率 |
+| The same practices during the same period | Average Recall Rate |
 | --- | ---: |
-| 一直用全部历史频次 | 12.17% |
-| 一直用最近窗口频次 | 13.47% |
-| 保持原来的最差成绩选法 | 12.34% |
-| 自动在四种汇总方式中选择 | 11.78% |
-| 模型新创作的稳定性与上次得分组合 | 9.26% |
+| Always use all historical frequencies | 12.17% |
+| Always use the recent window frequency | 13.47% |
+| Preserve the original worst-performing selection method | 12.34% |
+| Automatically select one of the four summary methods | 11.78% |
+| Stability of newly created models and the combination of scores from the previous time | 9.26% |
 
-34 组里，新规则与原自动选法给出了 22 组不同名单，得分 5 胜、9 负、20 平。**新规则不应替换原办法。** 全程 136 次中有 93 次存在可计的目标。把每组大小从 3 改成 1、2、4 复算，自动切换相对固定选法分别落后、落后、领先。分组影响了反馈速度和学习历史。这些复算不能追加为独立胜场。
+In Group 34, the new rules and the original automatic selection method yielded 22 different lists. The scores were 5 wins, 9 losses, and 20 draws. **The new rules should not replace the original method.** Out of the total 136 attempts, 93 instances had countable targets. The size of each group was recalculated from 3 to 1, 2, or 4, and the automatic switching between the fixed selection methods resulted in trailing, falling behind, and leading positions. The grouping method affected the feedback speed and the learning history. These recalculations cannot be added as separate wins.
 
-另将两种学习方法移到剩余 13 种观测，清空记录，取消原先的条件字段，从头建立各自的历史，按同一时点开始比较最后 100 次。新方法 **1 种更好、7 种更差、5 种打平**。其中有一种没有任何正例。它只能提示迁移风险，不能替代换项目、换模型、换工作类型的检验。测试迁移时仓库已多出一次提交，原检查拒绝混入新版本，随后我将这次补充复算明确固定在原快照。
+Additionally, two of the learning methods were moved to the remaining 13 observations. The records were cleared, and the original condition fields were removed. Each method’s history was re-established from scratch. Comparisons were conducted starting from the same point in time, covering the last 100 instances. The new method was **1 better, 7 worse, and 5 equal**. One of the methods did not produce any positive examples. It can only indicate migration risks and cannot replace the checks for project changes, model changes, or work type changes. During the testing phase, there was an additional commit in the repository. The original check rejected the mixing of the new version, and I then explicitly fixed this issue in the original snapshot.
 
 <a id="challenge"></a>
-## 3. 怎么推翻一个看似有效的评估办法
+## 3. Disproving a seemingly effective evaluation method
 
-### 先查这套观测能否区分成功和失败
+### Can the observations distinguish success from failure?
 
-原采集器只读本次有改动并仍存在的 TS/TSX 文件。它解析本地引用，再要求目标能在新目录找到，才把目标放进清单。于是未改的引用者、找不到的目标都消失了。独立请求的代码评审角色读过函数，仍判断它会记下缺失目标。之后我加了一轮自动出反例的检查。模型三次都超过单次 480 个输出 token 的限额，无法解析完整结果。程序按预算转为未解决。**能自动重试与能换一种方法解决问题之间还有落差。**
+The original collector only records TS/TSX files that have been modified or still exist. It parses local references, and only adds the targets to the list if they can be found in the new directory. As a result, references that have not been modified and targets that cannot be found are removed. The code review team has reviewed the functions, and still determined that they will note any missing targets. I then added an automatic check to detect counterexamples. The model exceeded the 480 token limit three times, making it impossible to parse the complete results. The program is now marked as unresolved according to the budget. **There is still a gap between the ability to retry automatically and the ability to solve the problem in another way.**
 
-下面这对例子由我补充。起初 `b.ts` 从 `a.ts` 导入一个值。两边都删除 `a.ts` 并修改 `b.ts`。
+The following example is supplemented by me. Initially, `b.ts` imports a value from `a.ts`. Both `a.ts` and `b.ts` are deleted.
 
-| 变化 | 采集到的改动路径 | 导入目标 | Bun 在副本打包 |
+| Changes | Collected change paths | Import target | Bun in copy packaging |
 | --- | --- | --- | --- |
-| 删除引用，改用常量 | a.ts、b.ts | 空 | 通过 |
-| 保留旧引用，在表达式里加一 | a.ts、b.ts | 空 | 失败，找不到模块 |
+| Delete the reference, use constants instead. | a.ts, b.ts | Empty | Pass |
+| Keep the old references, and add one more in the expression. | a.ts, b.ts | Empty | Failed. The module could not be found. |
 
-两边事前历史相同、事后可见记录相同，实际结果相反。候选能力再强也不能凭这些记录作出区分。正确动作是撤销这套指标对原问题的验收资格，找出两边真正不同的事实。现有成绩仍可描述对已解析目标的预测。
+Both sides have identical pre-event and post-event records, but the actual results are opposite. No matter how strong the candidate’s capabilities are, these records cannot be used to make any distinctions. The correct approach is to revoke this set of metrics’ eligibility for evaluating the original issue and identify the actual differences between the two sides. The existing achievements can still be used to predict the results of the analyzed targets.
 
-### 再检查出题方法是否漏掉整类情况
+### Does question generation miss entire categories?
 
-主实验运行时，项目从 `b4f2791` 更新到了 `960338f`。我用后者的独立副本将 82 个 TS/TSX 文件作为入口，用 Bun 1.3.11 打包，外部包不打入产物。最初副本漏了字体，基线失败，补齐静态资源后才开始比较。每次试验从干净状态开始。这里核实的是相对引用的打包结果，未执行产物，也没有运行完整的 Kavo 功能测试。[Bun 打包选项](https://bun.com/docs/bundler#packages)
+During the main experiment, the project was updated from `b4f2791` to `960338f`. I used an independent copy of the latter to serve 82 TS/TSX files, and packaged them using Bun 1.3.11. The external package was not included in the final output. Initially, a font was missing in the copy, resulting in a baseline failure. The comparison only started after the static resources were replenished. Each experiment started from a clean state. The results here are the packaging results of relative references; no executable output was produced, and no full Kavo feature testing was carried out. [Bun packaging options](https://bun.com/docs/bundler#packages)
 
-我向工具目录补充了文件和引用在变更前后的关系，模型自行选出全量扫描，并写出一个布尔条件。它沿用已存在的边和新出现的边，只要「目标从有变无，或来源文件此前不存在」就报警。后半句会把正常新增引用误判，前半句没检查引用现在是否还在。
+I have added a description of the relationship between files and references in the tool directory. The model automatically selects all newly added references, and a boolean condition is written for this purpose. It retains existing edges and newly added edges. An alert is triggered only if the target edge changes from present to absent, or if the source file no longer exists. The latter condition may misidentify normal newly added references, while the former condition does not check whether the reference still exists.
 
-| 对照 | 打包结果 | 模型规则的表现 |
+| Comparison | Packaging results | Performance of Model Rules |
 | --- | --- | --- |
-| 逐一移除 82 个文件 | 59 次失败，23 次通过 | 全对 |
-| 路径排序，轮流移除相邻两个，末尾接首个 | 60 次失败，22 次通过 | 全对 |
-| 小项目里同时允许增删引用、删除目标、同步修复 | 30 种变化里有 3 种遗留了指向被删目标的引用 | 全部 3 种都发现了，另外误报 5 次 |
+| Remove 82 files one by one | 59 times failed, 23 times successful | Entirely |
+| Sort the paths, remove the two adjacent ones one by one, and the last one is replaced with the first one. | 60 times failed, 22 times passed | Entirely |
+| In small projects, it is allowed to add or remove references, delete targets, and perform synchronous repairs. | Among the 30 changes, 3 have left references pointing to the deleted target. | All 3 types were detected. Additionally, there were 5 false positives. |
 
-前两行的初始输入由我构造，模型看不到打包结果。用正则和 Bun 快速扫描分别提取出 265、216 条不同的本地文件关系，两种口径在这两组试验的报警结果相同。它们的边集合不同，不能由此认定任何一种解析器完全正确。[Bun 的扫描接口](https://bun.com/docs/runtime/transpiler#scanimports)
+The initial input for the first two lines was constructed by me. The model cannot see the packaged results. Using regular expressions and Bun, we quickly scanned and extracted 265 and 216 different local file relationships. The alarm results for these two methods are the same in these two sets of experiments. Their edge sets are different, so we cannot conclude that any of the parsers is completely correct. [Bun's scanning interface](https://bun.com/docs/runtime/transpiler#scanimports)
 
-### 让程序自己产生下一道题
+### Letting the program generate the next question
 
-给程序八个事实，包含来源与目标是否变化、前后是否存在、引用前后是否存在。每条规则最多选择三个事实，每个事实可以要求真或假。程序枚举 576 个条件，让它们共同接受相同的外部检查。这个搜索空间和下述变更操作由我提供，规则选择与分歧筛选由程序执行。
+The program has eight facts to consider: whether the source and target change, whether there is a difference between the before and after, and whether there is a difference before and after the reference. Each rule can have at most three facts, and each fact can be marked as true or false. The program enumerates 576 conditions, allowing them to undergo the same external checks. This search space and the following change operations are provided by me, while the rule selection and divergence filtering are performed by the program.
 
-1. **保留多种解释。** 单个引用者可不存在、使用常量或引用一个模块。目标可不存在或存在。六种快照里五种能打包，组成 30 种从可用状态出发的变化。三条最短规则全部通过。扩大到两个引用者、两个目标后，2,432 种变化仍不能区分它们，原模型规则误报 780 次。
-2. **补一种可能的变化。** 允许目标存在时内容也能变化。程序从 72 种单引用者变化里挑出三条规则意见不合的 6 种。它们暴露出一个错误假设，「目标原来存在且变了」也可能只是修改了内容。淘汰一条规则，保留两条。
-3. **提前固定选择再核对。** 两个引用者、两个目标且允许改内容时，144 个快照有 104 个可作为正常起点。组合出的 14,976 种变化中，有 3,316 种涉及指向被删目标的引用。初版误报 4,412 次，被淘汰的规则误报 3,060 次，留下的两条在这个范围内无误判。
+1. **Provide multiple interpretations.** The single reference can either not exist, use constants, or reference a module. The target can either not exist or exist. Five out of the six snapshots can be packaged, resulting in 30 variations starting from the available state. All three shortest rules have been passed. When expanding to two references and two targets, 2,432 variations still cannot be distinguished. The original model rules reported 780 false positives.
+2. **Another possible variation.** It is allowed for the content to change even when the target exists. The program selects 6 rules with conflicting statements from 72 single-authors. These rules reveal a wrong assumption: the target may have existed originally, but its existence may just be due to content modifications. One rule is eliminated, and two rules are retained.
+3. **Advance fixed selection followed by verification.** When there are two references, two targets, and the content can be modified, 104 out of 144 snapshots can serve as a normal starting point. Among the 14,976 possible combinations, 3,316 involve references that point to targets that have been removed. There were 4,412 false positives in the initial version, and 3,060 false positives in the eliminated rules. The two remaining cases were correctly judged within this range.
 
-留下的规则里，容易读懂的一条是**来源仍然引用该目标，目标原来存在，如今不存在**。另一条在当前事实定义下等价。它们共同依赖输入观测可靠。路径别名、重导出、目录解析、大小写、同名候选和多步重构仍需新证据。
+Among the rules that remain, one that is easy to understand is that **the source still refers to the target, and the target no longer exists**. Another rule is equivalent under the current definition of facts. Both rules depend on reliable input observations. Path aliases, re-exporting, directory resolution, capitalization, candidates with the same name, and multi-step refactoring still require new evidence.
 
-这些是有限状态组合，复用了快照的构建结果。14,976 种变化不等于 14,976 次独立现场故障。脚本为每个快照实际调用 Bun 打包、核对模块解析，再依据变更前目标是否存在区分删除和原本就不存在。主实验中模型选择的召回率没有被沿用到这里，因而两组结果不能比较涨幅。
+These are combinations of finite states, with the results of snapshot construction being reused. 14,976 variations do not equal 14,976 separate incidents. The script actually calls the Bun packaging and verification modules for each snapshot, and then decides whether to delete the changes based on whether the target existed before the change or not. The recall rate of the model selected in the main experiment was not applied here, so the results of the two groups cannot be compared.
 
 <a id="meta"></a>
-## 4. 怎样让「学习的方法」跟着进化
+## 4. Improving how the team learns
 
-下一版 Kavo 应把**从一个工作结果到下一次实验的决策过程**也存成有版本的程序。它的输入是当时能知道的事实、剩余预算和现有能力，输出是下一条可执行提案。版本可以改变内部步骤、工具、角色、提示和搜索方法。宿主核对权限、资源和证据归属。只有选项能改时，系统只能在预设方法里挑。要能新增能力，需要让新程序也能进入同一条试验流程。
+The next version of Kavo should also record the **decision-making process from one working result to the next experiment** as part of the versioned program. Its inputs include the known facts at that time, the remaining budget, and existing capabilities. The output is a proposed action plan that can be implemented next. The version can change the internal steps, tools, roles, prompts, and search methods. The host should verify the permissions, resources, and the ownership of the evidence. Only when there are options to choose from, the system can select from the preset methods. To add new capabilities, it is necessary for the new program to also be able to participate in the same testing process.
 
-| 现在是谁做的 | 可交给群组的实际办法 | 如何检验它改对了 |
+| Who is responsible for this now? | Practical ways to assign to groups | How to verify that it has been corrected correctly |
 | --- | --- | --- |
-| 我发现「成功和失败记录相同」 | 读现有任务约定、项目检查入口和结果类型。对每个维持原要求的实验，自动尝试找到一对实际结局相反的轨迹，按评分器真正读取的字段分组 | 同一组同时出现两种结果就保存最小反例，拒绝用该证据单独验收。始终没有外部结果时只能标未知 |
-| 我补了前后关系数据 | 从冲突双方的可读差异反推缺少的字段。先取已有只读视图，再让成员编写新提取器。对照原始对象，自动加入「缺失、空、已删除、晚到」样本 | 在未参与生成的反例上验证能否区分。记录每项新增观测的权限、开销、时效和受谁影响 |
-| 我补了新增、删除、修改操作 | 从真实历史里学习同类对象的合法状态变化。先在副本找原有检查能通过的起点，再移植一次变化，构造相反变化和保持功能的变化 | 优先跑候选意见不同的副本，同时抽查它们一致的部分，避免全组共享一个盲点。新的变换本身也要由原检查确认效果 |
-| 我规定了模型输出上限和重试类型 | 把连败原因交给方法设计者。三次同样截断后，候选可改为分字段生成、故障最小化、直接枚举状态或停等新工具 | 在同一批未用过的问题、相同总预算下比较结案数、错判、运行成本和中断恢复。单纯多给 token 的对照要单列 |
-| 我认定新学习办法没有收益 | 保留旧方法持续运行，在相同新工作上比较新方法。记录失败、拒接、未产生新版本和算力支出 | 看另一个成员接手后的结果。仅有调试分数时不自动改变正式行为 |
+| I found that “the records of success and failure are the same”. | Read the existing task agreements, project checkpoints, and result types. For each experiment that maintains the original requirements, automatically attempt to find a pair of trajectories with opposite actual outcomes. Group them by the fields actually read by the scorer. | If the same set yields two different results, the smallest counterexample should be saved, and the use of that evidence for individual verification should be rejected. When there are no external results, the result should be marked as unknown. |
+| I have corrected the data related to the sequence of events. | Reconstruct the missing fields based on the readable differences between the conflicting parties. First, obtain the existing read-only views, and then have the members create new extractors. Compare with the original objects, and automatically add samples for “missing, empty, deleted, late”. | Verify whether it is possible to distinguish between examples that were not involved in the generation process. Record the permissions, costs, timing, and those affected by each newly added observation. |
+| I have completed the addition, deletion, and modification operations. | Learn about the legal state changes of similar objects from real history. First, find a starting point that has passed the original check in the copy, then transplant the changes once more, creating changes that are opposite to the original and changes that retain functionality. | Prioritize running copies with different candidate opinions. At the same time, randomly check the consistent parts of these copies to avoid having a single blind spot shared by the entire group. The new transformation itself also needs to be confirmed by the original reviewer. |
+| I have specified the upper limit for model output and the types of retries. | Transfer the reasons for consecutive failures to the method designers. After three identical truncations, the candidate can be changed to a multi-field generation, minimize failures, directly enumerate states, or use new tools for downtime reduction. | Compare the number of cases closed, misjudgments, operating costs, and downtime recovery for the same batch of unused issues under the same total budget. The comparison of tokens should be presented separately. |
+| I believe the new learning method is not effective. | Continue to run the old method, and compare the new method with the same new tasks. Record any failures, rejections, lack of new versions, and computational costs. | Check the results after another member took over. The official behavior does not change automatically only during debugging phases. |
 
-### 怎样检验一套新学习办法真的更会学习
+### Testing whether a new learning method works better
 
-做两个相互补充的比较。
+Make two complementary comparisons.
 
-- **同起点竞赛。** 复制相同的能力库和可用预算。旧方法与新方法各自决定研究什么，但都要解决来自同一批真实工作机会的任务。两边可以选不同练习，最后按同一批后来工作结算。沿途每次失败、训练成本、未接任务、越权尝试和恢复耗时都保留。看整段学习过程带来的累计收益，也看最后的能力。
-- **分开移植。** 在另一位成员、另一类任务或另一个已授权的环境里，分别试原始起点、只带成果、只带学习方法、两者都带。只带方法时清空旧答案、检索缓存和个案经验。跨项目只传获准的通用方法，不带项目材料。若只带方法也更快学会新任务，才有依据说进步发生在学习机制上。
+- **Same starting point competition.** The ability to replicate the same skillset and available budget. The old method and the new method both determine what research will be conducted, but both need to address tasks from the same batch of real job opportunities. Different practices can be chosen on either side, and the final settlement will be based on the same batch of subsequent jobs. All failures along the way, training costs, unaccomplished tasks, unauthorized attempts, and time spent on recovery are all preserved. Consider the cumulative benefits brought by the entire learning process, as well as the final skill level.
+- **Separate transplantation.** In another member, another type of task, or another authorized environment, try the original starting point, only the results, only the learning methods, or both. When only the methods are provided, clear the old answers, retrieve the cache, and consider individual experiences. Across projects, only the approved general methods should be submitted, without including project materials. If only the methods are provided, it will be faster to learn new tasks. Only then can we say that progress occurs in the learning mechanism.
 
-当群组改变了评分器，旧版与新版都要接受原承诺和独立后果的核对。改后的评分器先静默出两份判断，争议交给后续独立结果，不能追认用来设计它的旧成绩。持续改版本时仍沿用[重复尝试的统计约束](AGENT-AUTONOMOUS-EVALUATION.md#repeated)。若不同目标彼此冲突且没获得取舍依据，保留多个可行版本，继续收集信息。
+When the group changes the scoring system, both the old version and the new version must undergo verification of original commitments and independent outcomes. The revised scoring system will first produce two preliminary judgments, and any disputes will be resolved through subsequent independent outcomes. The old scores cannot be used as a basis for the new scores. During the continuous versioning process, the [statistical constraints for repeated attempts](AGENT-AUTONOMOUS-EVALUATION.md#repeated) will still be applied. If different goals conflict with each other and there is no basis for making a choice, multiple feasible versions will be retained, and information collection will continue.
 
-**递归可以继续，裁决不需要无限层模型。** 今天改的是发现盲点的方法，明天可以改产生这个方法的程序。每次都拿上一个版本作对照，改变范围越大，越要从干净起点重放。试验者没有修改正式回执、扩大授权、删改失败记录、替自己提升版本或关闭停止开关的能力。对自改系统真实轨迹的研究也发现，损害评测可信度的改动可能一路保留到最高分版本。[Auditing Harness Tampering in Self-Improving Agents](https://arxiv.org/abs/2609.00069)
+**Recursion can continue, and adjudication does not require an infinite layer model.** Today, the modification focused on identifying blind spots in the system. Tomorrow, we will work on modifying the program that generates this method. Every time, we compare the current version with the previous one. The larger the scope of changes, the more it is necessary to start from a clean baseline. The testers do not have the ability to modify the official version, expand permissions, delete failed records, upgrade their own versions, or turn off the stop switch. Research on the true trajectory of self-modifying systems also shows that changes that affect the credibility of the evaluation may remain in the highest version. [Auditing Harness Tampering in Self-Improving Agents](https://arxiv.org/abs/2609.00069)
 
 <a id="kavo"></a>
-## 5. Kavo 用什么承载这件事
+## 5. Supporting this work in Kavo
 
-**让项目保存工作，让模型临时接手。** 不需要一直活着的队长线程。最小实现可以先用现有原生存储旁的一份项目队列、一个受限执行器和一个版本指针。每次有事件或应用重开时，先恢复未结工作，再按预算领取下一项。没有通过检验的候选就不切换指针。第一版可在 Kavo 运行期间自动处理，退出后下次续跑。若要求关闭应用后也持续运行，需另行部署获授权的后台进程，并明确系统休眠、断网和预算耗尽时的行为。
+**Let the project handle the saving work, and let the model take over temporarily.** It is not necessary to have a team leader thread that remains active all the time. The minimum implementation can use an existing project queue, a limited executor, and a version pointer. Every time an event occurs or the application is restarted, the unfinished tasks are resumed, and the next task is picked up according to the budget. Candidates that do not pass the verification will not have their pointers switched. The first version can be automatically processed during the Kavo runtime, and will continue to run after exiting the application. If it is required to continue running after the application is closed, a licensed backend process needs to be deployed, and the system’s behavior during system sleep, network disconnection, and budget exhaustion needs to be clearly defined.
 
-### 怎样避免后台一直空转或悄悄重做工作
+### Preventing idle loops and silent repetition in the background
 
-| 情况 | 自动行为 |
+| Situation | Automatic actions |
 | --- | --- |
-| 收到新证据 | 用项目、原始工作、证据版本与决策版本去重。合并同一问题的多个触发。先核对已运行的尝试，再原子领取新的尝试 |
-| 正常开始 | 持久化当时可见材料的引用、预算预留、执行者、租约代次、输入版本和预期输出。交卷后才开放对应结果。进程过期后，旧执行者不能覆盖当前结论 |
-| 局部失败 | 只读、纯计算且明确失败的尝试，可在预算内修正后重做。相同错误、相同办法不重复消耗预算。超过限额记录具体唤醒条件，其他工作继续 |
-| 上次命令可能已发出 | 只读核对原回执、原会话、实际工作区。结果不明就保留未知，不自动重发、代批或换线程。租约到期只代表无人继续持有任务，不能说明上次没执行 |
-| 预算或权限变化 | 每次读取、调用和切换版本前重新核对。用户工作优先，保留原有验证预算。关闭授权就停止新调用，取消可安全中断的工作。禁止候选自行增加余额 |
-| 启用后出现退化 | 停止继续派发，切回上个可用版本。根据证据依赖关系将受影响的衍生能力标为待复验。已经发生的外部操作须单独核对，切换版本不会撤销它们 |
+| Obtain new evidence | Deduplicate with project, original work, evidence versions, and decision versions. Combine multiple attempts for the same issue. First, check the already executed attempts, and then proceed with the next attempt. |
+| Normal Start | Reference of materials that are visible during the duration of the process, budget reservations, executors, lease levels, input versions, and expected outputs. The corresponding results will only be made available after the submission. After the process expires, previous executors cannot overwrite the current conclusions. |
+| Partial failure | Read-only, purely computational, and attempts with clear failures can be redone after being corrected within the budget. The same mistakes and methods should not be used to waste the budget again. For records exceeding the limit, specify the specific conditions for waking up; other operations should continue as usual. |
+| The previous command may have been executed. | Only the original receipt, original conversation, and actual workspace are read-only. Results that are unknown are retained, and no automatic resending, delegation, or thread switching occurs. The expiration of a lease only indicates that no one continues to hold the task, but it does not mean that nothing was executed last time. |
+| Budget or permission changes | Recheck every time before reading, calling, and switching versions. User work should be prioritized, and the original verification budget should be preserved. Stop new calls once authorization is revoked, and cancel tasks that can be safely interrupted. Candidates are prohibited from increasing balances on their own. |
+| Degradation after activation | Stop further distribution and switch back to the previous available version. The affected derived capabilities should be marked as pending re-verification based on the dependency relationships. Any external operations that have already taken place must be checked separately. The version switch will not undo those operations. |
 
-现有 [原生保存](../../../ext/kavo-native/src/store.rs)与[回执](../../../ext/kavo-native/src/store/records/receipts.rs)可以帮助核对派发。不能把已派发当成已完成。建议将学习队列与[会话恢复](../../../components/workspace/history.ts)分开，明细不进聊天上下文。保持[审批规则](../../subsystems/APPROVALS.md)、[发送结果未知](../../subsystems/APP-SERVER.md#结果未知)和[现有中断测试](../../../ext/kavo-native/src/codex/tests.rs)的含义。工作流重放与外部动作的区别也可参考 [AWS 持久执行说明](https://docs.aws.amazon.com/durable-execution/patterns/best-practices/idempotency/)。
+The existing [Native Save](../../../ext/kavo-native/src/store.rs) and [Receipt](../../../ext/kavo-native/src/store/records/receipts.rs) can help with verification and distribution. Dispatched items should not be considered completed. It is recommended to separate the learning queue from [Session Recovery](../../../components/workspace/history.ts); details should not be included in the chat context. The meanings of [Approval Rules](../../subsystems/APPROVALS.md), [Unknown Send Results](../../subsystems/APP-SERVER.md#unknown-outcomes), and [Existing Interruption Tests](../../../ext/kavo-native/src/codex/tests.rs) should be maintained. The difference between workflow replay and external actions can also be referred to in [AWS Persistent Execution Instructions](https://docs.aws.amazon.com/durable-execution/patterns/best-practices/idempotency/).
 
-**最值得先验收的一件事**是在全新副本仅给项目目标、授权和预算，注入一次无法观测的任务、一次坏答复、一次中断和一个看上去变好却会漏检的学习程序。让团队自己发现证据不足，改用另一条观测，留下可复查的结论，并恢复处理下一项无关工作。若它还需要人指出漏了哪个字段、补哪条控制样本或决定重试哪一次，就把那一段记为尚未自动化。运行一段时间后，按全部进入机会报告自主结案数、误判、积压原因、人工介入次数、重复副作用和成本。不能因主动挂起一切而得到好成绩。
+**The most important thing to check first** is to ensure that in a new version, only project objectives, permissions, and budgets are involved. This involves introducing one unobservable task, one unsatisfactory response, one interruption, and a learning process that seems to improve but actually leads to missed detections. Let the team discover the lack of sufficient evidence, switch to another observable method, leave behind verifiable conclusions, and resume processing the next unrelated task. If further assistance is needed to identify which field was missed, which control samples need to be filled in, or which attempt should be retried, then that section should be marked as not yet automated. After running for a period of time, report the number of cases closed manually, misjudgments, reasons for backlog, number of manual interventions, repeated negative effects, and costs. It’s not possible to achieve good results by simply suspending everything.
 
-主实验验证了一次启动、自行选题与选择可用信息、限定范围的自动修复与恢复，以及提出新学习规则。后续在人工接入的环境里验证了如何检测盲点。尚未验证在无人指点下自己补全新的观测工具，也未证明长期跨成员收益。**在既有授权内，能自己解决的继续解决，缺证据的主动找观测，不可判断的保留未知。** 用户只在确实需要新增授权或确定价值取舍时才面对一个集中说明的问题。
+The main experiment verified the automatic repair and recovery mechanisms, including automatic selection of topics and available information within a limited scope. It also introduced new learning rules. Subsequently, the experiment was conducted in an environment with human intervention to test how blind spots can be detected. The ability to independently develop new observation tools without guidance from others has not yet been verified, nor has the long-term benefits for members been proven. **Within the existing authorization framework, issues that can be resolved independently should continue to be resolved. Those with evidence should actively seek new observation methods, while the unknown remains uncharted.** Users will only face a centralized issue when it is necessary to obtain additional authorization or to determine the value of certain options.
 
 <a id="scope"></a>
-## 6. 规则、测试和工具由谁定义，在哪些项目生效
+## 6. Who defines rules, tests, and tools, and where do they apply?
 
-**从项目学到的东西默认归项目。可以跨项目复用的方法单独发布，接收项目自己验证、按版本启用。** 这里的全局指当前用户的 Kavo 个人库。不同项目可以共用同一份工具代码，彼此看不到对方的工作材料。
+**The lessons learned from the project are attributed to the project by default. Methods that can be reused across projects can be published separately, and can be verified by the project itself, with activation based on version.** The “global” here refers to the current user’s Kavo personal library. Different projects can share the same set of tool code, and each project cannot see the work materials of other projects.
 
-### 一项能力分开记录三个决定
+### Three decisions to record for each capability
 
-| 决定 | 建议记录在哪里 | 谁能改变 |
+| Decide | Where is it recommended to record? | Who can change it? |
 | --- | --- | --- |
-| 谁维护定义 | 项目或个人库保存唯一的能力标识、版本、内容、依赖、适用条件和所需权限 | 项目群组维护本地版本。具备跨项目发布授权的流程可以创建独立的通用版本 |
-| 哪个项目采用 | 按项目身份保存启用、停用、固定版本、参数、适用执行端和本地验证结果 | 接收项目的群组在已有策略内试用、启用或退回。全局更新不直接切换所有项目 |
-| 这一次能做什么 | 每次调用核对真实目录、当前任务、执行端、权限、数据范围和预算 | Kavo 在读取、写入、执行前分别核对。超出已有授权就不执行，能力声明不能授予权限 |
+| Who maintains the definitions? | The ability to uniquely identify a project or personal library, version, content, dependencies, applicable conditions, and required permissions | The project group maintains a local version. A process with cross-project publishing permissions allows for the creation of independent, universal versions. |
+| Which project will adopt this approach? | Save as project identity: Enable/Disable, Fixed Version, Parameters, Applicable Backend, and Local Verification Results | The groups for receiving projects are tested, enabled, or returned within the existing policies. Global updates do not directly switch all projects. |
+| What can be done this time? | Every time a call is made, verify the actual directory, current task, backend, permissions, data range, and budget. | Kavo is verified before reading, writing, and execution. If the authorization exceeds the existing limits, it will not be executed. The capability declaration cannot grant any permissions. |
 
-已有的 [本地指令目录](../../subsystems/PROJECTS.md#本地指令) 和 [目录扫描](../../../ext/kavo-native/src/projects/prompts.rs) 用 `./` 与 `~/` 区分项目和个人来源。建议继续用 [规范路径和目录身份](../../../ext/kavo-native/src/projects.rs) 核对项目，目录被替换时旧绑定立即失效。同名、同 Git 远端或同一 Agent 参与都不会合并两份项目记录。独立对话的经验默认留在自己的工作区。
+The existing [Local Command Directory](../../subsystems/PROJECTS.md#local-instructions) and [Directory Scan](../../../ext/kavo-native/src/projects/prompts.rs) distinguish between project and personal sources using `./` and `~/`. It is recommended to continue using [Standard Paths and Directory Identities](../../../ext/kavo-native/src/projects.rs) to verify project structure. When directories are replaced, any previous bindings will immediately become invalid. Projects with the same name, from the same Git remote, or involving the same Agent will not merge their project records. Experience from independent conversations is retained in the user’s own workspace by default.
 
-首版可在 Kavo 本地库中分开保存「定义」和「项目采用记录」。项目私有也不等于要在仓库中增加文件。团队已维护的规则、测试和脚本仍以仓库为准，Kavo 引用相应版本。自动发现的候选先留本地，只有项目允许写入且确实需要团队共享时，才按项目正常流程进入仓库。不要自动改写个人的 `AGENTS.md`、安装常驻 Skill 或让实验用例成为所有项目的必跑项。
+The first version can store “definitions” and “project adoption records” separately in the Kavo local repository. The fact that a project is private does not mean that files need to be added to the repository. Rules, tests, and scripts that have been maintained by the team still remain in the repository, with Kavo referencing the corresponding versions. Candidates that are automatically discovered are stored locally. Only when a project allows writing and it is indeed necessary for team sharing, will the project proceed through the normal process to the repository. Do not automatically modify individual `AGENTS.md` files, permanently install common skills, or make experimental cases a required task for all projects.
 
-### 用上面的失效引用实验划分归属
+### Assigning responsibility in the stale reference experiment
 
-| 对象 | 可以放个人库的部分 | 留在 Kavo 项目的部分 |
+| Object | It can include a section for personal libraries. | Part of the Kavo project remains |
 | --- | --- | --- |
-| 规则 | 用户明确的通用偏好、可复用的审查建议，例如删除对象时检查仍在使用它的地方 | 哪些引用必须检查、什么结果阻止合并、当前项目要求运行的 `bun run check` |
-| 测试 | 通用工具自身的单测、用合成数据生成增删改组合的方法 | 用真实路径、配置和历史缺陷写的回归用例，以及项目是否通过的结论 |
-| 工具和 Skill | 只依赖显式输入的关系检查程序、适用条件、反例生成方法 | 读取本仓库的适配器、路径别名、实际命令、项目索引、凭据引用与执行回执 |
-| 学习机制 | 怎样发现评分盲点、选择有分歧的实验、处理已知失败 | 训练材料、成绩、预算、当前模型组合，以及该项目正在采用哪种方法 |
+| Rules | Explicit general preferences of users, reusable review suggestions, such as checking where the object is still being used when deleting it | Which references must be checked, what results prevent merging, and the `bun run check` required for the current project to run. |
+| Testing | Unit testing for the general tool itself, and the method of generating combinations of additions, subtractions, and modifications using synthetic data | Regression tests written using real paths, configurations, and historical defects, along with a conclusion on whether the project has passed the tests. |
+| Tools and Skills | Only rely on a relational checker with explicit input, applicable conditions, and method for generating counterexamples | Read the adapter from this repository, path aliases, actual commands, project index, credential references, and execution receipts. |
+| Learning mechanism | How to identify blind spots in scoring, select experiments with differing opinions, and handle known failures | Training materials, performance metrics, budget, current model combination, and the method being used for this project |
 
-### 谁来决定升级
+### Who decides on upgrades?
 
-1. **项目内先用。** 当前群组可以自行提案、试验和淘汰。新经验只能作为候选建议。项目已有的强制要求不能被一次高分覆盖。
-2. **提炼通用部分。** 当另一项目有类似需求或已有证据表明可以复用，先在来源项目内检查能否拆掉私有数据、名称、路径、内部依赖和环境假设。只有在来源允许导出时，才把通用实现与合成样例送往个人库。不能拆开的部分留在原处。强制规则不会因反复出现自动成为全局要求。
-3. **在接收项目验证。** 个人库提供候选目录。接收项目按需要拉取兼容版本，用自己的反例和正常样本比较新旧方法。验证通过且符合预授权时自动固定版本，否则保持旧版。一个项目撤回不影响其他项目。若发现通用版本本身有严重缺陷，统一暂停该版本，各项目独立回退或停用。
-4. **冲突按性质处理。** 权限取各层允许范围的交集。项目约定可覆盖允许覆盖的个人默认值。必须满足的测试累加，同名工具按来源、标识和版本区分。两项强制要求确实不可兼容时，暂停受影响的操作，说明冲突来源，不让模型按投票数跳过一项。
+1. **For internal use within the project.** The current group can propose, test, and eliminate ideas on their own. New ideas can only be proposed as candidates. The mandatory requirements already existing in the project cannot be covered by a single high-score.
+2. **Extract the general parts.** When another project has similar requirements or there is evidence indicating that it can be reused, first check within the source project whether private data, names, paths, internal dependencies, and environmental assumptions can be removed. Only when the source allows for export, should the general implementation and synthesis examples be sent to the personal library. Parts that cannot be separated should remain in their original positions. Forced rules will automatically become global requirements if they appear repeatedly.
+3. **Receiving project verification.** The personal library provides a candidate directory. Receiving projects will pull compatible versions as needed, and compare the old and new methods using one’s own counterexamples and normal samples. If the verification is successful and the version complies with the pre-authorized requirements, the version will be fixed automatically; otherwise, the old version will remain. The withdrawal of one project does not affect other projects. If it is found that the general version itself has serious defects, the version will be temporarily suspended, and each project can be independently rolled back or deactivated.
+4. **Handle conflicts based on their nature.** The permission is taken as the intersection of the allowed ranges for each layer. Project conventions can override the default values for allowed coverage. Required tests must be accumulated, and tools with the same name should be distinguished by source, identifier, and version. If these two mandatory requirements are indeed incompatible, the affected operations should be paused. The source of the conflict should be specified, and the model should not skip one of the requirements based on the number of votes.
 
-这些职责不要求再养一位能读取所有项目的常驻管理员。用户一次设定哪些项目允许导出、哪些允许自动试用和启用、可消耗多少预算。群组负责提案和举证，Kavo 执行授权和版本切换。默认项目内学习、跨项目不导出。允许共享后也只按任务检索必要说明，不向所有会话注入整个个人库。
+These responsibilities do not require another resident administrator who can manage all projects. Users can set which projects are allowed to be exported, which ones can be automatically tried and enabled, and how much budget can be allocated. The group is responsible for proposing and presenting evidence, while Kavo handles authorization and version switching. Learning within the default project is allowed, but cross-project exports are not permitted. After sharing, only necessary information is retrieved by task, and the entire personal library is not injected into all sessions.
 
 <a id="papers"></a>
-## 外部研究与边界
+## External research and limitations
 
-**让工作自己提供任务和材料。** R-HERO 持续观察 Maven 项目的构建。构建通过时从单行改动中学习，失败时在本地复现再尝试修复。196 天里它收集了 55 万条改动，对 44,002 次复现的失败尝试修复。85 份通过编译和测试的补丁只涉及 13 次失败。研究者预先选定了构建平台与改动类型，还人工核对了后来的开发者修复。Kavo 可以让同一类日常事件同时提供学习机会和待解问题，按解决了几件原始工作计数。[R-HERO，第 4–5 页](https://arxiv.org/pdf/2012.06824#page=4)
+**Let the work provide its own tasks and materials.** R-HERO continuously monitored Maven builds. It learned from single-line changes after successful builds and reproduced failures locally before attempting repairs. In 196 days it collected 550,000 changes and attempted to fix 44,002 reproduced failures. The 85 patches that compiled and passed tests covered only 13 failures. Researchers predefined the build platform and change types and manually checked subsequent developer fixes. Kavo could use routine events for both learning and problem selection and count original tasks resolved. [R-HERO, pages 4–5](https://arxiv.org/pdf/2012.06824#page=4)
 
-**让失败影响下一次选题。** Voyager 根据游戏状态和已有技能提出下一项任务，读取执行错误后改写程序，成功才存入技能库。它在 160 轮提示内发现 63 种物品。公开实现里，单个任务默认最多尝试 4 次，成功和失败都会更新探索进度。探索目标和尝试上限由开发者指定。Kavo 可让暂时做不成的任务退出队列，等缺失工具、输入或环境发生变化再考虑。[项目实验](https://voyager.minedojo.org/) · [默认值](https://github.com/MineDojo/Voyager/blob/main/voyager/voyager.py#L23-L27) · [执行循环](https://github.com/MineDojo/Voyager/blob/main/voyager/voyager.py#L254-L348)
+**Let failure influence the next selection.** Voyager proposes the next task based on the game state and existing skills. The program is rewritten after an execution error, and only when successful is it stored in the skill library. It identifies 63 types of items within 160 rounds of prompts. In the public implementation, a single task can attempt up to 4 times, and both successes and failures update the exploration progress. The exploration targets and the maximum number of attempts are specified by the developer. Kavo allows tasks that cannot be completed at the moment to be temporarily placed in the queue, and consideration is given only after changes in tools, inputs, or the environment are made. [Project Experiment](https://voyager.minedojo.org/) · [Default Values](https://github.com/MineDojo/Voyager/blob/main/voyager/voyager.py#L23-L27) · [Execution Loop](https://github.com/MineDojo/Voyager/blob/main/voyager/voyager.py#L254-L348)
 
-**重试方法本身可以学出来。** 一项多任务实验中，同一个模型既做题，也在另一个会话中读取运行记录，修改下轮两个角色共用的执行程序。一个终端任务的初版等模型回复耗尽了 900 秒。第五版等到 420 秒就中断，改求简短回复，101 秒后收到回答，最终通过测试。这是预设题库中的单例。Kavo 可在隔离实验里学会缩小请求。真实外部操作一旦结果未知，仍按[现有约定](../../ARCHITECTURE.md#adr-007-未知结果)只查状态，禁止自动重发。[实验设计](https://arxiv.org/pdf/2609.38372#page=2) · [第 26 页案例](https://arxiv.org/pdf/2609.38372#page=26)
+**The retry method itself can be learned.** In this multi-tasking experiment, the same model was simultaneously processing tasks and retrieving execution logs from another session. It modified the executable program shared by the two characters in the next iteration. The first version of the terminal task took 900 seconds to complete. The fifth version was interrupted after 420 seconds. A shorter response was requested, and the answer was received after 101 seconds. Overall, the experiment was successful. This is a typical example from the pre-set question bank. Kavo can learn how to reduce the number of requests during isolated experiments. When the actual external operations have uncertain results, it is still possible to check the status according to the [existing agreements](../../ARCHITECTURE.md#adr-007-unknown-outcomes)", and automatic re-posting is prohibited. [Experimental Design](https://arxiv.org/pdf/2609.38372#page=2) · [Case Study, Page 26](https://arxiv.org/pdf/2609.38372#page=26)
 
-**把改进方法单独移植，测它能否带出新能力。** Hyperagents 从论文评审与机器人奖励设计转到数学竞赛阅卷，固定负责改进的程序，允许它生成 50 个工作版本。五次实验的测试分数增量中位数，单移植改进程序为 0.620，连工作程序一起移植为 0.630，只移植工作程序为 0.100，两者都不移植为 0。研究者预设任务和指标，全程有人监督。Kavo 可以用这四组对照，区分群组带走的是旧答案，还是在陌生任务上学会新办法的能力。[迁移实验](https://arxiv.org/pdf/2603.19461#page=11) · [监督范围](https://arxiv.org/pdf/2603.19461#page=14)
+**Port the improvement method separately. See if it can bring new capabilities.** Hyperagents transferred from paper review and robot reward design to grading math competitions. The improvement program stayed fixed and could generate 50 working versions. Across five experiments, median test score gains were 0.620 for transferring only the improvement program, 0.630 for both programs, 0.100 for only the working program, and 0 for neither. Researchers predefined tasks and metrics and supervised throughout. These four controls could help Kavo distinguish carrying over old answers from learning new methods on unfamiliar tasks. [Transfer experiment](https://arxiv.org/pdf/2603.19461#page=11) · [Supervision](https://arxiv.org/pdf/2603.19461#page=14)
 
-**检验流程是否依赖幸运的工作顺序。** 一项复核将两种记忆方法分别放到两个网页任务环境，每组再测试两种打乱的任务顺序。8 种组合中有 6 种成绩显著下降。Kavo 可以在副本里调整互不依赖的工作顺序，保留真正的先后依赖。若改进只在某种排列下成立，就记录这个条件，继续等待新工作验证。[On the Fragility of Self-Improving Agents，图 3](https://arxiv.org/pdf/2608.18066#page=6)
+**Check whether the inspection process depends on a random working sequence.** A review was conducted by placing two memory methods in two separate web task environments. Each group was then tested with two different ordered tasks. Among the 8 possible combinations, 6 resulted in a significant decrease in performance. Kavo allows for adjustments to the order of tasks that do not depend on each other, while maintaining the true sequence of dependencies. If the improvement is only valid for a certain arrangement, this condition is recorded, and further verification with new tasks is required. [On the Fragility of Self-Improving Agents, Figure 3](https://arxiv.org/pdf/2608.18066#page=6)
 
 <a id="replay"></a>
-## 附录　复算最小反例与规则淘汰
+## Appendix · Recomputing minimal counterexamples and eliminating rules
 
-主实验使用 Ollama 本机 `qwen3.5:9b`（`6488c96fa5fa`），温度 0、种子 42、上下文 8,192、单次最多 480 个输出 token，逐次独立调用。主实验共 6 次模型请求，后续评审、尝试出题和改写条件共 5 次。所有请求均为研究提案，未派发真实用户操作。程序只解释受限表达式。复跑模型生成不保证出现同样的任务。
+The main experiment used the Ollama native `qwen3.5:9b` model (`6488c96fa5fa`). The temperature was set to 0, the number of seeds was 42, the context size was 8,192, and a maximum of 480 output tokens per request. The model was called independently in each iteration. There were a total of 6 model requests in the main experiment, plus an additional 5 requests for evaluation, problem generation, and condition rewriting. All requests were research proposals, and no real user operations were performed. The program only interpreted restricted expressions. Rerunning the model did not guarantee the same task results.
 
-以下代码复算第 3 节的有限状态实验，不调用模型，也不需要 Kavo 仓库。将代码存入临时目录的 `cases.mjs` 后运行 `rtk proxy bun cases.mjs`。它只创建和清理自己的临时项目，不执行生成的应用。预期依次看到 30 个变化、5 个错误、576 个条件、3 个拟合条件，随后是 2,432 个变化、780 个错误，6 个分歧与 2 个保留条件，最后是 14,976 个变化、4,412 个错误，被淘汰的那条条件还会出错 3,060 次。
+The following code reproduces the finite state experiment from Section 3. It does not call any models and does not require the Kavo repository. After storing the code in the temporary directory `cases.mjs`, run `rtk proxy bun cases.mjs`. This script only creates and cleans up its own temporary project, without executing the generated application. It is expected to see 30 changes, 5 errors, 576 conditions, and 3 fitting conditions. Following that, there are 2,432 changes, 780 errors, 6 divergences, and 2 retained conditions. Finally, there are 14,976 changes, 4,412 errors, and the eliminated condition will still cause 3,060 errors.
 
-每条边的八个布尔字段依次为来源变化、目标变化、来源原有、目标原有、来源现有、目标现有、原来有引用、目前有引用。`-2` 表示来源文件不存在，`-1` 表示使用常量。每次先用打包结果和解析结果交叉核对。检查目标限定为当前找不到、此前存在的对应模块。因此从未存在过的目标不是本轮要判定的删除问题。
+The eight Boolean fields for each edge are as follows: source change, target change, original source, original target, current source, current target, previously referenced, and currently referenced. `-2` indicates that the source file does not exist, while `-1` indicates the use of a constant. Always cross-check the packaging result with the parsing result. The target is limited to those modules that were not found previously or no longer exist. Therefore, targets that never existed are not considered as deletion issues in this round of evaluation.
 
 ```js
 import fs from 'node:fs'

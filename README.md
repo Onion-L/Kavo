@@ -1,36 +1,36 @@
 # Kavo
 
-Kavo 让开发者在同一工作区使用不同的本机 AI 编程助手，起草任务、核对授权、审查结果并恢复中断的工作。
+Kavo brings local AI coding assistants into one workspace. Draft tasks, review permission requests, inspect results, and pick up interrupted work.
 
-## 在 macOS 上试用
+## Try Kavo on macOS
 
-按构建配置准备工具，安装锁定依赖，从开发脚本启动桌面应用。实际发送需要可信、已登录且有可用模型的本机助手。兼容性以配置、执行端校验和本机检测为准。
+Set up the tools listed in the build configuration, install the locked dependencies, and start the desktop app with the development script. To send a message, you need a trusted local assistant, an active login, and an available model. Check compatibility against the configuration, backend validation, and local detection results.
 
-首次试用请用可丢弃的目录和合成内容。在助手端核对计费账号，在 Kavo 核对执行端、目录和权限。先试一次无需工具的简短问答，再分别拒绝和允许一次文件修改，重开会话核对结果。真实请求可能消耗额度。
+For your first session, use a disposable directory and synthetic content. Check the billing account in the assistant, then verify the backend, directory, and permissions in Kavo. Start with a short question that needs no tools. Deny one file edit, allow another, then reopen the session and check the results. Live requests may consume your quota.
 
-Grok Build 默认使用 SDK，旧版 Grok CLI 可在执行端设置中单独选择。两者分别登录，不能互相续聊。
+Grok Build uses the SDK by default. You can select the legacy Grok CLI separately in backend settings. Each requires its own login and can only resume its own conversations.
 
-## 常用操作
+## Common tasks
 
-| 你关心的问题 | 从这里开始 |
+| Question | Start here |
 | --- | --- |
-| 多个任务会不会改到同一份文件？ | [项目、分叉与回退](docs/subsystems/PROJECTS.md) |
-| 如何安排后续消息、批注修改或并行使用终端？ | [工作区](docs/subsystems/WORKSPACE.md) |
-| 换模型或换执行端会分享哪些内容？ | [执行与交接](docs/subsystems/APP-SERVER.md) |
-| 什么操作需要确认，停止后还要检查什么？ | [授权与中断](docs/subsystems/APPROVALS.md) |
+| Can multiple tasks change the same files? | [Projects, forks, and rollback](docs/subsystems/PROJECTS.md) |
+| How do I queue follow-ups, annotate changes, or run terminals in parallel? | [Workspace](docs/subsystems/WORKSPACE.md) |
+| What gets shared when I switch models or backends? | [Execution and handoffs](docs/subsystems/APP-SERVER.md) |
+| What requires confirmation, and what should I check after stopping a task? | [Permissions and interruptions](docs/subsystems/APPROVALS.md) |
 
-## 权限与中断
+## Permissions and interruptions
 
-选用最小权限，需要只读时确认会话已处于只读模式。批准前核对完整命令、目录、联网和项目外访问风险。终端与项目脚本使用本机用户权限，不受聊天只读限制。
+Grant the minimum permissions needed. For read-only work, verify that the session is in read-only mode. Before approving an action, review the full command, working directory, network access, and any access outside the project. Terminals and project scripts run with your local user privileges, even in a read-only chat.
 
-停止不会撤销已有修改。结果不明时先核对原会话、文件和进程，再决定是否重试。保存失败时保留窗口和原始数据，检查可用空间与访问权限。
+Stopping a task leaves existing changes in place. If the outcome is unclear, check the original session, files, and processes before retrying. If saving fails, keep the window open, preserve the original data, and check available space and access permissions.
 
-## 本地记录
+## Local records
 
-对话、附件、工具输出、历史差异和恢复副本均属敏感资料。迁移或清理前先停止任务、完全退出并验证备份可读。项目文件、应用记录、执行端历史和远端副本须分别清理。
+Treat conversations, attachments, tool output, historical diffs, and recovery copies as sensitive. Before moving or deleting data, stop all tasks, quit the app completely, and verify that you can read the backup. Clean up project files, app records, backend history, and remote copies separately.
 
-## 参与维护
+## Contributing
 
-[产品验收范围](docs/PRODUCT.md#验收范围) · [交互设计](DESIGN.md) · [架构约束](docs/ARCHITECTURE.md) · [开发与维护](docs/DEVELOPMENT.md) · [项目规则](AGENTS.md)
+[Product acceptance scope](docs/PRODUCT.md#acceptance-scope) · [Interaction design](DESIGN.md) · [Architecture](docs/ARCHITECTURE.md) · [Development and maintenance](docs/DEVELOPMENT.md) · [Project rules](AGENTS.md)
 
-文档列出需求，实际能力以源码、测试与目标环境的验证结果为准。
+The documentation describes requirements. Verify actual capabilities against the source, tests, and results in the target environment.

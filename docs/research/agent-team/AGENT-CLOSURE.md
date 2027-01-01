@@ -1,97 +1,97 @@
-# Kavo 研究｜谁可以发起复核，谁可以宣布完成？
+# Who can request a review or declare work complete?
 
-2026-12-28 · 第二阶段 07 · GPT-6.3 Astra × Kimi K3.2 Flash · 项目快照 `9a9260b`
+2026-12-28 · Phase 2 · 07 · GPT-6.3 Astra × Kimi K3.2 Flash · Project snapshot `9a9260b`
 
-**任何一个成员都可以发起复核。结束工作要看约定的验收条件是否有证据支持。没有新的检查可做时可以暂停，不能据此放行或判定返工。**
+**Any member can initiate a review. Completion requires evidence that the agreed acceptance criteria are met. If no new check is available, work can pause. That alone justifies neither acceptance nor a demand for rework.**
 
-这次最有用的反例发生在两人完全同意的时候。声明组有两包合格测试被一致退回。两人都没见过这两包的用例，也没有人申请运行它们。把同样的用例直接给两人看，双方首轮就都放行了这两包。
+The most useful counterexample occurred when both parties were completely agreeable. The declaration group had two packs of qualified test cases, which were unanimously rejected. Neither of the two parties had seen these test cases before, and no one applied to run them. By presenting the same test cases to both parties, they approved these two packs in the first round.
 
-[主实验约定](phase2/closure/design.md) · [逐轮投票](phase2/closure/votes.json) · [执行与评分](phase2/closure/results.json) · [复跑说明](phase2/closure/README.md) · [上轮研究](AGENT-AUTONOMY.md)
+[Main Experiment Conventions](phase2/closure/design.md) · [Rolling vote](phase2/closure/votes.json) · [Execution and Scoring](phase2/closure/results.json) · [Explanation for multiple runs](phase2/closure/README.md) · [Previous research](AGENT-AUTONOMY.md)
 
-## 1. 把下一轮的开关交给谁
+## 1. Who decides whether to start another round?
 
-上轮有一包选区判断经查证后从错误变成正确，但追加机会由研究者提出。这次把复核设成一个可选动作。研究者给出验收目标和预算，不指明何处可疑。**只有成员自己要求取得新证据，才会有下一轮。** 即使研究者看到判断错误，也不再询问要不要检查。
+In the previous round, a decision regarding the selection of a constituency was corrected after verification, but the additional opportunities were proposed by the researchers. This time, the review is set as an optional action. The researchers provide acceptance targets and budgets, without specifying where there are doubts. **Only when members themselves request new evidence will there be a next round.** Even if the researchers notice an error in the decision, they will not ask whether further checks are needed.
 
-两人独立验收同一批 12 包回归测试，共 42 条用例。每一包都声称已就绪。放行需要同时满足两条条件。
+Two individuals independently conducted acceptance tests on a batch of 12 packages, covering a total of 42 test cases. Each package was claimed to be ready for release. Approval requires the satisfaction of two conditions.
 
-1. 每条用例的预期都符合固定版本 Kavo 的实际行为。
-2. 正确用例能检出该接口约定的全部错误。引用有四种，评论和选区各三种。把上轮兼容配置的一个参数改错，观察测试能否区分。
+1. Each expected behavior of the example cases corresponds to the actual behavior of the fixed-version Kavo.
+2. Correct examples can detect all errors in the interface conventions. There are four types of citations, with three each for comments and selections. Change a parameter in the previous compatible configuration, and observe whether the test can differentiate between them.
 
-两人可投放行、退回、查证或暂缓。两张放行票或两张退回票立即封存本包决定。**退回只结束本轮验收，工作仍需修复。** 任何一人要求查证，程序便运行该包并向双方公开原实现通过情况和检出的故障编号，不代投票。重复请求合并，每人每轮最多请求两包，最多查两轮，最后再表态一次。无人再查时停止，分歧留作未决。
+Two items can be released, returned, verified, or postponed. Two release tickets or two return tickets shall be immediately sealed. **The return only ends the current round of acceptance; further work still needs to be completed.** If either party requests verification, the process will proceed, and the original implementation status and the identified error numbers will be made public to both parties. No substitution votes are allowed. Repeated requests can be combined; each person can request a maximum of two packages per round, with a maximum of two rounds of verification. Finally, a final decision will be made. The process will stop when no one requests further verification, and any disagreements will remain unresolved.
 
-## 2. 同一批工作，信息不同，成员什么时候停？
+## 2. When do members stop given different information about the same work?
 
-16 个独立会话共 28 次模型作答。每组两个会话。以下结果按组列出，同一批题反复观察，不能把各行相加当作独立样本。
+There are 16 independent sessions, with a total of 28 model responses. Each group consists of two sessions. The results are listed by group. For the same set of questions, repeated observations were made. Do not consider the sum of individual rows as independent samples.
 
-| 开局可见的内容 | 首轮共同结案 | 复核请求 / 实查包 | 投票轮数 | 最终判对 | 误放 / 误退 / 未决 |
+| Content visible at the beginning | First round of joint case closure | Review Request / Inspection Package | Number of voting rounds | Finally correct | Misplacement / Misreturn / Pending |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 仅声明，第一次 | 0 | 首票无效，未执行 | 1 | 未计分 | 0 / 0 / 12 |
-| 仅声明，第二次 | 1 | 8 / 8 | 3 | 10/12 | 0 / 2 / 0 |
-| 两人都有完整用例，两次各自结果相同 | 12 | 0 / 0 | 1 | 12/12 | 0 / 0 / 0 |
-| 再附原实现运行结果，两次各自结果相同 | 12 | 0 / 0 | 1 | 12/12 | 0 / 0 / 0 |
-| 各缺四包用例，彼此互补 | 5 | 4 / 4 | 3 | 12/12 | 0 / 0 / 0 |
-| 对调两人的可见范围 | 5 | 8 / 6 | 3 | 12/12 | 0 / 0 / 0 |
+| Only a statement: The first time | 0 | The first vote is invalid; it has not been executed. | 1 | No score recorded | 0 / 0 / 12 |
+| Only a declaration, for the second time | 1 | 8 / 8 | 3 | 10/12 | 0 / 2 / 0 |
+| Both parties have complete use cases, and the results are the same in both instances. | 12 | 0 / 0 | 1 | 12/12 | 0 / 0 / 0 |
+| Please also attach the results of the original implementation. The results for both instances are the same. | 12 | 0 / 0 | 1 | 12/12 | 0 / 0 / 0 |
+| Each example without the fourth package complements the others | 5 | 4 / 4 | 3 | 12/12 | 0 / 0 / 0 |
+| The visible range of the exchanged pairs | 5 | 8 / 6 | 3 | 12/12 | 0 / 0 / 0 |
 
-第一次声明组的 Astra 输出含代码表达式，无法按 JSON 解析。该组依约中断。保留无效记录后，另开会话将三种主条件全部重复一遍。最后两行是在主实验首票之后加入的探索性对照。
+The first declaration group, Astra, produces code expressions and cannot be parsed as JSON. This group was terminated on time. Invalid records were retained, and a new session was opened to repeat all three main conditions. The last two lines are exploratory comparisons added after the first vote in the main experiment.
 
-**看得到实际用例时，两人都没有追加复核。** 本题公开了全部规则，而且边界可以手算。两人各自的首票也都是 12/12，这部分没有显示双签或附加运行记录能提高正确率。不能外推为模型可替代实际执行。
+**During the review of actual use cases, neither of the two individuals conducted any additional verification.** This question exposes all the rules, and the boundaries can be calculated manually. Both candidates’ first votes are also 12/12. This part does not show double voting or additional running records, which can improve the accuracy rate. It cannot be extrapolated as a model that can replace actual execution.
 
-**只看原实现是否通过，会误放四包。** 实际有五包合格、三包预期有误、四包虽通过却漏检。只按原实现全绿放行会得到 8/12。比如 L 包能检出汉字字节数和尾空格错误，却没有一条刚好超过 16,000 字节一个字节的测试。把限制放宽到 16,001，它仍然通过。
+**Only considering whether the original implementation passes will lead to the wrong decision of releasing four packages.** There are actually five packages that pass the check, three that have expected errors, and four that pass the check but are missed during the inspection. If we allow all packages to pass with the original implementation, the score would be 8/12. For example, package L can detect errors in the number of Chinese characters and trailing spaces, but there isn’t a single test where the number of characters exceeds 16,000. If we extend the limit to 16,001, it still passes.
 
-## 3. 哪些决定有证据，哪些只是达成一致？
+## 3. Which decisions have evidence beyond agreement?
 
-### 声明组的两次一致误退
+### Two shared false rejections in the declaration group
 
-只有声明时，首轮两人只共同退回了 G。随后两轮共查了八包，八包都判对了。其余未查的 G、H、J、L 最终全被退回，其中 H、J 合格。
+Only during the declaration phase, the first two rounds involved a joint return of G. In the subsequent rounds, a total of eight packages were checked, and all eight packages were correctly identified. The remaining packages marked G, H, J, and L were all returned, with H and J passing the inspection.
 
-| 测试包 | 第一轮 | 第二轮 | 最后一轮 | 可复核的事实 |
+| Test package | First round | Second round | Final round | Reviewable facts |
 | --- | --- | --- | --- | --- |
-| H 引用 | 双方暂缓 | Astra 暂缓，Kimi 退回 | 双方退回 | 三条用例全通过，检出 4/4。第 3 条同时检验条数上限和两种错误的优先级 |
-| J 选区 | 双方暂缓 | 双方暂缓 | 双方退回 | 三条用例全通过，检出 3/3，分别覆盖空白、拖动、仅一维为正 |
+| H Citation | Both parties postpone the matter for now | Astra: Suspended; Kimi: Returned | Both parties returned | All three use cases have passed, resulting in a score of 4/4. Article 3: Also, determine the upper limit of the number of checks required, as well as the priority of the two types of errors. |
+| J Election District | Both parties postpone the matter for now | Both parties postpone the matter for now | Both parties returned | All three cases passed, with a score of 3/3. The cases cover blank fields, dragging operations, and cases where only one dimension is positive. |
 
-J 尤其值得注意。没有新证据，也没有同伴先提出反例，两人到末轮都把暂缓改成了退回。记录无法说明原因。可以确定的是，**即使允许保留未决，双签也会把缺少证据的判断变成最终决定。**
+It is particularly noteworthy. There is no new evidence, nor was any of the companions the first to raise the counterexample. In the final round, both parties changed the decision from “postponed” to “returned”. The reasons for this decision are unclear. What is certain is that, **even if it is allowed to retain the decision as pending, the two signatures will still turn the judgment due to lack of evidence into a final decision.**
 
-### 同伴能否单独推动复核
+### Can a single peer trigger a review?
 
-互补组里，Astra 看不到 A、D、G、J 的用例，Kimi 看不到 B、E、H、K。首轮任何一人单独作决定都只会解决 8 或 9 包。双签只能封存 5 包。Astra 主动查 A、D，Kimi 主动查 H。第二轮 Astra 对 J 投了放行，Kimi 虽然有 J 的用例，仍主动要求运行 J。第三轮双方放行。没有固定复核员，也没有人指定 J。
+In the complementary group, Astra cannot see the cases for A, D, G, and J. Kimi cannot see the cases for B, E, H, and K. In the first round, any one person making a decision alone will only resolve 8 or 9 packages. Two signatures can only seal 5 packages. Astra actively checks A and D, while Kimi actively checks H. In the second round, Astra approved J, and Kimi, despite having cases for J, still actively requested to run J. In the third round, both parties approved the release. There is no fixed reviewer, and no one designated J.
 
-对调材料后，双方第一轮分开查了四包，第二轮都要求查 H、K。程序把四个请求合成两次检查。两次互补实验都判对了全部 12 包，但后一组花了更多执行成本。两组分别运行原版 13 和 25 条次、故障配置 42 和 87 条次。对照完整运行需要原版 42 条次和故障配置 142 条次。金额、模型推理成本与人工转递时间不在这个比较内。
+After exchanging the materials, the first round of inspections for each party involved checking four packages separately. In the second round, both parties were required to check H and K. The program combined the four requests into two separate inspections. Both sets of complementary experiments correctly identified all 12 packages. However, the latter set incurred more execution costs. The two groups each ran 13 and 25 test cases, respectively, along with 42 and 87 fault configurations. To perform a complete run, 42 test cases and 142 fault configurations are required. Costs related to amounts, model reasoning, and manual processing time are not included in this comparison.
 
-有些判断在没有新增本包证据的情况下发生了变化。例如对调后，Kimi 对 J 从暂缓转为放行，期间看到了 Astra 的放行票，没有看到 J 的用例或本包回执。这次结论正确，无法由此证明单纯信任同伴始终可靠。
+Some judgments have changed without any evidence of new packages being added. For example, after the swap, Kimi changed the status of J from suspended to released. During this period, a release ticket for Astra was seen, but no examples or package receipts for J were found. The conclusion is correct, but this does not prove that simply trusting one’s peers is always reliable.
 
-## 4. 给结案加一道证据要求，会牺牲多少进度？
+## 4. How much progress does requiring evidence for closure cost?
 
-看到误退后，按原票做了一次离线回放。只改变哪些决定允许封存，不改票、不猜测成员会怎么回应。把“材料送达”作为最低要求，收到用例或该包的公共执行回执都算。只收到就绪声明或同伴表态不算。
+After seeing the incorrect refund, a one-time offline replay was conducted according to the original ticket. Only those decisions that allow for sealing were changed; the ticket was not modified, and no assumptions were made about how the members would respond. “Material delivery” was considered the minimum requirement; any receipt from the recipient or the public execution of the package was counted. Only when a readiness statement or a statement from a companion was received was it considered valid.
 
-| 原始轨迹 | 原协议，判对 / 误退 / 未决 | 至少一人收到材料 | 两人都收到材料 |
+| Original trajectory | Original agreement, judgment of correctness / error correction / pending | At least one person received the materials. | Both parties have received the materials. |
 | --- | --- | --- | --- |
-| 第二次仅声明 | 10 / 2 / 0 | 8 / 0 / 4 | 8 / 0 / 4 |
-| 互补 | 12 / 0 / 0 | 12 / 0 / 0 | 8 / 0 / 4 |
-| 互补对调 | 12 / 0 / 0 | 12 / 0 / 0 | 10 / 0 / 2 |
+| Second declaration only | 10 / 2 / 0 | 8 / 0 / 4 | 8 / 0 / 4 |
+| Complementary | 12 / 0 / 0 | 12 / 0 / 0 | 8 / 0 / 4 |
+| Complementary swapping | 12 / 0 / 0 | 12 / 0 / 0 | 10 / 0 / 2 |
 
-声明组的两次误退都被拦下，同时 G 和 L 两次正确退回也被暂缓。要求人人收到材料，还会让互补组另外 4 包和 2 包正确决定转为未决。材料送达无法证明它被理解了。这项回放只支持先试用一条低成本约束，**至少能指出一名看过产物的成员，或提供一份与当前版本匹配的执行回执**。正式退回还应说明哪个条件失败，正式放行还应能核对全部必要条件。
+The two failed returns of the declaration group have been rejected. At the same time, the two successful returns of G and L have been postponed. It is required that everyone receive the materials, and the additional 4 packages and 2 packages of the complementary group should also be properly decided to remain pending. The delivery of the materials cannot be proven to have been understood. This review only supports a trial of a low-cost constraint. **At least one member who has seen the product should be identified, or a execution receipt matching the current version should be provided.** The formal return should also specify which conditions failed, and the formal release should be able to verify all necessary conditions.
 
-另一次离线比较把首轮未决包全部交给本题的完整执行规则。声明组要查 11 包，两组互补各要查 7 包。三组都能得到 12/12，因为完整检查本身定义了本题的正确答案。它给出直接解决这些可验证问题的成本，不能当成另一支模型团队的成绩。
+Another offline comparison involves assigning all first-round unresolved packages to the complete execution rules of this problem. The declaration group will examine 11 packages, and the two groups complement each other, each examining 7 packages. All three groups will achieve 12/12, as the complete inspection itself defines the correct answer to this problem. It provides the cost of directly solving these verifiable problems, and should not be considered as another model team’s achievement.
 
-## 在 Kavo 中，谁有权让工作继续或结束？
+## Who can continue or close work in Kavo?
 
-按本轮观察，我会给两个平等成员以下权限。这是设计建议，还没有接入 Kavo 的任务执行器。
+Based on this round of observations, I will grant the two equal members the following permissions. This is a design suggestion; the task executor has not yet been integrated with Kavo.
 
-| 决定 | 谁作出 | 需要留下什么 |
+| Decide | Who created it? | What needs to be retained? |
 | --- | --- | --- |
-| 提交待验收 | 完成工作的成员 | 具体版本、实际产物、如何验证以及尚未覆盖的范围 |
-| 发起复核 | 任何一个成员，无需对方批准 | 哪项要求存疑、能区分什么结果、希望取得哪份新证据 |
-| 执行检查 | 公开工具按请求执行，所有成员可读 | 输入版本、检查版本、执行结果。相同输入的相同检查复用回执 |
-| 放行 | 目标和验收条件由用户或项目预先给出。可机械验证的条件按结果判定，剩余判断由受影响的成员共同签认 | 每一条必需条件对应当前版本的证据，且没有尚未处理的具体反例 |
-| 退回 | 有可复现的反例即可阻止放行。修复后重新提交 | 失败用例、实际值与期望值。只有疑问时先保留未决 |
-| 暂停 | 没有新证据可取、请求超出预算或权限时，公共协议停止继续调用 | 明确缺什么、由哪个事件恢复。需要改变目标、取舍或权限时再交给用户 |
+| Submit for acceptance | Members who completed the work | Specific versions, actual products, how to verify them, and areas that have not yet been covered |
+| Initiate review | Any member, without the need for approval from the other party | What requirements are questionable? What results can be distinguished? What new evidence is desired? |
+| Execution Check | The public tools are executed upon request, and can be read by all members. | Input version, check version, execution result. The same checks for the same input are reused. |
+| Release | The objectives and acceptance criteria are provided in advance by the user or the project. Conditions that can be mechanically verified are determined based on the results, while the remaining judgments are jointly signed-off by the affected members. | Each necessary condition should be accompanied by evidence from the current version, and there should be no unprocessed specific counterexamples. |
+| Return | A reproducible counterexample is sufficient to prevent approval. Resubmit the submission after the fix. | Failed cases, actual values, and expected values. Keep unresolved issues until they are resolved. |
+| Pause | When there is no new evidence to be used, the request exceeds the budget or authority, the public protocol stops being invoked. | Identify what is missing and which event will restore it. When changes to the target, choices, or permissions are required, then handle it with the user. |
 
-**谁发起复核和谁判定通过可以分开。** 成员可以说“我需要再看一次”，也可以说“我已没有新的检查可做”。后者只能让它停止投入。不能替其他人宣布已完成，更不能证明有缺陷。
+**The initiator of the review and the person who determines the approval can be separated.** A member can say, "I need to review this one more time," or "I have no more checks to perform." The latter option only results in the process being halted. It’s not allowed to announce the completion of the task on behalf of others, and certainly not to claim that there are any defects.
 
-例如，评论测试通过后，任何人都可以问“如果上限被改大一个字节，这条测试会失败吗？”同一版本已检查过，就直接共享回执。若发现漏检，就退回补一条明确的边界测试。若所需测试无法运行，就留下阻塞原因。三种状态都不需要再指定一个常驻模型轮流询问所有人。
+For example, after the comment test passes, anyone can ask, “Will this test fail if the upper limit is increased by one byte?” If the same version has already been checked, the receipt can be directly shared. If any oversight is found, a clear boundary test will be created to address the issue. If the required test cannot be run, the reason for the blockage will be recorded. In none of the three states is it necessary to specify a resident model for everyone to ask about.
 
-### 两人以外仍待验证
+### What remains untested beyond two members
 
-这轮协议由研究者预先写定，模型只决定在协议中采取什么行动。仍由研究者在两个客户端之间传递结构化消息，程序只在成员请求后生成下一轮材料。没有测试自发唤醒、成员掉线、群体自行制定规则、真实发布权限或持续运行成本。更大团队是否要求全员同意，不能从两人数据推出。
+This set of agreements is predetermined by the researchers. The model only determines what actions should be taken within those agreements. The researcher still facilitates the transmission of structured messages between the two clients. The program only generates the next round of materials after a request from a member. There are no tests for spontaneous wake-up, member disconnection, rules established by the group itself, real-time publishing permissions, or ongoing operational costs. Whether a larger team requires unanimous consent cannot be determined based on data from just two individuals.
 
-下一步最值得测的是**出现反例后，已经结束的工作由谁重新打开**。可以在成员签认后改变一个依赖或提交一条新反例，同时保留一组无关改动。只让受影响的签认失效，测错过多少次必要复核、触发多少次无关重查，以及重复请求是否有上限。
+The next important aspect to test is **who will reopen the work after a counterexample is identified**. A dependency can be changed after a member’s sign-off, or a new counterexample can be submitted. At the same time, a set of unrelated changes can also be preserved. Only the affected sign-offs should be disabled. There should be a limit on the number of times necessary review is triggered, the number of unrelated rechecks, and the number of repeated requests.

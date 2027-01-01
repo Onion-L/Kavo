@@ -1,68 +1,68 @@
-# Claude Code 实测记录
+# Claude Code test results
 
-2026-12-27 · macOS arm64 · Claude Code 2.1.358 · [P04](../PRODUCT.md#后续执行端)。本节直接启动真实 CLI。独立 HOME、CLAUDE_CONFIG_DIR、临时项目与合成输入。ANTHROPIC_BASE_URL 只指向本机回环服务，由它返回可控的文本或工具调用。未发送到云端，未验证订阅或真实模型推理。
+2026-12-27 · macOS arm64 · Claude Code 2.1.358 · [P04](../PRODUCT.md#additional-backends). This section directly launches the real CLI. Independent HOME, CLAUDE_CONFIG_DIR, temporary projects, and synthesized inputs are used. ANTHROPIC_BASE_URL points only to the local loopback service, which returns controllable text or tool calls. No data is sent to the cloud, and no subscription or real model inference is performed.
 
-## 结构化输入输出
+## Structured input and output
 
-执行 `claude -p --verbose --input-format stream-json --output-format stream-json --include-partial-messages --replay-user-messages --safe-mode --restricted --strict-mcp-config --disable-slash-commands --tools Read,Glob,Grep --permission-mode dontAsk --permission-prompts none`，每次另起进程。独立给出参数，正文作为 JSON 消息从 stdin 传入。
+Execute `claude -p --verbose --input-format stream-json --output-format stream-json --include-partial-messages --replay-user-messages --safe-mode --restricted --strict-mcp-config --disable-slash-commands --tools Read,Glob,Grep --permission-mode dontAsk --permission-prompts none`, and start a new process each time. The parameters are given separately, and the text is passed from stdin as JSON messages.
 
-| 操作 | 观察 |
+| Operation | Observation |
 | --- | --- |
-| 只查模型 | 加 `--no-session-persistence`，发 initialize 控制请求。响应含版本、当前权限、模型、解析后的 ID 和支持的强度。关闭输入，退出 0，模型服务未收正文 |
-| 发送与恢复 | 首轮指定 `--session-id` 和 UUID，模型使用 Sonnet 的解析 ID。收到 system/init、文本分片、完整助手消息、成功结果。关闭进程，以 `--resume` 加同一 ID 重开，模型收到的消息由 2 条增至 4 条，历史未在标准输出重复回放。两轮结果都带自己的用户消息 UUID 和同一会话 ID |
-| 缺失线程 | 随机新 UUID 恢复在 initialize 成功前返回错误，退出 1，未发正文 |
-| 只读 | CLI 只报告 Read、Glob、Grep。请求 Read 读到项目文件，另开会话请求 Edit，收到明确的工具错误，文件保持原值。该轮最后仍可成功结束 |
-| 图片输入 | 直接向 CLI 发送 32×32 合成 PNG 的 base64 image 块，服务端收到 image。CLI 另写临时副本。损坏文件会改发处理失败说明，整轮仍可成功。本项只验证 CLI 输入格式 |
-| 登录失败 | 空 HOME 取消临时认证后，助手报告 authentication_failed，终态的 subtype 为 success 但 is_error 为 true，terminal_reason 为 api_error |
-| 取消 | 在服务端延迟响应时发一次 interrupt。控制响应成功，随后同一轮 result 为 error_during_execution，terminal_reason 为 aborted_streaming，进程退出 1。不能仅凭控制响应判定已停止 |
+| Just check the model | Add `--no-session-persistence` to initiate the initialize control request. The response includes the version, current permissions, model, parsed ID, and support level. Close the input, exit with 0, and the model service has not received the text. |
+| Sending and Recovery | In the first round, `--session-id` and UUID were specified. The model used Sonnet’s parsed ID. Messages received included system/init, text fragments, complete assistant messages, and successful results. The process was closed, and it was reopened with the same ID using `--resume`. The number of messages received by the model increased from 2 to 4. The historical data was not repeated in the standard output. Both rounds resulted in messages with their own user UUID and the same session ID. |
+| Missing threads | Random new UUID recovery returns an error before the initialize is successful. Exit code 1 indicates no text has been sent. |
+| Read-Only | The CLI only reports Read, Glob, and Grep. The Read request is processed for the project files, and a new session is opened for the Edit request. A clear tool error is reported, and the file remains in its original state. The process can still be successfully completed at the end of this round. |
+| Image Input | Send a base64-encoded image block of 32×32 pixels directly to the CLI. The server receives the image. The CLI creates a temporary copy of the image. If the file is corrupted, it will be re-sent for processing. As long as the file is valid, the entire process can proceed successfully. This step only verifies the input format of the CLI. |
+| Login failed | After canceling the temporary authentication, the assistant reported authentication_failed. The final state's subtype is success, but is_error is true, and terminal_reason is api_error. |
+| Cancel | Send an interrupt when the server responds with a delay. If the control response is successful, the next result will be error_during_execution, with terminal_reason set to aborted_streaming. The process will exit with an exit code of 1. The status cannot be determined solely based on the control response. |
 
-选用独立的 stream-json 适配器。这组测试只覆盖只读模式。组织托管的策略或钩子仍由 CLI 管理。认证通过原 CLI 的登录或环境配置，凭据与原始帧不进入 Kavo 模型缓存。
+Choose an independent stream-json adapter. This set of tests only covers the read-only mode. Organizational management strategies or hooks are still managed by the CLI. Authentication is handled through the original CLI login or environment configuration. Secrets and credentials do not enter the Kavo model cache.
 
-## 通过 Kavo 复验
+## Retesting through Kavo
 
-[P05](../PRODUCT.md#后续执行端) · 同版本 CLI、同一台 Mac。使用空的 KAVO_DATA_DIR、临时 HOME 和只返回合成内容的本机消息服务。用 `nsh run --headless` 启动 macOS 开发宿主，再用 `nsh test --attach` 驱动界面。
+[P05](../PRODUCT.md#additional-backends) · Same version of the CLI, same Mac. Use an empty KAVO_DATA_DIR, temporary HOME, and local message services that only return synthesized content. Start the macOS development host using `nsh run --headless`, and use `nsh test --attach` to drive the interface.
 
-1. 在独立对话中打开模型选择器，选择 Claude Code、`claude-sonnet-5-6` 和 low。发送首轮，窗口显示合成回复。退出整个开发宿主，保留数据目录。
-2. 重新启动，原回复可见。发送未包含上一轮内容的追问，收到第二条回复。第三轮让本机服务延迟响应，点击停止。三轮分别收到 2、4、6 条上下文消息，使用同一线程。
-3. 暂时移走隔离的 Claude 线程目录，再次发送。窗口提示无法恢复原线程，输入框保留正文，服务没有收到第四次请求。
-4. 只读核对 SQLite。一个绑定，依次为 completed、completed、interrupted、notSent。无待处理回执，完整性检查通过。
+1. Open the model selector in a standalone dialogue, select Claude Code, `claude-sonnet-5-6`, and low. Send the first round, and the window will display a synthesized response. Exit the entire development host, and retain the data directory.
+2. Rebooted; the original reply is still visible. A follow-up question not including the previous round of content was sent, and a second reply was received. The third round caused a delay in the local service’s response; click to stop. During the three rounds, 2, 4, and 6 context messages were received, using the same thread.
+3. Please temporarily remove the isolated Claude thread directory, and then send another request. The window prompt indicates that the original thread cannot be restored. The input field retains the main text. The service has not received a fourth request.
+4. Read-only verification for SQLite. A binding, in the order of completed, completed, interrupted, notSent. No pending receipts, the integrity check passed.
 
-`sh tests/test.sh Daily.test.tsx --filter 'daily Claude:'` 另用替身覆盖三端来回交接、编辑摘录隔离、重启续聊、窄窗模型收藏、只读权限和手动压缩被拒。原生协议替身用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude` 覆盖缺失终态、错误轮次、登录失败与停止。
+`sh tests/test.sh Daily.test.tsx --filter 'daily Claude:'` Using a substitute to cover issues such as triple-handling, edited excerpts isolation, restarting the conversation, narrow window model caching, read-only permissions, and manual compression failures. The native protocol substitute is covered by `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude`, to cover missing final states, error sequences, login failures, and stops.
 
-## 云端技能调用
+## Cloud skill invocation
 
-2026-12-27 · Kavo `be3b67c` · Claude Code 2.1.358。用独立的 Kavo 数据目录和临时项目启动原生窗口，直接运行 PATH 中的 Claude Code，沿用本机[个人配置](../subsystems/APP-SERVER.md#claude-code-模型来源)。未额外设置认证变量，未修改用户配置。保留旧版生成的模型缓存后启动新版，选择器自动显示配置中的三个 5.5 模型。
+2026-12-27 · Kavo `be3b67c` · Claude Code 2.1.358. Use a separate Kavo data directory and a temporary project to launch the native window. Directly run Claude Code in the PATH. Follow the [personal configuration](../subsystems/APP-SERVER.md#claude-code-model-sources) on this machine. No additional authentication variables are set, and no changes are made to user configurations. The cached models from the older version are retained when launching the new version. The selector automatically displays the three 5.5 models configured in the settings.
 
-在项目 `.agents/skills` 下为每轮生成独立技能。随机校验值只写入对应的 `SKILL.md` 正文，要求模型原样返回。每轮只从候选选中一个技能并发送，不附加提示。
+In the project `.agents/skills`, each round generates a unique skill. The random verification value is only written into the corresponding `SKILL.md` file. The model should return in its original form. In each round, only one skill will be selected from the candidates and sent, without any additional prompts.
 
-| CLI 确认的模型 | 会话 | 校验值 | 工具调用 |
+| Model confirmed by CLI | Session | Verification value | Tool invocation |
 | --- | --- | --- | --- |
-| `claude-opus-5-5` | 新建 | 完全匹配 | 0 |
-| `claude-haiku-5-5` | 另建 | 完全匹配 | 0 |
-| `claude-sonnet-5-5` | 退出并重启 Kavo，在 Haiku 的原线程切换模型 | 完全匹配 | 0 |
+| `claude-opus-5-5` | Create new | Exact match | 0 |
+| `claude-haiku-5-5` | Separately | Exact match | 0 |
+| `claude-sonnet-5-5` | Exit and restart Kavo, in Haiku’s original thread switching model | Exact match | 0 |
 
-三轮均完成，Kavo 保存的用户消息只含技能标签。重启前后核对了原生线程 ID。隔离的 Kavo 数据库和启动日志中未发现明文凭据或服务地址。模型名以 CLI 回报为准，未独立核实云服务内部路由。
+All three wheels have been completed. The user messages saved by Kavo only contain skill tags. The native thread ID was checked before and after restarting. No plaintext credentials or service addresses were found in the isolated Kavo database or startup logs. The model names are based on CLI reports; no independent verification was conducted for the internal routes of the cloud service.
 
-`sh tests/test.sh Daily.test.tsx --filter 'daily commands: claude'` 用替身检查列模型、发送和续聊读取个人配置，忽略项目同名配置和无关环境变量。
+`sh tests/test.sh Daily.test.tsx --filter 'daily commands: claude'` Use test double to check column models, send messages, and resume the conversation. Read personal configurations, ignore configurations with the same name as other projects, and disregard irrelevant environment variables.
 
-本组只验证只读技能调用。写入见[逐次确认](#macos-窗口的逐次确认)，停用见[试用说明](../../README.md#权限与中断)。
+This group only verifies read-only skill calls. For details on writing, see [Step-by-Step Confirmation](#per-action-confirmation-in-a-macos-window); for details on deactivation, see [Trial Instructions](../../README.md#permissions-and-interruptions).
 
-## 云端图片识别
+## Cloud image recognition
 
-2026-12-27 · Claude Code 2.1.358。在空白临时项目里直接运行真实 CLI，按 Kavo 的[个人配置规则](../subsystems/APP-SERVER.md#claude-code-模型来源)读取已有连接和模型别名，沿用只读参数，加 `--no-session-persistence`。每个模型使用新的会话 ID，先核对版本、权限、空闲状态和解析后的模型 ID，再通过 stream-json 发送一条消息。
+2026-12-27 · Claude Code 2.1.358. Run the actual CLI in a blank temporary project. Read the existing connections and model aliases according to Kavo’s [Personal Configuration Rules](../subsystems/APP-SERVER.md#claude-code-model-sources). Use read-only parameters, and add `--no-session-persistence`. Each model uses a new session ID. First, check the version, permissions, idle status, and the parsed model ID. Then, send a message using stream-json.
 
-每轮生成不同的 620×170 PNG，白底黑字，随机六位数只出现在像素中。正文仅要求返回图中数字、不要调用工具、没有图片时返回指定标记。三轮的助手消息和最终返回均精确匹配各自的图片，成功结束，工具调用均为 0。CLI 确认的模型分别为 `claude-opus-5-5`、`claude-sonnet-5-5`、`claude-haiku-5-5`。未独立核实云服务内部路由。此前 `claude-sonnet-5-6` 的本机传输验证仍保留，没有对这一型号作云端识图结论。
+Each round generates a different 620×170 PNG image, with black text on a white background. The random six-digit numbers appear only within the pixels. The text should only return the numbers shown in the image; no tools should be used for this task. If there are no images, the specified marker should be returned. The assistant messages from the first three rounds and the final result both match the respective images precisely. The tool call for each round is 0. The models confirmed by the CLI are `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5`. The internal routes of the cloud service were not independently verified. The local transmission verification for `claude-sonnet-5-6` is still retained, and no conclusions regarding cloud-based image recognition have been made for this model.
 
-用 `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude` 检查解析模型、重复别名、相近但未验证的 ID、旧缓存失效与会话校验。若能力变化，更新 [IMAGE_MODELS](../../ext/kavo-native/src/claude.rs) 和[列表缓存标签](../../ext/kavo-native/src/claude/settings.rs)，保持绑定来源不变。
+Use `cargo test --locked --manifest-path ext/kavo-native/Cargo.toml claude` to check the parsed model, duplicate aliases, similar but unverified IDs, outdated cache invalidation, and conversation verification. If there are any changes in capabilities, update [IMAGE_MODELS](../../ext/kavo-native/src/claude.rs) and [List Cache Tags](../../ext/kavo-native/src/claude/settings.rs). Keep the binding source unchanged.
 
-## macOS 窗口的逐次确认
+## Per-action confirmation in a macOS window
 
-2026-12-27 · Claude Code 2.1.358 · Sonnet 5.5。用 Skydive 操作 Kavo 独立验收包。临时数据目录和空白 Git 项目，沿用个人 CLI 的云端配置。通过输入区的权限菜单选「逐次确认」，⌥P 再次打开后选中项保持。以下三轮使用同一条会话。
+2026-12-27 · Claude Code 2.1.358 · Sonnet 5.5. Use Skydive to operate the Kavo independent acceptance package. The temporary data directory and the empty Git project follow the cloud configuration of the personal CLI. Select “Confirm Step by Step” from the permissions menu in the input area. After opening ⌥P again, the selected items remain unchanged. The following three rounds use the same session.
 
-| 操作 | 实际结果 |
+| Operation | Actual results |
 | --- | --- |
-| ⇧⌘O 选择一张合成 PNG，要求识别图片代码并用 Write 新建文件 | 消息中没有答案。审批显示正确路径和图片中的十字符代码。允许一次后，回复和磁盘内容均与图片一致，没有额外换行 |
-| Read 后 Edit 替换前缀 | 审批预览含完整的旧行和新行。拒绝后没有再次申请，模型确认被拒。外部复核文件逐字节未变 |
-| 请求执行 pwd，待审批时点停止 | 显示命令和访问范围。停止后按钮消失，收到已停止状态 |
+| ⇧⌘O Select a composite PNG file. It is required to identify the image code and create a new file using Write. | The message does not contain any answers. The approval shows the correct path and the ten-character codes in the image. After allowing it, both the reply and the disk content are consistent with the image, without any additional line breaks. |
+| After reading, edit and replace the prefix. | Approval preview includes both the complete old lines and new lines. After rejection, there is no reapplication; the model confirmation indicates rejection. The external review file remains unchanged byte by byte. |
+| Request execution: pwd. Stop at the approval point. | Display commands and access scope. The button disappears after stopping; the status is marked as stopped. |
 
-只读核对本次临时库，三轮依次为 completed、completed、interrupted，待处理回执 0，完整性检查通过。第二轮的 completed 指对话正常结束，工具仍为拒绝。归档再恢复、移除项目再添加后会话编号和记录保持一致。离线用 `sh tests/test.sh Daily.test.tsx --filter "daily Claude"` 验证并发请求按各自的原编号应答。
+The read-only check for this temporary library shows that the status is completed, completed, and interrupted, respectively. The pending receipt is 0, and the integrity check is passed. The completed status in the second round indicates that the conversation has ended normally, but the tool still rejects the request. After archiving and removing items, the conversation number and records will remain consistent. For offline use, use `sh tests/test.sh Daily.test.tsx --filter "daily Claude"` to verify that concurrent requests are responded to according to their original numbers.
