@@ -296,6 +296,7 @@ test("excerpt: capture the selected terminal output and keep it after more outpu
   expect(app.shows("terminal-quote-1")).toBe(false);
   await app.press("received [alpha]");
   await line(app, "later");
+  expect(app.value("message")).toBe("原会话");
   await app.waitFor("received [later]");
   await app.press("收起终端");
   await app.press("quote-chip-1");
@@ -318,7 +319,6 @@ test("excerpt: a split terminal identifies its own selection and returns typing 
   await app.press("terminal-quote-2");
   await app.waitFor("quote-chip-1");
   expect(app.texts("quote-chip-1")).toEqual(["终端 2 · 第 1 行"]);
-  await app.wait(90);
   await app.keyboard.press("x");
   expect(app.value("message")).toBe("原会话x");
   await app.press("quote-chip-1");

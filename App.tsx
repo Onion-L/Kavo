@@ -507,7 +507,9 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   function resume() {
     drawer.set(false);
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(focusEditor);
+    frame = requestAnimationFrame(() => {
+      if (!app.chat()?.terminal.focused()) focusEditor();
+    });
   }
   cleanup(() => cancelAnimationFrame(frame));
   const nav = navigation(app, resume, canvasWidth, (query, target) => finder()?.open("chat", query, target));
@@ -565,7 +567,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
     if (chat !== app.chat() || app.managing() || nav.modal() || overlay() || captured() || quit.pending() || quoteOpen()) return false;
     if (!appendExcerpts(chat, parts)) return false;
     finder()?.close();
-    resume();
+    cancelAnimationFrame(frame);
+    focusEditor();
     return true;
   }
   function canFillPrompt(c: Chat) {
@@ -726,10 +729,8 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay() || captured()}
                   hide={() => toggleTerminal(c().chat)}
                   resume={() => {
-                    drawer.set(false);
-                    cancelAnimationFrame(frame);
+                    resume();
                     focusEditor();
-                    frame = requestAnimationFrame(focusEditor);
                   }}
                 />
               </If>
