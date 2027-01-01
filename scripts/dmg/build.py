@@ -17,6 +17,7 @@ ICONS = {"Kavo.app": (130, 182), "应用程序": (510, 182)}
 
 
 def verify(output, mount):
+    mount.mkdir()
     subprocess.run(
         ["diskutil", "image", "attach", "--readOnly", "--nobrowse", "--mountPoint", mount, output],
         check=True, stdout=subprocess.DEVNULL,

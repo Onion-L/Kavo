@@ -69,6 +69,31 @@ test("macOS packaging passes the executable first to lipo and rejects an Intel-o
   }
 }, 30000);
 
+test("DMG verification prepares an empty read-only mount and ejects on invalid contents", () => {
+  execFileSync("python3", ["-I", "-c", `
+import runpy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+with patch.dict("sys.modules", {"dmgbuild": Mock(), "ds_store": Mock()}):
+    verify = runpy.run_path("scripts/dmg/build.py")["verify"]
+
+with TemporaryDirectory() as directory, patch("subprocess.run") as run:
+    mount = Path(directory) / "mounted"
+    def diskutil(args, **options):
+        if args[1] == "image":
+            assert "--readOnly" in args and "--nobrowse" in args
+            assert args[args.index("--mountPoint") + 1] == mount
+            assert mount.is_dir() and not any(mount.iterdir()), "missing or occupied DMG mount point"
+    run.side_effect = diskutil
+    with TestCase().assertRaises(FileNotFoundError):
+        verify("fixture.dmg", mount)
+    run.assert_called_with(["diskutil", "eject", mount], check=True)
+`]);
+});
+
 test("only a tag build that passed signing and notarization can reach the draft", () => {
   const workflow = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
   const { build, sign, draft } = workflow.jobs;
