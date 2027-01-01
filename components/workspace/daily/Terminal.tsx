@@ -26,17 +26,12 @@ function Screen(p: { term: Chat["terminal"]; pane: Pane; blocked: boolean; onExc
   const enabled = () => pane.running() && !pane.stopping() && !p.blocked;
   let view: TerminalRef | undefined;
   let attached: (() => void) | undefined;
-  let frame = 0;
 
   function focus() {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      if (enabled() && term.active() === pane && term.open()) view?.focus();
-    });
+    if (enabled() && term.active() === pane && term.open()) view?.focus();
   }
 
   cleanup(() => {
-    cancelAnimationFrame(frame);
     attached?.();
     term.focusChanged(pane, false);
   });

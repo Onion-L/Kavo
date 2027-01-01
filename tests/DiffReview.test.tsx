@@ -319,6 +319,7 @@ async function queueReview(name: string) {
   await app.keyboard.press("mod+n");
   await app.waitUntil(() => app.value("message") === "");
   await app.keyboard.press("alt+m");
+  await app.waitFor("codex-filter");
   await app.press("codex-filter");
   await app.waitFor("model-other-folder");
   await app.press("model-other-folder");

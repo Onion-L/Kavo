@@ -19,9 +19,11 @@ async function openCodeChat() {
   await configureProviderFixtures(app, ["codex", "opencode"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
+  await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
   await app.waitFor("context-meter", { state: "gone" });
   await app.waitFor("message");
   await app.press("model-picker");
+  await app.waitFor("opencode-filter");
   await app.press("opencode-filter");
   await app.waitFor("model-local/basic");
   await app.press("model-local/basic");

@@ -501,12 +501,13 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
   });
   let editor: ComposerRef | undefined;
   let frame = 0;
+  function focusEditor() {
+    if (app.chat() && !nav.modal() && !overlay() && !captured() && !quit.pending() && !finder()?.request()) editor?.focus();
+  }
   function resume() {
     drawer.set(false);
     cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      if (app.chat() && !nav.modal() && !overlay() && !quit.pending() && !finder()?.request()) editor?.focus();
-    });
+    frame = requestAnimationFrame(focusEditor);
   }
   cleanup(() => cancelAnimationFrame(frame));
   const nav = navigation(app, resume, canvasWidth, (query, target) => finder()?.open("chat", query, target));
@@ -724,7 +725,12 @@ function Workspace(p: { app: Daily; quit: ReturnType<typeof createQuit> }) {
                   max={terminalRoom(c().chat, height())}
                   blocked={quit.pending() || app.managing() || !!nav.modal() || overlay() || captured()}
                   hide={() => toggleTerminal(c().chat)}
-                  resume={resume}
+                  resume={() => {
+                    drawer.set(false);
+                    cancelAnimationFrame(frame);
+                    focusEditor();
+                    frame = requestAnimationFrame(focusEditor);
+                  }}
                 />
               </If>
             )}
