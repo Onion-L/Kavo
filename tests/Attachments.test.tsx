@@ -12,8 +12,10 @@ async function editor(source: "codex" | "opencode" | "claude", model: string) {
   await configureProviderFixtures(app, source === "claude" ? ["codex", "opencode", "claude"] : ["codex", "opencode"]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
+  await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
   await app.waitFor("message");
   await app.keyboard.press("alt+m");
+  await app.waitFor(source + "-filter");
   await app.press(source + "-filter");
   await app.waitFor("model-" + model);
   await app.press("model-" + model);

@@ -8,9 +8,11 @@ async function openQuestions(prompt = "structured-input", source: "codex" | "ope
   await configureProviderFixtures(app, source === "codex" ? ["codex"] : ["codex", source]);
   await app.hover("project-no-project");
   await app.press("new-standalone");
+  await app.waitUntil(() => app.accessibility("Add project")?.disabled === false);
   await app.waitFor("message");
   if (source !== "codex") {
     await app.keyboard.press("alt+m");
+    await app.waitFor(source + "-filter");
     await app.press(source + "-filter");
     const item = "model-local/basic";
     await app.waitFor(item);

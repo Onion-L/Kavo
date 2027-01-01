@@ -41,15 +41,20 @@ function Flow() {
   }
   async function openCode(standalone: boolean) {
     app.setCommand(path() + "/acp.py", "opencode");
-    app.setCommand("/missing-test-codex");
-    const project = app.projects().find((p) => p.path === path());
-    const created = await (standalone ? app.standalone() : project ? app.create(project) : app.add(path()));
-    if (!created) return;
-    if (standalone && !soloId) soloId = c().id;
-    count = app.sessions().length;
-    fresh.set(true);
-    await app.loadProvider(c(), "opencode");
-    app.apply(c(), "local/basic", "", "opencode");
+    const codex = app.providerCommand("codex")();
+    try {
+      app.setCommand("/missing-test-codex");
+      const project = app.projects().find((p) => p.path === path());
+      const created = await (standalone ? app.standalone() : project ? app.create(project) : app.add(path()));
+      if (!created) return;
+      if (standalone && !soloId) soloId = c().id;
+      count = app.sessions().length;
+      fresh.set(true);
+      await app.loadProvider(c(), "opencode");
+      app.apply(c(), "local/basic", "", "opencode");
+    } finally {
+      app.setCommand(codex);
+    }
   }
   const body = () => (
     <View class="flex-1">

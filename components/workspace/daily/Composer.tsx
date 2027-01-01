@@ -286,7 +286,10 @@ export function Composer(p: {
   const queueModelAnchor = signal<ViewRef>();
   const composing = signal(false);
   let committed = -Infinity;
+  const isCurrent = () => app.chat() === chat;
   let input: ComposerRef;
+  let editorHandle: ComposerRef | undefined;
+  let awaitingFocus = untracked(isCurrent);
   let selection: { start: number; end: number } | undefined;
   let composer!: ViewRef;
   let attachmentButton: ViewRef | undefined;
@@ -296,7 +299,6 @@ export function Composer(p: {
     else if (!chat.handoff() && codex.quota().length) setMenu("context", true);
     else p.openLimits();
   }, () => permissionModes(app, chat).length > 1);
-  const isCurrent = () => app.chat() === chat;
   let resetOnSwitch = false;
   const showInput = linkedSignal(() => isCurrent() || !resetOnSwitch);
   effect(() => {
@@ -304,20 +306,35 @@ export function Composer(p: {
     const frame = requestAnimationFrame(() => showInput.set(true));
     return () => cancelAnimationFrame(frame);
   });
+  function requestInputFocus() {
+    if (!focused()) awaitingFocus = true;
+    input.focus();
+  }
+  function onEditorFocus(active: boolean) {
+    focused.set(active);
+    if (!active) return;
+    if (awaitingFocus) {
+      awaitingFocus = false;
+      return;
+    }
+    menu.set(undefined);
+  }
   function register(node: ComposerRef) {
     resetOnSwitch = false;
     selection = undefined;
     input = node;
-    if (isCurrent()) p.editor(node);
+    editorHandle = { focus: requestInputFocus, setSelection: (offset) => node.setSelection(offset) };
+    if (isCurrent()) p.editor(editorHandle);
   }
   effect(() => {
-    if (isCurrent() && input && !resetOnSwitch) p.editor(input);
+    if (isCurrent() && editorHandle && !resetOnSwitch) p.editor(editorHandle);
   });
   function edit(value: string) {
     if (!isCurrent()) {
       chat.editDraft(value);
       return;
     }
+    if (menu()) menu.set(undefined);
     resetOnSwitch = true;
     const before = chat.draft();
     const linked = !before && !composing() ? linkedPrompt(value) : undefined;
@@ -361,7 +378,7 @@ export function Composer(p: {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (!p.blocked && !menu() && app.chat() === chat) {
-        input.focus();
+        requestInputFocus();
         if (caret !== undefined) input.setSelection(caret);
       }
     });
@@ -378,6 +395,7 @@ export function Composer(p: {
       queueModelAnchor.set(undefined);
     }
     if (open) {
+      cancelAnimationFrame(frame);
       files.close();
       slash.close();
       modelByButton.set(byButton);
@@ -728,10 +746,7 @@ export function Composer(p: {
                 }}
                 onChange={(e) => edit(e.value)}
                 onCompositionChange={(e) => compose(e.composing)}
-                onFocus={() => {
-                  focused.set(true);
-                  menu.set(undefined);
-                }}
+                onFocus={() => onEditorFocus(true)}
                 onBlur={() => focused.set(false)}
                 onSubmit={submit}
               />
@@ -747,7 +762,7 @@ export function Composer(p: {
             maxSize={fileLimit}
             edit={edit}
             compose={compose}
-            focus={(active) => { focused.set(active); if (active) menu.set(undefined); }}
+            focus={onEditorFocus}
             size={content.set}
             paste={(e) => paste(e.files.map((f) => new File([f.data], f.name, { type: f.mime })), e.tooLarge.length, e.uris.length)}
             enter={focused() && !p.blocked && !menu() && !composing() &&
