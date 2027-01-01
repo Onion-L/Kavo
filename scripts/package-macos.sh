@@ -20,7 +20,7 @@ test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
 test "$(plutil -extract CFBundleVersion raw "$plist")" = "$GITHUB_RUN_NUMBER"
 test -s "$app/Contents/Resources/AppIcon.icns"
 test -x "$app/Contents/MacOS/Kavo"
-lipo -verify_arch arm64 "$app/Contents/MacOS/Kavo"
+lipo "$app/Contents/MacOS/Kavo" -verify_arch arm64
 
 {
   echo "Kavo $TAG (build $GITHUB_RUN_NUMBER), macOS arm64, ad hoc signed"
