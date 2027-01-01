@@ -27,6 +27,48 @@ test("a branch push or malformed release tag cannot select a package version", (
   }
 });
 
+test("macOS packaging passes the executable first to lipo and rejects an Intel-only app", () => {
+  const fixture = `
+    nsh() {
+      if [[ "$1" == --version ]]; then echo fixture; return; fi
+      local app="\${!#}/Kavo.app"
+      local plist="$app/Contents/Info.plist"
+      mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+      echo icon > "$app/Contents/Resources/AppIcon.icns"
+      plutil -create xml1 "$plist"
+      plutil -insert CFBundleExecutable -string Kavo "$plist"
+      plutil -insert CFBundleIdentifier -string app.kavo.desktop "$plist"
+      plutil -insert CFBundleShortVersionString -string "$VERSION" "$plist"
+      plutil -insert CFBundleVersion -string "$GITHUB_RUN_NUMBER" "$plist"
+      echo 'int main(void) {return 0;}' | xcrun clang -arch "$ARCH" -x c - -o "$app/Contents/MacOS/Kavo"
+      codesign --force --sign - "$app"
+    }
+    lipo() {
+      [[ -f "$1" ]] || { echo "Expected the input file before -verify_arch" >&2; return 1; }
+      touch "$RUNNER_TEMP/checked-arch"
+      command lipo "$@"
+    }
+    source "$0"
+  `;
+  for (const arch of ["arm64", "x86_64"]) {
+    const cwd = mkdtempSync(join(tmpdir(), "kavo package-"));
+    try {
+      const result = spawnSync("bash", ["-c", fixture, "scripts/package-macos.sh"], {
+        env: {
+          PATH: process.env.PATH, HOME: cwd, RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(process.env.HOME, ".rustup"),
+          RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN, RUNNER_TEMP: cwd, ARCH: arch,
+          GITHUB_EVENT_NAME: "push", GITHUB_RUN_NUMBER: "1", TAG: "v0.1.0", VERSION: "0.1.0",
+        },
+      });
+      expect(result.status, result.stderr.toString()).toBe(arch === "arm64" ? 0 : 1);
+      expect(existsSync(join(cwd, "checked-arch"))).toBe(true);
+      expect(existsSync(join(cwd, "release/SHA256SUMS"))).toBe(arch === "arm64");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }
+}, 30000);
+
 test("only a tag build that passed signing and notarization can reach the draft", () => {
   const workflow = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
   const { build, sign, draft } = workflow.jobs;
