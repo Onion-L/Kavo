@@ -9,7 +9,7 @@ A native Mac workspace for coding agents.
 [**Download for Mac**](https://github.com/Onion-L/Kavo/releases) &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Docs](docs/subsystems/WORKSPACE.md)
 
 <a href="./.github/readme/workspace-full.png">
-  <img src="./.github/readme/workspace-full.png" width="100%" alt="Kavo on macOS showing a sample conversation about duplicate payments, with project sessions on the left and a Git change summary on the right.">
+  <img src="./.github/readme/workspace-full.png" width="100%" alt="Kavo on macOS with project sessions on the left, a sample conversation about duplicate payments in the center, and the Git diff for payments.ts on the right.">
 </a>
 
 </div>
