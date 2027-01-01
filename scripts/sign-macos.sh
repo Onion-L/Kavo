@@ -35,7 +35,11 @@ if [[ ! $identity =~ ^[A-F0-9]{40}$ ]]; then
   echo "Expected one valid Developer ID Application identity for the configured team" >&2
   exit 1
 fi
-codesign --keychain "$keychain" --force --options runtime --timestamp --sign "$identity" "$app"
+if ! security find-identity -v -p codesigning | grep -F " $identity " >/dev/null; then
+  echo "The imported Developer ID is missing from the keychain search list" >&2
+  exit 1
+fi
+codesign --force --options runtime --timestamp --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --norsrc --keepParent "$app" "$work/$archive"
 notarize "$work/$archive" "$app"
@@ -54,7 +58,7 @@ dmg="$out/$image"
   umask 022
   "$RUNNER_TEMP/dmg-tools/bin/python" -I "$GITHUB_WORKSPACE/scripts/dmg/build.py" "$verified" "$dmg"
 )
-codesign --keychain "$keychain" --force --timestamp --sign "$identity" --identifier app.kavo.desktop.dmg "$dmg"
+codesign --force --timestamp --sign "$identity" --identifier app.kavo.desktop.dmg "$dmg"
 codesign --verify --strict "$dmg"
 notarize "$dmg" "$dmg"
 codesign --verify --strict "$dmg"

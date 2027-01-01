@@ -108,6 +108,7 @@ jobs:
           rm "$work/identity.p12"
           unset APPLE_CERTIFICATE_BASE64 APPLE_CERTIFICATE_PASSWORD
           security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain"
           xcrun notarytool store-credentials kavo-notary --keychain "$keychain" \
             --apple-id "${APPLE_ID:?}" --team-id "${APPLE_TEAM_ID:?}" --password "${APPLE_APP_SPECIFIC_PASSWORD:?}"
           unset APPLE_APP_SPECIFIC_PASSWORD APPLE_ID

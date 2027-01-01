@@ -193,6 +193,7 @@ test("only a tag build that passed signing and notarization can reach the draft"
 });
 
 function sign(fault) {
+  const step = release.jobs.sign.steps.find((item) => item.env?.APPLE_CERTIFICATE_BASE64);
   const cwd = mkdtempSync(join(tmpdir(), "kavo-sign-"));
   const archive = "Kavo-v0.1.0-alpha.1-macos-arm64.zip";
   const image = archive.replace(".zip", ".dmg");
@@ -214,10 +215,36 @@ function sign(fault) {
     writeFileSync(join(input, "BUILD.txt"), "Kavo v0.1.0-alpha.1 (build 1), macOS arm64, ad hoc signed\nSource: original\n");
     writeFileSync(join(input, "SHA256SUMS"), execFileSync("shasum", ["-a", "256", archive, "BUILD.txt"], { cwd: input }));
     const fixture = `
-      umask 077
-      security() { echo '1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Developer ID Application: Test (TEAM)"'; }
+      security() {
+        case "$1" in
+          create-keychain) touch "$keychain" ;;
+          set-keychain-settings|unlock-keychain|set-key-partition-list) test -f "$keychain" ;;
+          import) test -s "$2" && touch "$RUNNER_TEMP/imported" ;;
+          list-keychains)
+            test "$*" = "list-keychains -d user -s $keychain"
+            test -f "$keychain"
+            touch "$RUNNER_TEMP/searchable" ;;
+          find-identity)
+            test -f "$RUNNER_TEMP/imported"
+            if [[ "$*" != *"$keychain" ]] && [[ ! -f "$RUNNER_TEMP/searchable" || "$FAULT" == hidden ]]; then
+              return 0
+            fi
+            echo '1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Developer ID Application: Test (TEAM)"' ;;
+          delete-keychain) touch "$RUNNER_TEMP/deleted" ;;
+          *) exit 1 ;;
+        esac
+      }
+      bash() (
+        test "$1" = scripts/sign-macos.sh
+        test "$2" = "$keychain"
+        source "$GITHUB_WORKSPACE/$1" "$2"
+      )
       codesign() {
         if [[ "$1" == --verify ]]; then return; fi
+        if [[ ! -f "$RUNNER_TEMP/searchable" ]]; then
+          echo "no identity found" >&2
+          exit 1
+        fi
         [[ "$*" == *"--timestamp --sign AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"* ]]
         if [[ "$*" == *.dmg ]]; then
           [[ "$*" == *"--identifier app.kavo.desktop.dmg"* ]]
@@ -229,6 +256,7 @@ function sign(fault) {
       }
       xcrun() {
         case "$1 $2" in
+          "notarytool store-credentials") test "$5" = "$keychain" ;;
           "notarytool submit")
             test -f "$RUNNER_TEMP/signed"
             test -s "$3"
@@ -260,15 +288,18 @@ function sign(fault) {
         fi
       }
     `;
-    const result = spawnSync("bash", ["-c", fixture + readFileSync("scripts/sign-macos.sh", "utf8"), "sign", "test.keychain"], {
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", fixture + step.run], {
       cwd,
       env: {
         PATH: "/usr/bin:/bin", RUNNER_TEMP: cwd, GITHUB_REF_NAME: "v0.1.0-alpha.1", GITHUB_RUN_NUMBER: "1",
         GITHUB_WORKSPACE: process.cwd(), GITHUB_SHA: "original", APPLE_TEAM_ID: fault === "identity" ? "OTHER" : "TEAM",
+        APPLE_CERTIFICATE_BASE64: "Zml4dHVyZQ==", APPLE_CERTIFICATE_PASSWORD: "fixture",
+        APPLE_ID: "fixture", APPLE_APP_SPECIFIC_PASSWORD: "fixture",
         DMG_RESULT: fault === "dmg-rejected" ? "Invalid" : "Accepted",
         RESULT: fault === "rejected" ? "Invalid" : "Accepted", FAULT: fault,
       },
     });
+    expect(existsSync(join(cwd, "deleted"))).toBe(true);
     if (!fault) {
       expect(result.status, result.stderr.toString()).toBe(0);
       expect(readFileSync(join(output, "BUILD.txt"), "utf8")).toContain("Notarization: example");
@@ -277,6 +308,7 @@ function sign(fault) {
       execFileSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: output });
     } else {
       expect(result.status).not.toBe(0);
+      if (fault === "identity" || fault === "hidden") expect(existsSync(join(cwd, "signed"))).toBe(false);
       expect(existsSync(join(output, "SHA256SUMS"))).toBe(false);
     }
   } finally {
@@ -284,8 +316,12 @@ function sign(fault) {
   }
 }
 
+test("signing requires a searchable team identity and cleans up after success or failure", () => {
+  for (const fault of ["", "identity", "hidden"]) sign(fault);
+});
+
 test("both the app and the DMG must pass notarization, stapling and Gatekeeper before checksums", () => {
-  for (const fault of ["", "identity", "rejected", "invalid-ticket", "denied", "dmg-rejected", "invalid-dmg-ticket", "dmg-denied"]) sign(fault);
+  for (const fault of ["rejected", "invalid-ticket", "denied", "dmg-rejected", "invalid-dmg-ticket", "dmg-denied"]) sign(fault);
 });
 
 function draft(tag, { moved = false, exists = false, corrupt, unsigned = false, missingTicket = false } = {}) {
