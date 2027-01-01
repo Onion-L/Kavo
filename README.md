@@ -1,36 +1,59 @@
+<div align="center">
+
+<img src="assets/kavo/app-icon.svg" alt="Kavo icon" width="88" />
+
 # Kavo
 
-Kavo brings local AI coding assistants into one workspace. Draft tasks, review permission requests, inspect results, and pick up interrupted work.
+A native Mac workspace for coding agents.
 
-## Try Kavo on macOS
+[**Download for Mac**](https://github.com/Onion-L/Kavo/releases) &nbsp;·&nbsp; [Get started](#get-started) &nbsp;·&nbsp; [Docs](docs/subsystems/WORKSPACE.md)
 
-Set up the tools listed in the build configuration, install the locked dependencies, and start the desktop app with the development script. To send a message, you need a trusted local assistant, an active login, and an available model. Check compatibility against the configuration, backend validation, and local detection results.
+<a href="./.github/readme/workspace-full.png">
+  <img src="./.github/readme/workspace-full.png" width="100%" alt="Kavo on macOS showing a sample conversation about duplicate payments, with project sessions on the left and a Git change summary on the right.">
+</a>
 
-For your first session, use a disposable directory and synthetic content. Check the billing account in the assistant, then verify the backend, directory, and permissions in Kavo. Start with a short question that needs no tools. Deny one file edit, allow another, then reopen the session and check the results. Live requests may consume your quota.
+</div>
 
-Grok Build uses the SDK by default. You can select the legacy Grok CLI separately in backend settings. Each requires its own login and can only resume its own conversations.
+Run agents in parallel and review each diff alongside the conversation that led to it. For a second opinion, annotate a line and [ask another agent](docs/subsystems/APP-SERVER.md#cross-backend-handoffs) to review it with just the context you choose.
 
-## Common tasks
+## Get started
 
-| Question | Start here |
+The alpha runs on **Apple silicon Macs**. Both the app and disk image are signed with Developer ID and notarized by Apple. Some controls are in Chinese.
+
+1. [Download the DMG from Releases](https://github.com/Onion-L/Kavo/releases), open it, and drag Kavo to Applications.
+2. [Set up a coding agent](docs/subsystems/APP-SERVER.md#model-sources) on your Mac and sign in. In Kavo, press <kbd>⌘</kbd> <kbd>,</kbd> and check its path and version under **Providers**.
+3. Open a project, pick a model, and check the folder and permissions. Try a read-only question first.
+
+> Find the code that handles retries. Which test would fail if a request ran twice?
+
+Kavo uses your existing account. Requests can count against your quota, and [permissions vary by agent](docs/subsystems/APPROVALS.md#permission-choices).
+
+## Working across sessions
+
+| Task | How to do it |
 | --- | --- |
-| Can multiple tasks change the same files? | [Projects, forks, and rollback](docs/subsystems/PROJECTS.md) |
-| How do I queue follow-ups, annotate changes, or run terminals in parallel? | [Workspace](docs/subsystems/WORKSPACE.md) |
-| What gets shared when I switch models or backends? | [Execution and handoffs](docs/subsystems/APP-SERVER.md) |
-| What requires confirmation, and what should I check after stopping a task? | [Permissions and interruptions](docs/subsystems/APPROVALS.md) |
+| Try two fixes at once | Give each agent a [separate Git worktree](docs/subsystems/WORKSPACE.md#git-worktrees). A read-only reviewer can share a directory with an agent making edits. |
+| Line up the next test | [Queue a follow-up](docs/subsystems/WORKSPACE.md#queuing-and-adding-input-immediately) with its own files, notes, and model. Edit it while the current task runs. |
+| Find a past decision | Press <kbd>⌘</kbd> <kbd>K</kbd> to [search projects and conversations](docs/subsystems/WORKSPACE.md#creating-and-finding-sessions) and jump to the matching passage. |
+| Revisit an earlier edit | Open the [saved diff for that turn](docs/subsystems/PROJECTS.md#per-turn-diffs), even after the file has changed again. |
 
-## Permissions and interruptions
+<details>
+<summary><strong>Permissions, stopping, and local history</strong></summary>
 
-Grant the minimum permissions needed. For read-only work, verify that the session is in read-only mode. Before approving an action, review the full command, working directory, network access, and any access outside the project. Terminals and project scripts run with your local user privileges, even in a read-only chat.
+Check the command, directory, and access requested before approving an action. Local terminals and project scripts run with your user privileges, even in a read-only chat. Some agents can run tools directly under their own local settings.
 
-Stopping a task leaves existing changes in place. If the outcome is unclear, check the original session, files, and processes before retrying. If saving fails, keep the window open, preserve the original data, and check available space and access permissions.
+[Stopping a task](docs/subsystems/APPROVALS.md#stopping) leaves existing changes in place. If the outcome is unknown, check the session, files, and processes before retrying. If saving fails, keep the window open and preserve the original data.
 
-## Local records
+Treat [local history](docs/subsystems/PROJECTS.md#saving-and-reopening), attachments, tool output, and recovery copies as sensitive. Before moving or deleting them, stop all tasks, quit Kavo, and verify your backup. Manage provider history and remote copies separately.
 
-Treat conversations, attachments, tool output, historical diffs, and recovery copies as sensitive. Before moving or deleting data, stop all tasks, quit the app completely, and verify that you can read the backup. Clean up project files, app records, backend history, and remote copies separately.
+</details>
 
-## Contributing
+## Build from source
 
-[Product acceptance scope](docs/PRODUCT.md#acceptance-scope) · [Interaction design](DESIGN.md) · [Architecture](docs/ARCHITECTURE.md) · [Development and maintenance](docs/DEVELOPMENT.md) · [Project rules](AGENTS.md)
+Install Xcode Command Line Tools, [Rust](https://rustup.rs/), [Bun](https://bun.sh/), and [Native Shell](https://github.com/longbridge/nsh/releases/tag/v0.11.1) on your Mac.
 
-The documentation describes requirements. Verify actual capabilities against the source, tests, and results in the target environment.
+1. Clone this repository and open the project directory.
+2. Run `bun install --frozen-lockfile` to install dependencies.
+3. Run `bun run dev` to launch Kavo.
+
+[Development guide](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](DESIGN.md) · [Acceptance criteria](docs/PRODUCT.md#acceptance-scope) · [Project rules](AGENTS.md)

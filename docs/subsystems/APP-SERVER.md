@@ -2,6 +2,8 @@
 
 ## Model sources
 
+Install the agent on your Mac and sign in with the account you want to use. Open **Settings → Providers** in Kavo, check the detected program and version, then select a model in a new session.
+
 Get model choices only from backends the user trusts. Separate choices by account, program, and configuration source. Distinguish previous selections, current detection results, and confirmation for this turn. Verify program discovery, the model list, authentication, and available quota independently. Users must be able to check the billing account.
 
 Check the model, reasoning effort, and permissions together. When a choice becomes invalid, explain why, keep the draft, and prompt the user to choose again. Never silently substitute an option with different costs or permissions. Late results must never overwrite information from another source. Detection must neither start tasks nor include conversation content.
@@ -18,7 +20,13 @@ Use the same identity and service for model queries, sending, and recovery. Dist
 
 ### Other local assistants
 
-GLM Agent uses the community-maintained backend of the same name. Distinguish its Coding Plan login from other Zhipu API accounts. Model detection may create an empty session in an isolated directory but must never send a prompt. Kimi Code, Antigravity, Grok Build, and Pi each use their own local login and model sources. Distinguish identically named models and original threads by backend. The Grok Build SDK and legacy CLI have independent logins, models, and threads. Changing the default entry point must preserve existing session bindings. When Kimi Code's primary agent explicitly records failure for the current turn, a normal completion signal cannot override it. Handle Antigravity choice questions separately from tool authorization. Pi may retry after an intermediate run ends. Retain the task and write protection until the final completion notice arrives.
+GLM Agent uses the community-maintained backend of the same name. Distinguish its Coding Plan login from other Zhipu API accounts. Model detection may create an empty session in an isolated directory but must never send a prompt. Kimi Code, Antigravity, Grok Build, and Pi each use their own local login and model sources. Distinguish identically named models and original threads by backend. When Kimi Code's primary agent explicitly records failure for the current turn, a normal completion signal cannot override it. Handle Antigravity choice questions separately from tool authorization. Pi may retry after an intermediate run ends. Retain the task and write protection until the final completion notice arrives.
+
+### Grok Build
+
+Kavo uses the Grok Build SDK by default. With Bun and Node.js 22.13 or later installed, run `bun run setup:grok` and then `bun run login:grok` from the repository root. Finish signing in through your browser.
+
+You can select the legacy Grok CLI in **Settings → Providers**. The SDK and CLI have independent logins, models, and threads. Changing the default entry point must preserve existing session bindings.
 
 For Grok Build SDK models with multi-parameter variants, adjust context, reasoning effort, and fast or thinking modes independently. Changing one parameter must preserve other selections and produce a complete combination the backend supports. Use the variant reported by the backend for defaults. Verify the actual combination before sending. Never present a flat list of combinations as one reasoning level or silently select another combination.
 
