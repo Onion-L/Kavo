@@ -29,6 +29,7 @@ test("a branch push or malformed release tag cannot select a package version", (
 
 test("macOS packaging passes the executable first to lipo and rejects an Intel-only app", () => {
   const fixture = `
+    rustc() { echo fixture; }
     nsh() {
       if [[ "$1" == --version ]]; then echo fixture; return; fi
       local app="\${!#}/Kavo.app"
@@ -55,8 +56,7 @@ test("macOS packaging passes the executable first to lipo and rejects an Intel-o
     try {
       const result = spawnSync("bash", ["-c", fixture, "scripts/package-macos.sh"], {
         env: {
-          PATH: process.env.PATH, HOME: cwd, RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(process.env.HOME, ".rustup"),
-          RUSTUP_TOOLCHAIN: process.env.RUSTUP_TOOLCHAIN, RUNNER_TEMP: cwd, ARCH: arch,
+          PATH: process.env.PATH, HOME: cwd, RUNNER_TEMP: cwd, ARCH: arch,
           GITHUB_EVENT_NAME: "push", GITHUB_RUN_NUMBER: "1", TAG: "v0.1.0", VERSION: "0.1.0",
         },
       });
