@@ -122,6 +122,12 @@ pub struct Entry {
     directory: bool,
 }
 
+#[derive(JsObject)]
+pub struct ImageFiles {
+    files: Vec<String>,
+    truncated: bool,
+}
+
 #[derive(Default, JsObject)]
 pub struct Changes {
     branch: String,
@@ -295,6 +301,153 @@ fn entries(path: &str, identity: &str, folder: &str) -> Result<Vec<Entry>, Strin
     Ok(result)
 }
 
+fn is_logo_image(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".png", ".jpg", ".jpeg", ".jfif", ".webp", ".svg", ".icns"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
+}
+
+fn logo_match_tier(path: &str, needle: &str) -> Option<u8> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    if name.starts_with(needle) {
+        Some(0)
+    } else if name.contains(needle) {
+        Some(1)
+    } else if path.to_lowercase().contains(needle) {
+        Some(2)
+    } else {
+        None
+    }
+}
+
+fn logo_name_rank(path: &str) -> u8 {
+    let name = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
+    if matches!(
+        stem,
+        "logo" | "icon" | "favicon" | "app-icon" | "brand" | "mark"
+    ) || stem.contains("logo")
+        || stem.contains("icon")
+        || stem.contains("favicon")
+    {
+        0
+    } else {
+        1
+    }
+}
+
+const IMAGE_RESULT_LIMIT: usize = 200;
+
+fn image_files(path: &str, identity: &str, query: &str) -> Result<ImageFiles, String> {
+    let root = verify(path, identity)?;
+    let needle = query.trim().to_lowercase();
+    let mut folders = std::collections::VecDeque::from([String::new()]);
+    let mut matches = Vec::new();
+    let mut remaining = 32_768;
+    let mut directories = 2_048;
+    let mut truncated = false;
+    while let Some(folder) = folders.pop_front() {
+        if remaining == 0 {
+            truncated = true;
+            break;
+        }
+        let Ok(dir) = resolve_in(&root, &folder, true) else {
+            continue;
+        };
+        let Ok(list) = fs::read_dir(dir) else {
+            continue;
+        };
+        for item in list {
+            if remaining == 0 {
+                truncated = true;
+                break;
+            }
+            remaining -= 1;
+            let Ok(entry) = item else { continue };
+            let (Ok(name), Ok(kind)) = (entry.file_name().into_string(), entry.file_type()) else {
+                continue;
+            };
+            if name.starts_with('.') || name.contains(['\r', '\n']) {
+                continue;
+            }
+            let relative = if folder.is_empty() {
+                name.clone()
+            } else {
+                format!("{folder}/{name}")
+            };
+            if kind.is_file() && is_logo_image(&name) {
+                if let Some(tier) = logo_match_tier(&relative, &needle) {
+                    matches.push((tier, relative));
+                }
+            } else if kind.is_dir()
+                && !matches!(
+                    name.as_str(),
+                    "node_modules" | "target" | "vendor" | "dist" | "build"
+                )
+            {
+                if directories > 0 {
+                    directories -= 1;
+                    folders.push_back(relative);
+                } else {
+                    truncated = true;
+                }
+            }
+        }
+    }
+    verify(path, identity)?;
+    matches.sort_by_cached_key(|(tier, entry)| {
+        (
+            *tier,
+            entry.matches('/').count(),
+            logo_name_rank(entry),
+            entry.to_lowercase(),
+            entry.clone(),
+        )
+    });
+    if matches.len() > IMAGE_RESULT_LIMIT {
+        truncated = true;
+        matches.truncate(IMAGE_RESULT_LIMIT);
+    }
+    Ok(ImageFiles {
+        files: matches.into_iter().map(|(_, path)| path).collect(),
+        truncated,
+    })
+}
+
+fn image_preview(path: &str, identity: &str, file: &str) -> Result<String, String> {
+    use std::io::Read;
+    if !is_logo_image(file) {
+        return Err("无法读取图标，请使用有效的 PNG、JPEG、WebP、SVG 或 ICNS。".into());
+    }
+    let root = verify(path, identity)?;
+    let target = resolve_in(&root, file, false)?;
+    let mut current = root.clone();
+    for component in Path::new(file).components() {
+        current.push(component);
+        let meta = current
+            .symlink_metadata()
+            .map_err(|_| format!("找不到引用：{file}"))?;
+        if meta.file_type().is_symlink() {
+            return Err("无法使用符号链接作为项目图标。".into());
+        }
+    }
+    let handle = fs::File::open(target).map_err(|e| e.to_string())?;
+    let size = handle.metadata().map_err(|e| e.to_string())?.len();
+    if size == 0 || size > 12 << 20 {
+        return Err("图标文件为空或超过 12 MiB。".into());
+    }
+    let mut bytes = Vec::new();
+    handle
+        .take((12 << 20) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    crate::store::prepare_project_logo(bytes)
+}
+
 fn references(path: &str, identity: &str) -> Result<Vec<String>, String> {
     let root = verify(path, identity)?;
     let mut folders = std::collections::VecDeque::from([String::new()]);
@@ -398,6 +551,22 @@ impl Projects {
 
     pub async fn references(path: String, identity: String) -> Result<Vec<String>, String> {
         background(move || references(&path, &identity)).await
+    }
+
+    pub async fn image_files(
+        path: String,
+        identity: String,
+        query: String,
+    ) -> Result<ImageFiles, String> {
+        background(move || image_files(&path, &identity, &query)).await
+    }
+
+    pub async fn image_preview(
+        path: String,
+        identity: String,
+        file: String,
+    ) -> Result<String, String> {
+        background(move || image_preview(&path, &identity, &file)).await
     }
 
     pub async fn validate(
@@ -715,6 +884,95 @@ mod tests {
         fs::rename(&folder, base.join("old")).unwrap();
         fs::create_dir(&folder).unwrap();
         assert!(find().is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_image_scan_filters_links_ranks_logos_and_validates_previews() {
+        use base64::prelude::*;
+        use image::{DynamicImage, ImageFormat};
+        use std::os::unix::fs::symlink;
+        let base = env::temp_dir().join(format!("kavo-images-{}", std::process::id()));
+        let folder = base.join("project");
+        for dir in ["assets", "assets/.hidden", "target", "node_modules/pkg", "docs/deep"] {
+            fs::create_dir_all(folder.join(dir)).unwrap();
+        }
+        let mut png = io::Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(240, 120)
+            .write_to(&mut png, ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        fs::write(folder.join("cover.png"), &png).unwrap();
+        fs::write(folder.join("logo.png"), &png).unwrap();
+        fs::write(folder.join("assets/app-icon.png"), &png).unwrap();
+        fs::write(folder.join("assets/banner.jpg"), &png).unwrap();
+        fs::write(folder.join("assets/vector.svg"), "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'/>").unwrap();
+        fs::write(folder.join("assets/unsafe.svg"), "<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>").unwrap();
+        let mut icns = Vec::with_capacity(16 + png.len());
+        icns.extend_from_slice(b"icns");
+        icns.extend_from_slice(&((16 + png.len()) as u32).to_be_bytes());
+        icns.extend_from_slice(b"ic07");
+        icns.extend_from_slice(&((8 + png.len()) as u32).to_be_bytes());
+        icns.extend_from_slice(&png);
+        fs::write(folder.join("assets/app.icns"), &icns).unwrap();
+        fs::write(folder.join("docs/deep/shot.PNG"), &png).unwrap();
+        fs::write(folder.join("target/out.png"), &png).unwrap();
+        fs::write(folder.join("node_modules/pkg/lib.png"), &png).unwrap();
+        fs::write(folder.join("assets/.hidden/secret.png"), &png).unwrap();
+        fs::write(folder.join("assets/broken.png"), "not-a-png").unwrap();
+        let outside = base.join("outside.png");
+        fs::write(&outside, &png).unwrap();
+        symlink(&outside, folder.join("escape.png")).unwrap();
+        symlink(folder.join("logo.png"), folder.join("assets/alias.png")).unwrap();
+        let info = inspect(folder.to_str().unwrap()).unwrap();
+        let found = image_files(&info.path, &info.identity, "").unwrap();
+        assert!(!found.truncated);
+        assert_eq!(
+            found.files,
+            [
+                "logo.png",
+                "cover.png",
+                "assets/app-icon.png",
+                "assets/app.icns",
+                "assets/banner.jpg",
+                "assets/broken.png",
+                "assets/unsafe.svg",
+                "assets/vector.svg",
+                "docs/deep/shot.PNG",
+            ]
+        );
+        let url = image_preview(&info.path, &info.identity, "assets/app-icon.png").unwrap();
+        let raw = BASE64_STANDARD
+            .decode(url.strip_prefix("data:image/png;base64,").unwrap())
+            .unwrap();
+        let decoded = image::load_from_memory(&raw).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (128, 64));
+        assert!(
+            image_preview(&info.path, &info.identity, "assets/vector.svg")
+                .unwrap()
+                .starts_with("data:image/svg+xml;base64,")
+        );
+        let icns_url = image_preview(&info.path, &info.identity, "assets/app.icns").unwrap();
+        assert!(icns_url.starts_with("data:image/png;base64,"));
+        for bad in ["../outside.png", "escape.png", "assets/alias.png", "assets/unsafe.svg", "assets/broken.png"] {
+            assert!(image_preview(&info.path, &info.identity, bad).is_err(), "{bad}");
+        }
+        for i in 0..210 {
+            fs::write(folder.join(format!("docs/deep/img-{i:03}.png")), &png).unwrap();
+        }
+        fs::write(folder.join("docs/deep/zz-target.svg"), "<svg xmlns='http://www.w3.org/2000/svg'/>").unwrap();
+        let capped = image_files(&info.path, &info.identity, "").unwrap();
+        assert!(capped.truncated);
+        assert_eq!(capped.files.len(), 200);
+        let searched = image_files(&info.path, &info.identity, "zz-target").unwrap();
+        assert!(!searched.truncated);
+        assert_eq!(searched.files, ["docs/deep/zz-target.svg"]);
+        fs::rename(&folder, base.join("moved")).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("logo.png"), &png).unwrap();
+        assert!(image_files(&info.path, &info.identity, "").is_err());
+        assert!(image_preview(&info.path, &info.identity, "logo.png").is_err());
         fs::remove_dir_all(base).unwrap();
     }
 

@@ -482,6 +482,10 @@ pub(crate) fn data_directory() -> Result<PathBuf, String> {
     local_directory().map_err(StoreError::code)
 }
 
+pub(crate) fn prepare_project_logo(bytes: Vec<u8>) -> Result<String, String> {
+    attachments::prepare_logo(bytes)
+}
+
 pub(crate) fn attachment_content(
     files: &[Attachment],
 ) -> Result<Vec<(&Attachment, String)>, String> {
@@ -635,6 +639,17 @@ impl LocalStore {
         })
         .await
         .map_err(|_| "无法处理附件。")?
+    }
+
+    pub async fn prepare_project_logo(bytes: Vec<u8>) -> Result<String, String> {
+        static IMPORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let guard = IMPORT.lock().await;
+        blocking(move || {
+            let _guard = guard;
+            attachments::prepare_logo(bytes)
+        })
+        .await
+        .map_err(|_| "无法处理项目图标。")?
     }
 
     pub async fn preview_attachment(metadata: String) -> Result<String, String> {

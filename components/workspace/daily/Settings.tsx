@@ -1,12 +1,13 @@
-import { computed, keymap, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef } from "nsh";
+import { computed, keymap, linkedSignal, reduceMotion, Scroll, signal, View, type InputRef, type JSX, type ScrollRef } from "nsh";
 import { Button, Dialog, Select, Tab, Tabs } from "nsh/base";
 import { Action, Icon, Label, muted, row, t, themePalette, tones, tc } from "../controls";
-import { byHarness, defaultCommand, harnesses, type Harness } from "../contracts";
+import { byHarness, defaultCommand, harnesses, type Harness, type Project } from "../contracts";
 import { harnessLabel } from "../handoff";
-import type { Daily } from "../daily";
+import { isStandalone, type Daily } from "../daily";
 import { popupMotion, popupStart } from "../motion";
-import { Body, Pill, LiteralInput } from "../overlays";
+import { ActionMenu, Body, Item, Pill, LiteralInput } from "../overlays";
 import type { Navigation } from "./Navigation";
+import { ProjectIcon } from "./ProjectIcon";
 import { ProviderSettings } from "./ProviderSettings";
 import { appearanceDefaultsPatch, choices, defaults, type Preference } from "./preferences";
 import { SettingSwitch } from "./AppearanceControls";
@@ -157,6 +158,94 @@ function Section(p: { title: string; children: JSX.Element }) {
   );
 }
 
+function ProjectLogoSettings(p: { nav: Navigation; narrow: boolean }) {
+  const { nav } = p;
+  const { app } = nav;
+  const menuOpen = signal(false);
+  const selected = linkedSignal<Project | undefined>(() => {
+    const projects = app.projects();
+    const target = nav.projectSettingsTarget();
+    if (target && projects.includes(target)) return target;
+    const current = app.chat()?.project;
+    if (current && !isStandalone(current) && projects.includes(current)) return current;
+    return projects[0];
+  });
+  return (
+    <If when={selected()}>
+      {(project) => {
+        const logo = () => app.projectLogo(project());
+        return (
+          <View class="gap-3" testID="settings-project-logo-section">
+            <View class="flex-row items-center gap-2.5 pl-4">
+              <Label size={13} color={muted}>设置应用于</Label>
+              <ActionMenu
+                label="选择要设置的项目"
+                hint="选择要设置的项目"
+                class="h-[30px] px-2.5 gap-2 bg-elevated border border-line-strong rounded-lg"
+                width={264}
+                open={menuOpen()}
+                change={(open) => menuOpen.set(open)}
+                trigger={
+                  <>
+                    <ProjectIcon project={project()} logo={logo()} size={16} />
+                    <Label literal middle>{project().name}</Label>
+                    <Icon name="down" size={12} color={muted} />
+                  </>
+                }
+              >
+                <Each of={app.projects()}>
+                  {(entry) => (
+                    <Item
+                      id={"settings-project-option-" + entry().id}
+                      name={entry().name}
+                      path={entry().path}
+                      literal
+                      leading={<ProjectIcon project={entry()} logo={app.projectLogo(entry())} size={18} />}
+                      selected={entry() === project()}
+                      onPress={() => {
+                        selected.set(entry());
+                        menuOpen.set(false);
+                      }}
+                    />
+                  )}
+                </Each>
+              </ActionMenu>
+            </View>
+            <Section title="项目图标">
+              <View
+                class="flex-row items-center gap-5 px-4"
+                style={{ paddingVertical: p.narrow ? 11 : 15 }}
+              >
+                <View class="flex-1 min-w-0 gap-1">
+                  <Label size={13.5} weight={500}>项目图标</Label>
+                  <Body color={tc("#979797")}>
+                    {logo() ? "已设置自定义图标" : "默认首字母图标"}
+                  </Body>
+                </View>
+                <View class="flex-row items-center gap-2 shrink-0">
+                  <ProjectIcon project={project()} logo={logo()} size={24} />
+                  <If when={logo()}>
+                    <Pill
+                      id="settings-project-logo-reset"
+                      label="恢复默认"
+                      onPress={() => void app.clearProjectLogo(project())}
+                    />
+                  </If>
+                  <Pill
+                    id="settings-project-logo-pick"
+                    label="选择文件"
+                    onPress={() => nav.openProjectLogoPicker(project())}
+                  />
+                </View>
+              </View>
+            </Section>
+          </View>
+        );
+      }}
+    </If>
+  );
+}
+
 export function Settings(p: { nav: Navigation; width: number; height: number }) {
   const { nav } = p;
   const { app } = nav;
@@ -219,13 +308,15 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
     content?.scrollTo({ y: 0, animated: false });
   }
   const showAppearance = () => search() ? appearanceHasMatches(search()) : section() === "Appearance";
+  const showProjectLogo = () => app.projects().length > 0 && matches("Projects", "项目图标", "图标", "logo", "icon", "图片", "徽标", "选择文件");
   keymap.bind("escape", () => {
+    if (nav.logoTarget()) return;
     if (studio()) closeStudio();
     else if (query()) filter("");
     else nav.close();
   }, { when: "always", overFocused: true });
-  keymap.bind("mod+f", () => { if (!studio()) input.focus(); }, { when: "always", overFocused: true });
-  keymap.bind("/", () => { if (!studio()) input.focus(); });
+  keymap.bind("mod+f", () => { if (!studio() && !nav.logoTarget()) input.focus(); }, { when: "always", overFocused: true });
+  keymap.bind("/", () => { if (!studio() && !nav.logoTarget()) input.focus(); });
   return (
     <Dialog
       open
@@ -314,6 +405,9 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
             <If when={showAppearance()}>
               <AppearanceSettings app={app} query={search()} narrow={narrow()} openStudio={(m) => studio.set(m)} onReset={reset} />
             </If>
+            <If when={showProjectLogo()}>
+              <ProjectLogoSettings nav={nav} narrow={narrow()} />
+            </If>
             <Each of={fields()}>
               {(group) => (
                 <Section title={(search() ? pageName(group().page) + "  /  " : "") + group().title}>
@@ -348,7 +442,7 @@ export function Settings(p: { nav: Navigation; width: number; height: number }) 
                 </Section>
               )}
             </Each>
-            <If when={!fields().length && !keys().length && !sources().length && !showAppearance()}>
+            <If when={!fields().length && !keys().length && !sources().length && !showAppearance() && !showProjectLogo()}>
               <View class="items-center gap-3 pt-16">
                 <Icon name="search" size={22} />
                 <Label color={muted}>没有找到匹配的设置</Label>

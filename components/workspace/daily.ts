@@ -552,6 +552,52 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
       message: "工作区正在被「" + (owner?.title() || "另一条会话") + "」使用，请等待完成或核对结果。",
     };
   }
+  function projectLogo(project: Project) {
+    return isStandalone(project) ? undefined : device.projectLogos()[project.id];
+  }
+  async function setProjectLogo(project: Project, file: File) {
+    if (disposed || !ready() || isStandalone(project) || !projects().includes(project)) return false;
+    if (file.size > 12 * 1024 * 1024) {
+      error.set("图标文件不能超过 12 MiB。");
+      return false;
+    }
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const dataUrl = await LocalStore.prepareProjectLogo(bytes);
+      if (disposed || !projects().includes(project)) return false;
+      const ok = await device.setProjectLogo(project.id, dataUrl);
+      error.set(ok ? "" : device.error() || "无法保存项目图标。");
+      return ok;
+    } catch (e) {
+      if (!disposed && projects().includes(project)) error.set(reason(e));
+      return false;
+    }
+  }
+  function listProjectImages(project: Project, query = "") {
+    return Projects.imageFiles(project.path, project.identity, query);
+  }
+  function previewProjectImage(project: Project, file: string) {
+    return Projects.imagePreview(project.path, project.identity, file);
+  }
+  async function setProjectLogoFromFile(project: Project, file: string) {
+    if (disposed || !ready() || isStandalone(project) || !projects().includes(project)) return false;
+    try {
+      const dataUrl = await Projects.imagePreview(project.path, project.identity, file);
+      if (disposed || !projects().includes(project)) return false;
+      const ok = await device.setProjectLogo(project.id, dataUrl);
+      error.set(ok ? "" : device.error() || "无法保存项目图标。");
+      return ok;
+    } catch (e) {
+      if (!disposed && projects().includes(project)) error.set(reason(e));
+      return false;
+    }
+  }
+  async function clearProjectLogo(project: Project) {
+    if (disposed || !ready() || isStandalone(project) || !projects().includes(project)) return false;
+    const ok = await device.setProjectLogo(project.id, undefined);
+    error.set(ok ? "" : device.error() || "无法恢复默认图标。");
+    return ok;
+  }
   function rename(c: Chat, title: string) {
     if (title.trim()) c.title.set(title.trim());
   }
@@ -1788,6 +1834,12 @@ export function createDaily(options?: { isolated: true; saveChanges?: (json: str
     error,
     unsaved,
     projects,
+    projectLogo,
+    listProjectImages,
+    previewProjectImage,
+    setProjectLogo,
+    setProjectLogoFromFile,
+    clearProjectLogo,
     sessions: visibleSessions,
     visibility,
     concurrent,

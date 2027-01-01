@@ -106,6 +106,32 @@ const longStrings: Partial<Record<Preference, number>> = {
 
 const key = "kavo.device.v1";
 const themesKey = "kavo.themes.v1";
+const logosKey = "kavo.projectLogos.v1";
+const logoDataPattern = /^data:image\/(png|jpeg|webp|svg\+xml);base64,([A-Za-z0-9+/]+={0,2})$/;
+const maxLogoDataLength = 96 * 1024;
+
+export function isValidProjectLogo(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > maxLogoDataLength) {
+    return false;
+  }
+  const match = logoDataPattern.exec(value);
+  return !!match && match[2].length % 4 === 0;
+}
+
+export function parseStoredProjectLogos(raw: string | null): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
+  if (!raw) return out;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return out;
+    for (const [id, value] of Object.entries(parsed)) {
+      if (id && isValidProjectLogo(value)) out[id] = value;
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
 
 function sanitizeOverrides(raw: unknown): Partial<ThemeColors> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -170,22 +196,53 @@ export function sanitizePreferences(raw: unknown): Preferences {
 export function devicePreferences() {
   const values = signal<Preferences>(defaults);
   const themes = signal<CustomTheme[]>([]);
+  const projectLogos = signal<Record<string, string>>(Object.create(null));
   const error = signal("");
   const requesting = signal(false);
   let revision = 0;
   let themeRevision = 0;
+  let logoQueue: Promise<unknown> = Promise.resolve();
 
   async function load() {
     try {
-      const [raw, rawThemes] = await Promise.all([Storage.getItem(key), Storage.getItem(themesKey)]);
+      const [raw, rawThemes, rawLogos] = await Promise.all([
+        Storage.getItem(key),
+        Storage.getItem(themesKey),
+        Storage.getItem(logosKey),
+      ]);
       batch(() => {
         if (raw) values.set(sanitizePreferences(JSON.parse(raw)));
         const restored = parseStoredThemes(rawThemes);
         if (restored.length || themes().length) themes.set(restored);
+        projectLogos.set(parseStoredProjectLogos(rawLogos));
       });
     } catch {
       error.set("无法读取本机设置，已使用默认值。");
     }
+  }
+
+  function setProjectLogo(id: string, logo?: string): Promise<boolean> {
+    const task = logoQueue.then(async () => {
+      if (!id) return false;
+      if (logo !== undefined && !isValidProjectLogo(logo)) {
+        error.set("无法保存无效的项目图标。");
+        return false;
+      }
+      const next: Record<string, string> = Object.assign(Object.create(null), projectLogos());
+      if (logo === undefined) delete next[id];
+      else next[id] = logo;
+      error.set("");
+      try {
+        await Storage.setItem(logosKey, JSON.stringify(next));
+        projectLogos.set(next);
+        return true;
+      } catch {
+        error.set("项目图标保存失败，请检查存储空间后重试。");
+        return false;
+      }
+    });
+    logoQueue = task.catch(() => {});
+    return task;
   }
 
   async function update(patch: Partial<Preferences>) {
@@ -249,7 +306,7 @@ export function devicePreferences() {
     }
   }
 
-  return { values, themes, load, update, error, requesting, enableNotifications, saveTheme, saveThemes, deleteTheme };
+  return { values, themes, projectLogos, load, update, error, requesting, enableNotifications, saveTheme, saveThemes, deleteTheme, setProjectLogo };
 }
 
 const appearanceKeys = [

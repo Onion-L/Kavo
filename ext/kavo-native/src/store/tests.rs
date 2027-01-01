@@ -782,6 +782,130 @@ fn attachment_import_limits_input_and_reencodes_images() {
 }
 
 #[test]
+fn project_logo_validates_format_and_scales_to_icon_bounds() {
+    use base64::prelude::*;
+    use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
+    for data in [
+        Vec::new(),
+        b"not an image".to_vec(),
+        b"<html><body>hi</body></html>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg'><foreignObject/></svg>".to_vec(),
+        b"<!DOCTYPE svg [<!ENTITY x 'y'>]><svg xmlns='http://www.w3.org/2000/svg'/>".to_vec(),
+        b"<?xml-stylesheet href='https://evil.example/a.css'?><svg xmlns='http://www.w3.org/2000/svg'/>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg' xml:base='https://evil.example'/>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg'><style>@import 'https://evil.example';</style></svg>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg'><use href='https://evil.example/a.svg#x'/></svg>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'><use xlink:href='file:///etc/passwd'/></svg>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg'><rect fill='url(https://evil.example/g)'/></svg>".to_vec(),
+        b"<svg xmlns='http://www.w3.org/2000/svg'><image href='#x'/></svg>".to_vec(),
+        format!("<svg xmlns='http://www.w3.org/2000/svg'>{}</svg>", "a".repeat(65 * 1024)).into_bytes(),
+    ] {
+        assert!(attachments::prepare_logo(data).is_err());
+    }
+    let clean_svg = br##"<?xml version="1.0" encoding="UTF-8"?>
+<!-- logo -->
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24">
+  <defs><linearGradient id="g"><stop stop-color="#fff"/></linearGradient><rect id="r" width="24" height="24"/></defs>
+  <use xlink:href="#r" fill="url(#g)"/>
+</svg>"##;
+    let svg_url = attachments::prepare_logo(clean_svg.to_vec()).unwrap();
+    let svg_b64 = svg_url.strip_prefix("data:image/svg+xml;base64,").unwrap();
+    assert_eq!(BASE64_STANDARD.decode(svg_b64).unwrap(), clean_svg);
+    let make_png = |size: u32| {
+        let mut out = io::Cursor::new(Vec::new());
+        DynamicImage::new_rgba8(size, size)
+            .write_to(&mut out, ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
+    };
+    let make_icns = |entries: &[(&[u8; 4], &[u8])]| {
+        let total: usize = 8 + entries.iter().map(|(_, data)| 8 + data.len()).sum::<usize>();
+        let mut buf = Vec::with_capacity(total);
+        buf.extend_from_slice(b"icns");
+        buf.extend_from_slice(&(total as u32).to_be_bytes());
+        for (kind, data) in entries {
+            buf.extend_from_slice(*kind);
+            buf.extend_from_slice(&((8 + data.len()) as u32).to_be_bytes());
+            buf.extend_from_slice(data);
+        }
+        buf
+    };
+    let icns = make_icns(&[
+        (b"icp5", &make_png(32)),
+        (b"ic08", &make_png(256)),
+        (b"ic07", &make_png(128)),
+    ]);
+    let icns_url = attachments::prepare_logo(icns).unwrap();
+    let icns_payload = icns_url.strip_prefix("data:image/png;base64,").unwrap();
+    let icns_decoded = BASE64_STANDARD.decode(icns_payload).unwrap();
+    assert_eq!(image::load_from_memory(&icns_decoded).unwrap().width(), 128);
+    let small_icns = make_icns(&[(b"icp6", &make_png(64))]);
+    let small_url = attachments::prepare_logo(small_icns).unwrap();
+    let small_decoded = BASE64_STANDARD
+        .decode(small_url.strip_prefix("data:image/png;base64,").unwrap())
+        .unwrap();
+    assert_eq!(image::load_from_memory(&small_decoded).unwrap().width(), 64);
+    assert!(attachments::prepare_logo(make_icns(&[(b"ic07", b"not-png")])).is_err());
+    assert!(attachments::prepare_logo(b"icns\x00\x00\x00\x10ic07\x00\x00\x00\x04".to_vec()).is_err());
+    let mut img = RgbaImage::new(320, 160);
+    img.put_pixel(0, 0, Rgba([0, 0, 0, 0]));
+    img.put_pixel(160, 80, Rgba([31, 111, 235, 255]));
+    let mut bytes = io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(img)
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    let encoded = attachments::prepare_logo(bytes.into_inner()).unwrap();
+    let payload = encoded.strip_prefix("data:image/png;base64,").unwrap();
+    let decoded = BASE64_STANDARD.decode(payload).unwrap();
+    assert!(decoded.len() <= 64 * 1024);
+    let result = image::load_from_memory(&decoded).unwrap();
+    assert_eq!((result.width(), result.height()), (128, 64));
+    assert_eq!(result.to_rgba8().get_pixel(0, 0)[3], 0);
+    let mut jpeg = io::Cursor::new(Vec::new());
+    DynamicImage::new_rgb8(256, 256)
+        .write_to(&mut jpeg, ImageFormat::Jpeg)
+        .unwrap();
+    let jpeg_url = attachments::prepare_logo(jpeg.into_inner()).unwrap();
+    assert!(jpeg_url.starts_with("data:image/png;base64,") || jpeg_url.starts_with("data:image/jpeg;base64,"));
+    let mut webp = io::Cursor::new(Vec::new());
+    DynamicImage::new_rgba8(200, 200)
+        .write_to(&mut webp, ImageFormat::WebP)
+        .unwrap();
+    let webp_url = attachments::prepare_logo(webp.into_inner()).unwrap();
+    let webp_payload = webp_url
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| webp_url.strip_prefix("data:image/jpeg;base64,"))
+        .unwrap();
+    let webp_decoded = BASE64_STANDARD.decode(webp_payload).unwrap();
+    let webp_result = image::load_from_memory(&webp_decoded).unwrap();
+    assert_eq!((webp_result.width(), webp_result.height()), (128, 128));
+    assert!(attachments::prepare_logo(vec![0; (12 << 20) + 1]).is_err());
+    let mut noisy = RgbaImage::new(128, 128);
+    let mut seed: u32 = 0x1234_5678;
+    for p in noisy.pixels_mut() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let r = (seed >> 24) as u8;
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let g = (seed >> 24) as u8;
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let b = (seed >> 24) as u8;
+        *p = Rgba([r, g, b, 255]);
+    }
+    let mut noisy_bytes = io::Cursor::new(Vec::new());
+    DynamicImage::ImageRgba8(noisy)
+        .write_to(&mut noisy_bytes, ImageFormat::Png)
+        .unwrap();
+    let noisy_url = attachments::prepare_logo(noisy_bytes.into_inner()).unwrap();
+    let noisy_payload = noisy_url
+        .strip_prefix("data:image/png;base64,")
+        .or_else(|| noisy_url.strip_prefix("data:image/jpeg;base64,"))
+        .unwrap();
+    assert!(BASE64_STANDARD.decode(noisy_payload).unwrap().len() <= 64 * 1024);
+}
+
+#[test]
 fn lifecycle_delete_atomically_cleans_the_target_blob_and_source_pin() {
     let root = Temp::new();
     let mut db = open(&root.0).unwrap();

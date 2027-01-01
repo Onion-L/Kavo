@@ -1,6 +1,7 @@
 import { expect, open, test } from "nsh/test";
 import { harnesses } from "../components/workspace/contracts";
-import { sanitizePreferences } from "../components/workspace/daily/preferences";
+import { isValidProjectLogo, parseStoredProjectLogos, sanitizePreferences } from "../components/workspace/daily/preferences";
+import { projectInitial } from "../components/workspace/daily/ProjectIcon";
 import { mention } from "../components/workspace/daily/mention";
 import { effortLabel } from "../components/workspace/daily/modelLabels";
 import { matchVariantIndex, variantDimensions } from "../components/workspace/daily/modelVariants";
@@ -3157,4 +3158,140 @@ test("excerpt: rendered Markdown captures visible text only and changing views d
   await app.waitFor("excerpt-text");
   expect(app.value("excerpt-text")).toBe(selected);
   expect(app.value("excerpt-text")?.includes("private.html")).toBe(false);
+});
+
+test("project logo: validates stored data and extracts default initial", () => {
+  const validPng = "data:image/png;base64,iVBORw0KGgo=";
+  const validJpeg = "data:image/jpeg;base64,/9j/4AAQ";
+  const validSvg = "data:image/svg+xml;base64,PHN2Zz4=";
+  expect(isValidProjectLogo(validPng)).toBe(true);
+  expect(isValidProjectLogo(validJpeg)).toBe(true);
+  expect(isValidProjectLogo(validSvg)).toBe(true);
+  expect(isValidProjectLogo("data:text/html;base64,PHNjcmlwdD4=")).toBe(false);
+  expect(isValidProjectLogo("https://example.org/logo.png")).toBe(false);
+  expect(isValidProjectLogo("data:image/png;base64,abc")).toBe(false);
+  expect(isValidProjectLogo("")).toBe(false);
+  expect(isValidProjectLogo(123)).toBe(false);
+  expect(isValidProjectLogo("data:image/png;base64," + "A".repeat(100_000))).toBe(false);
+  const parsed = parseStoredProjectLogos(JSON.stringify({
+    good: validPng,
+    svg: validSvg,
+    bad: "data:text/html;base64,PHNjcmlwdD4=",
+    "": validPng,
+  }));
+  expect(parsed.good).toBe(validPng);
+  expect(parsed.svg).toBe(validSvg);
+  expect("bad" in parsed).toBe(false);
+  expect("" in parsed).toBe(false);
+  expect(Object.getPrototypeOf(parsed)).toBe(null);
+  expect(Object.keys(parseStoredProjectLogos("not-json"))).toEqual([]);
+  expect(Object.keys(parseStoredProjectLogos("[]"))).toEqual([]);
+  expect(projectInitial("kavo")).toBe("K");
+  expect(projectInitial("  alpha")).toBe("A");
+  expect(projectInitial("中文项目")).toBe("中");
+  expect(projectInitial("")).toBe("?");
+  expect(projectInitial("   ")).toBe("?");
+});
+
+test("project logo: searchable repo picker, settings selector, external picker and reset", async () => {
+  const validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const setup = workspace(false, undefined, false, "", {
+    native: {
+      "LocalStore.prepareProjectLogo": (bytes: Uint8Array) => {
+        if (bytes[0] === 0) throw new Error("无法读取图标，请使用有效的 PNG、JPEG、WebP、SVG 或 ICNS。");
+        return validPng;
+      },
+      "Projects.imageFiles": (path: string, _id: string, query: string) => {
+        if (path === "/other") return { files: ["brand/logo.png"], truncated: false };
+        if (query.trim().toLowerCase() === "late") {
+          return { files: ["deep/late-icon.icns"], truncated: false };
+        }
+        return {
+          files: ["assets/app-icon.png", "assets/broken.png", "docs/banner.webp"],
+          truncated: true,
+        };
+      },
+      "Projects.imagePreview": (_path: string, _id: string, file: string) => {
+        if (file.endsWith("broken.png")) throw new Error("无法读取图标，请使用有效的 PNG、JPEG、WebP、SVG 或 ICNS。");
+        return validPng;
+      },
+    },
+  });
+  const app = await setup.app;
+  await add(app, "/work");
+  await add(app, "/other");
+  expect(app.texts("project-row-/work")).toEqual(["Wwork"]);
+  await app.hover("message");
+  await app.hover("project-/work");
+  await app.waitFor("project-info-/work");
+  expect(app.texts("project-info-/work")[0].startsWith("Wwork")).toBe(true);
+  await app.press("project-menu-/work");
+  expect(app.shows("设置项目图标")).toBe(true);
+  expect(app.shows("恢复默认图标")).toBe(false);
+  await app.press("设置项目图标");
+  await app.waitFor("project-logo-picker");
+  await app.waitFor("logo-file-assets/app-icon.png");
+  await app.waitFor("logo-thumb-assets/app-icon.png");
+  expect(app.shows("仅显示前 200 项结果，请输入更具体的关键词缩小范围，或从本地文件选择。")).toBe(true);
+  await app.type("logo-file-search", "late");
+  await app.waitFor("logo-file-deep/late-icon.icns");
+  expect(app.shows("仅显示前 200 项结果，请输入更具体的关键词缩小范围，或从本地文件选择。")).toBe(false);
+  await app.clear("logo-file-search");
+  await app.type("logo-file-search", "broken");
+  await app.waitFor("logo-file-assets/broken.png");
+  expect(app.shows("logo-file-assets/app-icon.png")).toBe(false);
+  await app.keyboard.press("enter");
+  await app.waitFor("logo-picker-error");
+  expect(app.shows("project-logo-picker")).toBe(true);
+  expect(app.texts("project-row-/work")).toEqual(["Wwork"]);
+  app.onPick(() => null);
+  await app.press("logo-pick-external");
+  await app.wait(80);
+  expect(app.shows("project-logo-picker")).toBe(true);
+  expect(app.storage()["kavo.projectLogos.v1"]).toBeUndefined();
+  app.onPick(() => [{ name: "bad.svg", type: "image/svg+xml", data: new Uint8Array([0, 1]) }]);
+  await app.press("logo-pick-external");
+  await app.waitFor("无法读取图标，请使用有效的 PNG、JPEG、WebP、SVG 或 ICNS。");
+  expect(app.shows("project-logo-picker")).toBe(true);
+  await app.clear("logo-file-search");
+  await app.waitFor("logo-file-assets/app-icon.png");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !!app.storage()["kavo.projectLogos.v1"]);
+  await app.waitFor("project-logo-picker", { state: "gone" });
+  const saved = JSON.parse(app.storage()["kavo.projectLogos.v1"]) as Record<string, string>;
+  const workId = Object.keys(saved)[0];
+  expect(saved[workId]).toBe(validPng);
+  expect(app.shows("id:project-row-/work >> id:project-logo-image-" + workId)).toBe(true);
+  expect(app.texts("project-row-/work")).toEqual(["work"]);
+  await app.hover("message");
+  await app.hover("project-/work");
+  await app.waitFor("project-info-/work");
+  expect(app.shows("id:project-info-/work >> id:project-logo-image-" + workId)).toBe(true);
+  await app.press("项目导航设置");
+  await app.waitFor("settings-project-logo-section");
+  expect(app.shows("settings-project-logo-reset")).toBe(true);
+  await app.press("settings-project-logo-pick");
+  await app.waitFor("project-logo-picker");
+  await app.keyboard.press("escape");
+  await app.waitFor("project-logo-picker", { state: "gone" });
+  expect(app.shows("settings-dialog")).toBe(true);
+  await app.press("选择要设置的项目");
+  await app.press("text:/other");
+  await app.press("settings-project-logo-pick");
+  await app.waitFor("logo-file-brand/logo.png");
+  await app.press("logo-file-brand/logo.png");
+  await app.waitFor("project-logo-picker", { state: "gone" });
+  const both = JSON.parse(app.storage()["kavo.projectLogos.v1"]) as Record<string, string>;
+  const otherId = Object.keys(both).find((id) => id !== workId)!;
+  expect(both[otherId]).toBe(validPng);
+  await app.press("选择要设置的项目");
+  await app.press("id:settings-project-option-" + workId);
+  await app.waitFor("settings-project-logo-reset");
+  await app.press("settings-project-logo-reset");
+  await app.waitUntil(() => !(workId in JSON.parse(app.storage()["kavo.projectLogos.v1"])));
+  expect(app.shows("settings-project-logo-reset")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitFor("settings-dialog", { state: "gone" });
+  expect(app.texts("project-row-/work")).toEqual(["Wwork"]);
+  expect(app.shows("id:project-row-/other >> id:project-logo-image-" + otherId)).toBe(true);
 });
