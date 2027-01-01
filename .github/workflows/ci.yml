@@ -10,13 +10,17 @@ on:
       package:
         type: boolean
         default: false
+      ci_run:
+        type: string
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   check:
-    name: bun run check
+    name: ${{ inputs.package && 'Package macOS' || 'bun run check' }}
     runs-on: macos-26
     timeout-minutes: ${{ inputs.package && 75 || 45 }}
     env:
@@ -37,6 +41,14 @@ jobs:
         if: inputs.package
         id: release
         run: bun scripts/release-version.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Verify arm64, Intel rejection and DMG mounting with a small test app
+        if: inputs.package
+        env:
+          KAVO_DMG_PREFLIGHT: ${{ runner.temp }}/dmg-tools
+        run: |
+          bash scripts/dmg/setup.sh
+          bun test ./tests/Release.test.mjs -t 'macOS packaging'
 
       - name: Install Rust and Clippy
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy --no-self-update
@@ -60,10 +72,14 @@ jobs:
             target/describe
             ext/kavo-native/target/debug
             scripts/source-check/target/debug
-          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml', 'nsh.lock', 'ext/kavo-native/Cargo.lock', 'scripts/source-check/Cargo.lock') }}
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('nsh.lock', 'ext/kavo-native/Cargo.lock', 'scripts/source-check/Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-${{ env.RUSTUP_TOOLCHAIN }}-
+            cargo-${{ runner.os }}-${{ runner.arch }}-
 
       - run: bun install --frozen-lockfile
-      - run: bun run check
+      - if: ${{ !inputs.package }}
+        run: bun run check
       - name: Package and verify macOS app
         if: inputs.package
         env:
@@ -73,6 +89,26 @@ jobs:
 
       - name: Verify lockfiles
         run: git diff --exit-code HEAD -- bun.lock nsh.lock ext/kavo-native/Cargo.lock scripts/source-check/Cargo.lock
+
+      - name: Require successful main CI for this commit
+        id: verify_ci
+        if: inputs.package && inputs.ci_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ inputs.ci_run }}
+        shell: bash
+        run: |
+          while true; do
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CI_RUN")
+            jq -e '.id == (env.CI_RUN | tonumber) and .head_sha == env.GITHUB_SHA' <<< "$run" > /dev/null
+            if [[ $(jq -r .status <<< "$run") == completed ]]; then
+              echo "Main CI $CI_RUN completed with $(jq -r .conclusion <<< "$run")"
+              jq -e '.conclusion == "success"' <<< "$run" > /dev/null
+              break
+            fi
+            echo "Waiting for main CI $CI_RUN"
+            sleep 20
+          done
 
       - name: Upload verified macOS package
         if: inputs.package

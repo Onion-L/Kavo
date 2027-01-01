@@ -35,7 +35,9 @@ lipo "$app/Contents/MacOS/Kavo" -verify_arch arm64
 } > "$out/BUILD.txt"
 packages=("$archive")
 if [[ ${GITHUB_EVENT_NAME:-} == workflow_dispatch ]]; then
-  bash scripts/dmg/setup.sh
+  if [[ ! -x "$RUNNER_TEMP/dmg-tools/bin/python" ]]; then
+    bash scripts/dmg/setup.sh
+  fi
   image="${archive%.zip}.dmg"
   "$RUNNER_TEMP/dmg-tools/bin/python" -I scripts/dmg/build.py "$app" "$out/$image"
   packages+=("$image")

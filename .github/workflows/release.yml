@@ -7,21 +7,64 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  build:
+  resolve:
+    name: Find main CI for this commit
     if: github.event_name == 'workflow_dispatch' || github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      run: ${{ steps.ci.outputs.run }}
+    steps:
+      - id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          url="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1"
+          if ! run=$(gh api "$url" | jq -r '
+            .workflow_runs[0] | select(
+              .path == ".github/workflows/ci.yml" and .event == "push" and
+              .head_repository.full_name == env.GITHUB_REPOSITORY and
+              .head_branch == "main" and .head_sha == env.GITHUB_SHA
+            ) | if .status == "completed" and .conclusion != "success"
+              then "failed" else .id | numbers end'); then
+            echo "::warning::Could not look up main CI, running all checks here"
+            run=""
+          fi
+          if [[ "$run" == failed ]]; then
+            echo "::error::Main CI did not pass for $GITHUB_SHA. Rerun CI before releasing."
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [[ -n "$run" ]]; then
+            echo "Checking https://github.com/$GITHUB_REPOSITORY/actions/runs/$run before upload"
+          fi
+
+  check:
+    needs: resolve
+    if: needs.resolve.outputs.run == ''
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [resolve, check]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' &&
+      (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.resolve.outputs.run != ''))
     uses: ./.github/workflows/ci.yml
     with:
       package: true
+      ci_run: ${{ needs.resolve.outputs.run }}
 
   sign:
     needs: build
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' }}
     runs-on: macos-26
     environment: macos-release
     timeout-minutes: 115
@@ -80,7 +123,7 @@ jobs:
 
   draft:
     needs: sign
-    if: github.event_name == 'push'
+    if: ${{ !cancelled() && needs.sign.result == 'success' && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import config from "../nsh.json" with { type: "json" };
@@ -28,6 +28,7 @@ test("a branch push or malformed release tag cannot select a package version", (
 });
 
 test("macOS packaging passes the executable first to lipo and rejects an Intel-only app", () => {
+  const tools = process.env.KAVO_DMG_PREFLIGHT;
   const fixture = `
     rustc() { echo fixture; }
     nsh() {
@@ -35,7 +36,7 @@ test("macOS packaging passes the executable first to lipo and rejects an Intel-o
       local app="\${!#}/Kavo.app"
       local plist="$app/Contents/Info.plist"
       mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-      echo icon > "$app/Contents/Resources/AppIcon.icns"
+      cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns "$app/Contents/Resources/AppIcon.icns"
       plutil -create xml1 "$plist"
       plutil -insert CFBundleExecutable -string Kavo "$plist"
       plutil -insert CFBundleIdentifier -string app.kavo.desktop "$plist"
@@ -54,20 +55,23 @@ test("macOS packaging passes the executable first to lipo and rejects an Intel-o
   for (const arch of ["arm64", "x86_64"]) {
     const cwd = mkdtempSync(join(tmpdir(), "kavo package-"));
     try {
+      if (tools) symlinkSync(tools, join(cwd, "dmg-tools"));
       const result = spawnSync("bash", ["-c", fixture, "scripts/package-macos.sh"], {
         env: {
           PATH: process.env.PATH, HOME: cwd, RUNNER_TEMP: cwd, ARCH: arch,
-          GITHUB_EVENT_NAME: "push", GITHUB_RUN_NUMBER: "1", TAG: "v0.1.0", VERSION: "0.1.0",
+          GITHUB_EVENT_NAME: tools ? "workflow_dispatch" : "push",
+          GITHUB_RUN_NUMBER: "1", TAG: "v0.1.0", VERSION: "0.1.0",
         },
       });
       expect(result.status, result.stderr.toString()).toBe(arch === "arm64" ? 0 : 1);
       expect(existsSync(join(cwd, "checked-arch"))).toBe(true);
       expect(existsSync(join(cwd, "release/SHA256SUMS"))).toBe(arch === "arm64");
+      expect(existsSync(join(cwd, "release/Kavo-v0.1.0-macos-arm64.dmg"))).toBe(!!tools && arch === "arm64");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
   }
-}, 30000);
+}, 90000);
 
 test("DMG verification prepares an empty read-only mount and ejects on invalid contents", () => {
   execFileSync("python3", ["-I", "-c", `
@@ -94,14 +98,95 @@ with TemporaryDirectory() as directory, patch("subprocess.run") as run:
 `]);
 });
 
+const release = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
+const ci = Bun.YAML.parse(readFileSync(".github/workflows/ci.yml", "utf8"));
+
+function ciStep(step, responses) {
+  const root = mkdtempSync(join(tmpdir(), "kavo-ci-"));
+  try {
+    for (const [index, value] of responses.entries()) writeFileSync(join(root, String(index)), JSON.stringify(value));
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", `
+      gh() {
+        local file
+        for file in [0-9]; do
+          test -f "$file" || return 1
+          cat "$file"
+          rm "$file"
+          return
+        done
+      }
+      sleep() { true; }
+      ${step.run}
+    `], {
+      cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"],
+      env: {
+        PATH: process.env.PATH, GITHUB_OUTPUT: "output", GITHUB_REPOSITORY: "test/Kavo",
+        GITHUB_SHA: "commit", CI_RUN: "123",
+      },
+    });
+    const output = join(root, "output");
+    return { status: result.status, stderr: result.stderr, output: existsSync(output) ? readFileSync(output, "utf8").trim() : "" };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const mainRun = {
+  id: 123, event: "push", path: ".github/workflows/ci.yml", head_repository: { full_name: "test/Kavo" },
+  head_branch: "main", head_sha: "commit", status: "completed", conclusion: "success",
+};
+
+test("release only reuses this repository's main push CI for the exact source commit", () => {
+  const find = release.jobs.resolve.steps.find((step) => step.id === "ci");
+  const select = (...runs) => {
+    const result = ciStep(find, [{ workflow_runs: runs }]);
+    expect(result.status, result.stderr).toBe(0);
+    return result.output;
+  };
+  expect(select(mainRun)).toBe("run=123");
+  expect(select({ ...mainRun, status: "in_progress", conclusion: null })).toBe("run=123");
+  expect(select()).toBe("run=");
+  expect(ciStep(find, []).output).toBe("run=");
+  expect(ciStep(find, [{ workflow_runs: [{ ...mainRun, conclusion: "failure" }] }]).status).not.toBe(0);
+  for (const change of [
+    { event: "pull_request" }, { head_branch: "topic" }, { head_sha: "other" },
+    { head_repository: { full_name: "fork/Kavo" } }, { path: ".github/workflows/release.yml" },
+  ]) expect(select({ ...mainRun, ...change })).toBe("run=");
+  expect(release.jobs.check.uses).toBe("./.github/workflows/ci.yml");
+  expect(release.jobs.check.if).toBe("needs.resolve.outputs.run == ''");
+  expect(release.jobs.build.needs).toEqual(["resolve", "check"]);
+  expect(release.jobs.build.if).toContain("needs.check.result == 'success'");
+  expect(release.jobs.build.with.ci_run).toBe("${{ needs.resolve.outputs.run }}");
+  const steps = ci.jobs.check.steps;
+  expect(steps.find((step) => step.run === "bun run check").if).toBe("${{ !inputs.package }}");
+  expect(steps.find((step) => step.uses?.startsWith("actions/cache@")).if).toBe("${{ !inputs.package }}");
+});
+
+test("release verifies pending main CI before upload and blocks failed checks", () => {
+  const steps = ci.jobs.check.steps;
+  const gate = steps.find((step) => step.id === "verify_ci");
+  const pending = { ...mainRun, status: "in_progress", conclusion: null };
+  const passed = ciStep(gate, [pending, mainRun]);
+  expect(passed.status, passed.stderr).toBe(0);
+  for (const conclusion of ["cancelled", "failure", "skipped", "timed_out"]) {
+    expect(ciStep(gate, [pending, { ...mainRun, conclusion }]).status).not.toBe(0);
+  }
+  expect(ciStep(gate, []).status).not.toBe(0);
+  expect(ciStep(gate, [{ ...mainRun, head_sha: "other" }]).status).not.toBe(0);
+  expect(ciStep(gate, [{ ...mainRun, id: 321 }]).status).not.toBe(0);
+  expect(steps.indexOf(gate)).toBeLessThan(steps.findIndex((s) => s.uses?.startsWith("actions/upload-artifact")));
+  expect(steps.findIndex((s) => s.env?.KAVO_DMG_PREFLIGHT)).toBeGreaterThan(-1);
+  expect(steps.findIndex((s) => s.env?.KAVO_DMG_PREFLIGHT)).toBeLessThan(steps.findIndex((s) => s.run === "bash scripts/package-macos.sh"));
+});
+
 test("only a tag build that passed signing and notarization can reach the draft", () => {
-  const workflow = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
-  const { build, sign, draft } = workflow.jobs;
+  const { build, sign, draft } = release.jobs;
   expect(build.secrets).toBeUndefined();
   expect(sign.needs).toBe("build");
-  expect(sign.if).toBe("github.event_name == 'push'");
+  expect(sign.if).toContain("needs.build.result == 'success' && github.event_name == 'push'");
   expect(sign.environment).toBe("macos-release");
   expect(draft.needs).toBe("sign");
+  expect(draft.if).toContain("needs.sign.result == 'success' && github.event_name == 'push'");
   const output = sign.steps.at(-1).with.name;
   expect(output).not.toBe(sign.steps.find((s) => s.uses?.startsWith("actions/download-artifact")).with.name);
   expect(draft.steps[0].with.name).toBe(output);
@@ -204,8 +289,7 @@ test("both the app and the DMG must pass notarization, stapling and Gatekeeper b
 });
 
 function draft(tag, { moved = false, exists = false, corrupt, unsigned = false, missingTicket = false } = {}) {
-  const workflow = Bun.YAML.parse(readFileSync(".github/workflows/release.yml", "utf8"));
-  const step = workflow.jobs.draft.steps.find((item) => item.id === "draft");
+  const step = release.jobs.draft.steps.find((item) => item.id === "draft");
   const cwd = mkdtempSync(join(tmpdir(), "kavo-draft-"));
   try {
     const archive = "Kavo-" + tag + "-macos-arm64.zip";
