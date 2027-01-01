@@ -179,17 +179,18 @@ test("release verifies pending main CI before upload and blocks failed checks", 
   expect(steps.findIndex((s) => s.env?.KAVO_DMG_PREFLIGHT)).toBeLessThan(steps.findIndex((s) => s.run === "bash scripts/package-macos.sh"));
 });
 
-test("only a tag build that passed signing and notarization can reach the draft", () => {
-  const { build, sign, draft } = release.jobs;
+test("only a tag push that passed signing and notarization can publish", () => {
+  const { build, sign, publish } = release.jobs;
+  expect(release.on.push).toEqual({ tags: ["v[0-9]*"] });
   expect(build.secrets).toBeUndefined();
   expect(sign.needs).toBe("build");
   expect(sign.if).toContain("needs.build.result == 'success' && github.event_name == 'push'");
   expect(sign.environment).toBe("macos-release");
-  expect(draft.needs).toBe("sign");
-  expect(draft.if).toContain("needs.sign.result == 'success' && github.event_name == 'push'");
+  expect(publish.needs).toBe("sign");
+  expect(publish.if).toContain("needs.sign.result == 'success' && github.event_name == 'push'");
   const output = sign.steps.at(-1).with.name;
   expect(output).not.toBe(sign.steps.find((s) => s.uses?.startsWith("actions/download-artifact")).with.name);
-  expect(draft.steps[0].with.name).toBe(output);
+  expect(publish.steps[0].with.name).toBe(output);
 });
 
 function sign(fault) {
@@ -324,9 +325,9 @@ test("both the app and the DMG must pass notarization, stapling and Gatekeeper b
   for (const fault of ["rejected", "invalid-ticket", "denied", "dmg-rejected", "invalid-dmg-ticket", "dmg-denied"]) sign(fault);
 });
 
-function draft(tag, { moved = false, exists = false, corrupt, unsigned = false, missingTicket = false } = {}) {
-  const step = release.jobs.draft.steps.find((item) => item.id === "draft");
-  const cwd = mkdtempSync(join(tmpdir(), "kavo-draft-"));
+function publish(tag, { moved = false, exists = false, corrupt, unsigned = false, missingTicket = false } = {}) {
+  const step = release.jobs.publish.steps.find((item) => item.id === "publish");
+  const cwd = mkdtempSync(join(tmpdir(), "kavo-publish-"));
   try {
     const archive = "Kavo-" + tag + "-macos-arm64.zip";
     const image = "Kavo-" + tag + "-macos-arm64.dmg";
@@ -361,21 +362,29 @@ function draft(tag, { moved = false, exists = false, corrupt, unsigned = false, 
   }
 }
 
-test("stable and preview tags create drafts with the verified package", () => {
-  const stable = draft("v0.1.0");
+test("stable tags publish the verified package as a regular release", () => {
+  const stable = publish("v0.1.0");
   expect(stable.status).toBe(0);
   expect(stable.stdout).toContain("release create v0.1.0 Kavo-v0.1.0-macos-arm64.dmg Kavo-v0.1.0-macos-arm64.zip BUILD.txt SHA256SUMS");
-  expect(stable.stdout).toContain("--draft");
+  expect(stable.stdout).toContain("--verify-tag");
+  expect(stable.stdout).not.toContain("--draft");
   expect(stable.stdout).not.toContain("--prerelease");
-  const preview = draft("v1.2.3-rc.1");
-  expect(preview.status).toBe(0);
-  expect(preview.stdout).toContain("--draft");
-  expect(preview.stdout).toContain("--prerelease");
+});
+
+test("alpha, beta and rc tags publish immediately as prereleases", () => {
+  for (const tag of ["v0.1.0-alpha.5", "v1.2.3-beta.2", "v2.0.0-rc.10"]) {
+    const preview = publish(tag);
+    expect(preview.status).toBe(0);
+    expect(preview.stdout).toContain(`release create ${tag} Kavo-${tag}-macos-arm64.dmg Kavo-${tag}-macos-arm64.zip BUILD.txt SHA256SUMS`);
+    expect(preview.stdout).toContain("--verify-tag");
+    expect(preview.stdout).not.toContain("--draft");
+    expect(preview.stdout).toContain("--prerelease");
+  }
 });
 
 test("moved tags, existing releases, ad hoc and damaged packages stop before release creation", () => {
   for (const fault of [{ moved: true }, { exists: true }, { corrupt: "zip" }, { corrupt: "dmg" }, { unsigned: true }, { missingTicket: true }]) {
-    const result = draft("v1.2.3", fault);
+    const result = publish("v1.2.3", fault);
     expect(result.status).not.toBe(0);
     expect(result.stdout).not.toContain("release create");
   }

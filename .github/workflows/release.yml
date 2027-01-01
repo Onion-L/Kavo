@@ -122,7 +122,7 @@ jobs:
           compression-level: 0
           overwrite: true
 
-  draft:
+  publish:
     needs: sign
     if: ${{ !cancelled() && needs.sign.result == 'success' && github.event_name == 'push' }}
     runs-on: ubuntu-24.04
@@ -135,8 +135,8 @@ jobs:
           name: Kavo-macos-arm64
           path: release
 
-      - name: Verify assets and create a release draft
-        id: draft
+      - name: Verify assets and publish the GitHub release
+        id: publish
         working-directory: release
         shell: bash
         env:
@@ -165,5 +165,5 @@ jobs:
             flags+=(--prerelease)
           fi
           gh release create "$tag" "$image" "$archive" BUILD.txt SHA256SUMS \
-            --verify-tag --draft "${flags[@]}" --title "Kavo $tag" --generate-notes \
+            --verify-tag "${flags[@]}" --title "Kavo $tag" --generate-notes \
             --notes "适用于 Apple Silicon Mac。打开 DMG，将 Kavo 拖入「应用程序」即可安装。应用和磁盘映像均已使用 Developer ID 签名并通过 Apple 公证。"
