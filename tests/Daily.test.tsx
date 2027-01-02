@@ -571,18 +571,25 @@ test("daily side: a busy Codex parent forks natively at the last completed turn"
 
 test("daily commands: clear during execution queues the new context without steering", async () => {
   const app = await contextChat();
-  await app.type("message", "slow-reply");
+  await app.type("message", "steer-check");
   await app.press("send");
-  await app.waitFor("B-start");
+  await app.waitFor("stop");
+  await app.type("message", "fresh-probe");
+  await app.waitFor("steer-send");
+  await app.clear("message");
   await app.type("message", "/clear");
   await app.keyboard.press("enter");
   await app.waitFor("cancel-clear");
   await app.type("message", "fresh-probe");
+  expect(app.shows("steer-send")).toBe(false);
   await app.keyboard.press("enter");
-  await app.waitFor("新上下文 · fresh-probe");
+  await app.waitFor("id:queue-list >> text:新上下文 · fresh-probe");
   expect(app.shows("cancel-clear")).toBe(false);
+  await app.type("message", "more");
+  await app.press("steer-send");
+  await app.waitFor("final5");
   await app.waitUntil(() => app.count("final3") === 2);
-  expect(app.shows("final4")).toBe(true);
+  expect(app.shows("queue-list")).toBe(false);
 });
 
 test("daily commands: selecting goal accepts arguments and runs the native command", async () => {
